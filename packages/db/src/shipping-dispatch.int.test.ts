@@ -343,8 +343,17 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
        VALUES ($1, $2, $3, $4, 'open', now())`,
       [w.workspaceId, g, w.a, w.ebayA],
     );
-    const m1 = await order(w, { group: g, quantities: [1] });
-    const m2 = await order(w, { group: g, quantities: [3] });
+    // Placed a minute apart: the earlier is member 1.
+    const m1 = await order(w, {
+      group: g,
+      quantities: [1],
+      placedAt: new Date(T0.getTime() - HOUR),
+    });
+    const m2 = await order(w, {
+      group: g,
+      quantities: [3],
+      placedAt: new Date(T0.getTime() - HOUR + 60_000),
+    });
     const { batchId } = await repo.requestShipTogether(
       w.all,
       {
