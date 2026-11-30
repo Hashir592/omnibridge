@@ -80,6 +80,7 @@ Once any push was tried, is on its way or was sent, the void answers 409 `tracki
 - **Duplicate eBay fulfilment:** a retry after a lost answer can make a second one (above). The fix would read the order's fulfilments before a retry, which costs an eBay call RL-2 must count.
 - **Cancellation timing:** a channel cancellation after an auto-dispatch keeps the order Dispatched (FA-10 has no move back from Dispatched). Its push is cancelled, and the label stays on the reconcile list.
 - **30-day warning:** cancellations by a channel resolve it on the next watch, not at once.
+- **Order list timing:** the order list now joins each page row to its label and pushes. In one full local run, with every suite's database up at once, the 100,000-order "wide" search took 1,053 ms against its 1,000 ms limit. Alone it passes every time, and the plan checks (indexes, no scans) hold. Watch it in CI.
 
 ## Test evidence
 
