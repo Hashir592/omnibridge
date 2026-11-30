@@ -120,6 +120,7 @@ describe('db-main roles and migrations', () => {
       '0060_search_indexes',
       '0061_website_connector',
       '0062_shipping',
+      '0063_shipping_desk',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

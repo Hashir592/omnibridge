@@ -102,7 +102,10 @@ export function ordersPiiExpiryHandler(deps: {
   ingest: Pick<OrderIngest, 'piiExpiryOf' | 'retentionDays'>;
   vault: Pick<VaultClient, 'setExpiry'>;
   now?: () => Date;
-}): PhasedHandler<{ order_id: string; reason: 'dispatch' | 'delivery' }, { updated: number }> {
+}): PhasedHandler<
+  { order_id: string; reason: 'dispatch' | 'delivery' | 'void' },
+  { updated: number }
+> {
   const now = deps.now ?? (() => new Date());
   return {
     prepare: async (job) => {
@@ -112,10 +115,11 @@ export function ordersPiiExpiryHandler(deps: {
         return [rows[0], await deps.ingest.retentionDays(ctx)] as const;
       });
       if (target === undefined) return { updated: 0 };
-      // The job is queued only once dispatch or delivery is known, so `shipped` is set.
+      // From the order as it is now, so jobs that run out of order agree: a label void (ADR-089 3)
+      // clears the dispatch date, and an order not dispatched keeps placement + 90 days.
       const due = piiExpiryDate({
         placedAt: target.placedAt,
-        shippedAt: target.deliveredAt ?? target.dispatchedAt ?? now(),
+        shippedAt: target.deliveredAt ?? target.dispatchedAt,
         retentionDays: days,
         now: now(),
       });

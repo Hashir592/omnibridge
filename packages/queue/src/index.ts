@@ -88,6 +88,8 @@ export {
   labelsCreateJob,
   labelsFetchJob,
   labelsDiscardJob,
+  shippingWatchJob,
+  shippingWatchSweepJob,
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
   notifyEmailJob,
@@ -116,3 +118,4 @@ export {
   outboundSendJob,
   type OutboundWriteStore,
 } from './outbound.ts';
+export { shippingDispatchPorts } from './shipping.ts';

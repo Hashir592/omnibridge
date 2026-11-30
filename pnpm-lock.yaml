@@ -349,6 +349,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@cantoo/pdf-lib':
+        specifier: 2.11.1
+        version: 2.11.1(html-entities@2.6.0)
       '@fastify/helmet':
         specifier: 13.1.2
         version: 13.1.2

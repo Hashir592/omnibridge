@@ -251,7 +251,9 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
   const movements = async (lineId: string) =>
     (
       await root.query<{ kind: string }>(
-        `SELECT kind FROM app.stock_movements WHERE order_line_id = $1 ORDER BY created_at, kind`,
+        // Same-instant movements in lifecycle order (the test clock stands still within a step).
+        `SELECT kind FROM app.stock_movements WHERE order_line_id = $1
+          ORDER BY created_at, CASE kind WHEN 'reserve' THEN 1 WHEN 'dispatch' THEN 2 ELSE 3 END`,
         [lineId],
       )
     ).rows.map((r) => r.kind);
@@ -445,6 +447,7 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect(expiries).toEqual([{ orderId: o.id, reason: 'void' }]);
     expect((await pushes(shipmentId)).map((p) => p.state)).toEqual(['cancelled']);
     // Labelled again, it dispatches again, once.
+    clock = new Date(T0.getTime() + 20 * 60_000);
     const again = (await buy(w, o)).shipmentId;
     await answer(w, again);
     expect(await levels(w)).toEqual({ onHand: 47, reserved: 0 });

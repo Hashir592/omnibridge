@@ -64,6 +64,7 @@ export class OutboundWriteRepository {
           urgent: input.urgent,
           idempotency_key: input.idempotencyKey,
           payload: JSON.stringify(input.payload),
+          ...(input.notBefore === undefined ? {} : { next_attempt_at: input.notBefore }),
           created_at: at,
           updated_at: at,
         })

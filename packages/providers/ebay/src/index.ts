@@ -18,10 +18,12 @@ export {
 export {
   createEbayAdapter,
   EBAY_APIS,
+  EBAY_CARRIER_CODES,
   EBAY_USER_SCOPES,
   EbayOrdersV1,
   parseEbayOrderPage,
   parseEbayOrders,
   ebayOrderStream,
   type EbayAdapterOptions,
+  type EbayShippingFulfilment,
 } from './adapter.ts';

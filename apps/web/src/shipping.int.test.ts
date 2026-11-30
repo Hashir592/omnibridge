@@ -391,7 +391,7 @@ describe('shipping routes (T-1201)', () => {
       headers: asAdmin,
       payload: { items: [{ ...rules[0], service_code: 'teleport' }] },
     });
-    expect(bad.statusCode).toBe(422);
+    expect(bad.statusCode).toBe(400);
     const unknown = await server.inject({
       method: 'PUT',
       url: '/api/shipping/rules',
@@ -405,6 +405,15 @@ describe('shipping routes (T-1201)', () => {
     expect(audit.rows[0]).toEqual({ n: '1' });
     // The desk: the masked outward code "BT7" matches the first rule.
     const o = await order();
+    await root.query(
+      `INSERT INTO app.order_lines
+         (workspace_id, id, company_id, order_id, line_no, external_line_id, external_sku, title,
+          quantity, unit_gross_pence, line_gross_pence, provisional_rate_bp, stored_unmapped,
+          created_at)
+       VALUES ($1, gen_random_uuid(), $2, $3, 1, 'L1', 'MOCK-SKU-1', 'Mock item', 1, 1499, 1499,
+               2000, true, now())`,
+      [A, company, o],
+    );
     const desk = await server.inject({
       method: 'GET',
       url: '/api/shipping/desk',

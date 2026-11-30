@@ -57,13 +57,21 @@ export const CAPABILITIES = [
 export type Capability = (typeof CAPABILITIES)[number];
 
 /** DP-7: why a full record is read. Logged with every read. */
-export const READ_PURPOSES = ['label', 'order_detail', 'inbox', 'subject_access'] as const;
+export const READ_PURPOSES = [
+  'label',
+  'order_detail',
+  'inbox',
+  'subject_access',
+  'packing_slip',
+] as const;
 export type ReadPurpose = (typeof READ_PURPOSES)[number];
 
 /** DP-7: which kinds of record each purpose may open (a label never needs a message). */
 export const PURPOSE_KINDS: Readonly<Record<ReadPurpose, readonly RecordKind[]>> = {
   label: ['buyer_contact'],
   order_detail: ['buyer_contact'],
+  /** SHP-6: the delivery name and address on a slip rendered on demand, never stored. */
+  packing_slip: ['buyer_contact'],
   inbox: ['buyer_contact', 'ebay_message', 'ebay_feedback'],
   /** DEL-5: everything held about one buyer, for the export the buyer asked for. */
   subject_access: ['buyer_contact', 'ebay_message', 'ebay_feedback'],
@@ -150,7 +158,8 @@ export type ReplaceResponse = z.infer<typeof ReplaceResponse>;
  * (FA-10), which then goes at the next hourly expiry run. Each change is journalled off-site
  * (ADR-068), so a restore re-applies it.
  */
-export const EXPIRY_REASONS = ['dispatch', 'delivery', 'orphan'] as const;
+/** `void`: a label void undid a dispatch, so the date moves back (ADR-089 3). */
+export const EXPIRY_REASONS = ['dispatch', 'delivery', 'orphan', 'void'] as const;
 export type ExpiryReason = (typeof EXPIRY_REASONS)[number];
 
 export const ExpiryRequest = z

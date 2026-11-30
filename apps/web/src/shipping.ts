@@ -1,11 +1,12 @@
 import { Readable } from 'node:stream';
 import type { shippingRoutes } from '@omnibridge/contract';
-import { pageOffset, pageResult } from '@omnibridge/contract';
+import { pageOffset, pageResult, ShippingRuleConditionsSchema } from '@omnibridge/contract';
 import {
   ApiError,
   CARRIER_SERVICES,
   carrierErrorWords,
   isCarrierService,
+  matchShippingRule,
   type Notifier,
   type TenantContext,
 } from '@omnibridge/core';
@@ -20,6 +21,8 @@ import {
   type ConnectionRepository,
   type ShipmentView,
   type ShippingRepository,
+  type ShippingRuleRow,
+  type TrackingPushView,
 } from '@omnibridge/db';
 import {
   labelsCreateJob,
@@ -32,6 +35,7 @@ import type { VaultClient } from '@omnibridge/vault-client';
 import type { Handlers } from './contract.ts';
 import { connectionBody } from './connections.ts';
 import { EvriCodeRefused, type EvriFlow } from './oauth-exchange.ts';
+import { renderPackingSlips, SLIP_ADDRESS_FIELDS, type Slip } from './packing-slip.ts';
 
 /*
  * M12 shipping desk, Evri and tracking (T-1201: SHIP-1, SHIP-3, SHIP-4, EVRI-2, EVRI-5, EVRI-6,
@@ -148,6 +152,36 @@ function shipmentBody(s: ShipmentView) {
 const labelIds = (s: ShipmentView) =>
   s.parcels.filter((p) => p.barcode !== null && p.state === 'created').map((p) => p.id);
 
+function ruleBody(r: ShippingRuleRow) {
+  return {
+    id: r.id,
+    name: r.name,
+    enabled: r.enabled,
+    // Stored only through the validated PUT; parsed again so the answer keeps the contract's shape.
+    conditions: ShippingRuleConditionsSchema.parse(r.conditions),
+    carrier_account_id: r.carrierAccountId,
+    service_code: r.serviceCode,
+  };
+}
+
+function pushBody(p: TrackingPushView) {
+  return {
+    id: p.id,
+    order_id: p.orderId,
+    channel_account_id: p.channelAccountId,
+    state: p.state,
+    tracking_number: p.trackingNumber,
+    attempts: p.attempts,
+    last_error:
+      p.lastError === null ? null : { code: p.lastError.code, at: p.lastError.at.toISOString() },
+    next_attempt_at: iso(p.nextAttemptAt),
+    confirmed_at: iso(p.confirmedAt),
+  };
+}
+
+/** ORD-5: masks are read in batches of this many records. */
+const MASK_BATCH = 200;
+
 const pdfBody = (bytes: Uint8Array) => {
   const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   return {
@@ -158,18 +192,14 @@ const pdfBody = (bytes: Uint8Array) => {
 };
 
 export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shippingRoutes> {
-  // T-1202 builds these: until then they answer 404.
-  const later = {
-    getShippingRules: notFound,
-    putShippingRules: notFound,
-    getShippingDesk: notFound,
-    packingSlips: notFound,
-    listOrderTracking: notFound,
-    resendTracking: notFound,
-  };
   if (options === undefined) {
     return {
-      ...later,
+      getShippingRules: notFound,
+      putShippingRules: notFound,
+      getShippingDesk: notFound,
+      packingSlips: notFound,
+      listOrderTracking: notFound,
+      resendTracking: notFound,
       listCarrierAccounts: notFound,
       getEvriAuthoriseUrl: notFound,
       connectEvri: notFound,
@@ -257,8 +287,225 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
     throw err;
   };
 
+  /** A filter naming an account or company the user cannot see is a 404, never an empty list. */
+  const visibleFilter = async (
+    tenant: TenantContext,
+    f: { company_id?: string | undefined; channel_account_id?: string | undefined },
+  ) => {
+    if (f.company_id !== undefined && !tenant.companyIds.includes(f.company_id)) throw missing();
+    if (f.channel_account_id !== undefined) {
+      const account = await o.connections.get(tenant, f.channel_account_id, now());
+      if (account === undefined || !tenant.companyIds.includes(account.companyId)) throw missing();
+    }
+  };
+
+  /** ORD-5: masked values for the rows that still have a buyer; never stored. */
+  const masks = async (tenant: TenantContext, refs: readonly string[]) => {
+    const out = new Map<string, Record<string, string>>();
+    const unique = [...new Set(refs)];
+    for (let i = 0; i < unique.length; i += MASK_BATCH) {
+      const { records } = await o.vault.mask(tenant.workspaceId, unique.slice(i, i + MASK_BATCH));
+      for (const r of records) out.set(r.pii_ref, r.fields);
+    }
+    return out;
+  };
+
   return {
-    ...later,
+    // ---- Rules (SHP-3) ---------------------------------------------------------------------
+
+    getShippingRules: async ({ tenant }) => ({
+      status: 200,
+      body: { items: (await o.shipping.rules(tenant)).map(ruleBody) },
+    }),
+
+    putShippingRules: async ({ body, tenant, session, request }) => {
+      const carriers = new Map(
+        (await o.shipping.carrierAccounts(tenant)).map((c) => [c.id, c] as const),
+      );
+      for (const [i, r] of body.items.entries()) {
+        const carrier = carriers.get(r.carrier_account_id);
+        if (carrier === undefined) throw missing();
+        if (!isCarrierService(carrier.provider, r.service_code)) {
+          throw new ApiError({
+            status: 400,
+            code: 'validation_failed',
+            errors: [
+              {
+                location: 'body',
+                path: `items.${String(i)}.service_code`,
+                message: `${carrier.displayName} has no service ${r.service_code}`,
+              },
+            ],
+          });
+        }
+      }
+      let items: ShippingRuleRow[];
+      try {
+        items = await o.shipping.putRules(
+          tenant,
+          body.items.map((r) => ({
+            ...(r.id === undefined ? {} : { id: r.id }),
+            name: r.name,
+            enabled: r.enabled,
+            conditions: r.conditions,
+            carrierAccountId: r.carrier_account_id,
+            serviceCode: r.service_code,
+          })),
+        );
+      } catch (err) {
+        return refused(err);
+      }
+      await o.audit.record(tenant, {
+        action: 'shipping.rules_changed',
+        actor: { kind: 'user', userId: session.userId },
+        entityId: tenant.workspaceId,
+        after: { rule_count: items.length },
+        ip: request.ip,
+      });
+      return { status: 200, body: { items: items.map(ruleBody) } };
+    },
+
+    // ---- Desk (SHP-1, SHP-2, SHP-3, SHP-8) --------------------------------------------------
+
+    getShippingDesk: async ({ query, tenant }) => {
+      await visibleFilter(tenant, query);
+      const { rows, total } = await o.shipping.desk(
+        tenant,
+        {
+          ...(query.company_id === undefined ? {} : { companyId: query.company_id }),
+          ...(query.channel_account_id === undefined
+            ? {}
+            : { channelAccountId: query.channel_account_id }),
+          ...(query.provider === undefined ? {} : { provider: query.provider }),
+          ...(query.ship_by === undefined ? {} : { shipBy: query.ship_by }),
+        },
+        { limit: query.limit, offset: pageOffset(query) },
+      );
+      const masked = await masks(
+        tenant,
+        rows.flatMap((r) => (r.piiRef === null ? [] : [r.piiRef])),
+      );
+      const rules = await o.shipping.rules(tenant);
+      return {
+        status: 200,
+        body: await pageResult({
+          items: rows.map((r) => {
+            const mask = r.piiRef === null ? undefined : masked.get(r.piiRef);
+            // SHP-3: the first match from the outward code the mask shows; the user may override.
+            const rule = matchShippingRule(rules, {
+              provider: r.provider,
+              channelAccountId: r.channelAccountId,
+              companyId: r.companyId,
+              weightG: r.defaultWeightG,
+              itemCount: r.itemCount,
+              postcode: mask?.postcode ?? null,
+            });
+            return {
+              order_id: r.orderId,
+              order_ref: r.orderRef,
+              provider: r.provider,
+              channel_account_id: r.channelAccountId,
+              company_id: r.companyId,
+              placed_at: r.placedAt.toISOString(),
+              ship_by: iso(r.shipBy),
+              item_count: r.itemCount,
+              total_gross_pence: Number(r.totalGrossPence),
+              flags: r.flags,
+              buyer:
+                r.piiRef === null
+                  ? null
+                  : { name: mask?.name ?? null, postcode: mask?.postcode ?? null },
+              group: r.group,
+              default_weight_g: r.defaultWeightG,
+              suggestion:
+                rule === null
+                  ? null
+                  : {
+                      carrier_account_id: rule.carrierAccountId,
+                      service_code: rule.serviceCode,
+                      rule_id: rule.id,
+                      rule_name: rule.name,
+                    },
+              partial_dispatch: r.partialDispatch,
+            };
+          }),
+          page: query.page,
+          limit: query.limit,
+          countUpTo: () => Promise.resolve(total),
+        }),
+      };
+    },
+
+    // ---- Packing slips (SHP-6) --------------------------------------------------------------
+
+    packingSlips: async ({ body, tenant, session }) => {
+      const ids = [...new Set(body.order_ids)];
+      const orders = await o.shipping.slipOrders(tenant, ids);
+      // Every order must be visible before anything is read (a 404 reads nothing).
+      if (orders.length !== ids.length) throw missing();
+      const slips: Slip[] = [];
+      for (const order of orders) {
+        let deliverTo: string[] | null = null;
+        if (order.piiRef !== null) {
+          // DP-7: a full read for this purpose, logged by the vault with the user.
+          const record = await o.vault.readFull({
+            workspaceId: tenant.workspaceId,
+            piiRef: order.piiRef,
+            purpose: 'packing_slip',
+            actorUserId: session.userId,
+          });
+          deliverTo = SLIP_ADDRESS_FIELDS.flatMap((f) => {
+            const v = record.fields[f];
+            return v === undefined || v.trim() === '' ? [] : [v];
+          });
+        }
+        slips.push({
+          orderRef: order.orderRef,
+          placedAt: order.placedAt,
+          deliverTo,
+          lines: order.lines,
+        });
+      }
+      // Rendered in memory and streamed: never written to disk, a table or a log (SHP-6).
+      return { status: 200, body: pdfBody(await renderPackingSlips(slips)) };
+    },
+
+    // ---- Tracking (TRK-1 to TRK-3) ----------------------------------------------------------
+
+    listOrderTracking: async ({ params, tenant }) => {
+      const pushes = await o.shipping.tracking(tenant, params.orderId);
+      if (pushes === undefined) throw missing();
+      return { status: 200, body: { items: pushes.map(pushBody) } };
+    },
+
+    resendTracking: async ({ params, tenant, session, request }) => {
+      const result = await o.shipping.resendTracking(tenant, params.pushId);
+      if (result === undefined) throw missing();
+      if (result === 'not_failed') {
+        throw new ApiError({
+          status: 409,
+          code: 'conflict',
+          detail: 'Only a push that failed can be sent again. This one is still on its way.',
+        });
+      }
+      await o.outbound.dispatch(
+        tenant,
+        { id: result.id, channelAccountId: result.channelAccountId },
+        result.dispatchSeq,
+      );
+      await o.audit.record(tenant, {
+        action: 'tracking.resent',
+        actor: { kind: 'user', userId: session.userId },
+        entityId: result.id,
+        after: { operation: result.operation },
+        ip: request.ip,
+      });
+      const push = (await o.shipping.tracking(tenant, result.orderId))?.find(
+        (p) => p.id === result.id,
+      );
+      if (push === undefined) throw missing();
+      return { status: 200, body: pushBody(push) };
+    },
 
     // ---- Carriers (SHIP-1, EVRI-2, SHP-7) --------------------------------------------------
 

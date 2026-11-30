@@ -31,10 +31,6 @@ export type StockRefusal =
   | 'reason_text_required';
 
 /** A stock rule refused the change. Web answers 409 (404 for not_found). */
-/** T-1202's surface before it is built (the red commit only). */
-const notBuilt = (...args: unknown[]) =>
-  new Error(`T-1202: not built yet (${String(args.length)} arguments)`);
-
 export class StockRefused extends Error {
   readonly code: StockRefusal;
 
@@ -356,7 +352,9 @@ export class StockEngine {
   /**
    * Order dispatched (INV-3): on hand down, and the line's own live reservation released. A line
    * with no live reservation (first seen shipped, or cancelled first) moves on hand only, so other
-   * orders' reserved units are never taken (F-M09-T0901-01).
+   * orders' reserved units are never taken (F-M09-T0901-01). Once while the line is dispatched: a
+   * repeat, or the channel reporting the shipment OmniBridge made, moves nothing. A line whose
+   * dispatch a void reversed (ADR-089 3) dispatches again when it is labelled again.
    */
   async dispatch(ctx: TenantContext, move: OrderLineMove): Promise<{ applied: boolean }> {
     return this.#orderMove(ctx, move, 'dispatch');
@@ -369,7 +367,31 @@ export class StockEngine {
     ctx: TenantContext,
     move: OrderLineMove & { shipmentId: string },
   ): Promise<{ applied: boolean }> {
-    return Promise.reject(notBuilt(ctx, move));
+    return this.#tx(ctx, async (trx, ctx) => {
+      const line = move.orderLineId;
+      const latest = await this.#lastDispatch(trx, ctx, line);
+      if (latest === undefined) return { applied: false };
+      const now = this.#now();
+      await this.#lock(trx, ctx, latest.sku, now);
+      // Under the stock row's lock: another void may have reversed it meanwhile.
+      const still = await this.#lastDispatch(trx, ctx, line);
+      if (still === undefined) return { applied: false };
+      const moved = await this.#move(trx, ctx, still.sku, {
+        kind: 'dispatch_reversal',
+        sourceKind: 'order_line',
+        // Once per shipment (the movement key): a repeated void moves nothing.
+        sourceId: `${line}@${move.shipmentId}`,
+        orderLineId: line,
+        onHand: -still.onHand,
+        reserved: -still.reserved,
+        listingId: move.listingId,
+        companyId: move.companyId ?? null,
+        now,
+      });
+      if (moved === undefined) return { applied: false };
+      await this.#recompute(trx, ctx, still.sku, moved.id, now);
+      return { applied: true };
+    });
   }
 
   /** A refund with "return to stock": on hand up (INV-3). */
@@ -1124,6 +1146,11 @@ export class StockEngine {
       }
       const reserved = live?.component === component ? live.reserved : 0;
       if (kind === 'release' && reserved === 0) return { applied: false };
+      // Dispatched once while dispatched (ADR-089 3): the n-th dispatch after n-1 reversals.
+      const history = kind === 'dispatch' ? await this.#dispatches(trx, ctx, line) : undefined;
+      if (history !== undefined && history.dispatches > history.reversals) {
+        return { applied: false };
+      }
       // A dispatch ships what the line reserved; with nothing reserved, what it first reserved,
       // or (never reserved) the quantity given in the listing's units.
       const shipped =
@@ -1135,7 +1162,10 @@ export class StockEngine {
       const moved = await this.#move(trx, ctx, component, {
         kind,
         sourceKind: 'order_line',
-        sourceId: line,
+        sourceId:
+          history === undefined || history.dispatches === 0
+            ? line
+            : `${line}#${String(history.dispatches + 1)}`,
         orderLineId: line,
         onHand: kind === 'dispatch' ? -shipped : 0,
         reserved: -reserved,
@@ -1273,6 +1303,48 @@ export class StockEngine {
       trx,
     );
     return { id, onHandAfter, reservedAfter };
+  }
+
+  /** How often a line was dispatched and how often a void reversed that (ADR-089 3). */
+  async #dispatches(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    line: string,
+  ): Promise<{ dispatches: number; reversals: number }> {
+    const { rows } = await sql<{ d: string; r: string }>`
+      SELECT count(*) FILTER (WHERE kind = 'dispatch') AS d,
+             count(*) FILTER (WHERE kind = 'dispatch_reversal') AS r
+        FROM app.stock_movements
+       WHERE workspace_id = ${ctx.workspaceId}::uuid
+         AND kind IN ('dispatch', 'dispatch_reversal')
+         AND (order_line_id = ${line}
+              OR (order_line_id IS NULL AND source_kind = 'order_line' AND source_id = ${line}))`.execute(
+      trx,
+    );
+    return { dispatches: n(rows[0]?.d ?? 0), reversals: n(rows[0]?.r ?? 0) };
+  }
+
+  /** The line's latest dispatch that no void has reversed yet, with what it moved. */
+  async #lastDispatch(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    line: string,
+  ): Promise<{ sku: string; onHand: number; reserved: number } | undefined> {
+    const { dispatches, reversals } = await this.#dispatches(trx, ctx, line);
+    if (dispatches <= reversals) return undefined;
+    const { rows } = await sql<{
+      master_sku_id: string;
+      on_hand_change: string;
+      reserved_change: string;
+    }>`
+      SELECT master_sku_id, on_hand_change, reserved_change FROM app.stock_movements
+       WHERE workspace_id = ${ctx.workspaceId}::uuid AND kind = 'dispatch'
+         AND (order_line_id = ${line}
+              OR (order_line_id IS NULL AND source_kind = 'order_line' AND source_id = ${line}))
+       ORDER BY created_at DESC, id DESC LIMIT 1`.execute(trx);
+    const r = rows[0];
+    if (r === undefined) return undefined;
+    return { sku: r.master_sku_id, onHand: n(r.on_hand_change), reserved: n(r.reserved_change) };
   }
 
   /**

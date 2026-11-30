@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import type { ordersRoutes } from '@omnibridge/contract';
 import { pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridge/contract';
 import {
+  CARRIER_SERVICES,
   ApiError,
   formatLondonDateTime,
   formatPounds,
@@ -80,6 +81,13 @@ const filterOf = (q: ListQuery): OrderFilter => ({
   q: q.q,
 });
 
+/** "Evri · Next Day": the carrier, then its service's name without the carrier's own. */
+function shippingStatus(s: { carrier: 'evri' | 'dpd'; serviceCode: string }): string {
+  const carrier = s.carrier === 'evri' ? 'Evri' : 'DPD';
+  const name = CARRIER_SERVICES[s.carrier].find((x) => x.code === s.serviceCode)?.name;
+  return `${carrier} · ${(name ?? s.serviceCode).replace(new RegExp(`^${carrier} `), '')}`;
+}
+
 function rowBody(r: OrderListRow, masked: ReadonlyMap<string, Record<string, string>>) {
   const mask = r.piiRef === null ? undefined : masked.get(r.piiRef);
   return {
@@ -97,8 +105,8 @@ function rowBody(r: OrderListRow, masked: ReadonlyMap<string, Record<string, str
     item_count: r.itemCount,
     total_gross_pence: n(r.grossPence),
     ship_by: iso(r.shipBy),
-    shipping_status: null,
-    tracking_state: null,
+    shipping_status: r.shipping === null ? null : shippingStatus(r.shipping),
+    tracking_state: r.trackingState,
     flags: r.flags,
     customer_state: r.customer,
     buyer:

@@ -79,15 +79,16 @@ export type ShippingChannel = 'amazon' | 'ebay' | 'website';
 
 /** SHP-3: every condition given must hold; none given matches every order. */
 export interface ShippingRuleConditions {
-  provider?: ShippingChannel;
-  channel_account_id?: string;
-  company_id?: string;
-  weight_min_g?: number;
-  weight_max_g?: number;
-  item_count_min?: number;
-  item_count_max?: number;
+  /** Any provider name: a rule naming a carrier or Ads matches no order. */
+  provider?: string | undefined;
+  channel_account_id?: string | undefined;
+  company_id?: string | undefined;
+  weight_min_g?: number | undefined;
+  weight_max_g?: number | undefined;
+  item_count_min?: number | undefined;
+  item_count_max?: number | undefined;
   /** Upper case, no spaces: letters only name a postcode area ("BT"), with digits a district. */
-  postcode_prefixes?: readonly string[];
+  postcode_prefixes?: string[] | undefined;
 }
 
 export interface ShippingRuleInput {
