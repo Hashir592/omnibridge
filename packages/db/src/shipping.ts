@@ -3,11 +3,18 @@ import {
   clientUid,
   labelCostShares,
   nextOrderStatus,
+  type Notifier,
   type OrderStatus,
+  type ShippingChannel,
+  type ShippingRuleConditions,
+  type ShippingRuleInput,
   type TenantContext,
 } from '@omnibridge/core';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import type { OrderFlag } from './order-reads.ts';
+import type { NewOutboundWrite } from './outbound.ts';
 import type { MainDb } from './schema.ts';
+import type { StockEngine } from './stock.ts';
 import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 
 /*
@@ -164,7 +171,83 @@ export interface ReconcileRow {
   orderRefs: string[];
 }
 
+/**
+ * T-1202: what a label's dispatch and the tracking loop call, each in the caller's transaction
+ * (bound), so the stock, the pushes, the expiry job and the notices commit with the status.
+ */
+export interface DispatchPorts {
+  stock: Pick<StockEngine, 'lockFor' | 'dispatch' | 'reverseDispatch'>;
+  /** The outbound path (OutboundQueue.enqueue): the push and its job, held until `notBefore`. */
+  tracking: {
+    enqueue(ctx: TenantContext, input: NewOutboundWrite): Promise<{ id: string; created: boolean }>;
+  };
+  /** DEL-1: the buyer record's deletion date is worked out again (a job, IDs only). */
+  piiExpiry(
+    ctx: TenantContext,
+    input: { orderId: string; reason: 'dispatch' | 'void' },
+  ): Promise<void>;
+  notifier: Pick<Notifier, 'raise' | 'resolve'>;
+}
+
+/** SHP-1: the desk's filters. Ship-by days are London days. */
+export interface DeskFilter {
+  companyId?: string;
+  channelAccountId?: string;
+  provider?: ShippingChannel;
+  shipBy?: 'today' | 'overdue' | 'tomorrow';
+}
+
+/** SHP-1: one order awaiting dispatch. The buyer is masked by the caller from `piiRef`. */
+export interface DeskRow {
+  orderId: string;
+  orderRef: string;
+  provider: ShippingChannel;
+  channelAccountId: string;
+  companyId: string;
+  placedAt: Date;
+  shipBy: Date | null;
+  itemCount: number;
+  totalGrossPence: bigint;
+  flags: OrderFlag[];
+  /** Null when the buyer's record is gone. */
+  piiRef: string | null;
+  group: { id: string; size: number; position: number; hidden: number } | null;
+  /** SHP-2: SKU weights plus the packaging allowance; 0 when a line has no weight. */
+  defaultWeightG: number;
+  partialDispatch: boolean;
+}
+
+/** TRK-3: one channel push of a tracking number. */
+export interface TrackingPushView {
+  id: string;
+  orderId: string;
+  channelAccountId: string;
+  state: 'pending' | 'sent' | 'confirmed' | 'failed';
+  trackingNumber: string;
+  attempts: number;
+  lastError: { code: string; at: Date } | null;
+  nextAttemptAt: Date | null;
+  confirmedAt: Date | null;
+}
+
+export interface ShippingRuleRow extends ShippingRuleInput {
+  conditions: ShippingRuleConditions;
+}
+
+/** SHP-6: what a packing slip shows besides the buyer: the order and its items. */
+export interface SlipOrder {
+  orderId: string;
+  orderRef: string;
+  placedAt: Date;
+  piiRef: string | null;
+  lines: { sku: string; title: string; quantity: number }[];
+}
+
 /** C3.4: a Ship together member changed; nothing was bought. Names the order, never a buyer. */
+/** T-1202's surface before it is built (the red commit only). */
+const notBuilt = (...args: unknown[]) =>
+  new Error(`T-1202: not built yet (${String(args.length)} arguments)`);
+
 export class ShipTogetherChanged extends Error {
   readonly orderRef: string;
 
@@ -211,9 +294,65 @@ export class ShippingRepository {
   readonly #db: Kysely<MainDb>;
   readonly #now: () => Date;
 
-  constructor(db: Kysely<MainDb>, options: { now?: () => Date } = {}) {
+  readonly #dispatch: DispatchPorts | undefined;
+
+  /** Without `dispatch` a label only reaches Label created (T-1201's tests); the apps pass it. */
+  constructor(db: Kysely<MainDb>, options: { now?: () => Date; dispatch?: DispatchPorts } = {}) {
     this.#db = db;
     this.#now = options.now ?? (() => new Date());
+    this.#dispatch = options.dispatch;
+  }
+
+  // ---- T-1202 (stubs until built) -------------------------------------------------------------
+
+  desk(
+    ctx: TenantContext,
+    filter: DeskFilter,
+    page: { limit: number; offset: number },
+  ): Promise<{ rows: DeskRow[]; total: number }> {
+    return Promise.reject(notBuilt(ctx, filter, page));
+  }
+
+  rules(ctx: TenantContext): Promise<ShippingRuleRow[]> {
+    return Promise.reject(notBuilt(ctx));
+  }
+
+  putRules(
+    ctx: TenantContext,
+    rules: readonly (Omit<ShippingRuleRow, 'id'> & { id?: string })[],
+  ): Promise<ShippingRuleRow[]> {
+    return Promise.reject(notBuilt(ctx, rules));
+  }
+
+  tracking(ctx: TenantContext, orderId: string): Promise<TrackingPushView[] | undefined> {
+    return Promise.reject(notBuilt(ctx, orderId));
+  }
+
+  resendTracking(
+    ctx: TenantContext,
+    pushId: string,
+  ): Promise<
+    | { id: string; channelAccountId: string; operation: string; dispatchSeq: number }
+    | 'not_failed'
+    | undefined
+  > {
+    return Promise.reject(notBuilt(ctx, pushId));
+  }
+
+  trackingSettled(ctx: TenantContext, writeId: string): Promise<void> {
+    return Promise.reject(notBuilt(ctx, writeId));
+  }
+
+  watch(ctx: TenantContext): Promise<{ unconfirmed: number; overdue: number; resolved: number }> {
+    return Promise.reject(notBuilt(ctx));
+  }
+
+  orderFlags(ctx: TenantContext, orderId: string): Promise<OrderFlag[]> {
+    return Promise.reject(notBuilt(ctx, orderId));
+  }
+
+  slipOrders(ctx: TenantContext, orderIds: readonly string[]): Promise<SlipOrder[]> {
+    return Promise.reject(notBuilt(ctx, orderIds));
   }
 
   // ---- Settings, carriers and costs ---------------------------------------------------------

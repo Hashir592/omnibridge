@@ -45,6 +45,19 @@ describe('order state table (FA-10)', () => {
     );
   });
 
+  it('[SHP-5][ORD-3] a void before tracking is sent also undoes an auto-dispatch; no channel update ever does (ADR-089)', () => {
+    expect(nextOrderStatus('dispatched', 'awaiting_dispatch', { labelVoid: true })).toBe(
+      'awaiting_dispatch',
+    );
+    // A poll that still says "awaiting dispatch" keeps the dispatch.
+    expect(nextOrderStatus('dispatched', 'awaiting_dispatch')).toBe('dispatched');
+    expect(canMoveOrder('dispatched', 'awaiting_dispatch')).toBe(false);
+    // Delivered or later never goes back, void or not.
+    expect(nextOrderStatus('delivered', 'awaiting_dispatch', { labelVoid: true })).toBe(
+      'delivered',
+    );
+  });
+
   it('[ORD-3] skipping forward is allowed (a late poll may miss a step)', () => {
     expect(canMoveOrder('pending_payment', 'dispatched')).toBe(true);
     expect(canMoveOrder('awaiting_dispatch', 'delivered')).toBe(true);

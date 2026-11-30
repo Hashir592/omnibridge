@@ -17,9 +17,9 @@ describe('notification types', () => {
     // 31 until T-0901 added the two INV-10 notices (allocation used up, mode reset on remap);
     // 34 with T-1101's orders set aside (F-M10-end-14, -17, S5-20261124-07); 35 with its
     // website delivery alert (WEB-5); 37 with T-1201's full group (ADR-087) and changed address
-    // after a label (ADR-081).
-    expect(NOTIFICATION_TYPES).toHaveLength(37);
-    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(37);
+    // after a label (ADR-081); 38 with T-1202's order not dispatched in 30 days (PRD 7.3).
+    expect(NOTIFICATION_TYPES).toHaveLength(38);
+    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(38);
     expect(NOTIFICATION_TYPES.map((t) => t.code)).toEqual(
       expect.arrayContaining([
         'inventory.allocation_used_up',
@@ -27,6 +27,7 @@ describe('notification types', () => {
         'orders.set_aside',
         'orders.group_full',
         'shipping.address_changed',
+        'orders.not_dispatched',
       ]),
     );
     for (const t of NOTIFICATION_TYPES) {

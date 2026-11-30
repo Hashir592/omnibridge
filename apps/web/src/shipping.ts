@@ -26,6 +26,7 @@ import {
   labelsDiscardJob,
   labelsFetchJob,
   type JobQueue,
+  type OutboundQueue,
 } from '@omnibridge/queue';
 import type { VaultClient } from '@omnibridge/vault-client';
 import type { Handlers } from './contract.ts';
@@ -58,9 +59,20 @@ export interface ShippingOptions {
     | 'reconcile'
     | 'markReconciled'
     | 'confirmAddressCheck'
+    | 'desk'
+    | 'rules'
+    | 'putRules'
+    | 'tracking'
+    | 'resendTracking'
+    | 'slipOrders'
   >;
-  /** The web token: merge labels for printing (logged by the vault) and list stored ones. */
-  vault: Pick<VaultClient, 'mergeLabels' | 'storedLabels'>;
+  /**
+   * The web token: merge labels for printing (logged by the vault) and list stored ones; mask the
+   * desk's buyers (ORD-5); read a buyer in full for a packing slip (SHP-6, logged).
+   */
+  vault: Pick<VaultClient, 'mergeLabels' | 'storedLabels' | 'mask' | 'readFull'>;
+  /** TRK-2: an admin's re-send dispatches the push's job again. */
+  outbound: Pick<OutboundQueue, 'dispatch'>;
   queue: Pick<JobQueue, 'send'>;
   audit: Pick<AuditLog, 'record'>;
   /** EVRI-2: Evri's code flow (INT-2's one web provider call). */

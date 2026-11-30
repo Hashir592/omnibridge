@@ -293,6 +293,7 @@ const app = buildWebApp({
       shipping: new ShippingRepository(main.db),
       vault,
       queue,
+      outbound: new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) }),
       audit: new AuditLog(main.db),
       evri: createEvriFlow({
         mode,

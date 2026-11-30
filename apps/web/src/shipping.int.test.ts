@@ -20,13 +20,32 @@ import {
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import { buildMockServer } from '@omnibridge/provider-mocks';
-import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
+import {
+  PII_MARKER,
+  scanDatabaseForMarkers,
+  scanTextForMarkers,
+  sessionHeaders,
+  startRoleCluster,
+  stubAuth,
+  type RoleCluster,
+} from '@omnibridge/testkit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
 import { createEvriFlow } from './oauth-exchange.ts';
 
-const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
+/** Every log line the app writes, for the marker scan (AT-9). */
+const logLines: string[] = [];
+const logger = createLogger({
+  service: 'test',
+  version: '0',
+  destination: {
+    write: (line: string) => {
+      logLines.push(line);
+      return 0;
+    },
+  },
+});
 const checks = { dbMain: () => Promise.resolve(true), dbPii: () => Promise.resolve(true) };
 const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' };
 
@@ -47,6 +66,8 @@ describe('shipping routes (T-1201)', () => {
   let company = '';
   let ebay = '';
   const sent: { type: string; key: string }[] = [];
+  /** Full reads the slips made, by purpose (DP-7: each one logged by the vault). */
+  const reads: { piiRef: string; purpose: string }[] = [];
 
   const app = () =>
     buildWebApp({
@@ -60,6 +81,31 @@ describe('shipping routes (T-1201)', () => {
         vault: {
           mergeLabels: () => Promise.resolve(new Uint8Array(Buffer.from('%PDF-1.4\n%%EOF\n'))),
           storedLabels: () => Promise.resolve({ label_ids: [] }),
+          mask: (_ws, refs) =>
+            Promise.resolve({
+              records: refs.map((r) => ({
+                pii_ref: r,
+                fields: { name: 'P*** B***', postcode: 'BT7' },
+              })),
+            }),
+          readFull: (req) => {
+            reads.push({ piiRef: req.piiRef, purpose: req.purpose });
+            return Promise.resolve({
+              pii_ref: req.piiRef,
+              kind: 'buyer_contact',
+              subject_type: 'order',
+              subject_id: 'x',
+              fields: {
+                name: `${PII_MARKER}Slip Buyer`,
+                address_line1: `${PII_MARKER}1 Slip Street`,
+                city: 'Belfast',
+                postcode: 'BT7 1AA',
+              },
+            });
+          },
+        },
+        outbound: {
+          dispatch: () => Promise.resolve(),
         },
         queue: {
           send: (def, input) => {
@@ -266,6 +312,139 @@ describe('shipping routes (T-1201)', () => {
       cost_pence: 289,
       vat_rate_bp: 2000,
     });
+  });
+
+  it('[SHP-6][AT-9] packing slips are rendered on demand from a logged full read and never stored', async () => {
+    const server = app();
+    const o = await order();
+    reads.length = 0;
+    logLines.length = 0;
+    const res = await server.inject({
+      method: 'POST',
+      url: '/api/shipping/packing-slips',
+      headers: asAdmin,
+      payload: { order_ids: [o] },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.headers['content-type']).toContain('application/pdf');
+    expect(res.headers['cache-control']).toContain('no-store');
+    expect(res.rawPayload.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(reads.map((r) => r.purpose)).toEqual(['packing_slip']);
+    // Nothing of the slip is kept: no row, job or log line holds the buyer's details.
+    expect(await scanDatabaseForMarkers(cluster)).toEqual([]);
+    expect(scanTextForMarkers(logLines)).toEqual([]);
+    // An order the user cannot see is a 404, and nothing is read.
+    const missing = await server.inject({
+      method: 'POST',
+      url: '/api/shipping/packing-slips',
+      headers: asAdmin,
+      payload: { order_ids: [randomUUID()] },
+    });
+    expect(missing.statusCode).toBe(404);
+    expect(reads).toHaveLength(1);
+  });
+
+  it('[SHP-3][SHP-1] admins replace the ordered rules, audited; the desk suggests the first match and a user may override it', async () => {
+    const server = app();
+    const evri = await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+      new ChannelAccountRepository(db.db).create(ctx, {
+        companyId: company,
+        provider: 'evri',
+        displayName: 'Evri rules',
+      }),
+    );
+    const rules = [
+      {
+        name: 'Northern Ireland',
+        enabled: true,
+        conditions: { postcode_prefixes: ['BT'] },
+        carrier_account_id: evri,
+        service_code: 'next_day',
+      },
+      {
+        name: 'Everything else',
+        enabled: true,
+        conditions: {},
+        carrier_account_id: evri,
+        service_code: 'standard',
+      },
+    ];
+    const put = await server.inject({
+      method: 'PUT',
+      url: '/api/shipping/rules',
+      headers: asAdmin,
+      payload: { items: rules },
+    });
+    expect(put.statusCode, put.body).toBe(200);
+    const saved = put.json<{ items: { id: string; name: string }[] }>().items;
+    expect(saved.map((r) => r.name)).toEqual(['Northern Ireland', 'Everything else']);
+    const get = await server.inject({
+      method: 'GET',
+      url: '/api/shipping/rules',
+      headers: asAdmin,
+    });
+    expect(get.json()).toEqual(put.json());
+    // A rule naming a service the carrier does not offer, or an unknown account, is refused.
+    const bad = await server.inject({
+      method: 'PUT',
+      url: '/api/shipping/rules',
+      headers: asAdmin,
+      payload: { items: [{ ...rules[0], service_code: 'teleport' }] },
+    });
+    expect(bad.statusCode).toBe(422);
+    const unknown = await server.inject({
+      method: 'PUT',
+      url: '/api/shipping/rules',
+      headers: asAdmin,
+      payload: { items: [{ ...rules[0], carrier_account_id: randomUUID() }] },
+    });
+    expect(unknown.statusCode).toBe(404);
+    const audit = await root.query(
+      `SELECT count(*)::text AS n FROM app.audit_events WHERE action = 'shipping.rules_changed'`,
+    );
+    expect(audit.rows[0]).toEqual({ n: '1' });
+    // The desk: the masked outward code "BT7" matches the first rule.
+    const o = await order();
+    const desk = await server.inject({
+      method: 'GET',
+      url: '/api/shipping/desk',
+      headers: asAdmin,
+    });
+    expect(desk.statusCode, desk.body).toBe(200);
+    const row = desk
+      .json<{ items: { order_id: string; suggestion: unknown; buyer: unknown }[] }>()
+      .items.find((r) => r.order_id === o);
+    expect(row?.suggestion).toEqual({
+      carrier_account_id: evri,
+      service_code: 'next_day',
+      rule_id: saved[0]?.id,
+      rule_name: 'Northern Ireland',
+    });
+    expect(row?.buyer).toEqual({ name: 'P*** B***', postcode: 'BT7' });
+  });
+
+  it('[TRK-3][TRK-2] an order’s tracking pushes are listed; an unknown push or order is a 404', async () => {
+    const server = app();
+    const o = await order();
+    const list = await server.inject({
+      method: 'GET',
+      url: `/api/orders/${o}/tracking`,
+      headers: asAdmin,
+    });
+    expect(list.statusCode, list.body).toBe(200);
+    expect(list.json()).toEqual({ items: [] });
+    const missing = await server.inject({
+      method: 'GET',
+      url: `/api/orders/${randomUUID()}/tracking`,
+      headers: asAdmin,
+    });
+    expect(missing.statusCode).toBe(404);
+    const resend = await server.inject({
+      method: 'POST',
+      url: `/api/shipping/tracking/${randomUUID()}/resend`,
+      headers: asAdmin,
+    });
+    expect(resend.statusCode).toBe(404);
   });
 
   it('[SHP-4][SHP-6] shipping settings default and round-trip, audited', async () => {

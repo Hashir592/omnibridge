@@ -31,6 +31,10 @@ export type StockRefusal =
   | 'reason_text_required';
 
 /** A stock rule refused the change. Web answers 409 (404 for not_found). */
+/** T-1202's surface before it is built (the red commit only). */
+const notBuilt = (...args: unknown[]) =>
+  new Error(`T-1202: not built yet (${String(args.length)} arguments)`);
+
 export class StockRefused extends Error {
   readonly code: StockRefusal;
 
@@ -356,6 +360,16 @@ export class StockEngine {
    */
   async dispatch(ctx: TenantContext, move: OrderLineMove): Promise<{ applied: boolean }> {
     return this.#orderMove(ctx, move, 'dispatch');
+  }
+
+  /**
+   * ADR-089 3: a void before tracking was sent undoes a line's dispatch, once per shipment.
+   */
+  reverseDispatch(
+    ctx: TenantContext,
+    move: OrderLineMove & { shipmentId: string },
+  ): Promise<{ applied: boolean }> {
+    return Promise.reject(notBuilt(ctx, move));
   }
 
   /** A refund with "return to stock": on hand up (INV-3). */

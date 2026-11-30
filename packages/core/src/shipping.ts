@@ -72,3 +72,82 @@ export const CARRIER_ERROR_WORDS: Readonly<Record<string, string>> = {
 export function carrierErrorWords(code: string): string {
   return CARRIER_ERROR_WORDS[code] ?? 'The carrier refused this label.';
 }
+
+// ---- Shipping rules and partial dispatch (SHP-3, SHP-8) -------------------------------------
+
+export type ShippingChannel = 'amazon' | 'ebay' | 'website';
+
+/** SHP-3: every condition given must hold; none given matches every order. */
+export interface ShippingRuleConditions {
+  provider?: ShippingChannel;
+  channel_account_id?: string;
+  company_id?: string;
+  weight_min_g?: number;
+  weight_max_g?: number;
+  item_count_min?: number;
+  item_count_max?: number;
+  /** Upper case, no spaces: letters only name a postcode area ("BT"), with digits a district. */
+  postcode_prefixes?: readonly string[];
+}
+
+export interface ShippingRuleInput {
+  id: string;
+  name: string;
+  enabled: boolean;
+  conditions: ShippingRuleConditions;
+  carrierAccountId: string;
+  serviceCode: string;
+}
+
+/** What a rule is matched on. `postcode` is the outward code ("BT7"), null without a buyer. */
+export interface ShippingRuleFacts {
+  provider: ShippingChannel;
+  channelAccountId: string;
+  companyId: string;
+  weightG: number;
+  itemCount: number;
+  postcode: string | null;
+}
+
+const within = (v: number, min: number | undefined, max: number | undefined) =>
+  (min === undefined || v >= min) && (max === undefined || v <= max);
+
+/** "BT" holds every BT district; "IV1" holds IV1 only, never IV12. */
+function postcodeIn(prefixes: readonly string[], outward: string | null): boolean {
+  if (outward === null) return false;
+  const code = outward.replace(/\s+/g, '').toUpperCase();
+  const area = /^[A-Z]+/.exec(code)?.[0] ?? '';
+  return prefixes.some((p) => (/^[A-Z]+$/.test(p) ? area === p : code === p));
+}
+
+/** SHP-3: the first enabled rule whose every condition holds, or null; the user may override. */
+export function matchShippingRule<R extends ShippingRuleInput>(
+  rules: readonly R[],
+  facts: ShippingRuleFacts,
+): R | null {
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    const c = rule.conditions;
+    if (c.provider !== undefined && c.provider !== facts.provider) continue;
+    if (c.channel_account_id !== undefined && c.channel_account_id !== facts.channelAccountId) {
+      continue;
+    }
+    if (c.company_id !== undefined && c.company_id !== facts.companyId) continue;
+    if (!within(facts.weightG, c.weight_min_g, c.weight_max_g)) continue;
+    if (!within(facts.itemCount, c.item_count_min, c.item_count_max)) continue;
+    if (c.postcode_prefixes !== undefined && !postcodeIn(c.postcode_prefixes, facts.postcode)) {
+      continue;
+    }
+    return rule;
+  }
+  return null;
+}
+
+/**
+ * SHP-8: whether a channel takes a dispatch of some lines now and the rest later. eBay's shipping
+ * fulfilment names its line items; the website's shipment call has none; Amazon's shipment
+ * confirmation arrives with M18.
+ */
+export function partialDispatchAllowed(provider: ShippingChannel): boolean {
+  return provider === 'ebay';
+}

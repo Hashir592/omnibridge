@@ -237,6 +237,9 @@ export {
   ShipTogetherChanged,
   type BatchItemView,
   type CarrierAccountRow,
+  type DeskFilter,
+  type DeskRow,
+  type DispatchPorts,
   type LabelFormat,
   type LabelOrderInput,
   type LabelPorts,
@@ -248,5 +251,8 @@ export {
   type ShipmentStatus,
   type ShipmentView,
   type ShipmentWork,
+  type ShippingRuleRow,
   type ShippingSettings,
+  type SlipOrder,
+  type TrackingPushView,
 } from './shipping.ts';
