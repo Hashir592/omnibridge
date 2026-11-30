@@ -653,17 +653,21 @@ export class ShippingRepository {
         dispatchSeq: number;
       }
     | 'not_failed'
+    | 'not_live'
     | undefined
   > {
     const now = this.#now();
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       // Only a push of an order this user can see.
-      const { rows: seen } = await sql<{ order_id: string }>`
-        SELECT so.order_id FROM app.shipment_orders so
+      const { rows: seen } = await sql<{ order_id: string; live: boolean }>`
+        SELECT so.order_id, so.live FROM app.shipment_orders so
           JOIN app.orders o ON o.workspace_id = so.workspace_id AND o.id = so.order_id
          WHERE so.workspace_id = ${ctx.workspaceId}::uuid
            AND so.tracking_write_id = ${pushId}::uuid`.execute(trx);
-      if (seen.length === 0) return undefined;
+      const member = seen[0];
+      if (member === undefined) return undefined;
+      // Voided, or its order cancelled: its tracking must never reach the channel.
+      if (!member.live) return 'not_live';
       const { rows } = await sql<{
         dispatch_seq: string;
         channel_account_id: string;
@@ -679,7 +683,7 @@ export class ShippingRepository {
       if (r === undefined) return 'not_failed';
       return {
         id: pushId,
-        orderId: seen[0]?.order_id ?? '',
+        orderId: member.order_id,
         channelAccountId: r.channel_account_id,
         operation: r.operation,
         dispatchSeq: Number(r.dispatch_seq),
@@ -835,7 +839,10 @@ export class ShippingRepository {
         lines: { sku: string | null; title: string | null; quantity: number }[] | null;
       }>`
         SELECT o.id, o.external_order_id, o.placed_at,
-               CASE WHEN o.pii_deleted_at IS NULL THEN o.pii_ref END AS pii_ref,
+               CASE WHEN o.pii_deleted_at IS NULL
+                     AND NOT EXISTS (SELECT 1 FROM app.pii_tombstones t
+                                      WHERE t.workspace_id = o.workspace_id AND t.pii_ref = o.pii_ref)
+                    THEN o.pii_ref END AS pii_ref,
                (SELECT json_agg(json_build_object('sku', coalesce(s.sku, l.external_sku),
                                                   'title', l.title, 'quantity', l.quantity)
                                 ORDER BY l.line_no)
@@ -1010,11 +1017,15 @@ export class ShippingRepository {
         // SHP-8: some lines now (where the channel allows it), or the whole order.
         const live = await this.#liveLines(trx, ctx, order.id);
         let partial: string[] | null = null;
+        const own = await this.#orderLineIds(trx, ctx, order.id);
         if (req.lineIds !== undefined) {
-          const own = await this.#orderLineIds(trx, ctx, order.id);
           const asked = [...new Set(req.lineIds)].sort();
           if (asked.some((id) => !own.includes(id))) throw new ShipmentRefused('not_found');
           partial = asked.length < own.length ? asked : null;
+        } else if (live.whole === null && live.lines.size > 0) {
+          // Some lines already went on a label: a request for the order takes the rest.
+          const open = own.filter((id) => !live.lines.has(id)).sort();
+          partial = open.length > 0 ? open : null;
         }
         const clash =
           live.whole ??
@@ -1529,14 +1540,17 @@ export class ShippingRepository {
       );
       if (rows[0]?.status !== 'created') throw new ShipmentRefused('conflict');
       // The pushes under their row locks: a worker's claim waits for this, or this sees it.
-      const { rows: pushes } = await sql<{ id: string; state: string }>`
-        SELECT w.id, w.state FROM app.outbound_writes w
+      const { rows: pushes } = await sql<{ id: string; state: string; attempts: string }>`
+        SELECT w.id, w.state, w.attempts FROM app.outbound_writes w
           JOIN app.shipment_orders so
             ON so.workspace_id = w.workspace_id AND so.tracking_write_id = w.id
          WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.shipment_id = ${shipmentId}::uuid
          ORDER BY w.id
            FOR UPDATE OF w`.execute(trx);
-      if (pushes.some((p) => p.state === 'sending' || p.state === 'sent')) {
+      // A push that was tried may have reached the channel, even when its answer was an error.
+      if (
+        pushes.some((p) => p.state === 'sending' || p.state === 'sent' || Number(p.attempts) > 0)
+      ) {
         throw new ShipmentRefused('tracking_sent');
       }
       const members = await this.#members(trx, ctx, shipmentId);
@@ -1559,7 +1573,7 @@ export class ShippingRepository {
                        updated_at = ${now}
                  WHERE workspace_id = ${ctx.workspaceId}::uuid
                    AND id = ANY (${sql.val(pushes.map((p) => p.id))}::uuid[])
-                   AND state IN ('pending', 'failed')`.execute(trx);
+                   AND state IN ('pending', 'failed') AND attempts = 0`.execute(trx);
       await sql`UPDATE app.shipments SET status = 'voided', voided_at = ${now}, updated_at = ${now}
                  WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${shipmentId}::uuid`.execute(
         trx,

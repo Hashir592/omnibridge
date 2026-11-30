@@ -54,7 +54,12 @@ describe('order ingest (T-1001)', () => {
       addressChanged.push(input.orderId);
       return Promise.resolve();
     },
+    trackingEnded: (_ctx, input) => {
+      trackingEnded.push(input.orderId);
+      return Promise.resolve();
+    },
   };
+  const trackingEnded: string[] = [];
   const regroups: string[] = [];
   const addressChanged: string[] = [];
   const late: { listingId: string; masterSkuId: string; key: string }[] = [];
@@ -2004,7 +2009,7 @@ describe('order ingest (T-1001)', () => {
     ).rejects.toThrow(/write-once/);
   });
 
-  it('[ORD-4][SHP-5] a buyer record corrected after a label marks the order for a check and warns once (ADR-081)', async () => {
+  it('[ORD-4][SHP-5][TRK-1] a buyer record corrected after a label marks the order for a check and warns once (ADR-081); a cancellation ends its held push', async () => {
     const w = await world();
     const o = order();
     await ingest.apply(w.ctx, w.account, [o]);
@@ -2039,14 +2044,32 @@ describe('order ingest (T-1001)', () => {
     );
     expect(flag.rows[0]?.address_changed_after_label).toBe(true);
     // SHP-5: the channel cancels it; its label stops being live and is listed to reconcile.
-    await withTenantTransaction(db, w.ctx, (trx) =>
-      sql`INSERT INTO app.parcels (workspace_id, id, shipment_id, company_id, carrier_account_id,
+    const push = randomUUID();
+    await withTenantTransaction(db, w.ctx, async (trx) => {
+      await sql`INSERT INTO app.parcels (workspace_id, id, shipment_id, company_id, carrier_account_id,
                                    parcel_no, client_uid, weight_g, state, barcode, created_at, updated_at)
           VALUES (${w.ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${shipment}::uuid,
                   ${w.company}::uuid, ${carrier}::uuid, 1, ${`${o.externalId}-1`}, 500, 'created',
-                  'H00TEST', now(), now())`.execute(trx),
-    );
+                  'H00TEST', now(), now())`.execute(trx);
+      // TRK-1: its tracking push, still held in the workspace's window.
+      await sql`INSERT INTO app.outbound_writes (workspace_id, id, channel_account_id, provider,
+                                                 operation, urgent, idempotency_key, payload,
+                                                 next_attempt_at, created_at, updated_at)
+          VALUES (${w.ctx.workspaceId}::uuid, ${push}::uuid, ${w.account}::uuid, 'ebay',
+                  'ebay.shipping_fulfilment', false, ${`tracking:${shipment}:${id}`}, '{}'::jsonb,
+                  now() + interval '30 minutes', now(), now())`.execute(trx);
+      await sql`UPDATE app.shipment_orders SET tracking_write_id = ${push}::uuid
+                 WHERE shipment_id = ${shipment}::uuid`.execute(trx);
+    });
+    trackingEnded.length = 0;
     await ingest.apply(w.ctx, w.account, [next(o, 4, { state: 'cancelled' })]);
+    const pushed = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{
+        state: string;
+      }>`SELECT state FROM app.outbound_writes WHERE id = ${push}::uuid`.execute(trx),
+    );
+    expect(pushed.rows).toEqual([{ state: 'cancelled' }]);
+    expect(trackingEnded).toEqual([id]);
     const after = await withTenantTransaction(db, w.ctx, (trx) =>
       sql<{ live: boolean; listed: boolean }>`
         SELECT so.live, p.reconcile_since IS NOT NULL AS listed

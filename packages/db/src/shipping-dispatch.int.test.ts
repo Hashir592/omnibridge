@@ -461,15 +461,24 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect(await levels(w)).toEqual({ onHand: 47, reserved: 0 });
   });
 
-  it('[SHP-5][TRK-2] once a push is on its way or sent, the void is refused in plain words and nothing changes', async () => {
+  it('[SHP-5][TRK-2] once a push was tried, is on its way or was sent, the void is refused in plain words and nothing changes', async () => {
     clock = T0;
     const w = await world();
     const o = await order(w);
     const { shipmentId } = await buy(w, o);
     await answer(w, shipmentId);
     const push = (await pushes(shipmentId))[0]?.id ?? '';
-    for (const state of ['sending', 'sent']) {
-      await root.query(`UPDATE app.outbound_writes SET state = $2 WHERE id = $1`, [push, state]);
+    // A send that failed may still have reached the channel: tried once is as good as sent.
+    for (const [state, attempts] of [
+      ['pending', 1],
+      ['sending', 0],
+      ['sent', 1],
+    ] as const) {
+      await root.query(`UPDATE app.outbound_writes SET state = $2, attempts = $3 WHERE id = $1`, [
+        push,
+        state,
+        attempts,
+      ]);
       const err = await repo.voidShipment(w.all, shipmentId).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(ShipmentRefused);
       expect((err as ShipmentRefused).code).toBe('tracking_sent');
@@ -527,12 +536,16 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect((await pushes(first.shipmentId))[0]?.payload.lineItems).toEqual([
       { lineItemId: l1?.ext, quantity: 1 },
     ]);
-    // A line already on a live label cannot be labelled again, alone or with the whole order.
+    // A line already on a live label cannot be labelled again; a request for the order takes
+    // the lines still open.
     expect((await buy(w, o, { lineIds: [l1?.id ?? ''] })).refusal).toBe('already_labelled');
-    expect((await buy(w, o)).refusal).toBe('already_labelled');
-    const second = await buy(w, o, { lineIds: [l2?.id ?? ''] });
+    const second = await buy(w, o);
     expect(second.refusal).toBeNull();
     await answer(w, second.shipmentId);
+    expect((await pushes(second.shipmentId))[0]?.payload.lineItems).toEqual([
+      { lineItemId: l2?.ext, quantity: 2 },
+    ]);
+    expect((await buy(w, o)).refusal).toBe('already_labelled');
     expect((await orderRow(o.id))?.status).toBe('dispatched');
     expect(await levels(w)).toEqual({ onHand: 47, reserved: 0 });
     // The website shipment call has no lines: a partial label is refused there.
@@ -624,11 +637,17 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
       }),
     ]);
     const again = await repo.resendTracking(w.all, push);
-    expect(again).toMatchObject({ id: push, channelAccountId: w.ebayA });
+    expect(again).toMatchObject({ id: push, orderId: o.id, channelAccountId: w.ebayA });
     expect((await repo.tracking(w.all, o.id))?.[0]).toMatchObject({
       state: 'pending',
       attempts: 0,
     });
+    // A voided label's push is never sent again.
+    await root.query(`UPDATE app.outbound_writes SET state = 'failed' WHERE id = $1`, [push]);
+    await root.query(`UPDATE app.shipment_orders SET live = false WHERE tracking_write_id = $1`, [
+      push,
+    ]);
+    expect(await repo.resendTracking(w.all, push)).toBe('not_live');
     // Another workspace cannot see or re-send it.
     const other = await world();
     expect(await repo.resendTracking(other.all, push)).toBeUndefined();

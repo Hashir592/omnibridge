@@ -322,7 +322,7 @@ export function toIncoming(o: ChannelOrder): IncomingOrder {
 /** The jobs and notices of the ingest, inside its transaction (IDs only, invariant 7a). */
 export function orderIngestPorts(
   queue: Pick<JobQueue, 'send'>,
-  notices: { notifier: Pick<Notifier, 'raisePlatform' | 'raise'>; logger: Logger },
+  notices: { notifier: Pick<Notifier, 'raisePlatform' | 'raise' | 'resolve'>; logger: Logger },
   now: () => Date = () => new Date(),
 ): OrderIngestPorts {
   return {
@@ -372,6 +372,12 @@ export function orderIngestPorts(
         record: { kind: 'order', id: input.orderId },
         signal: 'derived',
         companyId: input.companyId,
+      });
+    },
+    trackingEnded: async (ctx, input) => {
+      await notices.notifier.resolve(ctx, 'tracking.unconfirmed', {
+        kind: 'order',
+        id: input.orderId,
       });
     },
     regroup: async (ctx, input) => {

@@ -31,7 +31,7 @@ import {
   type JobQueue,
   type OutboundQueue,
 } from '@omnibridge/queue';
-import type { VaultClient } from '@omnibridge/vault-client';
+import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import type { Handlers } from './contract.ts';
 import { connectionBody } from './connections.ts';
 import { EvriCodeRefused, type EvriFlow } from './oauth-exchange.ts';
@@ -447,17 +447,26 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
       for (const order of orders) {
         let deliverTo: string[] | null = null;
         if (order.piiRef !== null) {
-          // DP-7: a full read for this purpose, logged by the vault with the user.
-          const record = await o.vault.readFull({
-            workspaceId: tenant.workspaceId,
-            piiRef: order.piiRef,
-            purpose: 'packing_slip',
-            actorUserId: session.userId,
-          });
-          deliverTo = SLIP_ADDRESS_FIELDS.flatMap((f) => {
-            const v = record.fields[f];
-            return v === undefined || v.trim() === '' ? [] : [v];
-          });
+          // DP-7: a full read for this purpose, logged by the vault with the user. A record the
+          // vault deleted since prints as deleted; the other slips still come.
+          const record = await o.vault
+            .readFull({
+              workspaceId: tenant.workspaceId,
+              piiRef: order.piiRef,
+              purpose: 'packing_slip',
+              actorUserId: session.userId,
+            })
+            .catch((err: unknown) => {
+              if (err instanceof VaultError && err.status === 404) return null;
+              throw err;
+            });
+          deliverTo =
+            record === null
+              ? null
+              : SLIP_ADDRESS_FIELDS.flatMap((f) => {
+                  const v = record.fields[f];
+                  return v === undefined || v.trim() === '' ? [] : [v];
+                });
         }
         slips.push({
           orderRef: order.orderRef,
@@ -481,6 +490,13 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
     resendTracking: async ({ params, tenant, session, request }) => {
       const result = await o.shipping.resendTracking(tenant, params.pushId);
       if (result === undefined) throw missing();
+      if (result === 'not_live') {
+        throw new ApiError({
+          status: 409,
+          code: 'conflict',
+          detail: 'This label was voided or its order cancelled, so its tracking is not sent.',
+        });
+      }
       if (result === 'not_failed') {
         throw new ApiError({
           status: 409,
