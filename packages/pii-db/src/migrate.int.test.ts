@@ -58,6 +58,7 @@ describe('db-pii roles and migrations', () => {
       '0011_vault_wide_deleted_buyers',
       '0012_retire_deleted_buyers',
       '0013_maintenance_done',
+      '0014_label_files',
     ]);
     expect((await migratePii(owner)).applied).toEqual([]);
   });
