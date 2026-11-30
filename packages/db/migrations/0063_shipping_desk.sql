@@ -1,6 +1,7 @@
 -- 0063 shipping desk and tracking loop (T-1202: SHP-1, SHP-3, SHP-4, SHP-5, SHP-8, TRK-1 to TRK-3,
--- AT-13; ADR-089 3). Runs as ob_owner. Expand only: one new table, new nullable columns, and one
--- partial unique index narrowed (T-1201's code still holds: it never writes `line_ids`).
+-- AT-13; ADR-089 3). Runs as ob_owner. Expand only: one new table, new nullable columns and a
+-- foreign key added NOT VALID. The indexes on existing tables, the narrowed whole-order index and
+-- the key's validation are built concurrently by 0064 (ADR-047).
 --
 -- * SHP-8: a shipment may carry some of an order's lines (`shipment_orders.line_ids`, from 0062).
 --   An order holds at most one live whole-order shipment; partial ones are checked line by line
@@ -12,11 +13,6 @@
 
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '30s';
-
--- ---- SHP-8: partial shipments ----------------------------------------------------------------
-DROP INDEX app.shipment_orders_one_live;
-CREATE UNIQUE INDEX shipment_orders_one_live ON app.shipment_orders (workspace_id, order_id)
-  WHERE live AND line_ids IS NULL;
 
 -- ---- ADR-089 3: a void before tracking is sent reverses a dispatch, once per line and label ----
 -- The wider rule goes on first, so the table is never without one.
@@ -37,22 +33,14 @@ ALTER TABLE app.shipment_orders
   -- reverses exactly these (ADR-089 3).
   ADD COLUMN dispatched_at timestamptz,
   -- TRK-2: the 4-hour alert was raised for this member.
-  ADD COLUMN alerted_at timestamptz,
+  ADD COLUMN alerted_at timestamptz;
+-- Every row is new (the column is), so 0064's validation scans and finds nothing to refuse.
+ALTER TABLE app.shipment_orders
   ADD CONSTRAINT shipment_orders_tracking_fk FOREIGN KEY (workspace_id, tracking_write_id)
-    REFERENCES app.outbound_writes (workspace_id, id);
-CREATE UNIQUE INDEX shipment_orders_tracking ON app.shipment_orders (workspace_id, tracking_write_id)
-  WHERE tracking_write_id IS NOT NULL;
--- The watch's work: live members whose push may still be unconfirmed.
-CREATE INDEX shipment_orders_watch ON app.shipment_orders (workspace_id, shipment_id)
-  WHERE live AND alerted_at IS NULL AND tracking_write_id IS NOT NULL;
+    REFERENCES app.outbound_writes (workspace_id, id) NOT VALID;
 
 -- ---- PRD 7.3 (ADR-081 9): the 30-day warning, once per order ---------------------------------
 ALTER TABLE app.orders ADD COLUMN overdue_noticed_at timestamptz;
-CREATE INDEX orders_not_dispatched ON app.orders (workspace_id, placed_at)
-  WHERE status IN ('pending_payment', 'awaiting_dispatch', 'label_created')
-    AND overdue_noticed_at IS NULL;
-CREATE INDEX orders_overdue_noticed ON app.orders (workspace_id)
-  WHERE overdue_noticed_at IS NOT NULL;
 
 -- ---- SHP-3: shipping rules, an ordered list per workspace ------------------------------------
 CREATE TABLE app.shipping_rules (
