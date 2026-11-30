@@ -122,6 +122,11 @@ export interface OrderIngestPorts {
     ctx: TenantContext,
     input: { orderId: string; companyId: string },
   ): Promise<void>;
+  /**
+   * T-1202: the channel cancelled an order that had a label: its held tracking pushes were
+   * cancelled, and its 4-hour tracking alert (TRK-2) resolves.
+   */
+  trackingEnded?(ctx: TenantContext, input: { orderId: string; companyId: string }): Promise<void>;
 }
 
 /** The vault subject of an order: one buyer record per order, keyed by account and order ID. */
@@ -930,6 +935,20 @@ export class OrderIngest implements UnmappedDemand {
         await sql`UPDATE app.parcels SET reconcile_since = coalesce(reconcile_since, ${now}), updated_at = ${now}
                    WHERE workspace_id = ${ctx.workspaceId}::uuid AND shipment_id = ${shipment_id}::uuid
                      AND state = 'created' AND reconciled_at IS NULL`.execute(trx);
+      }
+      // TRK-1: a cancelled order's tracking never goes; its 4-hour alert ends with it.
+      const { rows: held } = await sql<{ id: string }>`
+        UPDATE app.outbound_writes w SET state = 'cancelled', claimed_at = NULL, updated_at = ${now}
+          FROM app.shipment_orders so
+         WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.order_id = ${existing.id}::uuid
+           AND w.workspace_id = so.workspace_id AND w.id = so.tracking_write_id
+           AND w.state IN ('pending', 'failed')
+        RETURNING w.id`.execute(trx);
+      if (held.length > 0 || ended.length > 0) {
+        await this.#ports.trackingEnded?.(ctx, {
+          orderId: existing.id,
+          companyId: existing.company_id,
+        });
       }
     }
 

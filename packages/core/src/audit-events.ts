@@ -68,6 +68,9 @@ export const AUDIT_EVENTS = {
   ]),
   'shipping.costs_changed': spec('channel_account', ['service_count']),
   'label.voided': spec('shipment', ['order_count']),
+  // T-1202: the ordered rules (SHP-3) and an admin's re-send of a dead-lettered push (TRK-2).
+  'shipping.rules_changed': spec('workspace', ['rule_count']),
+  'tracking.resent': spec('outbound_write', ['operation']),
   // The website connector (T-1101, WEB-1): never a key, only that one changed.
   'website.settings_changed': spec('channel_account', ['base_url', 'outbound_key_changed']),
   'website.keys_reissued': spec('channel_account', ['keys_issued_at']),

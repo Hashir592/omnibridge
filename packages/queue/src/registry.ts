@@ -236,7 +236,10 @@ export const ordersSyncAccountsJob = defineJob({
  */
 export const ordersPiiExpiryJob = defineJob({
   type: 'orders.pii_expiry',
-  payload: z.object({ order_id: z.uuid(), reason: z.enum(['dispatch', 'delivery']) }).strict(),
+  // `void`: a label void undid a dispatch (ADR-089 3); the date is worked out again.
+  payload: z
+    .object({ order_id: z.uuid(), reason: z.enum(['dispatch', 'delivery', 'void']) })
+    .strict(),
   retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
   expireInSeconds: 300,
 });
@@ -300,6 +303,25 @@ export const labelsDiscardJob = defineJob({
   expireInSeconds: 300,
 });
 
+/**
+ * T-1202, every ten minutes per workspace: a label's push unconfirmed 4 hours after the label
+ * raises its critical alert (TRK-2, AT-13); an order neither dispatched nor cancelled 30 days
+ * after placement raises one warning, resolved once it is (PRD 7.3).
+ */
+export const shippingWatchJob = defineJob({
+  type: 'shipping.watch',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 60, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 300,
+});
+
+/** Every ten minutes: one shipping.watch job per workspace. */
+export const shippingWatchSweepJob = definePlatformJob({
+  type: 'shipping.watch-sweep',
+  cron: '*/10 * * * *',
+  heavy: false,
+});
+
 export const JOBS: readonly JobDefinition[] = [
   filesScanJob,
   auditRetentionJob,
@@ -328,6 +350,7 @@ export const JOBS: readonly JobDefinition[] = [
   labelsCreateJob,
   labelsFetchJob,
   labelsDiscardJob,
+  shippingWatchJob,
 ];
 
 /**
@@ -431,4 +454,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   listingsDiscoverSweepJob,
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
+  shippingWatchSweepJob,
 ];

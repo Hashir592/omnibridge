@@ -8,6 +8,7 @@ import {
   MAX_DEFER_MS,
   MAX_SEND_ATTEMPTS,
   runOutboundSend,
+  TRACKING_RETRY,
   type OutboundOperation,
   type OutboundPorts,
 } from './outbound.ts';
@@ -36,6 +37,8 @@ function harness(
     website?: true;
     /** The provider of the write's account, when it is not the write's own. */
     accountProvider?: 'ebay' | 'website';
+    /** A tracking push, with TRK-2's retry schedule. */
+    tracking?: true;
   } = {},
 ) {
   const provider = options.website === true ? 'website' : 'ebay';
@@ -60,6 +63,7 @@ function harness(
           deadLetterAlert: 'website.delivery_failed',
         }
       : {}),
+    ...(options.tracking === true ? { retry: TRACKING_RETRY } : {}),
     payload: z.object({
       levels: z.array(z.object({ sku: z.string(), quantity: z.number().int() })),
     }),
@@ -201,6 +205,25 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
       companyId: COMPANY,
       channelAccountId: ACCOUNT,
     });
+  });
+
+  it('[TRK-2] a tracking push is retried at 1, 5, 15, 60, 180 and 360 minutes, then dead-lettered', async () => {
+    const h = harness({
+      tracking: true,
+      send: () => Promise.reject(new ProviderUnavailable('ebay', 503)),
+    });
+    const waits: number[] = [];
+    for (let n = 0; n < 20 && h.row.state !== 'failed'; n += 1) {
+      const result = await h.run();
+      const last = h.dispatched.at(-1);
+      if ('deferred' in result && last?.startAfter !== undefined) {
+        waits.push((last.startAfter.getTime() - NOW.getTime()) / 60_000);
+      }
+    }
+    expect(waits).toEqual([1, 5, 15, 60, 180, 360]);
+    // The first try and six retries; the dead letter keeps its last code for the admin's re-send.
+    expect(h.row).toMatchObject({ state: 'failed', attempts: 7 });
+    expect(h.row.lastError).toBeDefined();
   });
 
   it('[WEB-5] a website write the receiver refuses is dead-lettered at once with its alert; a sent one clears it', async () => {

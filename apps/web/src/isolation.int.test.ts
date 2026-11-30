@@ -638,8 +638,14 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         vault: {
           mergeLabels: () => Promise.reject(new Error('a label merge in the isolation walk')),
           storedLabels: () => Promise.resolve({ label_ids: [] }),
+          // T-1202: a mask or a slip's full read in the walk would be of B's buyer: each fails.
+          mask: () => Promise.reject(new Error('a buyer mask in the isolation walk')),
+          readFull: () => Promise.reject(new Error('a full read in the isolation walk')),
         },
         queue: { send: () => Promise.reject(new Error('a label job in the isolation walk')) },
+        outbound: {
+          dispatch: () => Promise.reject(new Error('a tracking re-send in the isolation walk')),
+        },
         audit: new AuditLog(main.db),
         evri: {
           authoriseUrl: () => Promise.resolve(undefined),

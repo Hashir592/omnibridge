@@ -200,6 +200,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'shipping',
     'ORD-4, SHP-5',
   ),
+  // PRD 7.3 (ADR-081 9): neither dispatched nor cancelled 30 days after it was placed.
+  t(
+    'orders.not_dispatched',
+    'Order not dispatched 30 days after it was placed',
+    ['warning'],
+    ['derived'],
+    'orders',
+    'DEL-1',
+  ),
   t(
     'website.delivery_failed',
     'Website calls failed after a day of retries',

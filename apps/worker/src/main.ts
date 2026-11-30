@@ -56,6 +56,7 @@ import {
   JOBS,
   JobQueue,
   OutboundQueue,
+  shippingDispatchPorts,
   PermanentJobError,
   queueMetrics,
 } from '@omnibridge/queue';
@@ -100,6 +101,7 @@ import {
 } from './orders.ts';
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
+import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import {
   outboundOperations,
   outboundRecoverHandler,
@@ -276,11 +278,16 @@ const websiteAdapter = () =>
   Promise.resolve(
     createWebsiteAdapter({ http: providerHttp, toChannelOrder: websiteChannelOrder }),
   );
+// M12 (T-1202): a bought label dispatches its orders and queues their tracking pushes, held for
+// the workspace's window, in the label job's transaction.
+const shipping = new ShippingRepository(handlerDb.db, {
+  dispatch: shippingDispatchPorts({ stock: stockEngine, outbound, queue, notifier }),
+});
 // M12 labels (T-1201): one slot of the carrier's 4 around each call (RL-4); a full cap waits.
 const carrierSlots = new JobLeaseRepository(handlerDb.db);
 const labelDeps = {
   tenancy: syncPorts.tenancy,
-  shipping: new ShippingRepository(handlerDb.db),
+  shipping,
   credentials: syncPorts.credentials,
   connections,
   notifier,
@@ -358,8 +365,12 @@ await registerHandlers(queue, {
       ebay: ebayAdapter,
       website: websiteAdapter,
     }),
-    // INV-8: a settled stock write records what was sent, or sets Sync failed.
-    settled: (ctx, writeId) => stockEngine.recordPushResult(ctx, writeId),
+    // INV-8: a settled stock write records what was sent, or sets Sync failed. TRK-2: a tracking
+    // push the channel took resolves its order's 4-hour alert.
+    settled: async (ctx, writeId) => {
+      await stockEngine.recordPushResult(ctx, writeId);
+      await shipping.trackingSettled(ctx, writeId);
+    },
     logger: log,
   }),
   'outbound.recover': outboundRecoverHandler({
@@ -419,6 +430,7 @@ await registerHandlers(queue, {
     logger: log,
   }),
   'labels.create': labelsCreateHandler(labelDeps),
+  'shipping.watch': shippingWatchHandler({ shipping }),
   'labels.fetch': labelsFetchHandler(labelDeps),
   'labels.discard': labelsDiscardHandler(labelDeps),
   'notify.email': notifyEmailHandler({
@@ -447,6 +459,8 @@ const closePlatformJobs = await startPlatformJobs({
     }),
   // T-0702: the outbound safety net, every ten minutes.
   recoverOutbound: (directory) => sweepOutboundRecover({ directory, queue }),
+  // T-1202: the tracking alert and the 30-day warning, every ten minutes.
+  watchShipping: (directory) => sweepShippingWatch({ directory, queue }),
   // T-0801: the daily listing discovery (CAT-5).
   discoverListings: (directory) => sweepListingsDiscover({ directory, queue }),
   // SEC-12: platform admins' sign-ins, once per security sweep (T-0507, ADR-076).

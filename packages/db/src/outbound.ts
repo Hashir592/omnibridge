@@ -29,6 +29,8 @@ export interface NewOutboundWrite {
   idempotencyKey: string;
   /** IDs, SKUs, numbers and pii_ref values only (invariant 7a). */
   payload: Record<string, unknown>;
+  /** Held until then (TRK-1's hold, ADR-089 3): the recovery sweep leaves it alone till due. */
+  notBefore?: Date;
 }
 
 /**
@@ -62,6 +64,7 @@ export class OutboundWriteRepository {
           urgent: input.urgent,
           idempotency_key: input.idempotencyKey,
           payload: JSON.stringify(input.payload),
+          ...(input.notBefore === undefined ? {} : { next_attempt_at: input.notBefore }),
           created_at: at,
           updated_at: at,
         })

@@ -46,6 +46,8 @@ export interface OutboundWriteStore {
       urgent: boolean;
       idempotencyKey: string;
       payload: Record<string, unknown>;
+      /** Held until then (TRK-1's hold): its first job starts then. */
+      notBefore?: Date;
     },
     at: Date,
   ): Promise<{ id: string; created: boolean }>;
@@ -95,7 +97,12 @@ export class OutboundQueue {
   ): Promise<{ id: string; created: boolean }> {
     const result = await this.#writes.insert(ctx, input, this.#now());
     if (result.created) {
-      await this.dispatch(ctx, { id: result.id, channelAccountId: input.channelAccountId }, 0);
+      await this.dispatch(
+        ctx,
+        { id: result.id, channelAccountId: input.channelAccountId },
+        0,
+        input.notBefore,
+      );
     }
     return result;
   }

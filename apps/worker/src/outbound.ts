@@ -2,6 +2,8 @@ import type { TenantContext } from '@omnibridge/core';
 import type { Logger } from '@omnibridge/logger';
 import {
   runOutboundSend,
+  TRACKING_RETRY,
+  type AccessToken,
   type ChannelAdapter,
   type OutboundOperation,
   type OutboundPorts,
@@ -39,6 +41,35 @@ const Shipment = z
 
 type StockAdapter = Pick<ChannelAdapter, 'authenticate' | 'pushStock'>;
 
+/**
+ * TRK-1, SHP-8: an eBay shipping fulfilment: the order, the line items this label carries, the
+ * tracking number and when (IDs and numbers only, invariant 7a).
+ */
+const Fulfilment = z
+  .object({
+    orderId: z.string().min(1).max(200),
+    lineItems: z
+      .array(
+        z
+          .object({ lineItemId: z.string().min(1).max(200), quantity: z.number().int().min(1) })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
+    trackingNumber: z.string().min(1).max(100),
+    carrier: z.enum(['evri', 'dpd']),
+    shippedAt: z.iso.datetime(),
+  })
+  .strict();
+
+/** The eBay calls the outbound path makes. */
+export type EbayWrites = StockAdapter & {
+  createShippingFulfilment(
+    access: AccessToken,
+    fulfilment: z.infer<typeof Fulfilment>,
+  ): Promise<{ fulfilmentId: string | null }>;
+};
+
 /** A stock push to one channel: the adapter is built when a write needs it (app secrets then). */
 function stockPush(
   operation: string,
@@ -67,7 +98,7 @@ function stockPush(
  * and Amazon Ads (M19) add theirs with their modules.
  */
 export function outboundOperations(adapters: {
-  ebay: () => Promise<ChannelAdapter>;
+  ebay: () => Promise<EbayWrites>;
   website: () => Promise<WebsiteAdapter>;
 }): Readonly<Record<string, OutboundOperation<unknown>>> {
   // WEB-5: website writes retry from 1 minute up to 24 hours, then dead-letter with one alert.
@@ -83,12 +114,31 @@ export function outboundOperations(adapters: {
       adapters.website,
       website,
     ),
+    // TRK-1, RL-2: a label's tracking on eBay. The governor reserves the eBay budget before the
+    // send; TRK-2's schedule, then the dead letter an admin can re-send.
+    'ebay.shipping_fulfilment': {
+      operation: 'ebay.shipping_fulfilment',
+      provider: 'ebay',
+      api: 'sell.fulfillment',
+      authApi: 'identity.user_token',
+      retry: TRACKING_RETRY,
+      payload: Fulfilment,
+      authenticate: async (credential) => (await adapters.ebay()).authenticate(credential),
+      send: async (token, payload) => {
+        const { fulfilmentId } = await (
+          await adapters.ebay()
+        ).createShippingFulfilment(token, payload);
+        return { fulfilment_id: fulfilmentId };
+      },
+    } satisfies OutboundOperation<z.infer<typeof Fulfilment>>,
     // WEB-4, TRK-1: M12 queues one when a website order ships; nothing of eBay ever goes (WEB-6).
+    // A tracking push: TRK-2's schedule in place of WEB-5's day of retries, with WEB-5's alert.
     'website.shipment': {
       operation: 'website.shipment',
       provider: 'website',
       api: 'omnibridge.shipment',
       ...website,
+      retry: TRACKING_RETRY,
       payload: Shipment,
       authenticate: async (credential) => (await adapters.website()).authenticate(credential),
       send: async (token, payload, write) => {

@@ -55,9 +55,13 @@ export function canMoveOrder(from: OrderStatus, to: OrderStatus): boolean {
   return false;
 }
 
-/** The backward moves only OmniBridge's own label void makes (SHP-5); never a channel update. */
+/**
+ * The backward moves only OmniBridge's own label void makes (SHP-5); never a channel update. A
+ * void before any tracking push is sent also undoes the auto-dispatch (ADR-089 3).
+ */
 const VOID_MOVES: readonly (readonly [OrderStatus, OrderStatus])[] = [
   ['label_created', 'awaiting_dispatch'],
+  ['dispatched', 'awaiting_dispatch'],
 ];
 
 const isVoidMove = (from: OrderStatus, to: OrderStatus) =>

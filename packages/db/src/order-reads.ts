@@ -10,6 +10,7 @@ import {
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
 import type { MainDb } from './schema.ts';
+import { trackingNotConfirmed } from './tracking-sql.ts';
 import { withTenantTransaction } from './tenant.ts';
 
 /*
@@ -64,6 +65,10 @@ export interface OrderListRow {
   customerDeletedAt: Date | null;
   piiRef: string | null;
   group: { id: string; size: number; position: number; hidden: number } | null;
+  /** The live label's carrier and service (T-1202); null without one. */
+  shipping: { carrier: 'evri' | 'dpd'; serviceCode: string } | null;
+  /** TRK-3: the least advanced of the order's tracking pushes; null before any. */
+  trackingState: 'pending' | 'sent' | 'confirmed' | 'failed' | null;
 }
 
 export interface OrderGroupView {
@@ -229,10 +234,9 @@ function orderWhere(
   if (f.flag === 'unmapped') parts.push(sql`${o}.unmapped`);
   if (f.flag === 'address_shortened') parts.push(sql`${o}.address_shortened`);
   if (f.flag === 'fba') parts.push(sql`${o}.fba`);
-  // Tracking confirmation and the label address check arrive with M12 (T-1201, T-1202): no
-  // order carries these flags yet.
-  if (f.flag === 'tracking_not_confirmed') parts.push(sql`FALSE`);
-  if (f.flag === 'address_changed_after_label') parts.push(sql`FALSE`);
+  // M12: a push unconfirmed 4 hours after its label (TRK-2); the address changed after it (ADR-081).
+  if (f.flag === 'tracking_not_confirmed') parts.push(trackingNotConfirmed(o));
+  if (f.flag === 'address_changed_after_label') parts.push(sql`${o}.address_changed_after_label`);
   if (f.piiRefs !== undefined) parts.push(sql`${o}.pii_ref = ANY (${sql.val(f.piiRefs)}::uuid[])`);
   return sql.join(parts, sql` AND `);
 }
@@ -255,6 +259,11 @@ interface ListSqlRow {
   unmapped: boolean;
   address_shortened: boolean;
   fba: boolean;
+  address_changed_after_label: boolean;
+  tracking_not_confirmed: boolean;
+  ship_carrier: 'evri' | 'dpd' | null;
+  ship_service: string | null;
+  tracking_rank: number | null;
   pii_ref: string | null;
   customer_present: boolean;
   customer_deleted_at: Date | null;
@@ -269,7 +278,9 @@ function listRow(r: ListSqlRow): OrderListRow {
   if (r.oversold) flags.push('oversold');
   if (r.unmapped) flags.push('unmapped');
   if (r.address_shortened) flags.push('address_shortened');
+  if (r.tracking_not_confirmed) flags.push('tracking_not_confirmed');
   if (r.fba) flags.push('fba');
+  if (r.address_changed_after_label) flags.push('address_changed_after_label');
   const size = Number(r.group_size ?? 0);
   return {
     id: r.id,
@@ -298,6 +309,11 @@ function listRow(r: ListSqlRow): OrderListRow {
             position: Number(r.group_position ?? 1),
             hidden: Math.max(0, size - Number(r.group_visible ?? size)),
           },
+    shipping:
+      r.ship_carrier === null || r.ship_service === null
+        ? null
+        : { carrier: r.ship_carrier, serviceCode: r.ship_service },
+    trackingState: r.tracking_rank === null ? null : (TRACKING_RANKS[r.tracking_rank] ?? null),
   };
 }
 
@@ -349,6 +365,8 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
     SELECT o.id, o.provider, o.channel_account_id, a.display_name AS account_name, o.company_id,
            o.external_order_id, o.placed_at, o.status, o.raw_status, o.gross_pence, o.ship_by,
            o.oversold, o.unmapped, o.address_shortened, o.fba, o.pii_ref,
+           o.address_changed_after_label, ${trackingNotConfirmed(sql`o`)} AS tracking_not_confirmed,
+           ls.provider AS ship_carrier, ls.service_code AS ship_service, tr.rank AS tracking_rank,
            (o.pii_ref IS NOT NULL AND o.pii_deleted_at IS NULL AND t.pii_ref IS NULL) AS customer_present,
            coalesce(o.pii_deleted_at, t.deleted_at) AS customer_deleted_at,
            f.unit, f.unit_at, f.open_group,
@@ -371,8 +389,24 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
                count(*) FILTER (WHERE (m.placed_at, m.id) <= (o.placed_at, o.id)) AS position
           FROM app.orders m
          WHERE m.workspace_id = ${ctx.workspaceId}::uuid AND m.order_group_id = f.open_group) gs
-        ON f.open_group IS NOT NULL`;
+        ON f.open_group IS NOT NULL
+      -- The order's latest live label (T-1202): its carrier and service.
+      LEFT JOIN LATERAL (
+        SELECT s.provider, s.service_code FROM app.shipment_orders so
+          JOIN app.shipments s ON s.workspace_id = so.workspace_id AND s.id = so.shipment_id
+         WHERE so.workspace_id = o.workspace_id AND so.order_id = o.id AND so.live
+         ORDER BY s.created_at DESC LIMIT 1) ls ON TRUE
+      -- TRK-3: the least advanced push: 0 failed, 1 pending, 2 sent, 3 confirmed.
+      LEFT JOIN LATERAL (
+        SELECT min(CASE w.state WHEN 'failed' THEN 0 WHEN 'pending' THEN 1
+                                WHEN 'sending' THEN 2 ELSE 3 END) AS rank
+          FROM app.shipment_orders so
+          JOIN app.outbound_writes w ON w.workspace_id = so.workspace_id AND w.id = so.tracking_write_id
+         WHERE so.workspace_id = o.workspace_id AND so.order_id = o.id AND so.live
+           AND w.state <> 'cancelled') tr ON TRUE`;
 }
+
+const TRACKING_RANKS = ['failed', 'pending', 'sent', 'confirmed'] as const;
 
 export class OrderReads {
   readonly #db: Kysely<MainDb>;

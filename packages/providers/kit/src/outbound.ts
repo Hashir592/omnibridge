@@ -30,6 +30,18 @@ export function retryDelayMs(attempts: number, maxDelayMs = MAX_DEFER_MS): numbe
   return Math.min(maxDelayMs, 60_000 * 2 ** Math.max(0, attempts - 1));
 }
 
+const MINUTE = 60_000;
+
+/**
+ * TRK-2: a tracking push is tried at once, then 1, 5, 15, 60, 180 and 360 minutes after each
+ * failure; after the last it is dead-lettered and an admin can re-send it.
+ */
+export const TRACKING_RETRY = {
+  maxAttempts: 7,
+  maxDelayMs: 360 * MINUTE,
+  scheduleMs: [1, 5, 15, 60, 180, 360].map((m) => m * MINUTE),
+} as const;
+
 /** One kind of provider write: its payload schema (IDs and numbers only) and how to send it. */
 export interface OutboundOperation<P> {
   readonly operation: string;
@@ -44,7 +56,12 @@ export interface OutboundOperation<P> {
    * `maxDelayMs`, and it is given up after `maxAttempts`. Left out, MAX_SEND_ATTEMPTS and
    * MAX_DEFER_MS.
    */
-  readonly retry?: { readonly maxAttempts: number; readonly maxDelayMs: number };
+  readonly retry?: {
+    readonly maxAttempts: number;
+    readonly maxDelayMs: number;
+    /** TRK-2: the n-th wait is the n-th entry here (the last repeats) in place of doubling. */
+    readonly scheduleMs?: readonly number[];
+  };
   /**
    * WEB-5: a write given up after a provider failure raises this notice on its account (one per
    * account, updated in place), and the next write sent clears it. The given-up write stays in
@@ -133,6 +150,7 @@ function limitsOf(op: OutboundOperation<unknown>) {
   return {
     maxAttempts: op.retry?.maxAttempts ?? MAX_SEND_ATTEMPTS,
     maxDelayMs: op.retry?.maxDelayMs ?? MAX_DEFER_MS,
+    scheduleMs: op.retry?.scheduleMs,
   };
 }
 
@@ -248,6 +266,12 @@ export async function runOutboundSend(
   if (!('write' in start)) return start;
   const { write, op, payload, credential, companyId } = start;
   const limits = limitsOf(op);
+  /** The wait after the n-th failed attempt: the operation's schedule, else doubling (WEB-5). */
+  const waitAfter = (n: number) => {
+    const schedule = limits.scheduleMs;
+    if (schedule === undefined || schedule.length === 0) return retryDelayMs(n, limits.maxDelayMs);
+    return Math.min(limits.maxDelayMs, schedule[Math.min(n, schedule.length) - 1] ?? 0);
+  };
   const call = (api: string): CallInput => ({
     workspaceId: job.workspaceId,
     channelAccountId: write.channelAccountId,
@@ -365,11 +389,8 @@ export async function runOutboundSend(
       // far date, would hold a stock write silently, as a deferral is not a failure (F-M08-end-03).
       const wait =
         err instanceof RateLimited && err.retryAfterMs !== undefined
-          ? Math.min(
-              limits.maxDelayMs,
-              Math.max(err.retryAfterMs, retryDelayMs(write.attempts + 1, limits.maxDelayMs)),
-            )
-          : retryDelayMs(write.attempts + 1, limits.maxDelayMs);
+          ? Math.min(limits.maxDelayMs, Math.max(err.retryAfterMs, waitAfter(write.attempts + 1)))
+          : waitAfter(write.attempts + 1);
       const until = new Date(now().getTime() + wait);
       const { dispatchSeq } = await ports.writes.defer(ctx, write.id, {
         until,

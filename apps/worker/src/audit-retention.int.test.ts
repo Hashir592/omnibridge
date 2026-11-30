@@ -191,6 +191,7 @@ describe('audit retention job (AUD-3)', () => {
         'listings.discover-sweep': () => Promise.resolve(),
         'orders.sync-sweep': () => Promise.resolve(),
         'orders.orphan-sweep': () => Promise.resolve(),
+        'shipping.watch-sweep': () => Promise.resolve(),
       },
       logger,
     );
@@ -203,6 +204,8 @@ describe('audit retention job (AUD-3)', () => {
         // T-1001: order polls every 5 minutes (CAP-6) and the nightly orphan sweep (FA-10).
         expect.objectContaining({ name: 'orders.sync-sweep', cron: '*/5 * * * *' }),
         expect.objectContaining({ name: 'orders.orphan-sweep', cron: '40 3 * * *' }),
+        // T-1202: the tracking alert and the 30-day warning (TRK-2, PRD 7.3), every ten minutes.
+        expect.objectContaining({ name: 'shipping.watch-sweep', cron: '*/10 * * * *' }),
         expect.objectContaining({
           name: 'audit.retention-sweep',
           cron: '30 2 * * *',

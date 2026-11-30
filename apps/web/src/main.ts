@@ -44,6 +44,7 @@ import {
   JOBS,
   JobQueue,
   OutboundQueue,
+  shippingDispatchPorts,
   QUEUE_SCHEMA,
   listingMappedJob,
   listingsDiscoverJob,
@@ -290,9 +291,18 @@ const app = buildWebApp({
     const mode = providerModeFrom(process.env.PROVIDER_MODE);
     const secrets = new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring));
     return {
-      shipping: new ShippingRepository(main.db),
+      // T-1202: a void undoes a dispatch, and an address check releases one, in the request.
+      shipping: new ShippingRepository(main.db, {
+        dispatch: shippingDispatchPorts({
+          stock: stockEngine,
+          outbound: new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) }),
+          queue,
+          notifier: new Notifier({ store: new NotificationRepository(main.db) }),
+        }),
+      }),
       vault,
       queue,
+      outbound: new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) }),
       audit: new AuditLog(main.db),
       evri: createEvriFlow({
         mode,

@@ -20,7 +20,8 @@ export const CALLER_CAPABILITIES: Readonly<Record<Caller, readonly Capability[]>
 
 /** DP-7: which caller may read in full for which purpose. */
 export const CALLER_READ_PURPOSES: Readonly<Record<Caller, readonly ReadPurpose[]>> = {
-  web: ['order_detail', 'inbox', 'subject_access'],
+  // SHP-6: the packing slip is rendered by web on demand and streamed, never stored.
+  web: ['order_detail', 'inbox', 'subject_access', 'packing_slip'],
   worker: ['label', 'inbox'],
   deletion: [],
 };

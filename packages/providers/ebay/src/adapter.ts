@@ -361,12 +361,35 @@ async function ebayJson(res: Response): Promise<unknown> {
   return readJson('ebay', res);
 }
 
+/** TRK-1, SHP-8: one shipping fulfilment: the line items it carries and its tracking number. */
+export interface EbayShippingFulfilment {
+  orderId: string;
+  lineItems: readonly { lineItemId: string; quantity: number }[];
+  trackingNumber: string;
+  carrier: 'evri' | 'dpd';
+  shippedAt: string;
+}
+
+/**
+ * eBay's shipping carrier codes for the carriers OmniBridge buys labels from. To be checked
+ * against eBay's carrier list before go-live (reported to S1, M12).
+ */
+export const EBAY_CARRIER_CODES: Readonly<Record<'evri' | 'dpd', string>> = {
+  evri: 'EVRI',
+  dpd: 'DPD',
+};
+
 export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   ChannelAdapter,
   'ordersUpdatedSince'
 > &
   OrderSource & {
     exchangeCode(code: string): Promise<TokenGrant>;
+    /** TRK-1: the Fulfillment API's createShippingFulfillment; answers eBay's fulfilment id. */
+    createShippingFulfilment(
+      access: AccessToken,
+      fulfilment: EbayShippingFulfilment,
+    ): Promise<{ fulfilmentId: string | null }>;
   } {
   const now = options.now ?? (() => new Date());
   const base = options.http.base('ebay', 'api');
@@ -458,6 +481,29 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
             ? undefined
             : String((body.offset ?? offset) + (body.limit ?? limit)),
       };
+    },
+
+    async createShippingFulfilment(access, f) {
+      const url = new URL(
+        `sell/fulfillment/v1/order/${encodeURIComponent(f.orderId)}/shipping_fulfillment`,
+        base,
+      );
+      const res = await options.http.request('ebay', {
+        url,
+        method: 'POST',
+        headers: { ...bearer(access), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          lineItems: f.lineItems.map((l) => ({ lineItemId: l.lineItemId, quantity: l.quantity })),
+          shippedDate: f.shippedAt,
+          shippingCarrierCode: EBAY_CARRIER_CODES[f.carrier],
+          trackingNumber: f.trackingNumber,
+        }),
+      });
+      await ebayJson(res);
+      // 201 Created: the new fulfilment's id is the last part of its Location.
+      const location = res.headers.get('location');
+      const id = location === null ? null : (location.split('/').pop() ?? null);
+      return { fulfilmentId: id !== null && /^[\w-]{1,100}$/.test(id) ? id : null };
     },
 
     async pushStock(access, levels: readonly StockLevel[]): Promise<WriteResult> {

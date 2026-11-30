@@ -28,6 +28,8 @@ const APP_TOKEN = 'mock-ebay-application-token';
 const PAGE = 2;
 
 export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
+  /** Shipping fulfilments made (TRK-1): each gets its own id. */
+  let fulfilments = 0;
   app.post('/ebay/identity/v1/oauth2/token', (request, reply) => {
     if (!(request.headers.authorization ?? '').startsWith('Basic ')) {
       return reply.code(401).send({ error: 'invalid_client' });
@@ -191,6 +193,26 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       };
     },
   );
+
+  // T-1202 (TRK-1): createShippingFulfillment. 201 with the new fulfilment's Location.
+  app.post<{
+    Params: { orderId: string };
+    Body: { lineItems?: unknown[]; trackingNumber?: string; shippingCarrierCode?: string };
+  }>('/ebay/sell/fulfillment/v1/order/:orderId/shipping_fulfillment', (request, reply) => {
+    if (callAccount(request.headers.authorization, reply) === undefined) return reply;
+    const b = request.body;
+    if (!Array.isArray(b.lineItems) || typeof b.trackingNumber !== 'string') {
+      return reply.code(400).send({ errors: [{ errorId: 32100, message: 'Invalid request' }] });
+    }
+    const id = `MOCK-FUL-${String((fulfilments += 1)).padStart(6, '0')}`;
+    return reply
+      .code(201)
+      .header(
+        'location',
+        `${request.protocol}://${request.hostname}/ebay/sell/fulfillment/v1/order/${request.params.orderId}/shipping_fulfillment/${id}`,
+      )
+      .send();
+  });
 
   // T-0602: the Notification API public key the account deletion endpoint fetches to check
   // X-EBAY-SIGNATURE. The key is eBay's own SDK sample, so eBay's sample signature verifies.

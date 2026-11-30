@@ -35,8 +35,14 @@ export {
   clientUid,
   isCarrierService,
   labelCostShares,
+  matchShippingRule,
+  partialDispatchAllowed,
   SHIP_TOGETHER_MAX,
   type CarrierServiceInfo,
+  type ShippingChannel,
+  type ShippingRuleConditions,
+  type ShippingRuleFacts,
+  type ShippingRuleInput,
 } from './shipping.ts';
 export { GROUP_CAP, ordersLink, sameBuyerGroups, type GroupCandidate } from './order-groups.ts';
 export {

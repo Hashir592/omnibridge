@@ -62,6 +62,7 @@ export async function startPlatformJobs({
   scanPlatform,
   recoverOutbound,
   discoverListings,
+  watchShipping,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send'>;
@@ -81,6 +82,8 @@ export async function startPlatformJobs({
   recoverOutbound: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-0801: one listings.discover_accounts job per workspace (CAT-5, daily). */
   discoverListings: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1202: one shipping.watch job per workspace (TRK-2, PRD 7.3), every ten minutes. */
+  watchShipping: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
 }): Promise<() => Promise<void>> {
   const platformDb = createMainDb(platformDbConfig('omnibridge-worker-fanout'), onDbError);
   const directory = new WorkspaceDirectory(platformDb.db);
@@ -113,6 +116,9 @@ export async function startPlatformJobs({
       },
       'outbound.recover-sweep': async () => {
         await recoverOutbound(directory);
+      },
+      'shipping.watch-sweep': async () => {
+        await watchShipping(directory);
       },
       'listings.discover-sweep': async () => {
         const workspaces = await discoverListings(directory);

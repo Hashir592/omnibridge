@@ -57,6 +57,8 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   const mock = buildMockServer(createLogger({ service: 'mock', version: '0', level: 'silent' }));
   const pushes: string[] = [];
   const reads: string[] = [];
+  /** eBay shipping fulfilments the mock received (TRK-1). */
+  const fulfilments: string[] = [];
   let http: ProviderHttp;
   let ports: OutboundPorts;
   const sent: { writeId: string; startAfter: Date | undefined }[] = [];
@@ -168,7 +170,8 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     tenancy = new Tenancy(db.db);
     mock.addHook('onRequest', (request, _reply, done) => {
       if (request.url.includes('bulk_update_price_quantity')) pushes.push(request.url);
-      if (request.url.includes('/sell/fulfillment/')) reads.push(request.url);
+      if (request.url.includes('/shipping_fulfillment')) fulfilments.push(request.url);
+      else if (request.url.includes('/sell/fulfillment/')) reads.push(request.url);
       done();
     });
     http = new ProviderHttp({
@@ -313,6 +316,48 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     });
     expect(sent).toHaveLength(1);
     expect(sent[0]?.startAfter?.getTime()).toBeGreaterThan(Date.now());
+    caps = { 'identity.user_token': 1000, 'sell.inventory': 1000, 'sell.fulfillment': 1000 };
+  });
+
+  it('[RL-2][TRK-1] an eBay tracking push reserves the eBay budget before it is sent; past the limit nothing reaches eBay and it waits', async () => {
+    const ws = await workspace();
+    await root.query(`DELETE FROM app.ebay_budget_daily`);
+    const push = () =>
+      inWs(ws.id, (ctx) =>
+        outbound.enqueue(ctx, {
+          channelAccountId: ws.account,
+          provider: 'ebay',
+          operation: 'ebay.shipping_fulfilment',
+          urgent: false,
+          idempotencyKey: `tracking:${randomUUID()}`,
+          payload: {
+            orderId: '12-34567-89012',
+            lineItems: [{ lineItemId: '10000000001', quantity: 2 }],
+            trackingNumber: 'H00MOCK000000123',
+            carrier: 'evri',
+            shippedAt: '2026-11-28T10:00:00.000Z',
+          },
+        }),
+      );
+    const first = await push();
+    expect(await send(ws, first.id)).toEqual({ sent: true });
+    expect(fulfilments).toEqual([
+      '/ebay/sell/fulfillment/v1/order/12-34567-89012/shipping_fulfillment',
+    ]);
+    const { rows } = await root.query<{ api: string; calls: string }>(
+      `SELECT api, calls FROM app.ebay_budget_daily ORDER BY api`,
+    );
+    expect(rows.find((r) => r.api === 'sell.fulfillment')?.calls).toBe('1');
+    // The day's fulfilment budget is spent: the push waits, unsent, with no attempt used.
+    caps = { 'identity.user_token': 1000, 'sell.inventory': 1000, 'sell.fulfillment': 10 };
+    await root.query(`UPDATE app.ebay_budget_daily SET calls = 8 WHERE api = 'sell.fulfillment'`);
+    const second = await push();
+    expect(await send(ws, second.id)).toEqual({ deferred: 'rate_limit' });
+    expect(fulfilments).toHaveLength(1);
+    expect(await inWs(ws.id, (ctx) => writes().get(ctx, second.id))).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+    });
     caps = { 'identity.user_token': 1000, 'sell.inventory': 1000, 'sell.fulfillment': 1000 };
   });
 });

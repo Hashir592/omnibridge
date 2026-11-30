@@ -82,6 +82,7 @@ export { passThroughGovernor, type CallInput, type ProviderGovernor } from './go
 export {
   MAX_DEFER_MS,
   MAX_SEND_ATTEMPTS,
+  TRACKING_RETRY,
   retryDelayMs,
   runOutboundSend,
   type OutboundOperation,
