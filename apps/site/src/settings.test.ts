@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PLACEHOLDERS, readSettings } from './settings.ts';
+import { APP_URL, PLACEHOLDERS, readSettings, signInHref } from './settings.ts';
 
 const filled = {
   OB_SITE_OPERATOR_LEGAL_NAME: 'Synthetic Operator Ltd',
@@ -25,5 +25,11 @@ describe('site settings (WWW-2)', () => {
     expect(readSettings({ ...filled, OB_SITE_PRODUCTION: '1' }).operatorLegalName).toBe(
       'Synthetic Operator Ltd',
     );
+  });
+
+  it('[WWW-1] Sign in goes to the app only in production; the preview links to its own page', () => {
+    expect(signInHref({ OB_SITE_PRODUCTION: '1' })).toBe(`${APP_URL}/login`);
+    expect(signInHref({})).toBe('/sign-in');
+    expect(signInHref({ OB_SITE_PRODUCTION: '' })).toBe('/sign-in');
   });
 });

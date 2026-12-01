@@ -502,6 +502,18 @@ td {
   border-color: var(--brand-700);
 }
 
+/* The section you are reading is marked in the contents as you scroll. CSS only (the site runs
+   no scripts): browsers without scroll markers simply show the list unmarked. */
+.toc ol {
+  scroll-target-group: auto;
+}
+
+.toc a:target-current {
+  color: var(--brand-700);
+  font-weight: 600;
+  border-color: var(--brand-700);
+}
+
 @media (min-width: 60rem) {
   .with-toc {
     grid-template-columns: 14rem minmax(0, 42rem);

@@ -32,6 +32,15 @@ export const CONTACT = {
 
 export const APP_URL = 'https://app.omnibridge.co.uk';
 
+/**
+ * Where "Sign in" goes. A production build links to the app; any other build (the temporary,
+ * password-protected preview, ADR-091) links to /sign-in, a page that says sign-in opens at
+ * launch, because no app runs beside the preview and the link must never break.
+ */
+export function signInHref(env: Record<string, string | undefined>): string {
+  return env.OB_SITE_PRODUCTION === '1' ? `${APP_URL}/login` : '/sign-in';
+}
+
 /** Settings from `env`; throws in production while a placeholder is left (WWW-2). */
 export function readSettings(env: Record<string, string | undefined>): SiteSettings {
   const settings = { ...PLACEHOLDERS };
