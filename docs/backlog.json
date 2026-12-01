@@ -2649,7 +2649,9 @@
         "The ebay.account_deletion.too_large platform notice",
         "Mock endpoints checked against eBay's official OpenAPI files (Hashir's yes in the module paste)",
         "S5's T-1001 needs-validation 1 and 2 checked against eBay's official spec, with the notice's eventDate; real fulfilment ship dates replace the stand-in",
-        "F-M10-end-16: compare eBay's stated total with the parsed amounts and raise the existing notice on a mismatch (ADR-087)"
+        "F-M10-end-16: compare eBay's stated total with the parsed amounts and raise the existing notice on a mismatch (ADR-087)",
+        "ADR-090 (2) and (3): a fulfilment retry after a lost answer reads the order's fulfilments first (counted by RL-2) and skips a duplicate; the Evri carrier code checked against eBay's list",
+        "ADR-090 (4) and (6), first commit: Evri clientUID is the parcel UUID; a channel cancellation after auto-dispatch raises one notice to stop the parcel and void the label"
       ],
       "out_of_scope": [
         "Messages, feedback, health and finances (T-1502)"

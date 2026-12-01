@@ -304,16 +304,18 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 
 ### 3.5 Evri
 
-- **EVRI-1** Uses the Evri Business Accounts API (myHermes spec v1.4). The base URL is a setting, defaulting to the spec's host. The account must be a live **credit** account; the client will switch before integration testing. Spec credentials are secrets and never appear in code, the repo or client documents.
+- **EVRI-1** Uses the Evri Business Accounts API (myHermes spec v1.4). The base URL is a setting, defaulting to `https://api.myhermes.co.uk`; Evri's test (SIT) host is added when the client supplies it (verify-live). The platform `client_id` and `client_secret` are app secrets (`evri.client_id`, `evri.client_secret`). The account must be a live **credit** account; the client will switch before integration testing. Spec credentials are secrets and never appear in code, the repo or client documents.
 - **EVRI-2** Connect flow:
-  1. The admin logs into Evri.
-  2. The admin copies the single-use authorisation code from the browser address bar. It is valid 72 h.
+  1. OmniBridge gives the admin the link `https://www.myhermes.co.uk/customer/authorize?response_type=code&client_id=…&redirect_uri=…` (the redirect URI is allowlisted through evriclientdesk, EVRI-7).
+  2. The admin logs into Evri and copies the single-use authorisation code from the browser address bar. It is valid 72 h.
   3. The admin pastes it into OmniBridge.
-  4. The server exchanges it at `/oauth/token` and stores the token encrypted.
+  4. The server exchanges it at `/oauth/token` (`client_id`, `client_secret`, `code`, `grant_type=authorization_code`, `scope=all` as query parameters; the answer is `{access_token}` only) and stores the token encrypted.
 
   Token lifetime is undocumented and there is no refresh. A 401 marks the carrier account Needs re-authorisation, with an alert and the runbook link.
-- **EVRI-3** Create parcels: `POST /parcels`.
-  - `clientUID` = `{orderRef}-{parcelNo}`, unique (a duplicate returns 400).
+- **EVRI-3** Create parcels: `POST /api/parcels`, `Content-Type: application/vnd.myhermes.parcels-v1+json`, `Accept: application/vnd.myhermes.parcelsummaries-v1+json`; body `{parcels: [...]}`, answer `{parcelSummaries: [...]}`. One parcel per call.
+  - `clientUID` = the parcel's own UUID (at most 255 characters), so it is unique across every workspace that shares an Evri account. A duplicate returns 400 and Evri has no lookup: after a lost answer the parcel goes to the reconcile list as "unknown, check Evri My Shipments" and is never bought again.
+  - Mandatory: line1, postcode, firstName, lastName, weightKg (half-up to the gram), itemDescription, deliveryReference, estimatedParcelValuePounds. Optional: line2 to line4, email, telephone, delivery instructions, safe place, signature, next day.
+  - Errors are `missing_property`, `invalid_property` and `delivery_unavailable`, each with `error_paths`.
   - `deliveryReference` = channel order ID.
   - `weightKg`, `itemDescription` and `estimatedParcelValuePounds` are always set.
   - A 200 response can still hold failed parcels, so check every `parcelSummaries[].status` (CREATED or INVALID) and `errors[]`.
@@ -323,8 +325,8 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
   3. If it still does not fit, cut at a word boundary and flag the order "Address shortened". A user must confirm before the label is created.
 
   Unit-test this against real UK address shapes.
-- **EVRI-5** Labels: `GET /labels/{barcode}` with `Accept: application/pdf,application/json` (without `application/json`, errors come back as 406). The format is a workspace setting (THERMAL default; DEFAULT, TWO\_PER\_PAGE, LARGE\_SINGLE, LARGE\_MULTI). A 403 on this call means the label is not printable (for example, already delivered). Reprints fetch by barcode and never create a new parcel.
-- **EVRI-6** Evri has no void, no status endpoint and no API pickups. "Void" in OmniBridge is an internal status that adds the parcel to a "Voided labels to reconcile" list. The barcode is the tracking number.
+- **EVRI-5** Labels: `GET /api/labels/{barcode}?format=` with `Accept: application/pdf,application/json` (without `application/json`, errors come back as 406; 400 is a bad format, 404 an unknown barcode). The format is a workspace setting (THERMAL default; DEFAULT, TWO\_PER\_PAGE, LARGE\_SINGLE, LARGE\_MULTI). A 403 on this call means the label is not printable (for example, already delivered). Reprints fetch by barcode and never create a new parcel.
+- **EVRI-6** Evri has no void, no status or tracking endpoint, no services endpoint and no API pickups. Services are a fixed list: standard, signature, next day (in that rank for SHP-9's highest service). "Void" in OmniBridge is an internal status that adds the parcel to a "Voided labels to reconcile" list. The barcode is the tracking number.
 - **EVRI-7** Contacts for the runbook: IT.integration@evri.com (send full request and response plus screenshots) and evriclientdesk@evri.com (redirect URI allowlisting).
 
 ### 3.6 DPD
@@ -1378,3 +1380,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 28 Nov 2026:** WEB-5 inbound is processed in the request, vault first; CAT-5 and INV-7: a website's listings arrive and are reconciled by `POST /products` (ADR-088). No scope change.
 
 **v1.4 addendum, 28 Nov 2026 (2):** SHIP-4: the buyer's email and phone go to the carrier for delivery messages (Hashir, ADR-089).
+
+**v1.4 addendum, 1 Dec 2026:** EVRI-1 to EVRI-6 follow Evri's official spec v1.4 documents: paths under `/api/`, the authorise link and token parameters, media types, mandatory fields, error codes, the parcel UUID as `clientUID`, and the fixed services list (ADR-090).
