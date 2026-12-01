@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import type { TenantContext } from '@omnibridge/core';
+import { pence, type TenantContext } from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CatalogueRepository } from './catalogue.ts';
 import { migrateMain } from './migrate.ts';
+import { OrderIngest, type IncomingOrder } from './orders.ts';
 import { OutboundWriteRepository } from './outbound.ts';
 import type { MainDb } from './schema.ts';
 import { ShipmentRefused, ShippingRepository, type LabelPorts } from './shipping.ts';
@@ -35,6 +36,7 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
   let catalogue: CatalogueRepository;
   let engine: StockEngine;
   let repo: ShippingRepository;
+  let ingest: OrderIngest;
   const notices: Notice[] = [];
   const expiries: { orderId: string; reason: string }[] = [];
   const ports: LabelPorts = {
@@ -307,7 +309,85 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
         notifier,
       },
     });
+    // The channel's own word on an order arrives through ingest, as a poll or a push stores it.
+    ingest = new OrderIngest(db, {
+      catalogue,
+      stock: engine,
+      ports: {
+        cancelPii: () => Promise.resolve(),
+        shortenPii: () => Promise.resolve(),
+        totalMismatch: () => Promise.resolve(),
+        lateMapped: () => Promise.resolve(),
+        regroup: () => Promise.resolve(),
+      },
+      now: () => clock,
+    });
   }, 300_000);
+
+  /** An eBay order stored by ingest (stock reserved by it), as the channel first sends it. */
+  const ingested = async (w: World) => {
+    // Orders placed after the account was connected move stock (FA-16).
+    await root.query(
+      `UPDATE app.channel_accounts SET created_at = '2026-11-01T00:00:00Z' WHERE id = $1`,
+      [w.ebayA],
+    );
+    const incoming: IncomingOrder = {
+      externalId: `CH-${randomUUID().slice(0, 8)}`,
+      rawStatus: 'NOT_STARTED/PAID',
+      state: 'awaiting_dispatch',
+      updatedAt: new Date(T0.getTime() - HOUR),
+      placedAt: new Date(T0.getTime() - 2 * HOUR),
+      paidAt: new Date(T0.getTime() - 2 * HOUR),
+      shipBy: null,
+      dispatchedAt: null,
+      deliveredAt: null,
+      cancelledAt: null,
+      discount: pence(0n),
+      shipping: pence(0n),
+      channelTotal: null,
+      shipToCountry: 'GB',
+      fba: false,
+      cancelRequested: false,
+      lines: [
+        {
+          lineId: 'L1',
+          sku: 'MOCK-SKU-1',
+          quantity: 2,
+          title: 'Mock item',
+          linePrice: pence(1000n),
+        },
+      ],
+      refunds: [],
+      pii: { kind: 'stored', piiRef: randomUUID() },
+    };
+    await ingest.apply(w.all, w.ebayA, [incoming]);
+    const { rows } = await root.query<{ id: string }>(
+      `SELECT id FROM app.orders WHERE channel_account_id = $1 AND external_order_id = $2`,
+      [w.ebayA, incoming.externalId],
+    );
+    const id = rows[0]?.id ?? '';
+    const { rows: lines } = await root.query<{ id: string; external_line_id: string }>(
+      `SELECT id, external_line_id FROM app.order_lines WHERE order_id = $1`,
+      [id],
+    );
+    const o: Order = {
+      id,
+      ref: incoming.externalId,
+      lines: lines.map((l) => ({ id: l.id, ext: l.external_line_id })),
+    };
+    /** The channel reports it shipped (the seller marked it on eBay). */
+    const shippedOnChannel = (at: Date) =>
+      ingest.apply(w.all, w.ebayA, [
+        {
+          ...incoming,
+          state: 'dispatched',
+          rawStatus: 'FULFILLED/PAID',
+          dispatchedAt: at,
+          updatedAt: new Date(clock.getTime() + 60_000),
+        },
+      ]);
+    return { o, shippedOnChannel };
+  };
 
   afterAll(async () => {
     await db.destroy();
@@ -445,9 +525,12 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     await answer(w, shipmentId);
     expect(await levels(w)).toEqual({ onHand: 47, reserved: 0 });
     expiries.length = 0;
+    notices.length = 0;
     clock = new Date(T0.getTime() + 10 * 60_000);
     const view = await repo.voidShipment(w.all, shipmentId);
     expect(view.status).toBe('voided');
+    // TRK-2: whatever the void read, a watch that raced it never leaves the alert open.
+    expect(notices).toContainEqual({ op: 'resolve', type: 'tracking.unconfirmed', id: o.id });
     expect(await orderRow(o.id)).toEqual({ status: 'awaiting_dispatch', dispatched_at: null });
     expect(await levels(w)).toEqual({ onHand: 50, reserved: 3 });
     for (const line of o.lines) {
@@ -494,6 +577,75 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
       expect((await orderRow(o.id))?.status).toBe('dispatched');
       expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
     }
+  });
+
+  it('[SHP-5][TRK-2] a push that was ever tried keeps the void refused, even after an admin re-send', async () => {
+    clock = T0;
+    const w = await world();
+    const o = await order(w);
+    const { shipmentId } = await buy(w, o);
+    await answer(w, shipmentId);
+    const push = (await pushes(shipmentId))[0]?.id ?? '';
+    // Seven timeouts (each may have reached eBay), then the dead letter.
+    expect(await writes.claim(w.all, push, clock)).toBe(true);
+    await writes.fail(w.all, push, { code: 'provider.timeout', attempted: true, at: clock });
+    // An admin sends it again: pending, its attempts from 0; the worker has not claimed it yet.
+    expect(await repo.resendTracking(w.all, push)).toMatchObject({ id: push });
+    const err = await repo.voidShipment(w.all, shipmentId).catch((e: unknown) => e);
+    expect((err as ShipmentRefused).code).toBe('tracking_sent');
+    expect(await orderRow(o.id)).toMatchObject({ status: 'dispatched' });
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+  });
+
+  it('[SHP-4][SHP-5][INV-3] an order the channel reports shipped while its label is bought keeps the channel’s dispatch; the void is refused', async () => {
+    clock = T0;
+    const w = await world();
+    const { o, shippedOnChannel } = await ingested(w);
+    expect(await levels(w)).toEqual({ onHand: 50, reserved: 2 });
+    const { shipmentId } = await buy(w, o);
+    const channelDate = new Date(T0.getTime() - 60_000);
+    await shippedOnChannel(channelDate);
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+    expect(await answer(w, shipmentId)).toBe('created');
+    // The label never re-dispatches or re-dates what the channel shipped.
+    expect(await orderRow(o.id)).toEqual({ status: 'dispatched', dispatched_at: channelDate });
+    const { rows } = await root.query<{ dispatched_at: Date | null }>(
+      `SELECT dispatched_at FROM app.shipment_orders WHERE shipment_id = $1`,
+      [shipmentId],
+    );
+    expect(rows).toEqual([{ dispatched_at: null }]);
+    const err = await repo.voidShipment(w.all, shipmentId).catch((e: unknown) => e);
+    expect((err as ShipmentRefused).code).toBe('tracking_sent');
+    expect(await orderRow(o.id)).toEqual({ status: 'dispatched', dispatched_at: channelDate });
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+    expect(await movements(o.lines[0]?.id ?? '')).toEqual(['reserve', 'dispatch']);
+  });
+
+  it('[SHP-4][SHP-5][INV-3] an order the channel reports shipped inside the tracking hold cannot be voided back', async () => {
+    clock = T0;
+    const w = await world();
+    const { o, shippedOnChannel } = await ingested(w);
+    const { shipmentId } = await buy(w, o);
+    await answer(w, shipmentId);
+    expect(await orderRow(o.id)).toEqual({ status: 'dispatched', dispatched_at: T0 });
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+    // Ten minutes later, inside the 30-minute hold, the seller marks it shipped on eBay.
+    clock = new Date(T0.getTime() + 10 * 60_000);
+    await shippedOnChannel(new Date(T0.getTime() + 5 * 60_000));
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+    const err = await repo.voidShipment(w.all, shipmentId).catch((e: unknown) => e);
+    expect((err as ShipmentRefused).code).toBe('tracking_sent');
+    expect((await orderRow(o.id))?.status).toBe('dispatched');
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+    expect(await movements(o.lines[0]?.id ?? '')).toEqual(['reserve', 'dispatch']);
+  });
+
+  it('[INV-3] the stock movement kind rule is validated against every row', async () => {
+    // 0063 added it NOT VALID; a later migration proves the existing rows (S4's F-07).
+    const { rows } = await root.query<{ convalidated: boolean }>(
+      `SELECT convalidated FROM pg_constraint WHERE conname = 'stock_movements_kind'`,
+    );
+    expect(rows).toEqual([{ convalidated: true }]);
   });
 
   it('[ORD-4][SHP-4] an address changed after the label holds the dispatch and the push until a user confirms the check', async () => {

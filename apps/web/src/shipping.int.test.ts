@@ -318,6 +318,22 @@ describe('shipping routes (T-1201)', () => {
     const server = app();
     const o = await order();
     reads.length = 0;
+    // SHP-6: slips are optional; with the setting off (the default) the route is not there.
+    const off = await server.inject({
+      method: 'POST',
+      url: '/api/shipping/packing-slips',
+      headers: asAdmin,
+      payload: { order_ids: [o] },
+    });
+    expect(off.statusCode).toBe(404);
+    expect(reads).toEqual([]);
+    // Turned on directly (the settings route and its audit are the next test's).
+    const slipsOn = (on: boolean) =>
+      tenancy.runWorkspace({ workspaceId: A }, async (ctx) => {
+        const repo = new ShippingRepository(db.db);
+        await repo.putSettings(ctx, { ...(await repo.settings(ctx)), packingSlipEnabled: on });
+      });
+    await slipsOn(true);
     logLines.length = 0;
     const res = await server.inject({
       method: 'POST',
@@ -342,6 +358,7 @@ describe('shipping routes (T-1201)', () => {
     });
     expect(missing.statusCode).toBe(404);
     expect(reads).toHaveLength(1);
+    await slipsOn(false);
   });
 
   it('[SHP-3][SHP-1] admins replace the ordered rules, audited; the desk suggests the first match and a user may override it', async () => {
