@@ -2581,6 +2581,44 @@
       "status": "review"
     },
     {
+      "id": "T-1203",
+      "module": "M12",
+      "session": "S3",
+      "title": "M11 + M12 milestone fixes (ADR-091)",
+      "goal": "A void never undoes a dispatch the channel reported or a push that was ever tried, and the review's test gaps are closed.",
+      "prd_ids": [],
+      "supports": [
+        "SHP-4",
+        "SHP-5",
+        "SHP-6",
+        "INV-3",
+        "TRK-2",
+        "AT-12",
+        "AT-13",
+        "EVRI-3",
+        "DEL-1"
+      ],
+      "scope": [
+        "F-M12-end-01: #release never dispatches or re-dates a member the channel already shipped; ingest records channel_shipped_at once (expand only); voidShipment refuses when it is set",
+        "F-M12-end-02: a marker the re-send never clears (first_attempted_at); the void refuses once a push was ever tried",
+        "F-M12-end-03: packing slip setting off means the route answers 404 and the button is hidden",
+        "F-M12-end-04 to -07 as S4 requires: two label jobs at once, TRACKING_RETRY pinned for both tracking ops, the void resolves tracking.unconfirmed for every member, VALIDATE CONSTRAINT stock_movements_kind"
+      ],
+      "out_of_scope": [
+        "New features"
+      ],
+      "depends_on": [
+        "T-1202"
+      ],
+      "acceptance": [
+        "Tests first as their own commits: S4's probes for F-01 (a) and (b) and F-02 as integration tests, red before the fix",
+        "S4 checks this PR alone right after merge",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-0320",
       "module": "M03",
       "session": "S2",
