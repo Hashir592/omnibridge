@@ -4,9 +4,9 @@
     {
       "ids": ["GHSA-fc5q-39xc-vjpf", "CVE-2026-112366"],
       "package": "picomatch",
-      "expires": "2026-12-01",
-      "ref": "PS-026",
-      "reason": "No fixed picomatch release exists (4.0.7 is latest; upstream PR micromatch/picomatch#246 open). Build-time only: vite, vitest, dependency-cruiser and the static Astro site match our own globs, never an untrusted one."
+      "expires": "2026-12-31",
+      "ref": "ADR-092",
+      "reason": "Renewed once by ADR-092 (first granted under PS-026). No fixed picomatch release exists (4.0.7 is still the latest, checked 1 Dec 2026; upstream PR micromatch/picomatch#246 open). Build-time only: vite, vitest, dependency-cruiser and the static Astro site match our own globs, never an untrusted one."
     }
   ]
 }
