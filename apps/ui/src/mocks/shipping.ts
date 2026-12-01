@@ -21,6 +21,11 @@ export const SERVICES: CarrierService[] = [
 
 export const LABEL_FORMAT = '4 x 6 in thermal';
 export const PACKAGING_GRAMS = 150;
+/**
+ * SHP-6: the workspace's packing slip setting (`packing_slip_enabled`, off by default). Off, no
+ * slip button shows and the API answers 404 (ADR-091).
+ */
+export const PACKING_SLIPS: boolean = false;
 const GRAMS_PER_ITEM = 340;
 
 /** Default weight: sum of SKU weights plus the packaging allowance setting (SHP-2). */

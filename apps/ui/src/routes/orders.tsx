@@ -41,6 +41,7 @@ import { cn } from '../lib/cn.ts';
 import { daysFromToday, formatDate, formatInt, formatTime, overdueText } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
 import { mockApi } from '../mocks/api.ts';
+import { PACKING_SLIPS } from '../mocks/shipping.ts';
 import type {
   Company,
   OrderFlag,
@@ -424,7 +425,7 @@ export function OrdersPage() {
               <BulkAction primary disabled={labelable === 0}>
                 Create labels{labelable > 0 ? ` (${formatInt(labelable)})` : ''}
               </BulkAction>
-              <BulkAction>Print packing slips</BulkAction>
+              {PACKING_SLIPS && <BulkAction>Print packing slips</BulkAction>}
               <BulkAction>Export selected</BulkAction>
             </BulkBar>
           )

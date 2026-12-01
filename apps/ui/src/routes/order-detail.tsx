@@ -21,6 +21,7 @@ import { ChannelMark, CompanySwatch, StatusChip } from '../components/badges.tsx
 import { cn } from '../lib/cn.ts';
 import { overdueText, formatDate, formatDateTime, formatPence, formatTime } from '../lib/format.ts';
 import { mockApi } from '../mocks/api.ts';
+import { PACKING_SLIPS } from '../mocks/shipping.ts';
 import type { OrderDetail, OrderRow } from '../mocks/types.ts';
 
 const route = getRouteApi('/orders/$orderId');
@@ -107,9 +108,11 @@ function Detail({ d }: { d: OrderDetail }) {
               <Printer className="size-4 text-ink-muted" aria-hidden /> Reprint label
             </button>
           )}
-          <button className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover">
-            <Printer className="size-4 text-ink-muted" aria-hidden /> Packing slip
-          </button>
+          {PACKING_SLIPS && (
+            <button className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover">
+              <Printer className="size-4 text-ink-muted" aria-hidden /> Packing slip
+            </button>
+          )}
           {awaiting && (
             <button className="flex h-9 items-center gap-1.5 rounded-ctl bg-brand-700 px-4 text-13 font-medium text-white shadow-card hover:bg-brand-800">
               <Tag className="size-4" aria-hidden /> Create label

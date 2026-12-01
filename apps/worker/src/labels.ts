@@ -30,7 +30,14 @@ export interface LabelJobDeps {
   tenancy: Pick<TenantRunner, 'runWorkspace'>;
   shipping: Pick<
     ShippingRepository,
-    'work' | 'parcelSending' | 'parcelAnswered' | 'refuse' | 'settle' | 'labelStored' | 'abandon'
+    | 'work'
+    | 'parcelSending'
+    | 'parcelReleased'
+    | 'parcelAnswered'
+    | 'refuse'
+    | 'settle'
+    | 'labelStored'
+    | 'abandon'
   >;
   credentials: Pick<AccountCredentials, 'read'>;
   connections: Pick<ConnectionRepository, 'recordAuthFailure' | 'recordSuccess'>;
@@ -255,7 +262,11 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
             );
             continue;
           }
-          // A timeout, a 5xx or a 429: retried; the parcel stays sent, so the retry is safe.
+          // A timeout, a 5xx or a 429: retried; the parcel stays sent, so the retry is safe. Its
+          // lease goes now, so that retry may post again (EVRI-3); a dead worker's lapses.
+          await f
+            .run(ws, (ctx) => deps.shipping.parcelReleased(ctx, parcel.id))
+            .catch(() => undefined);
           throw err;
         }
         if (result === 'skip') continue;
