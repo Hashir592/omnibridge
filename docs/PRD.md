@@ -1070,8 +1070,8 @@ The public site at `omnibridge.co.uk` must be open without login, use valid HTTP
   - why
   - the 30-day buyer data rule
   - retention (7.3)
-  - sub-processors (netcup Germany, the email provider, Evri, DPD, the dev team in Pakistan under an IDTA)
-  - international transfers
+  - sub-processors by kind (hosting provider, email delivery provider, business email provider, carriers the customer connects, the development and support team), with the named list (DP-2) on request from `privacy@` (v1.4 addendum, Hashir 1 Dec 2026, ADR-092)
+  - international transfers: that personal data may be accessed from outside the UK, under the ICO's International Data Transfer Agreement, limited to what support needs (the country is not named on the public site; ADR-092)
   - security
   - data subject rights and how to use them
   - contact `privacy@`
@@ -1382,3 +1382,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 28 Nov 2026 (2):** SHIP-4: the buyer's email and phone go to the carrier for delivery messages (Hashir, ADR-089).
 
 **v1.4 addendum, 1 Dec 2026:** EVRI-1 to EVRI-6 follow Evri's official spec v1.4 documents: paths under `/api/`, the authorise link and token parameters, media types, mandatory fields, error codes, the parcel UUID as `clientUID`, and the fixed services list (ADR-090).
+
+**v1.4 addendum, 1 Dec 2026 (2):** WWW-5: the public site names sub-processors by kind and gives the named list on request; it says data may be accessed from outside the UK under the IDTA without naming the country, and names no vendor or region (Hashir, ADR-092). DP-2 is unchanged as fact.
