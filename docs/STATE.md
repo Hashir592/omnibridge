@@ -7,7 +7,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`.
 - **Closed:** M01 to M05, M07 to M10 (M06 still waits on the client's legal details). M11 built (`docs/reviews/M11-end-report.md`).
 - **M12 built** (`docs/reviews/M12-end-report.md`): #182 contract and #183 T-1201 (critical) merged; T-1202 (high) in its PR with auto-merge.
-- **Review:** S4 reviews M11 + M12 as one milestone; S4 and S5 also check #183 alone (critical, blocks printed 28 Nov).
+- **Review:** S4 M11 + M12 milestone (with #183): BLOCKED on 2 Majors, F-M12-end-01 and -02 (`docs/reviews/M11-M12-end-findings.md`); S3 fixes them in M13's first commits. No S5 file for #183 yet.
 - **Open for S1:** PS-038, PS-039; the M12 points in the end report (Evri vs PRD, SIT host, eBay carrier code and duplicate fulfilment, website retry schedule).
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's.
 - **Next (S3):** M13 on S1's paste. Not before.
