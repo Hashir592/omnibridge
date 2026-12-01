@@ -2602,7 +2602,8 @@
         "F-M12-end-01: #release never dispatches or re-dates a member the channel already shipped; ingest records channel_shipped_at once (expand only); voidShipment refuses when it is set",
         "F-M12-end-02: a marker the re-send never clears (first_attempted_at); the void refuses once a push was ever tried",
         "F-M12-end-03: packing slip setting off means the route answers 404 and the button is hidden",
-        "F-M12-end-04 to -07 as S4 requires: two label jobs at once, TRACKING_RETRY pinned for both tracking ops, the void resolves tracking.unconfirmed for every member, VALIDATE CONSTRAINT stock_movements_kind"
+        "F-M12-end-04 to -07 as S4 requires: two label jobs at once, TRACKING_RETRY pinned for both tracking ops, the void resolves tracking.unconfirmed for every member, VALIDATE CONSTRAINT stock_movements_kind",
+        "On or after 5 Dec 2026: remove cross-spawn 7.1.0 from minimumReleaseAgeExclude in pnpm-workspace.yaml (ADR-093)"
       ],
       "out_of_scope": [
         "New features"
