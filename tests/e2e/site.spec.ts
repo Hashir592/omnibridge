@@ -86,11 +86,11 @@ test('[DP-1][DP-2][DP-3] the privacy policy names the controllers, processors an
     'controller',
     'processor',
     'independent controller',
-    'netcup',
-    'Scaleway',
-    'Zoho',
-    'Evri and DPD',
-    'Pakistan',
+    // WWW-5 as changed by ADR-092: sub-processors by kind, the named list (DP-2) on request, and
+    // transfers as access from outside the UK under the IDTA; no country, region or vendor named.
+    'sub-processors',
+    'named list',
+    'Carriers you connect',
     'International Data Transfer Agreement',
     '30 days of delivery',
     'Information Commissioner',

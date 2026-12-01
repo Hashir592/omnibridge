@@ -1,6 +1,6 @@
 ---
 import Base from '../layouts/Base.astro';
-import { APP_URL, CONTACT } from '../settings.ts';
+import { CONTACT, signInHref } from '../settings.ts';
 
 const requestAccess = `mailto:${CONTACT.support}?subject=${encodeURIComponent('Request access to OmniBridge')}`;
 const channels = [
@@ -14,16 +14,31 @@ const outcomes = [
   { name: 'Shipping', detail: 'Labels in bulk, tracking sent back' },
   { name: 'Profit and VAT', detail: 'Held to the penny' },
 ];
-// Curves from each channel to the hub and from the hub to each outcome, in a 100 x 100 box that
-// matches the figure's grid (columns 34% / 32% / 34%; rows spaced evenly).
-const inY = channels.map((_, i) => ((2 * i + 1) / (2 * channels.length)) * 100);
-const outY = outcomes.map((_, i) => ((2 * i + 1) / (2 * outcomes.length)) * 100);
-const lines = [
-  ...inY.map((y) => `M34 ${y} C43 ${y} 41 50 50 50`),
-  ...outY.map((y) => `M50 50 C59 50 57 ${y} 66 ${y}`),
-];
+// Arrows from each channel into the hub and from the hub out to each outcome, in a 150 x 100 box
+// with the figure's own 3:2 shape, so arrowheads are never stretched. Columns are 34% / 32% / 34%
+// (card edges at x 51 and 99), rows are spaced evenly, and the hub circle (radius 12, centre
+// 75,50) is 16% of the figure's width. Each arrow meets the circle's edge, never its label.
+const HUB = { x: 75, y: 50, r: 13.5 };
+const rowY = (i: number, n: number) => ((2 * i + 1) / (2 * n)) * 100;
+const onHub = (side: -1 | 1, y: number, spread: number) => {
+  const a = ((y - 50) / 50) * spread * (Math.PI / 180);
+  const x = HUB.x + side * HUB.r * Math.cos(a);
+  const yy = HUB.y + HUB.r * Math.sin(a);
+  return { x, y: yy, cx: HUB.x + side * (HUB.r + 7) * Math.cos(a), cy: HUB.y + (HUB.r + 7) * Math.sin(a) };
+};
+const f = (n: number) => n.toFixed(2);
+const arrowsIn = channels.map((_, i) => {
+  const y = rowY(i, channels.length);
+  const e = onHub(-1, y, 60);
+  return `M51 ${f(y)} C58 ${f(y)} ${f(e.cx)} ${f(e.cy)} ${f(e.x)} ${f(e.y)}`;
+});
+const arrowsOut = outcomes.map((_, i) => {
+  const y = rowY(i, outcomes.length);
+  const s0 = onHub(1, y, 60);
+  return `M${f(s0.x)} ${f(s0.y)} C${f(s0.cx)} ${f(s0.cy)} 92 ${f(y)} 98.6 ${f(y)}`;
+});
 const facts = [
-  ['Hosted in Germany', 'Your data stays on servers in the EU.'],
+  ['Encrypted by design', 'Customer details encrypted, each workspace kept apart.'],
   ['Two-step sign-in', 'Every user, every time. No shared logins.'],
   ['Buyer details deleted', 'Gone from every copy within 30 days of delivery.'],
   ['No tracking', 'No analytics, advertising or third-party scripts.'],
@@ -60,14 +75,53 @@ const modules = [
     </div>
 
     <figure class="bridge">
-      <svg
-        class="bridge-lines"
-        viewBox="0 0 100 100"
-        preserveAspectRatio="none"
-        aria-hidden="true"
-        focusable="false"
-      >
-        {lines.map((d) => <path d={d} vector-effect="non-scaling-stroke" />)}
+      <svg class="bridge-lines" viewBox="0 0 150 100" aria-hidden="true" focusable="false">
+        <defs>
+          <marker
+            id="arrow-in"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 1 L9 5 L0 9" class="arrow-head arrow-head-in" />
+          </marker>
+          <marker
+            id="arrow-out"
+            viewBox="0 0 10 10"
+            refX="9"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 1 L9 5 L0 9" class="arrow-head arrow-head-out" />
+          </marker>
+        </defs>
+        {
+          arrowsIn.map((d, i) => (
+            <path
+              class="flow flow-in"
+              style={`--i:${String(i)}`}
+              d={d}
+              pathLength="1"
+              marker-end="url(#arrow-in)"
+            />
+          ))
+        }
+        {
+          arrowsOut.map((d, i) => (
+            <path
+              class="flow flow-out"
+              style={`--i:${String(i)}`}
+              d={d}
+              pathLength="1"
+              marker-end="url(#arrow-out)"
+            />
+          ))
+        }
       </svg>
       <ul class="bridge-col bridge-in" aria-label="What OmniBridge connects to">
         {
@@ -171,14 +225,14 @@ const modules = [
         <li>
           <h3><a href="/security">Security and data</a></h3>
           <p>
-            Hosted in the EU (Germany), with two-step sign-in for every user, and your customers’
-            details deleted within 30 days of delivery.
+            Two-step sign-in for every user, encryption throughout, and your customers’ details
+            deleted within 30 days of delivery.
           </p>
         </li>
       </ul>
       <div class="actions">
         <a class="button" href={requestAccess}>Request access</a>
-        <a class="button secondary" href={`${APP_URL}/login`}>Sign in</a>
+        <a class="button secondary" href={signInHref(process.env)}>Sign in</a>
       </div>
     </div>
   </section>
@@ -238,10 +292,62 @@ const modules = [
     overflow: visible;
   }
 
-  .bridge-lines path {
+  .flow {
     fill: none;
-    stroke: #b8c0cc;
-    stroke-width: 1.25;
+    stroke: #a9b2bf;
+    stroke-width: 0.35;
+    stroke-linecap: round;
+  }
+
+  .arrow-head {
+    fill: none;
+    stroke: #8a94a3;
+    stroke-width: 1.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  /* On load: the channel arrows draw into the hub, then the outcome arrows draw out of it.
+     CSS only (the site runs no scripts), and skipped for anyone who prefers less motion. */
+  @media (prefers-reduced-motion: no-preference) {
+    .flow {
+      stroke-dasharray: 1;
+      stroke-dashoffset: 1;
+      animation: draw 0.7s ease-out forwards;
+    }
+
+    .flow-in {
+      animation-delay: calc(0.15s + var(--i) * 0.12s);
+    }
+
+    .flow-out {
+      animation-delay: calc(1.05s + var(--i) * 0.12s);
+    }
+
+    .arrow-head {
+      opacity: 0;
+      animation: appear 0.2s ease-out forwards;
+    }
+
+    .arrow-head-in {
+      animation-delay: 0.95s;
+    }
+
+    .arrow-head-out {
+      animation-delay: 1.95s;
+    }
+  }
+
+  @keyframes draw {
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes appear {
+    to {
+      opacity: 1;
+    }
   }
 
   .bridge-col {
@@ -295,20 +401,28 @@ const modules = [
     gap: 0.5rem;
   }
 
+  /* The circle is half the hub column (16% of the figure), so the arrows, drawn in the figure's
+     own units, always meet its edge. The name sits under it, clear of every arrow. */
   .bridge-hub img {
-    width: 6rem;
-    height: 6rem;
-    padding: 0.75rem;
+    position: relative;
+    width: 50%;
+    height: auto;
+    aspect-ratio: 1;
+    padding: 6%;
     background: var(--card);
     border: 1px solid var(--border);
     border-radius: 50%;
   }
 
   .bridge-hub span {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    right: 0;
+    margin-top: calc(25% + 0.5rem);
+    text-align: center;
     font-size: 0.8125rem;
     font-weight: 600;
-    background: var(--card);
-    padding: 0 0.375rem;
   }
 
   /* Phones: a vertical stack, channels above the hub and outcomes below. */
@@ -354,6 +468,11 @@ const modules = [
       width: 3.5rem;
       height: 3.5rem;
       padding: 0.4rem;
+    }
+
+    .bridge-hub span {
+      position: static;
+      margin-top: 0;
     }
   }
 
