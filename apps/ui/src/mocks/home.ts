@@ -64,7 +64,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
   const today = period(0);
   const count = (f: OrderRow['flags'][number]) =>
     rows.filter((o) => o.flags.includes(f) && o.status !== 'cancelled').length;
-  const unconfirmed = count('tracking_unconfirmed');
+  const unconfirmed = count('tracking_not_confirmed');
   const oversold = count('oversold');
   const shortened = rows.filter(
     (o) => o.flags.includes('address_shortened') && o.status === 'awaiting_dispatch',
@@ -106,7 +106,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
       detail: 'The channel has not accepted them yet. OmniBridge keeps retrying.',
       action: 'View orders',
       to: '/orders',
-      search: { flag: 'tracking_unconfirmed' },
+      search: { flag: 'tracking_not_confirmed' },
       need: 'orders' as const,
     },
     {

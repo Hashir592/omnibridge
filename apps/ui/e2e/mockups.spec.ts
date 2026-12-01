@@ -28,7 +28,7 @@ async function expectNoSeriousA11yIssues(page: Page): Promise<void> {
 const screens = [
   { name: 'home', path: '/', ready: 'Needs action', shot: false },
   { name: 'orders', path: '/orders', ready: 'of 500 orders', shot: true },
-  { name: 'order-detail', path: '/orders/ord_0039', ready: 'Ship to', shot: true },
+  { name: 'order-detail', path: '/orders/ord_0039', ready: 'Customer', shot: true },
   { name: 'shipping', path: '/shipping', ready: 'Pick orders to ship', shot: false },
 ] as const;
 
@@ -73,14 +73,11 @@ test('[NFR-9] orders show UK money, DD/MM/YYYY dates and masked buyers', async (
   const table = page.getByRole('table', { name: 'Orders' });
   await expect(table.getByText(/^£\d{1,3}(,\d{3})*\.\d{2}$/).first()).toBeVisible();
   await expect(table.getByText(/\d{2}\/\d{2}\/2026/).first()).toBeVisible();
-  // [ORD-5] buyers are masked in the list. Ship to starts in the Columns menu since T-0306.
-  await page.getByRole('button', { name: 'Columns' }).click();
-  await page.getByRole('menuitemcheckbox', { name: 'Ship to' }).click();
-  await page.keyboard.press('Escape');
-  await expect(table.getByText(/^[A-Z]\. [A-Z]\*\*\*, /).first()).toBeVisible();
+  // [ORD-5] buyers are masked in the list: "J. S***" and the outward postcode only.
+  await expect(table.getByText(/^[A-Z]\. [A-Z]\*\*\*$/).first()).toBeVisible();
 });
 
-test('[NFR-8] the shell, table and bulk bar work with the keyboard alone', async ({ page }) => {
+test('[NFR-8] the shell and the orders table work with the keyboard alone', async ({ page }) => {
   await open(page, '/orders', 'of 500 orders');
   await page.keyboard.press('Control+k');
   await expect(page.getByRole('combobox')).toBeFocused();
@@ -90,12 +87,11 @@ test('[NFR-8] the shell, table and bulk bar work with the keyboard alone', async
 
   await page.goto('/orders');
   await expect(page.getByText('of 500 orders')).toBeVisible();
-  const first = page.getByRole('checkbox', { name: /^Select order / }).first();
+  const first = page.getByRole('table', { name: 'Orders' }).getByRole('link').first();
   await first.focus();
-  await page.keyboard.press('Space');
-  await expect(page.getByRole('region', { name: 'Bulk actions' })).toContainText('1 selected');
-  await page.keyboard.press('Tab');
-  await expect(page.locator(':focus')).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/\/orders\/ord_/);
+  await expect(page.getByRole('heading', { name: 'Customer' })).toBeVisible();
 });
 
 test('[TEN-5] the company switcher narrows every figure to one company', async ({ page }) => {

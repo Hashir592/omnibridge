@@ -11,6 +11,7 @@ import { BUILT, NAV } from './app/nav.ts';
 import { Shell } from './components/Shell.tsx';
 import type { ConnectionsSearch } from './routes/connections/page.tsx';
 import type { OrdersSearch } from './routes/orders.tsx';
+import type { ReturnsSearch } from './routes/returns.tsx';
 import type { ShippingSearch } from './routes/shipping.tsx';
 import type { HealthSearch } from './routes/account-health.tsx';
 import type { AdsSearch } from './routes/advertising.tsx';
@@ -29,7 +30,26 @@ import type { MovementsSearch } from './routes/stock/movements.tsx';
 import type { ListingsSearch } from './routes/catalogue/listings.tsx';
 import type { SkusSearch } from './routes/catalogue/skus.tsx';
 
-const VIEWS = new Set(['all', 'awaiting', 'overdue', 'today', 'flagged']);
+const VIEWS = new Set(['all', 'awaiting', 'overdue', 'today']);
+const ORDER_STATUSES = [
+  'pending_payment',
+  'awaiting_dispatch',
+  'label_created',
+  'dispatched',
+  'delivered',
+  'cancelled',
+  'partly_refunded',
+  'refunded',
+  'returned',
+] as const;
+const ORDER_FLAGS = [
+  'oversold',
+  'unmapped',
+  'address_shortened',
+  'tracking_not_confirmed',
+  'fba',
+  'address_changed_after_label',
+] as const;
 const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined);
 
 // Auth screens (T-0303) are marked `staticData: { bare: true }` and render without the app shell.
@@ -64,9 +84,17 @@ const orders = createRoute({
     const view = str(s.view);
     const out: OrdersSearch = {};
     if (view && VIEWS.has(view)) out.view = view as NonNullable<OrdersSearch['view']>;
-    for (const k of ['q', 'channel', 'status', 'flag', 'group'] as const) {
+    const q = str(s.q);
+    if (q) out.q = q;
+    const channel = str(s.channel);
+    if (channel) out.channel = channel;
+    const status = oneOf(s.status, ORDER_STATUSES);
+    if (status) out.status = status;
+    const flag = oneOf(s.flag, ORDER_FLAGS);
+    if (flag) out.flag = flag;
+    for (const k of ['from', 'to'] as const) {
       const v = str(s[k]);
-      if (v) out[k] = v;
+      if (v && DAY.test(v)) out[k] = v;
     }
     if (s.placed === 'today') out.placed = 'today';
     const page = Number(s.page);
@@ -76,6 +104,27 @@ const orders = createRoute({
     return out;
   },
   component: lazyRouteComponent(() => import('./routes/orders.tsx'), 'OrdersPage'),
+});
+
+// ORD-7: refunds from every channel (T-0318). A static path, so it wins over /orders/$orderId.
+const returns = createRoute({
+  getParentRoute: () => root,
+  path: '/orders/returns',
+  validateSearch: (s: Record<string, unknown>): ReturnsSearch => {
+    const out: ReturnsSearch = {};
+    const channel = str(s.channel);
+    if (channel) out.channel = channel;
+    for (const k of ['from', 'to'] as const) {
+      const v = str(s[k]);
+      if (v && DAY.test(v)) out[k] = v;
+    }
+    const page = Number(s.page);
+    if (Number.isInteger(page) && page > 1) out.page = page;
+    const size = Number(s.size);
+    if (size === 20 || size === 100) out.size = size;
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/returns.tsx'), 'ReturnsPage'),
 });
 
 const orderDetail = createRoute({
@@ -497,6 +546,7 @@ const invite = createRoute({
 const routeTree = root.addChildren([
   home,
   orders,
+  returns,
   orderDetail,
   shipping,
   ...preview,

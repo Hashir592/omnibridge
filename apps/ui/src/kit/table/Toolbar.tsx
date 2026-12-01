@@ -94,11 +94,13 @@ export function SearchBox({
   onChange,
   placeholder,
   label,
+  maxLength,
 }: {
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
   label: string;
+  maxLength?: number;
 }) {
   return (
     <label className="relative flex h-9 w-full max-w-64 items-center">
@@ -110,6 +112,7 @@ export function SearchBox({
           onChange(e.target.value);
         }}
         placeholder={placeholder}
+        {...(maxLength === undefined ? {} : { maxLength })}
         className="h-9 w-full rounded-ctl border border-border bg-card pr-2 pl-8 text-13 shadow-card outline-none placeholder:text-ink-muted focus:border-brand-600"
       />
     </label>

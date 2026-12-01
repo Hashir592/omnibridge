@@ -147,12 +147,17 @@ export const FLAG: Record<OrderFlag, { label: string; icon: LucideIcon; classNam
   oversold: { label: 'Oversold', icon: OctagonAlert, className: 'text-danger' },
   unmapped: { label: 'Unmapped item', icon: Link2Off, className: 'text-warning' },
   address_shortened: { label: 'Address shortened', icon: MapPinOff, className: 'text-warning' },
-  tracking_unconfirmed: {
+  tracking_not_confirmed: {
     label: 'Tracking not confirmed',
     icon: TriangleAlert,
     className: 'text-warning',
   },
   fba: { label: 'FBA', icon: Warehouse, className: 'text-ink-muted' },
+  address_changed_after_label: {
+    label: 'Address changed after label',
+    icon: MapPinOff,
+    className: 'text-danger',
+  },
 };
 
 export function FlagMark({ flag }: { flag: OrderFlag }) {
