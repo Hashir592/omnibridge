@@ -29,7 +29,7 @@ const TAB_PATH: Record<string, string> = {
 const BY_TYPE: Record<string, NotificationTarget> = {
   'inventory.oversold': { to: '/stock', search: { view: 'oversold' } },
   'inventory.sync_failed': { to: '/stock', search: { view: 'sync' } },
-  'tracking.unconfirmed': { to: '/orders', search: { flag: 'tracking_unconfirmed' } },
+  'tracking.unconfirmed': { to: '/orders', search: { flag: 'tracking_not_confirmed' } },
   'cs.negative_feedback': { to: '/customer-service', search: { section: 'feedback' } },
   'finance.bill_due': { to: '/finance', search: { section: 'expenses', status: 'overdue' } },
   'ads.rule_changes': { to: '/advertising', search: { section: 'rules' } },

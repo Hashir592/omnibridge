@@ -17,7 +17,12 @@ export type OrderStatus =
   | 'returned';
 
 export type OrderFlag =
-  'oversold' | 'unmapped' | 'address_shortened' | 'tracking_unconfirmed' | 'fba';
+  | 'oversold'
+  | 'unmapped'
+  | 'address_shortened'
+  | 'tracking_not_confirmed'
+  | 'fba'
+  | 'address_changed_after_label';
 
 export type TrackingState = 'none' | 'pending' | 'pushed' | 'confirmed' | 'not_confirmed';
 

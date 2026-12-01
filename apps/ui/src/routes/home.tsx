@@ -327,7 +327,12 @@ function TodayPanel({ id, channel }: { id: string; channel: Channel }) {
           </ul>
           <Link
             to="/orders"
-            search={{ placed: 'today', channel: q.data.channelAccountIds.join(',') }}
+            search={{
+              placed: 'today',
+              // The list filters by one account; with several, "Today" alone is the closest view.
+              channel:
+                q.data.channelAccountIds.length === 1 ? q.data.channelAccountIds[0] : undefined,
+            }}
             className="flex items-center gap-1 border-t border-divider px-3 py-2 text-13 font-medium text-brand-600 hover:underline"
           >
             View all {formatInt(q.data.total)} <ArrowRight className="size-3.5" aria-hidden />

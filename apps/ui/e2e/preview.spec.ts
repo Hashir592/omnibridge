@@ -183,8 +183,12 @@ test('[CS-1] eBay messages: mark unread sticks, and archive moves the thread', a
 });
 
 test('[SHP-9] Ship together: untick an order, or take it out of the group', async ({ page }) => {
-  await open(page, '/orders?placed=today&channel=ca_3', 'Placed: Today');
-  await page.getByRole('button', { name: /^Same buyer, 3 orders/ }).click();
+  // Ship together lives on the shipping desk; the order list links a group to its order page.
+  await open(page, '/shipping', 'Pick orders to ship');
+  await page
+    .getByRole('button', { name: /^Same buyer, 3 orders/ })
+    .first()
+    .click();
   await page.getByRole('menuitem', { name: 'Ship together…' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ship together' });
   await expect(dialog.getByRole('button', { name: 'Create 1 label for 3 orders' })).toBeVisible();
@@ -195,7 +199,7 @@ test('[SHP-9] Ship together: untick an order, or take it out of the group', asyn
   await expect(page.getByText(/removed from the group/).first()).toBeVisible();
   await expect(dialog.getByRole('checkbox')).toHaveCount(2);
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Same buyer, 2 orders/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Same buyer, 2 orders/ }).first()).toBeVisible();
 });
 
 // T-0306 client changes: axe on every changed screen, and the new controls by keyboard.
@@ -206,7 +210,11 @@ const changed = [
     ready: 'Placed: Today',
   },
   { name: 'shipping desk with a group', path: '/shipping', ready: 'Pick orders to ship' },
-  { name: 'order detail with the Same buyer panel', path: '/orders/ord_0495', ready: 'Same buyer' },
+  {
+    name: 'order detail with the Same buyer panel',
+    path: '/orders/ord_0495',
+    ready: 'Not the same buyer…',
+  },
   { name: 'Amazon messages', path: '/customer-service?section=amazon', ready: 'Send reply' },
   {
     name: 'SKU detail on manual allocation',
@@ -249,29 +257,23 @@ test('[ORD-9] a same-buyer group is reachable and usable by keyboard', async ({ 
   const chip = page.getByRole('button', { name: /^Same buyer, 3 orders/ });
   await chip.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', { name: 'Ship together…' })).toBeVisible();
+  await expect(page.getByRole('menuitem', { name: 'Not the same buyer…' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(chip).toBeFocused();
-  // Each member keeps its own checkbox and is labelled as part of the group.
+  // Each member keeps its own row and link, and is labelled as part of the group.
   await expect(page.getByText(/order 2 of 3$/)).toBeVisible();
   await expect(page.getByText(/order 3 of 3$/)).toBeVisible();
   for (const row of await page
     .getByRole('row')
     .filter({ hasText: /Same buyer|of 3/ })
     .all())
-    await expect(row.getByRole('checkbox')).toHaveCount(1);
+    await expect(row.getByRole('link')).toHaveCount(1);
 });
 
 // The manual allocation flows moved to stock.spec.ts with the real M09 routes (T-0317).
 
-test('[PRF-6] order profit: profit inc VAT is profit ex VAT plus net VAT', async ({ page }) => {
-  await open(page, '/orders/ord_0039', 'Ship to');
-  const table = page.getByRole('table', { name: 'Profit on this order' });
-  const profit = table.getByRole('row', { name: /^Profit/ });
-  await expect(profit).toContainText('£13.43');
-  await expect(profit).toContainText('£2.70');
-  await expect(profit).toContainText('£16.13');
-});
+// [PRF-6] The order profit card left the order page with T-0318: the M10 order routes carry no
+// fees or label cost, so it returns with the profit routes (noted for S1 in the T-0318 report).
 
 test('[WEB-1] with the website connector off, no area shows the Website channel', async ({
   page,
