@@ -571,8 +571,12 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
           )
         ).rows.map((r) => [r.api, Number(r.cap)]),
       );
+    // The same resource reported twice (two API versions) is one row, at the smaller limit.
+    expect(
+      stored.rows.filter((r) => r.scope_key === 'app' && r.resource === 'sell.inventory'),
+    ).toEqual([{ scope_key: 'app', resource: 'sell.inventory', limit: '1500000' }]);
     expect(await caps()).toMatchObject({
-      'sell.inventory': 2_000_000,
+      'sell.inventory': 1_500_000,
       'sell.fulfillment': 80_000,
       trading: 5_000,
     });

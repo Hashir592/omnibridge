@@ -379,6 +379,13 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
           apiVersion: 'v1',
           resources: [{ name: 'sell.inventory', rates: [rate(2_000_000, 120)] }],
         },
+        // The same resource under a second API version: eBay keys its figures by version too.
+        {
+          apiContext: 'sell',
+          apiName: 'inventory',
+          apiVersion: 'v2',
+          resources: [{ name: 'sell.inventory', rates: [rate(1_500_000, 3)] }],
+        },
         {
           apiContext: 'sell',
           apiName: 'fulfillment',
