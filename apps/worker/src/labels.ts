@@ -1,5 +1,11 @@
 import type { Notifier, TenantContext, TenantRunner } from '@omnibridge/core';
-import type { AccountCredentials, ConnectionRepository, ShippingRepository } from '@omnibridge/db';
+import {
+  PARCEL_LEASE_MS,
+  type AccountCredentials,
+  type ConnectionRepository,
+  type ShippingRepository,
+} from '@omnibridge/db';
+import type { Logger } from '@omnibridge/logger';
 import {
   fitField,
   isEvriService,
@@ -47,6 +53,8 @@ export interface LabelJobDeps {
   /** RL-4: one of the carrier account's 4 slots around each call; throws SlotsFull when full. */
   slot: <T>(workspaceId: string, carrierAccountId: string, fn: () => Promise<T>) => Promise<T>;
   now?: () => Date;
+  /** IDs and event names only (invariant 7). */
+  logger?: Pick<Logger, 'warn'>;
 }
 
 /** The label's recipient from the vault's buyer record, fitted to Evri's limits (EVRI-4). */
@@ -223,13 +231,16 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
         .map((o) => o.itemDescription)
         .join('; ')
         .slice(0, 100);
+      // F-M12-end-04: a parcel another delivery is posting; this job comes back after its lease.
+      let busy = false;
       for (const parcel of work.parcels) {
         if (parcel.state !== 'pending' && parcel.state !== 'requesting') continue;
-        let result: EvriParcelResult | 'skip';
+        let result: EvriParcelResult | 'skip' | 'busy';
         try {
           // Inside the slot: a full cap waits before the parcel is even marked sent (RL-4).
           result = await f.slotted(ws, work.carrierAccountId, async () => {
             const before = await f.run(ws, (ctx) => deps.shipping.parcelSending(ctx, parcel.id));
+            if (before === 'busy') return 'busy' as const;
             if (before !== 'pending' && before !== 'requesting') return 'skip' as const;
             return evri.createParcel(token, {
               clientUid: parcel.clientUid,
@@ -266,8 +277,24 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
           // lease goes now, so that retry may post again (EVRI-3); a dead worker's lapses.
           await f
             .run(ws, (ctx) => deps.shipping.parcelReleased(ctx, parcel.id))
-            .catch(() => undefined);
+            .catch((releaseErr: unknown) => {
+              // The original error still decides the retry; the lease lapses on its own.
+              deps.logger?.warn(
+                {
+                  event: 'labels.lease_release_failed',
+                  workspaceId: ws,
+                  shipmentId: id,
+                  parcelId: parcel.id,
+                  err: releaseErr instanceof Error ? releaseErr.name : 'unknown',
+                },
+                'a parcel lease was not released; it lapses on its own',
+              );
+            });
           throw err;
+        }
+        if (result === 'busy') {
+          busy = true;
+          continue;
         }
         if (result === 'skip') continue;
         const answer = result;
@@ -279,6 +306,9 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
           ),
         );
       }
+      // Never complete while a parcel is in another delivery's hands: if that delivery dies, or
+      // stores no answer, this job is the one left to finish it (EVRI-3).
+      if (busy) throw new GovernorWait(new Date(now().getTime() + PARCEL_LEASE_MS));
       const status = await f.run(ws, (ctx) => deps.shipping.settle(ctx, id));
       if (status === 'created') {
         await f.run(ws, (ctx) => deps.connections.recordSuccess(ctx, work.carrierAccountId, now()));

@@ -288,6 +288,7 @@ const carrierSlots = new JobLeaseRepository(handlerDb.db);
 const labelDeps = {
   tenancy: syncPorts.tenancy,
   shipping,
+  logger: log,
   credentials: syncPorts.credentials,
   connections,
   notifier,

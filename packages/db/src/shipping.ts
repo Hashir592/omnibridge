@@ -304,7 +304,7 @@ const SHIPPED_STATUSES: readonly OrderStatus[] = [
  * F-M12-end-04: how long one delivery of the label job holds a parcel it is posting. Longer than
  * one Evri call can take; a worker that dies mid-call frees it after this.
  */
-const PARCEL_LEASE_MS = 2 * 60_000;
+export const PARCEL_LEASE_MS = 2 * 60_000;
 /** PRD 7.3: an order neither dispatched nor cancelled this long after placement is flagged. */
 const NOT_DISPATCHED_MS = 30 * 86_400_000;
 

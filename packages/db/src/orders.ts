@@ -898,8 +898,10 @@ export class OrderIngest implements UnmappedDemand {
              dispatched_at = ${dispatchedAt},
              dispatch_estimated = ${estimated},
              -- F-M12-end-01: the channel's own word that it shipped, kept from the first time.
+             -- Only when the channel's own status changed: a stored order read back (a website
+             -- cancel or refund) is OmniBridge's word, not the channel's.
              channel_shipped_at = coalesce(channel_shipped_at,
-                                           ${!stale && CHANNEL_SHIPPED.includes(o.state) ? now : null}::timestamptz),
+                                           ${rawChanged && CHANNEL_SHIPPED.includes(o.state) ? now : null}::timestamptz),
              delivered_at = ${deliveredAt},
              cancelled_at = ${cancelledAt},
              cancel_requested = ${stale ? existing.cancel_requested : o.cancelRequested},

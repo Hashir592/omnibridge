@@ -386,7 +386,12 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
           updatedAt: new Date(clock.getTime() + 60_000),
         },
       ]);
-    return { o, shippedOnChannel };
+    /** OmniBridge's own state read back with no change from the channel (a website refund). */
+    const readBack = () =>
+      ingest.apply(w.all, w.ebayA, [
+        { ...incoming, state: 'dispatched', updatedAt: new Date(clock.getTime() + 60_000) },
+      ]);
+    return { o, shippedOnChannel, readBack };
   };
 
   afterAll(async () => {
@@ -638,6 +643,20 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect((await orderRow(o.id))?.status).toBe('dispatched');
     expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
     expect(await movements(o.lines[0]?.id ?? '')).toEqual(['reserve', 'dispatch']);
+  });
+
+  it('[SHP-5][INV-3] OmniBridge’s own dispatch read back unchanged is not the channel’s word: the void still undoes it', async () => {
+    clock = T0;
+    const w = await world();
+    const { o, readBack } = await ingested(w);
+    const { shipmentId } = await buy(w, o);
+    await answer(w, shipmentId);
+    // A website refund rebuilds the stored order (state dispatched) with the channel's old status.
+    clock = new Date(T0.getTime() + 5 * 60_000);
+    await readBack();
+    const view = await repo.voidShipment(w.all, shipmentId);
+    expect(view.status).toBe('voided');
+    expect(await levels(w)).toEqual({ onHand: 50, reserved: 2 });
   });
 
   it('[INV-3] the stock movement kind rule is validated against every row', async () => {
