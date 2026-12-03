@@ -10,6 +10,7 @@ import {
   createMainDb,
   CredentialRepository,
   EbayBudgetRepository,
+  EbayRateLimitRepository,
   EbayRevisionGuard,
   JobLeaseRepository,
   migrateMain,
@@ -21,7 +22,7 @@ import {
   type MainDbHandle,
 } from '@omnibridge/db';
 import { AmazonGovernor } from '@omnibridge/governor-amazon';
-import { EbayGovernor } from '@omnibridge/governor-ebay';
+import { EBAY_DAILY_CAPS, EbayGovernor } from '@omnibridge/governor-ebay';
 import { createLogger } from '@omnibridge/logger';
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import {
@@ -38,6 +39,7 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createProviderGovernor } from './governor.ts';
+import { ebayLimitsHandler } from './ebay-limits.ts';
 import { outboundOperations, outboundSendHandler } from './outbound.ts';
 
 const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
@@ -57,6 +59,8 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   let tenancy: Tenancy;
   const mock = buildMockServer(createLogger({ service: 'mock', version: '0', level: 'silent' }));
   const pushes: string[] = [];
+  /** EBAY-8: the Developer Analytics reads the mock received. */
+  const limitReads: string[] = [];
   const reads: string[] = [];
   /** eBay shipping fulfilments the mock received (TRK-1). */
   const fulfilments: string[] = [];
@@ -172,6 +176,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     tenancy = new Tenancy(db.db);
     mock.addHook('onRequest', (request, _reply, done) => {
       if (request.url.includes('bulk_update_price_quantity')) pushes.push(request.url);
+      if (request.url.includes('/developer/analytics/')) limitReads.push(request.url);
       if (request.url.includes('/shipping_fulfillment')) {
         fulfilments.push(`${request.method} ${request.url}`);
       } else if (request.url.includes('/sell/fulfillment/')) reads.push(request.url);
@@ -205,7 +210,8 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
         amazon: new AmazonGovernor(new AmazonBucketRepository(db.db)),
         ebay: new EbayGovernor(
           new EbayBudgetRepository(db.db),
-          new Proxy({}, { get: (_t, api: string) => caps[api] }),
+          // The test's caps, else the governor's own (the APIs a test does not squeeze).
+          new Proxy({}, { get: (_t, api: string) => caps[api] ?? EBAY_DAILY_CAPS[api] }),
         ),
         limiter: new JobLeaseRepository(db.db),
         notifier,
@@ -465,6 +471,8 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
 
   it('[TRK-1][RL-2][EBAY-8] a fulfilment retried after a lost answer reads the order’s fulfilments first and never uploads the tracking twice (ADR-090 2)', async () => {
     const ws = await workspace();
+    // A cap an earlier test lowered stays lowered for the day (F-M07-T0702-02): start afresh.
+    await root.query(`DELETE FROM app.ebay_budget_daily`);
     const orderId = `12-${randomUUID().slice(0, 5)}-00001`;
     const w = await inWs(ws.id, (ctx) =>
       outbound.enqueue(ctx, {
@@ -506,5 +514,91 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     );
     expect(Number(after.rows[0]?.calls) - Number(before.rows[0]?.calls)).toBe(1);
     expect(await inWs(ws.id, (ctx) => writes().get(ctx, w.id))).toMatchObject({ state: 'sent' });
+  });
+
+  it('[EBAY-8][EBAY-5][RL-2] the hourly read stores eBay’s limits, sets the day’s caps from them, reads the app’s once an hour, and marks a revoked account', async () => {
+    const at = new Date();
+    const run = (ws: { id: string; account: string }) =>
+      ebayLimitsHandler({
+        ports,
+        connections: connections(),
+        limits: new EbayRateLimitRepository(db.db),
+        adapter: ebay,
+        logger,
+      }).prepare({
+        jobId: randomUUID(),
+        envelope: {
+          workspace_id: ws.id,
+          idempotency_key: randomUUID(),
+          attempt: 1,
+          type: 'ebay.limits',
+          payload: {},
+        },
+        payload: {},
+        attempt: 1,
+        progress: () => Promise.resolve(),
+      } satisfies PreparingJob<Record<string, never>>);
+    await root.query(`DELETE FROM app.ebay_rate_limit_reads`);
+    await root.query(`DELETE FROM app.ebay_budget_daily`);
+    const a = await workspace();
+    limitReads.length = 0;
+    expect(await run(a)).toEqual({ accounts: 1, read: 1, app: true });
+    // The account's own limits, under its workspace, and the app's.
+    const stored = await root.query<{ scope_key: string; resource: string; limit: string }>(
+      `SELECT scope_key, resource, "limit" FROM app.ebay_rate_limits ORDER BY scope_key, resource`,
+    );
+    expect(stored.rows.filter((r) => r.scope_key === a.account)).toEqual([
+      { scope_key: a.account, resource: 'ReviseInventoryStatus', limit: '5000' },
+    ]);
+    expect(stored.rows.filter((r) => r.scope_key === 'app').map((r) => r.resource)).toEqual(
+      expect.arrayContaining(['sell.inventory', 'sell.fulfillment', 'ReviseInventoryStatus']),
+    );
+    // F-M07-T0702-02: today's caps are eBay's (the smallest daily limit per API), and a worker
+    // passing a higher one cannot raise them.
+    const caps = async () =>
+      Object.fromEntries(
+        (
+          await root.query<{ api: string; cap: string }>(
+            `SELECT api, cap FROM app.ebay_budget_daily WHERE day = $1::date`,
+            [providerDay('ebay', at)],
+          )
+        ).rows.map((r) => [r.api, Number(r.cap)]),
+      );
+    expect(await caps()).toMatchObject({
+      'sell.inventory': 2_000_000,
+      'sell.fulfillment': 80_000,
+      trading: 5_000,
+    });
+    await new EbayGovernor(new EbayBudgetRepository(db.db), {
+      'sell.fulfillment': 100_000,
+    }).reserve(
+      { workspaceId: a.id, companyIds: [] },
+      { channelAccountId: a.account, api: 'sell.fulfillment', urgent: true },
+    );
+    expect((await caps())['sell.fulfillment']).toBe(80_000);
+    // Another workspace inside the hour reads its own limits only.
+    const b = await workspace();
+    limitReads.length = 0;
+    expect(await run(b)).toEqual({ accounts: 1, read: 1, app: false });
+    expect(
+      limitReads.filter((u) => u.includes('/rate_limit/') && !u.includes('/user_rate_limit/')),
+    ).toEqual([]);
+    // EBAY-5: the seller revoked access: the hourly read marks the account at once.
+    await fetch(`${mockUrl}/_mock/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'ebay', scenario: 'revoked' }),
+    });
+    const c = await workspace();
+    try {
+      expect(await run(c)).toEqual({ accounts: 1, read: 0, app: false });
+    } finally {
+      await fetch(`${mockUrl}/_mock/scenarios`, { method: 'DELETE' });
+    }
+    const status = await inWs(
+      c.id,
+      async (ctx) => (await connections().get(ctx, c.account, new Date()))?.status,
+    );
+    expect(status).toBe('needs_reauth');
   });
 });
