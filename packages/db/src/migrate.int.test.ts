@@ -123,6 +123,8 @@ describe('db-main roles and migrations', () => {
       '0063_shipping_desk',
       '0064_shipping_desk_indexes',
       '0065_validate_tracking_fk',
+      '0066_milestone_markers',
+      '0067_validate_stock_kind',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

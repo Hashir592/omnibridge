@@ -38,6 +38,12 @@ export interface NewOutboundWrite {
  * is inserted in its caller's transaction, then a job sends it; the switches are read just before
  * the send (invariant 20). Every call runs in the caller's tenant context.
  */
+/**
+ * F-M12-end-02: when a write was first tried (sent, or failed in a way that may have reached the
+ * provider). Set once; an admin's re-send never clears it (ADR-089 3).
+ */
+const firstAttempt = (at: Date) => sql<Date>`coalesce(first_attempted_at, ${at})`;
+
 export class OutboundWriteRepository {
   readonly #db: Kysely<MainDb>;
 
@@ -192,6 +198,8 @@ export class OutboundWriteRepository {
         state: 'pending',
         claimed_at: null,
         attempts: sql<number>`attempts + CASE WHEN state = 'sending' THEN 1 ELSE 0 END`,
+        first_attempted_at: sql<Date>`CASE WHEN state = 'sending'
+                                           THEN coalesce(first_attempted_at, ${at}) ELSE first_attempted_at END`,
       },
       sql<boolean>`(state = 'pending' OR (state = 'sending' AND claimed_at < ${staleBefore}))`,
     );
@@ -229,6 +237,7 @@ export class OutboundWriteRepository {
           claimed_at: null,
           next_attempt_at: input.until,
           attempts: sql<number>`attempts + ${input.attempted ? 1 : 0}`,
+          ...(input.attempted ? { first_attempted_at: firstAttempt(input.at) } : {}),
           dispatch_seq: sql<number>`dispatch_seq + 1`,
           ...(input.errorCode === undefined ? {} : { last_error_code: input.errorCode }),
           updated_at: input.at,
@@ -250,6 +259,7 @@ export class OutboundWriteRepository {
     await this.#update(ctx, id, {
       state: 'sent',
       attempts: sql<number>`attempts + 1`,
+      first_attempted_at: firstAttempt(at),
       result: JSON.stringify(result),
       sent_at: at,
       claimed_at: null,
@@ -265,6 +275,7 @@ export class OutboundWriteRepository {
     await this.#update(ctx, id, {
       state: 'failed',
       attempts: sql<number>`attempts + ${input.attempted ? 1 : 0}`,
+      ...(input.attempted ? { first_attempted_at: firstAttempt(input.at) } : {}),
       last_error_code: input.code,
       claimed_at: null,
       updated_at: input.at,

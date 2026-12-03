@@ -194,6 +194,9 @@ export function incomingStatus(state: IncomingState, refunded: bigint, gross: bi
   return state;
 }
 
+/** The channel's own states that say the goods left (F-M12-end-01). */
+const CHANNEL_SHIPPED: readonly IncomingState[] = ['dispatched', 'delivered'];
+
 const SHIPPED: readonly OrderStatus[] = [
   'dispatched',
   'delivered',
@@ -639,14 +642,16 @@ export class OrderIngest implements UnmappedDemand {
       INSERT INTO app.orders
         (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
          pii_subject, pii_ref, pii_deleted_at, status, raw_status, placed_at, paid_at, ship_by,
-         dispatched_at, dispatch_estimated, delivered_at, cancelled_at, source_updated_at,
+         dispatched_at, dispatch_estimated, channel_shipped_at, delivered_at, cancelled_at,
+         source_updated_at,
          tax_point_date, goods_pence, discount_pence, shipping_pence, gross_pence, vat_pence, ship_to_country,
          unmapped, fba, cancel_requested, stock_moves, amounts_differ, created_at, updated_at)
       VALUES (${ctx.workspaceId}::uuid, ${id}::uuid, ${account.company_id}::uuid, ${account.provider},
               ${account.provider}, ${account.id}::uuid, ${o.externalId},
               ${piiSubject(account.id, o.externalId)}, ${piiRef}::uuid, ${piiDeletedAt}, ${status},
               ${o.rawStatus}, ${o.placedAt}, ${o.paidAt}, ${o.shipBy}, ${dispatchedAt},
-              ${dispatchedAt !== null && o.dispatchedAt === null}, ${o.deliveredAt}, ${status === 'cancelled' ? (o.cancelledAt ?? now) : null},
+              ${dispatchedAt !== null && o.dispatchedAt === null},
+              ${CHANNEL_SHIPPED.includes(o.state) ? now : null}::timestamptz, ${o.deliveredAt}, ${status === 'cancelled' ? (o.cancelledAt ?? now) : null},
               ${o.updatedAt}, ${day}::date, ${goods}, ${discount}, ${shipping}, ${vat.gross},
               ${vat.vat}, ${o.shipToCountry}, ${unmapped}, ${fba}, ${o.cancelRequested}, ${stockMoves},
               ${sql.val(mismatch ? ['channel_total'] : [])}::text[], ${now}, ${now})`.execute(trx);
@@ -892,6 +897,11 @@ export class OrderIngest implements UnmappedDemand {
              ship_by = ${stale ? existing.ship_by : (o.shipBy ?? existing.ship_by)},
              dispatched_at = ${dispatchedAt},
              dispatch_estimated = ${estimated},
+             -- F-M12-end-01: the channel's own word that it shipped, kept from the first time.
+             -- Only when the channel's own status changed: a stored order read back (a website
+             -- cancel or refund) is OmniBridge's word, not the channel's.
+             channel_shipped_at = coalesce(channel_shipped_at,
+                                           ${rawChanged && CHANNEL_SHIPPED.includes(o.state) ? now : null}::timestamptz),
              delivered_at = ${deliveredAt},
              cancelled_at = ${cancelledAt},
              cancel_requested = ${stale ? existing.cancel_requested : o.cancelRequested},

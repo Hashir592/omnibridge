@@ -232,6 +232,7 @@ export {
 export {
   DEFAULT_SHIPPING_SETTINGS,
   LABEL_FORMATS,
+  PARCEL_LEASE_MS,
   ShipmentRefused,
   ShippingRepository,
   ShipTogetherChanged,

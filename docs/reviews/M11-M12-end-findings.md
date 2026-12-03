@@ -55,7 +55,7 @@ Required fix:
 2. Ingest records when the channel itself reported the order shipped (for example `orders.channel_shipped_at`, set once, expand-only migration). `voidShipment` refuses with `tracking_sent` (or a new plain-words code) when it is set.
 3. Tests first: both probes above as integration tests (the void is refused, stock and status do not move, the channel's dispatch date stays).
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203 (tests first `d61d9a1`, fix `601460e`, review fix `5f623cb`). Ingest records `orders.channel_shipped_at` once (0066), only when the channel's own status changed, so a stored order read back (a website refund) does not count. `#release` dispatches only members with no dispatch date, no channel shipment and a status before Dispatched; it never sets `shipment_orders.dispatched_at` or re-dates the order for them. `voidShipment` refuses `tracking_sent` when `channel_shipped_at` is set. Both probes are integration tests (`shipping-dispatch.int.test.ts`), plus one that a read-back still voids.
 
 ## F-M12-end-02 — Major — An admin re-send wipes the "already tried" mark, so a later void succeeds
 
@@ -67,7 +67,7 @@ Those 7 attempts may have reached eBay (a timeout is not a refusal), which is ex
 
 Required fix: the void refuses once a push was ever tried. Either keep a marker the re-send never clears (for example `first_attempted_at`, set by the first `sent`, `defer(attempted)` or `fail(attempted)`), or also refuse when `last_error_code IS NOT NULL`. Add the case (fail, re-send, void → `tracking_sent`) to the existing "once a push was tried" test.
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203. `outbound_writes.first_attempted_at` (0066) is set by the first `sent`, `defer(attempted)`, `fail(attempted)` and the stale-claim redispatch, and never cleared; the void refuses when it is set and cancels only writes never tried. The fail, re-send, void case is a test.
 
 ## F-M12-end-03 — Minor — The packing slip setting is not enforced
 
@@ -77,7 +77,7 @@ Evidence: SHP-6 says "Optional packing slip PDF (setting)". `packingSlips` (`app
 
 Required fix: refuse the route (409 or 404) when the setting is off, or S1 rules that the setting only hides the button. Add a test either way.
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203 as ADR-091 rules: with `packing_slip_enabled` off the route answers 404 before anything is read, and the shipping screen's slip button is hidden (`PACKING_SLIPS`; S2's live orders screens no longer have one). The route walker turns slips on in A so its 404 still proves tenancy.
 
 ## F-M12-end-04 — Minor — Two label jobs for one shipment at once are untested (EVRI-3)
 
@@ -87,7 +87,7 @@ Evidence: in `apps/worker/src/labels.ts:226`, removing the in-slot check of `par
 
 Required fix: one test that runs the label job twice at once for one shipment: each parcel is posted once, and it ends `created`.
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203. The test (two deliveries at once) failed 1 run in 4 before the fix: both posted. A parcel's post now holds a 2-minute lease (`parcels.in_flight_until`, 0066); a second delivery that meets it waits as a governor wait and comes back, a failed attempt releases it for the retry, and an answer clears it.
 
 ## F-M12-end-05 — Minor — `website.shipment`'s TRK-2 schedule is not pinned by a test
 
@@ -97,7 +97,7 @@ Evidence: deleting `retry: TRACKING_RETRY` from `website.shipment` (`apps/worker
 
 Required fix: assert in the worker test that both tracking operations carry `TRACKING_RETRY`, or test one website push's waits.
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203: `apps/worker/src/outbound.test.ts` pins `TRACKING_RETRY` on both tracking operations and WEB-5's alert on the website one.
 
 ## F-M12-end-06 — Minor — A void racing the watch can leave a 4-hour alert open
 
@@ -107,7 +107,7 @@ Evidence: `voidShipment` reads its members (`alerted`) before it updates `shipme
 
 Required fix: on a void, resolve `tracking.unconfirmed` for every member whatever `alerted` said (resolve is idempotent), or lock the member rows before reading them.
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203: the void resolves `tracking.unconfirmed` for every member, whatever it read; the void test checks it.
 
 ## F-M12-end-07 — Minor — `stock_movements_kind` is never validated
 
@@ -117,7 +117,7 @@ Evidence: 0063 adds `stock_movements_kind` `NOT VALID` and drops the old check. 
 
 Required fix: `VALIDATE CONSTRAINT stock_movements_kind` in the next migration (it takes SHARE UPDATE EXCLUSIVE only).
 
-Resolution: (S3 fills in)
+Resolution: Fixed in T-1203: 0067 validates `stock_movements_kind` in its own transaction; a test checks `convalidated`.
 
 ## Notes (no finding)
 

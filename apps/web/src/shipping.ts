@@ -439,6 +439,8 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
     // ---- Packing slips (SHP-6) --------------------------------------------------------------
 
     packingSlips: async ({ body, tenant, session }) => {
+      // SHP-6: an optional slip; with the workspace's setting off the route is not there.
+      if (!(await o.shipping.settings(tenant)).packingSlipEnabled) throw missing();
       const ids = [...new Set(body.order_ids)];
       const orders = await o.shipping.slipOrders(tenant, ids);
       // Every order must be visible before anything is read (a 404 reads nothing).

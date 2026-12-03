@@ -292,6 +292,19 @@ const big = (v: string | number | bigint | null): bigint | null => (v === null ?
 
 /** TRK-2: the channel must confirm a push within this long after the label. */
 const TRACKING_CONFIRM_MS = 4 * 3_600_000;
+/** Dispatched or later: the goods have left. */
+const SHIPPED_STATUSES: readonly OrderStatus[] = [
+  'dispatched',
+  'delivered',
+  'partly_refunded',
+  'refunded',
+  'returned',
+];
+/**
+ * F-M12-end-04: how long one delivery of the label job holds a parcel it is posting. Longer than
+ * one Evri call can take; a worker that dies mid-call frees it after this.
+ */
+export const PARCEL_LEASE_MS = 2 * 60_000;
 /** PRD 7.3: an order neither dispatched nor cancelled this long after placement is flagged. */
 const NOT_DISPATCHED_MS = 30 * 86_400_000;
 
@@ -308,6 +321,10 @@ interface Member {
   overdueNoticed: boolean;
   lineIds: string[] | null;
   dispatchedAt: Date | null;
+  /** The order's own dispatch date, whoever set it. */
+  orderDispatchedAt: Date | null;
+  /** F-M12-end-01: the channel itself reported it shipped. */
+  channelShippedAt: Date | null;
   trackingWriteId: string | null;
   alerted: boolean;
 }
@@ -1326,22 +1343,42 @@ export class ShippingRepository {
    * an earlier attempt sent it and its answer was never stored; the carrier's duplicate check
    * then decides, and the parcel is never bought twice.
    */
-  async parcelSending(ctx: TenantContext, parcelId: string): Promise<ParcelState | undefined> {
+  async parcelSending(
+    ctx: TenantContext,
+    parcelId: string,
+  ): Promise<ParcelState | 'busy' | undefined> {
+    const now = this.#now();
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const { rows } = await sql<{ state: ParcelState }>`
-        SELECT state FROM app.parcels
+      const { rows } = await sql<{ state: ParcelState; in_flight_until: Date | null }>`
+        SELECT state, in_flight_until FROM app.parcels
          WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${parcelId}::uuid FOR UPDATE`.execute(
         trx,
       );
       const before = rows[0]?.state;
-      if (before === 'pending') {
-        await sql`UPDATE app.parcels SET state = 'requesting', updated_at = ${this.#now()}
-                   WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${parcelId}::uuid`.execute(
-          trx,
-        );
-      }
+      if (before !== 'pending' && before !== 'requesting') return before;
+      // F-M12-end-04: another delivery of this job is posting it right now; leave it alone.
+      const lease = rows[0]?.in_flight_until ?? null;
+      if (lease !== null && lease > now) return 'busy';
+      await sql`UPDATE app.parcels
+                   SET state = 'requesting', in_flight_until = ${new Date(now.getTime() + PARCEL_LEASE_MS)},
+                       updated_at = ${now}
+                 WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${parcelId}::uuid`.execute(
+        trx,
+      );
       return before;
     });
+  }
+
+  /**
+   * An attempt that ended without an answer (a timeout, a 5xx) gives up its lease, so the job's
+   * retry may post again and meet Evri's duplicate check (EVRI-3). The parcel stays `requesting`.
+   */
+  async parcelReleased(ctx: TenantContext, parcelId: string): Promise<void> {
+    await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql`UPDATE app.parcels SET in_flight_until = NULL, updated_at = ${this.#now()}
+           WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${parcelId}::uuid
+             AND state = 'requesting'`.execute(trx),
+    );
   }
 
   /** Stores the carrier's answer for a parcel that was sent; any other state is left alone. */
@@ -1365,6 +1402,7 @@ export class ShippingRepository {
     await withTenantTransaction(this.#db, ctx, (trx) =>
       sql`UPDATE app.parcels
              SET state = ${answer.state},
+                 in_flight_until = NULL,
                  barcode = ${answer.state === 'created' ? answer.barcode : null},
                  error_code = ${code},
                  error_fields = ${sql.val(fields.slice(0, 20))}::text[],
@@ -1540,16 +1578,28 @@ export class ShippingRepository {
       );
       if (rows[0]?.status !== 'created') throw new ShipmentRefused('conflict');
       // The pushes under their row locks: a worker's claim waits for this, or this sees it.
-      const { rows: pushes } = await sql<{ id: string; state: string; attempts: string }>`
-        SELECT w.id, w.state, w.attempts FROM app.outbound_writes w
+      const { rows: pushes } = await sql<{
+        id: string;
+        state: string;
+        attempts: string;
+        first_attempted_at: Date | null;
+      }>`
+        SELECT w.id, w.state, w.attempts, w.first_attempted_at FROM app.outbound_writes w
           JOIN app.shipment_orders so
             ON so.workspace_id = w.workspace_id AND so.tracking_write_id = w.id
          WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.shipment_id = ${shipmentId}::uuid
          ORDER BY w.id
            FOR UPDATE OF w`.execute(trx);
       // A push that was tried may have reached the channel, even when its answer was an error.
+      // F-M12-end-02: ever tried, even before an admin's re-send restarted its attempts.
       if (
-        pushes.some((p) => p.state === 'sending' || p.state === 'sent' || Number(p.attempts) > 0)
+        pushes.some(
+          (p) =>
+            p.state === 'sending' ||
+            p.state === 'sent' ||
+            Number(p.attempts) > 0 ||
+            p.first_attempted_at !== null,
+        )
       ) {
         throw new ShipmentRefused('tracking_sent');
       }
@@ -1559,6 +1609,7 @@ export class ShippingRepository {
       for (const m of members) {
         // Shipped by the channel's own word, or delivered since: the label stands.
         const shipped =
+          m.channelShippedAt !== null ||
           (m.status === 'dispatched' && m.dispatchedAt === null) ||
           ['delivered', 'partly_refunded', 'refunded', 'returned'].includes(m.status);
         if (shipped) throw new ShipmentRefused('tracking_sent');
@@ -1573,7 +1624,8 @@ export class ShippingRepository {
                        updated_at = ${now}
                  WHERE workspace_id = ${ctx.workspaceId}::uuid
                    AND id = ANY (${sql.val(pushes.map((p) => p.id))}::uuid[])
-                   AND state IN ('pending', 'failed') AND attempts = 0`.execute(trx);
+                   AND state IN ('pending', 'failed') AND attempts = 0
+                   AND first_attempted_at IS NULL`.execute(trx);
       await sql`UPDATE app.shipments SET status = 'voided', voided_at = ${now}, updated_at = ${now}
                  WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${shipmentId}::uuid`.execute(
         trx,
@@ -1592,7 +1644,8 @@ export class ShippingRepository {
         } else if (m.status === 'label_created') {
           await this.#moveOrder(trx, ctx, m.orderId, 'awaiting_dispatch', true);
         }
-        if (m.alerted && ports !== undefined) {
+        // F-M12-end-06: whatever `alerted` said when read (a watch may have raced this void).
+        if (ports !== undefined) {
           await ports.notifier.resolve(bound, 'tracking.unconfirmed', {
             kind: 'order',
             id: m.orderId,
@@ -1766,12 +1819,15 @@ export class ShippingRepository {
       overdue_noticed_at: Date | null;
       line_ids: string[] | null;
       dispatched_at: Date | null;
+      order_dispatched_at: Date | null;
+      channel_shipped_at: Date | null;
       tracking_write_id: string | null;
       alerted_at: Date | null;
     }>`
       SELECT so.order_id, o.company_id, o.channel_account_id, o.provider, o.external_order_id,
              o.status, o.stock_moves, o.address_changed_after_label, o.overdue_noticed_at,
-             so.line_ids, so.dispatched_at, so.tracking_write_id, so.alerted_at
+             so.line_ids, so.dispatched_at, o.dispatched_at AS order_dispatched_at,
+             o.channel_shipped_at, so.tracking_write_id, so.alerted_at
         FROM app.shipment_orders so
         JOIN app.orders o ON o.workspace_id = so.workspace_id AND o.id = so.order_id
        WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.shipment_id = ${shipmentId}::uuid
@@ -1789,6 +1845,8 @@ export class ShippingRepository {
       overdueNoticed: r.overdue_noticed_at !== null,
       lineIds: r.line_ids,
       dispatchedAt: r.dispatched_at,
+      orderDispatchedAt: r.order_dispatched_at,
+      channelShippedAt: r.channel_shipped_at,
       trackingWriteId: r.tracking_write_id,
       alerted: r.alerted_at !== null,
     }));
@@ -1834,8 +1892,16 @@ export class ShippingRepository {
     const ready = members.filter((m) => !m.addressChanged);
     if (ready.length === 0) return;
     const settings = await this.#settingsIn(trx, ctx);
+    // F-M12-end-01: an order already dispatched (by its channel, or before this label) keeps its
+    // stock move and its date; this label never dispatches it again.
     const toDispatch = settings.autoDispatchOnLabel
-      ? ready.filter((m) => m.dispatchedAt === null)
+      ? ready.filter(
+          (m) =>
+            m.dispatchedAt === null &&
+            m.orderDispatchedAt === null &&
+            m.channelShippedAt === null &&
+            !SHIPPED_STATUSES.includes(m.status),
+        )
       : [];
     const lines = new Map<string, MemberLine[]>();
     for (const m of ready) lines.set(m.orderId, await this.#memberLines(trx, ctx, m));

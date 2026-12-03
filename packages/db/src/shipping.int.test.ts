@@ -207,7 +207,7 @@ describe('labels and shipments in db-main (T-1201)', () => {
     ]);
   });
 
-  it('[EVRI-3] a parcel is sent once: a second send finds it requesting, and an unknown answer goes to the reconcile list', async () => {
+  it('[EVRI-3] a parcel is sent once: a send in flight is left alone, a retry finds it requesting, and an unknown answer goes to the reconcile list', async () => {
     const w = await world();
     const o = await order(w, w.a, w.ebayA);
     const { batchId } = await repo.requestLabels(
@@ -219,7 +219,10 @@ describe('labels and shipments in db-main (T-1201)', () => {
     const work = await repo.work(w.all, shipmentId);
     const parcel = work?.parcels[0]?.id ?? '';
     expect(await repo.parcelSending(w.all, parcel)).toBe('pending');
-    // The answer was lost; the retry sees the parcel was already sent.
+    // While that post is in flight, a second delivery of the job leaves the parcel alone.
+    expect(await repo.parcelSending(w.all, parcel)).toBe('busy');
+    // The answer was lost: the attempt gives up its lease, and the retry sees it was already sent.
+    await repo.parcelReleased(w.all, parcel);
     expect(await repo.parcelSending(w.all, parcel)).toBe('requesting');
     await repo.parcelAnswered(w.all, parcel, { state: 'unknown' });
     expect(await repo.settle(w.all, shipmentId)).toBe('failed');

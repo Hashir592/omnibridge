@@ -304,6 +304,20 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     expect(await posts()).toBe(before);
   });
 
+  it('[EVRI-3][AT-12] two deliveries of one label job at once post each parcel once, and it ends created', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const id = shipments[0] ?? '';
+    const before = await posts();
+    await Promise.allSettled([run(id), run(id)]);
+    // Whichever delivery lost the race left the parcel alone; a retry finds nothing to do.
+    await run(id);
+    expect((await posts()) - before).toBe(1);
+    const view = await shipping.shipment(ctx, id);
+    expect(view?.status).toBe('created');
+    expect(view?.parcels.map((p) => p.state)).toEqual(['created']);
+  });
+
   it('[EVRI-3] a lost answer, then the retry: Evri refuses the duplicate, the parcel is unknown, never bought twice', async () => {
     const o = await order();
     const { shipments } = await label([o.id]);

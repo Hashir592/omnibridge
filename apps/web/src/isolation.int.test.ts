@@ -524,6 +524,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     } finally {
       await su.end();
     }
+    // SHP-6: packing slips on in A, so the walk's slip request for B's order meets the tenancy
+    // check, not the setting (F-M12-end-03 made the setting answer 404 first).
+    await tenancy.runWorkspace({ workspaceId: A }, async (ctx) => {
+      const repo = new ShippingRepository(main.db);
+      await repo.putSettings(ctx, { ...(await repo.settings(ctx)), packingSlipEnabled: true });
+    });
     b.file = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
       const id = await store.put(ctx, {
         body: PDF,

@@ -35,6 +35,7 @@ import { mockApi } from '../mocks/api.ts';
 import {
   LABEL_FORMAT,
   PACKAGING_GRAMS,
+  PACKING_SLIPS,
   SERVICES,
   createLabels,
   defaultWeightGrams,
@@ -907,10 +908,13 @@ function Results({ results, onDone }: { results: LabelResult[]; onDone: () => vo
             label{ok.length === 1 ? '' : 's'})
           </button>
         )}
-        <div className="grid grid-cols-2 gap-2">
-          <button className="h-10 rounded-ctl border border-border text-13 font-medium hover:bg-hover">
-            Packing slips
-          </button>
+        <div className={cn('grid gap-2', PACKING_SLIPS ? 'grid-cols-2' : 'grid-cols-1')}>
+          {/* SHP-6: only when the workspace turned packing slips on. */}
+          {PACKING_SLIPS && (
+            <button className="h-10 rounded-ctl border border-border text-13 font-medium hover:bg-hover">
+              Packing slips
+            </button>
+          )}
           <button
             onClick={onDone}
             className="h-10 rounded-ctl bg-side text-13 font-medium text-white hover:bg-side-hover"
