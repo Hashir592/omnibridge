@@ -12,6 +12,7 @@ import {
   migrateMain,
   NotificationRepository,
   Tenancy,
+  withTenantTransaction,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
@@ -21,6 +22,7 @@ import { AccessTokenCache, ProviderHttp, type SyncPorts } from '@omnibridge/prov
 import { buildMockServer, ScenarioStore } from '@omnibridge/provider-mocks';
 import type { JobDefinition, PreparingJob, SendInput } from '@omnibridge/queue';
 import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   listingMappedHandler,
@@ -234,6 +236,21 @@ describe('listings.discover against the eBay and website mocks (CAT-5, CAT-6)', 
     expect(sent.map((s) => s.type)).toEqual([
       'catalogue.listing_mapped',
       'catalogue.listing_mapped',
+    ]);
+    // F-M15-end-04: whether eBay listed the item with <Variations> is kept from discovery.
+    const flags = await inA((c) =>
+      withTenantTransaction(db.db, c, (trx) =>
+        sql<{ external_sku: string; ebay_variation: boolean | null }>`
+          SELECT external_sku, ebay_variation FROM app.listings
+           WHERE workspace_id = ${c.workspaceId}::uuid
+             AND external_sku IN ('MOCK-LEGACY-1', 'MOCK-VAR-S', 'MOCK-VAR-M')
+           ORDER BY external_sku`.execute(trx),
+      ),
+    );
+    expect(flags.rows).toEqual([
+      { external_sku: 'MOCK-LEGACY-1', ebay_variation: false },
+      { external_sku: 'MOCK-VAR-M', ebay_variation: true },
+      { external_sku: 'MOCK-VAR-S', ebay_variation: true },
     ]);
 
     // A second scan changes no mapping and sends nothing (INT-8 upsert by external ID).

@@ -444,6 +444,30 @@ describe('stock engine (T-0901)', () => {
     });
   });
 
+  it('[EBAY-7] F-M15-end-04: a variation whose sibling variations have no SKU, or have ended, is still sent as a variation (kept from discovery)', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    // The only SKU'd variation of its listing: no other row shares its item ID.
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET inventory_api = false, external_id = '110000000299',
+                                  ebay_variation = true
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay2}::uuid`.execute(
+        trx,
+      ),
+    );
+    await sell(w, w.listings.ebay1, 1);
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ listing_id: string; payload: unknown }>`
+        SELECT lw.listing_id, o.payload
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'`.execute(trx),
+    );
+    expect(rows.find((r) => r.listing_id === w.listings.ebay2)?.payload).toEqual({
+      levels: [{ sku: 'BB-BAM-M100', itemId: '110000000299', quantity: 9, variation: true }],
+    });
+  });
+
   it('[INV-2] buffers: the account default, a listing override and back', async () => {
     const w = await world(20);
     await engine().setAccountBuffer(w.ctx, w.accounts.ebay2, 5);
