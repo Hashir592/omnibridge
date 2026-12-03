@@ -70,10 +70,15 @@ BEGIN
   INSERT INTO app.ebay_rate_limits AS l (scope_key, workspace_id, channel_account_id, api_context,
                                         api_name, resource, time_window_s, "limit", remaining,
                                         reset_at, read_at)
-  SELECT scope, CASE WHEN p_account IS NULL THEN NULL ELSE ws END, p_account,
+  -- eBay may report one resource under several API versions: one row each, the smallest limit.
+  SELECT DISTINCT ON (r->>'api_context', r->>'api_name', r->>'resource',
+                      (r->>'time_window_s')::int)
+         scope, CASE WHEN p_account IS NULL THEN NULL ELSE ws END, p_account,
          r->>'api_context', r->>'api_name', r->>'resource', (r->>'time_window_s')::int,
          (r->>'limit')::bigint, (r->>'remaining')::bigint, (r->>'reset_at')::timestamptz, p_now
     FROM jsonb_array_elements(p_rows) r
+   ORDER BY r->>'api_context', r->>'api_name', r->>'resource', (r->>'time_window_s')::int,
+            (r->>'limit')::bigint
   ON CONFLICT (scope_key, api_context, api_name, resource, time_window_s) DO UPDATE
     SET "limit" = excluded."limit", remaining = excluded.remaining, reset_at = excluded.reset_at,
         read_at = excluded.read_at;
