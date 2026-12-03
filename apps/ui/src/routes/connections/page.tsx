@@ -1,6 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Check, Copy, FileText, PoundSterling, Truck } from 'lucide-react';
+import {
+  Check,
+  Copy,
+  FileText,
+  Globe,
+  PoundSterling,
+  Settings2,
+  Truck,
+  Unplug,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { useCompanyNames } from '../../app/companies.ts';
@@ -19,6 +28,7 @@ import type { Connection as MockConnection } from '../../mocks/admin.ts';
 import { mockApi } from '../../mocks/api.ts';
 import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
+import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
 import { kindOf, oauthReturn, type Kind } from './rules.ts';
 
 export interface ConnectionsSearch {
@@ -59,6 +69,16 @@ function Connections() {
   // T-0320 carrier setup: connect Evri, re-authorise it with a code, label costs.
   const [evri, setEvri] = useState<'connect' | Connection | null>(null);
   const [costsFor, setCostsFor] = useState<Connection | null>(null);
+  // T-0319: website setup and Disconnect.
+  const [dialog, setDialog] = useState<
+    | { kind: 'connect-website' }
+    | { kind: 'website'; c: Connection }
+    | { kind: 'disconnect'; c: Connection }
+    | null
+  >(null);
+  const closeDialog = () => {
+    setDialog(null);
+  };
 
   useOAuthReturn(list.data?.items, list.isError);
 
@@ -126,14 +146,27 @@ function Connections() {
       <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
         <PageHeader
           actions={
-            <Button
-              icon={<Truck />}
-              onClick={() => {
-                setEvri('connect');
-              }}
-            >
-              Connect Evri
-            </Button>
+            <>
+              {/* WEB-1: no website entry at all while the website connector is off. */}
+              {session?.modules.website_connector && (
+                <Button
+                  icon={<Globe />}
+                  onClick={() => {
+                    setDialog({ kind: 'connect-website' });
+                  }}
+                >
+                  Connect website
+                </Button>
+              )}
+              <Button
+                icon={<Truck />}
+                onClick={() => {
+                  setEvri('connect');
+                }}
+              >
+                Connect Evri
+              </Button>
+            </>
           }
           title="Connections"
           sub={
@@ -188,24 +221,37 @@ function Connections() {
                         onAuthorise={() => {
                           if (c.provider === 'evri')
                             setEvri(c.status === 'disconnected' ? 'connect' : c);
+                          else if (c.provider === 'website') setDialog({ kind: 'connect-website' });
                           else authorise.mutate(c.id);
                         }}
                         onDetails={() => {
                           setOpen(c.id);
                         }}
                         actions={
-                          kind === 'carrier' ? (
-                            <Button
-                              size="sm"
-                              icon={<PoundSterling />}
-                              onClick={() => {
-                                setCostsFor(c);
-                              }}
-                            >
-                              Label costs
-                            </Button>
-                          ) : (
-                            kind === 'channel' && (
+                          <>
+                            {kind === 'carrier' && (
+                              <Button
+                                size="sm"
+                                icon={<PoundSterling />}
+                                onClick={() => {
+                                  setCostsFor(c);
+                                }}
+                              >
+                                Label costs
+                              </Button>
+                            )}
+                            {c.provider === 'website' && c.status !== 'disconnected' && (
+                              <Button
+                                size="sm"
+                                icon={<Settings2 />}
+                                onClick={() => {
+                                  setDialog({ kind: 'website', c });
+                                }}
+                              >
+                                Website settings
+                              </Button>
+                            )}
+                            {kind === 'channel' && (
                               <Button
                                 size="sm"
                                 icon={<FileText />}
@@ -213,8 +259,20 @@ function Connections() {
                               >
                                 Deletion certificate
                               </Button>
-                            )
-                          )
+                            )}
+                            {c.status !== 'disconnected' && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                icon={<Unplug />}
+                                onClick={() => {
+                                  setDialog({ kind: 'disconnect', c });
+                                }}
+                              >
+                                Disconnect
+                              </Button>
+                            )}
+                          </>
                         }
                       >
                         {more?.buyerMessages && (
@@ -244,6 +302,9 @@ function Connections() {
           }}
         />
       )}
+      {dialog?.kind === 'connect-website' && <ConnectWebsiteDialog onClose={closeDialog} />}
+      {dialog?.kind === 'website' && <WebsiteSettingsDialog c={dialog.c} onClose={closeDialog} />}
+      {dialog?.kind === 'disconnect' && <DisconnectDialog c={dialog.c} onClose={closeDialog} />}
       {costsFor && (
         <LabelCostsDialog
           c={costsFor}
