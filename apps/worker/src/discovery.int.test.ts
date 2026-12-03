@@ -83,10 +83,10 @@ describe('listings.discover against the eBay and website mocks (CAT-5, CAT-6)', 
     attempt: 1,
     progress: () => Promise.resolve(),
   });
-  const handler = (maxRunMs?: number) =>
+  const handler = (maxRunMs?: number, now?: () => Date) =>
     listingsDiscoverHandler({
       ...(maxRunMs === undefined ? {} : { maxRunMs }),
-      ports,
+      ports: now === undefined ? ports : { ...ports, now },
       adapters: {
         ebay: () =>
           Promise.resolve(
@@ -297,6 +297,42 @@ describe('listings.discover against the eBay and website mocks (CAT-5, CAT-6)', 
     expect(lateChecks).toEqual([]);
     await handler().prepare(job(accounts.ebay));
     expect(lateChecks).toEqual([accounts.ebay]);
+  });
+
+  it('[CAT-5][EBAY-7] T-1503: a scan stopped at its deadline resumes on its next run from the next page, keeps its start, and concludes without ending what it read first', async () => {
+    // Well after every other scan here, so nothing older is resumed.
+    let clock = new Date(NOW.getTime() + 30 * 86_400_000);
+    const at = () => clock;
+    sent.length = 0;
+    // No time left: one page (the mock serves two per page), then it stops and asks for more.
+    expect(await handler(0, at).prepare(job(accounts.ebay))).toEqual({
+      pages: 1,
+      listings: 2,
+      complete: false,
+      concluded: false,
+    });
+    expect(sent.filter((s) => s.type === 'listings.discover')).toEqual([
+      expect.objectContaining({ account: accounts.ebay }),
+    ]);
+    // An hour later the next run reads the other four pages only, and concludes.
+    clock = new Date(clock.getTime() + 3_600_000);
+    expect(await handler(undefined, at).prepare(job(accounts.ebay))).toEqual({
+      pages: 4,
+      listings: 7,
+      complete: true,
+      concluded: true,
+    });
+    const listed = await inA((c) =>
+      catalogue.listListings(c, { channelAccountId: accounts.ebay, offset: 0, limit: 50 }, 100),
+    );
+    const bySku = new Map(listed.items.map((l) => [l.externalSku, l]));
+    // The first run's page was seen by the same scan: not ended.
+    for (const sku of ['MOCK-SKU-1', 'MOCK-SKU-2', 'MOCK-LEGACY-1', 'MOCK-VAR-S']) {
+      expect(bySku.get(sku)?.endedAt).toBeNull();
+    }
+    // A finished scan leaves nothing to resume: the next one starts again from page one.
+    clock = new Date(clock.getTime() + 3_600_000);
+    expect(await handler(undefined, at).prepare(job(accounts.ebay))).toMatchObject({ pages: 5 });
   });
 
   it('[CAT-5][WEB-4] a website account has no listing read: its products come by push (WEB-3)', async () => {
