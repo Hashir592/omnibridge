@@ -12,7 +12,7 @@ import { Shell } from './components/Shell.tsx';
 import type { ConnectionsSearch } from './routes/connections/page.tsx';
 import type { OrdersSearch } from './routes/orders.tsx';
 import type { ReturnsSearch } from './routes/returns.tsx';
-import type { ShippingSearch } from './routes/shipping.tsx';
+import type { ShippingSearch } from './routes/shipping/desk.tsx';
 import type { HealthSearch } from './routes/account-health.tsx';
 import type { AdsSearch } from './routes/advertising.tsx';
 import type { AuditSearch } from './routes/audit-log.tsx';
@@ -138,13 +138,40 @@ const shipping = createRoute({
   path: '/shipping',
   validateSearch: (s: Record<string, unknown>): ShippingSearch => {
     const out: ShippingSearch = {};
-    const due = str(s.due);
-    if (due === 'late' || due === 'today' || due === 'tomorrow' || due === 'later') out.due = due;
+    const due = oneOf(s.due, ['overdue', 'today', 'tomorrow'] as const);
+    if (due) out.due = due;
     const ch = str(s.channel);
-    if (ch === 'amazon' || ch === 'ebay' || ch === 'website') out.channel = ch;
+    if (ch) out.channel = ch;
+    // Ticked on the order list: ids only, never buyer details.
+    const ids = str(s.orders);
+    if (ids && /^[\w-]+(,[\w-]+){0,199}$/.test(ids)) out.orders = ids;
+    const page = Number(s.page);
+    if (Number.isInteger(page) && page > 1) out.page = page;
     return out;
   },
-  component: lazyRouteComponent(() => import('./routes/shipping.tsx'), 'ShippingPage'),
+  component: lazyRouteComponent(() => import('./routes/shipping/desk.tsx'), 'ShippingPage'),
+});
+// T-0320: the Shipping tab's other pages (static paths, under the same tab).
+const shippingReconcile = createRoute({
+  getParentRoute: () => root,
+  path: '/shipping/reconcile',
+  component: lazyRouteComponent(() => import('./routes/shipping/reconcile.tsx'), 'ReconcilePage'),
+});
+const shippingRules = createRoute({
+  getParentRoute: () => root,
+  path: '/shipping/rules',
+  component: lazyRouteComponent(
+    () => import('./routes/shipping/rulesPage.tsx'),
+    'ShippingRulesPage',
+  ),
+});
+const shippingSettings = createRoute({
+  getParentRoute: () => root,
+  path: '/shipping/settings',
+  component: lazyRouteComponent(
+    () => import('./routes/shipping/settings.tsx'),
+    'ShippingSettingsPage',
+  ),
 });
 
 const pageParams = (s: Record<string, unknown>) => {
@@ -549,6 +576,9 @@ const routeTree = root.addChildren([
   returns,
   orderDetail,
   shipping,
+  shippingReconcile,
+  shippingRules,
+  shippingSettings,
   ...preview,
   ...others,
   ...gallery,

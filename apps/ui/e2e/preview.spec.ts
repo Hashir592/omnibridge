@@ -182,25 +182,7 @@ test('[CS-1] eBay messages: mark unread sticks, and archive moves the thread', a
   await expect(archived).toContainText(String(before + 1));
 });
 
-test('[SHP-9] Ship together: untick an order, or take it out of the group', async ({ page }) => {
-  // Ship together lives on the shipping desk; the order list links a group to its order page.
-  await open(page, '/shipping', 'Pick orders to ship');
-  await page
-    .getByRole('button', { name: /^Same buyer, 3 orders/ })
-    .first()
-    .click();
-  await page.getByRole('menuitem', { name: 'Ship together…' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Ship together' });
-  await expect(dialog.getByRole('button', { name: 'Create 1 label for 3 orders' })).toBeVisible();
-  await dialog.getByRole('checkbox').first().uncheck();
-  await expect(dialog.getByRole('button', { name: 'Create 1 label for 2 orders' })).toBeVisible();
-  await dialog.getByRole('button', { name: 'Remove from group' }).last().click();
-  await dialog.getByRole('button', { name: 'Remove', exact: true }).click();
-  await expect(page.getByText(/removed from the group/).first()).toBeVisible();
-  await expect(dialog.getByRole('checkbox')).toHaveCount(2);
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: /^Same buyer, 2 orders/ }).first()).toBeVisible();
-});
+// [SHP-9] Ship together moved to shipping.spec.ts with the M12 routes (T-0320).
 
 // T-0306 client changes: axe on every changed screen, and the new controls by keyboard.
 const changed = [

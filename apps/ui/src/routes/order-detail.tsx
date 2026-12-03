@@ -26,6 +26,7 @@ import { formatUkDate } from '../lib/dates.ts';
 import { formatDate, formatDateTime, formatPence, overdueText } from '../lib/format.ts';
 import type { Channel } from '../mocks/types.ts';
 import { TRACKING_STATE } from './orders-rules.ts';
+import { AddressCheck, PackingSlipButton, TrackingPushes } from './shipping/orderParts.tsx';
 
 const route = getRouteApi('/orders/$orderId');
 
@@ -112,6 +113,9 @@ function Detail({ d }: { d: OrderDetail }) {
             </span>
           )}
           <span className="num">Placed {formatDateTime(d.placed_at)}</span>
+          <span className="ml-auto">
+            <PackingSlipButton orderId={d.id} orderRef={d.order_ref} />
+          </span>
         </div>
       </div>
 
@@ -235,13 +239,6 @@ function Alerts({ d }: { d: OrderDetail }) {
       title: `Past ship-by: ${overdueText(d.ship_by).toLowerCase()}`,
       body: `It was due by ${formatDateTime(d.ship_by)}. Late dispatch counts against account health.`,
     });
-  if (d.flags.includes('address_changed_after_label'))
-    items.push({
-      tone: 'danger',
-      icon: MapPinOff,
-      title: 'Address changed after the label',
-      body: 'The buyer’s address changed after the label was printed. Check it before the parcel goes.',
-    });
   if (d.flags.includes('oversold'))
     items.push({
       tone: 'danger',
@@ -270,9 +267,11 @@ function Alerts({ d }: { d: OrderDetail }) {
       title: 'Tracking not confirmed',
       body: 'The channel has not confirmed the tracking 4 hours after the label. OmniBridge keeps retrying.',
     });
-  if (items.length === 0) return null;
+  const changed = d.flags.includes('address_changed_after_label');
+  if (items.length === 0 && !changed) return null;
   return (
     <ul className="mt-4 flex flex-col gap-1.5">
+      {changed && <AddressCheck orderId={d.id} />}
       {items.map((a) => {
         const Icon = a.icon;
         const tone = a.tone === 'danger' ? 'text-danger' : 'text-warning';
@@ -804,6 +803,7 @@ function Shipping({ d }: { d: OrderDetail }) {
           </dd>
         </div>
       </dl>
+      <TrackingPushes orderId={d.id} />
     </Card>
   );
 }

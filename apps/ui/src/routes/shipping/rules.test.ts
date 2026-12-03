@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import type { CarrierAccount, DeskRow, LabelBatchItem } from '../../auth/api.ts';
+import { evriCodeFrom, parsePounds } from '../connections/rules.ts';
+import {
+  REFUSAL,
+  TRACKING_SENT,
+  choiceKey,
+  conditionText,
+  isSuggested,
+  itemText,
+  parsePrefixes,
+  serviceOptions,
+  shipTogetherDefaults,
+  splitParcels,
+  startingChoice,
+} from './rules.ts';
+
+const EVRI = '0c0a1e9d-0000-4000-8000-0000000000e1';
+const DPD = '0c0a1e9d-0000-4000-8000-0000000000d1';
+
+const carriers: CarrierAccount[] = [
+  {
+    id: EVRI,
+    provider: 'evri',
+    display_name: 'Evri · demo',
+    company_id: '0c0a1e9d-0000-4000-8000-0000000000c1',
+    status: 'active',
+    services: [
+      { code: 'standard', name: 'Evri Standard', rank: 0 },
+      { code: 'signature', name: 'Evri Signature', rank: 1 },
+      { code: 'next_day', name: 'Evri Next Day', rank: 2 },
+    ],
+  },
+  {
+    id: DPD,
+    provider: 'dpd',
+    display_name: 'DPD · demo',
+    company_id: '0c0a1e9d-0000-4000-8000-0000000000c2',
+    status: 'needs_reauth',
+    services: [{ code: 'next_day', name: 'DPD Next Day', rank: 2 }],
+  },
+];
+
+function row(over: Partial<DeskRow> = {}): DeskRow {
+  return {
+    order_id: '0c0a1e9d-0000-4000-8000-000000000101',
+    order_ref: 'W18400',
+    provider: 'website',
+    channel_account_id: '0c0a1e9d-0000-4000-8000-0000000000a1',
+    company_id: '0c0a1e9d-0000-4000-8000-0000000000c1',
+    placed_at: '2026-10-19T09:00:00.000Z',
+    ship_by: '2026-10-21T09:00:00.000Z',
+    item_count: 1,
+    total_gross_pence: 1299,
+    flags: [],
+    buyer: { name: 'J. S***', postcode: 'G2' },
+    group: null,
+    default_weight_g: 490,
+    suggestion: {
+      carrier_account_id: EVRI,
+      service_code: 'standard',
+      rule_id: '0c0a1e9d-0000-4000-8000-0000000000f1',
+      rule_name: 'Everything else by Evri Standard',
+    },
+    partial_dispatch: false,
+    ...over,
+  };
+}
+
+describe('desk service choice', () => {
+  it('[SHP-3] starts from the rule that matched, and a change by the user is an override', () => {
+    const c = startingChoice(row(), carriers);
+    expect(c).toEqual({ carrierId: EVRI, serviceCode: 'standard' });
+    expect(isSuggested(row(), c)).toBe(true);
+    expect(isSuggested(row(), { carrierId: EVRI, serviceCode: 'next_day' })).toBe(false);
+  });
+
+  it('[SHP-3] a rule pointing at an account that needs re-authorising falls back to one that can ship', () => {
+    const r = row({
+      suggestion: {
+        carrier_account_id: DPD,
+        service_code: 'next_day',
+        rule_id: '0c0a1e9d-0000-4000-8000-0000000000f2',
+        rule_name: 'Heavy parcels go DPD',
+      },
+    });
+    expect(startingChoice(r, carriers)).toEqual({ carrierId: EVRI, serviceCode: 'standard' });
+  });
+
+  it('[SHP-1] every carrier account is offered; one that cannot ship now is shown but disabled', () => {
+    const opts = serviceOptions(carriers);
+    expect(opts).toHaveLength(4);
+    const dpd = opts.find(
+      (o) => o.value === choiceKey({ carrierId: DPD, serviceCode: 'next_day' }),
+    );
+    expect(dpd).toMatchObject({ disabled: true, note: 'needs re-authorising' });
+  });
+});
+
+describe('parcels and Ship together', () => {
+  it('[SHP-2] a weight splits over the parcels in whole grams and adds up exactly', () => {
+    expect(splitParcels(1000, 3)).toEqual([
+      { weight_g: 334 },
+      { weight_g: 333 },
+      { weight_g: 333 },
+    ]);
+    expect(splitParcels(1000, 1)).toEqual([{ weight_g: 1000 }]);
+    expect(splitParcels(2, 5).every((p) => p.weight_g >= 1)).toBe(true);
+  });
+
+  it('[SHP-9] the members’ items plus one packaging allowance, and the highest service any needs', () => {
+    const a = row({ default_weight_g: 490 });
+    const b = row({
+      order_id: '0c0a1e9d-0000-4000-8000-000000000102',
+      default_weight_g: 830,
+      suggestion: {
+        carrier_account_id: EVRI,
+        service_code: 'next_day',
+        rule_id: '0c0a1e9d-0000-4000-8000-0000000000f3',
+        rule_name: 'Next day buyers',
+      },
+    });
+    const d = shipTogetherDefaults([a, b], carriers, 150);
+    expect(d.grams).toBe(340 + 680 + 150);
+    expect(d.choice).toEqual({ carrierId: EVRI, serviceCode: 'next_day' });
+    expect(d.neededRank).toBe(2);
+  });
+});
+
+describe('plain words', () => {
+  const item = (over: Partial<LabelBatchItem>): LabelBatchItem => ({
+    order_id: '0c0a1e9d-0000-4000-8000-000000000101',
+    order_ref: 'W18400',
+    shipment_id: null,
+    state: 'queued',
+    tracking_number: null,
+    refusal: null,
+    error: null,
+    ...over,
+  });
+
+  it('[SHP-2] a carrier failure shows its own message and its code', () => {
+    expect(
+      itemText(
+        item({
+          state: 'failed',
+          error: { code: 'E1022', message: 'A parcel is over the limit.', fields: [] },
+        }),
+      ),
+    ).toBe('A parcel is over the limit. (carrier code E1022)');
+    expect(itemText(item({ state: 'created', tracking_number: 'H00YDA0000000614' }))).toBe(
+      'Tracking H00YDA0000000614',
+    );
+  });
+
+  it('[SHP-2] every refusal code has its own plain sentence', () => {
+    for (const text of Object.values(REFUSAL)) expect(text).toMatch(/^[A-Z].*\.$/);
+    expect(itemText(item({ state: 'refused', refusal: 'address_not_confirmed' }))).toBe(
+      REFUSAL.address_not_confirmed,
+    );
+  });
+
+  it('[SHP-5] a void after tracking went out is refused in plain words', () => {
+    expect(TRACKING_SENT).toBe(
+      'Tracking was already sent to the channel, so this label can no longer be voided here.',
+    );
+  });
+
+  it('[SHP-3] a rule’s conditions read as one sentence', () => {
+    expect(
+      conditionText(
+        { provider: 'ebay', weight_min_g: 2000, postcode_prefixes: ['IV', 'KW'] },
+        () => 'acc',
+        () => 'co',
+      ),
+    ).toBe('eBay orders, 2.00 kg or more, postcodes starting IV, KW');
+    expect(
+      conditionText(
+        {},
+        () => '',
+        () => '',
+      ),
+    ).toBe('Every order');
+  });
+
+  it('[SHP-3] postcode starts are upper-cased, de-duplicated and checked', () => {
+    expect(parsePrefixes('iv, kw1 IV')).toEqual(['IV', 'KW1']);
+    expect(parsePrefixes('')).toEqual([]);
+    expect(parsePrefixes('ABCDE')).toBeNull();
+  });
+});
+
+describe('carrier setup', () => {
+  it('[EVRI-2] the code is read from the bare code or the whole address bar', () => {
+    const code = '0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d';
+    expect(evriCodeFrom(code)).toBe(code);
+    expect(evriCodeFrom(`https://example.test/cb?state=x&code=${code}`)).toBe(code);
+    expect(evriCodeFrom('not a code')).toBeNull();
+    expect(evriCodeFrom('https://example.test/cb?code=%E0%A4%A')).toBeNull();
+  });
+
+  it('[SHP-7] a label cost in pounds becomes whole pence, never a float', () => {
+    expect(parsePounds('2.89')).toBe(289);
+    expect(parsePounds('£3')).toBe(300);
+    expect(parsePounds('2.5')).toBe(250);
+    expect(parsePounds('2.899')).toBeNull();
+  });
+});

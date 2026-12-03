@@ -67,3 +67,26 @@ export function oauthReturn(search: {
   }
   return undefined;
 }
+
+const EVRI_CODE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The code as pasted: the bare code, or the whole address with `code=` in it. */
+export function evriCodeFrom(text: string): string | null {
+  const t = text.trim();
+  const m = /[?&]code=([^&#\s]+)/.exec(t);
+  let code = m?.[1] ?? t;
+  try {
+    code = decodeURIComponent(code).trim();
+  } catch {
+    return null; // a broken %-escape is not a code
+  }
+  return EVRI_CODE.test(code) ? code : null;
+}
+
+/** A label cost in pounds as typed ("2.89") to whole pence, or null. */
+export function parsePounds(text: string): number | null {
+  const t = text.trim().replace(/^£/, '');
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(t)) return null;
+  const [p = '0', d = ''] = t.split('.');
+  return Number(p) * 100 + Number(d.padEnd(2, '0'));
+}

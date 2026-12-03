@@ -31,7 +31,7 @@ test('[ORD-1] [ORD-5] the list shows every order with masked buyers only', async
   const table = page.getByRole('table', { name: 'Orders' });
   await expect(page.getByText('of 500 orders')).toBeVisible();
   for (const header of ['Order', 'Channel', 'Status', 'Ship by', 'Total', 'Ship to'])
-    await expect(table.getByRole('columnheader', { name: header })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: header, exact: true })).toBeVisible();
   await expect(table.getByText(/^[A-Z]\. [A-Z]\*\*\*$/).first()).toBeVisible();
   await expectNoSeriousA11yIssues(page);
 });

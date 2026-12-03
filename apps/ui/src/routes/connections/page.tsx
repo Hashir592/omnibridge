@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Check, Copy, FileText } from 'lucide-react';
+import { Check, Copy, FileText, PoundSterling, Truck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { useCompanyNames } from '../../app/companies.ts';
@@ -17,6 +17,7 @@ import { useToast } from '../../kit/Toast.tsx';
 import { formatTime } from '../../lib/format.ts';
 import type { Connection as MockConnection } from '../../mocks/admin.ts';
 import { mockApi } from '../../mocks/api.ts';
+import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { kindOf, oauthReturn, type Kind } from './rules.ts';
 
@@ -55,6 +56,9 @@ function Connections() {
     enabled: !!session && import.meta.env.DEV,
   });
   const [open, setOpen] = useState<string | null>(null);
+  // T-0320 carrier setup: connect Evri, re-authorise it with a code, label costs.
+  const [evri, setEvri] = useState<'connect' | Connection | null>(null);
+  const [costsFor, setCostsFor] = useState<Connection | null>(null);
 
   useOAuthReturn(list.data?.items, list.isError);
 
@@ -121,6 +125,16 @@ function Connections() {
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
         <PageHeader
+          actions={
+            <Button
+              icon={<Truck />}
+              onClick={() => {
+                setEvri('connect');
+              }}
+            >
+              Connect Evri
+            </Button>
+          }
           title="Connections"
           sub={
             list.data &&
@@ -172,20 +186,34 @@ function Connections() {
                           kill.mutate({ id: c.id, paused });
                         }}
                         onAuthorise={() => {
-                          authorise.mutate(c.id);
+                          if (c.provider === 'evri')
+                            setEvri(c.status === 'disconnected' ? 'connect' : c);
+                          else authorise.mutate(c.id);
                         }}
                         onDetails={() => {
                           setOpen(c.id);
                         }}
                         actions={
-                          kind === 'channel' && (
+                          kind === 'carrier' ? (
                             <Button
                               size="sm"
-                              icon={<FileText />}
-                              onClick={() => void certificate({ id: c.id, name: c.display_name })}
+                              icon={<PoundSterling />}
+                              onClick={() => {
+                                setCostsFor(c);
+                              }}
                             >
-                              Deletion certificate
+                              Label costs
                             </Button>
+                          ) : (
+                            kind === 'channel' && (
+                              <Button
+                                size="sm"
+                                icon={<FileText />}
+                                onClick={() => void certificate({ id: c.id, name: c.display_name })}
+                              >
+                                Deletion certificate
+                              </Button>
+                            )
                           )
                         }
                       >
@@ -201,6 +229,29 @@ function Connections() {
           })
         )}
       </div>
+      {evri === 'connect' && (
+        <ConnectEvriDialog
+          onClose={() => {
+            setEvri(null);
+          }}
+        />
+      )}
+      {evri && evri !== 'connect' && (
+        <ReauthoriseEvriDialog
+          c={evri}
+          onClose={() => {
+            setEvri(null);
+          }}
+        />
+      )}
+      {costsFor && (
+        <LabelCostsDialog
+          c={costsFor}
+          onClose={() => {
+            setCostsFor(null);
+          }}
+        />
+      )}
       <DetailSheet
         id={open}
         name={items.find((c) => c.id === open)?.display_name ?? ''}

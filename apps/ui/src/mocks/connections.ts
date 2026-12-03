@@ -115,6 +115,50 @@ export function resetConnectionsMock(): void {
 }
 resetConnectionsMock();
 
+/** T-0320: a carrier account connected through the Evri code flow joins the list. */
+export function addCarrierConnection(
+  c: Pick<Seed, 'id' | 'provider' | 'display_name' | 'company_id'>,
+): Connection {
+  const seed: Seed = {
+    ...c,
+    usage: [],
+    failures: 0,
+    lastSuccess: new Date().toISOString(),
+    paused_at: null,
+    needsReauth: null,
+    lastError: null,
+    disconnected: false,
+  };
+  seeds = [...seeds, seed];
+  return toConnection(seed);
+}
+
+/** T-0320: an Evri account re-authorised with a fresh code is active again. */
+export function reauthoriseCarrier(id: string): Connection | null {
+  const s = seeds.find((x) => x.id === id);
+  if (!s) return null;
+  s.needsReauth = null;
+  s.failures = 0;
+  s.lastError = null;
+  s.lastSuccess = new Date().toISOString();
+  return toConnection(s);
+}
+
+/** The carrier accounts in the mock, with their status, for the shipping mock. */
+export function carrierSeeds(): Array<
+  Pick<Seed, 'id' | 'provider' | 'display_name' | 'company_id'> & { status: Connection['status'] }
+> {
+  return seeds
+    .filter((x) => x.provider === 'evri' || x.provider === 'dpd')
+    .map((x) => ({
+      id: x.id,
+      provider: x.provider,
+      display_name: x.display_name,
+      company_id: x.company_id,
+      status: statusOf(x),
+    }));
+}
+
 function toConnection(s: Seed): Connection {
   return {
     id: s.id,

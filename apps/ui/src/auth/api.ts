@@ -867,3 +867,166 @@ export const ordersApi = {
       }),
     ),
 };
+
+/* ---------- shipping (M12 routes, T-0320 screens: SHP-1 to SHP-9, TRK-3, EVRI) ---------- */
+
+export type CarrierAccount = components['schemas']['CarrierAccount'];
+export type CarrierService = components['schemas']['CarrierService'];
+export type DeskRow = components['schemas']['DeskRow'];
+export type LabelOrderRequest = components['schemas']['LabelOrderRequest'];
+export type LabelBatch = components['schemas']['LabelBatch'];
+export type LabelBatchItem = components['schemas']['LabelBatchItem'];
+export type LabelRefusal = components['schemas']['LabelRefusal'];
+export type Shipment = components['schemas']['Shipment'];
+export type ReconcileItem = components['schemas']['ReconcileItem'];
+export type TrackingPush = components['schemas']['TrackingPush'];
+export type ShippingSettings = components['schemas']['ShippingSettings'];
+export type ShippingRule = components['schemas']['ShippingRule'];
+export type ServiceCost = components['schemas']['ServiceCost'];
+export type LabelFormat = components['schemas']['LabelFormat'];
+/** A rule as the editor sends it: a new rule has no id yet. */
+export type ShippingRuleDraft = Omit<ShippingRule, 'id'> & { id?: string };
+
+export interface DeskFilter {
+  company_id?: string | undefined;
+  channel_account_id?: string | undefined;
+  ship_by?: 'today' | 'overdue' | 'tomorrow' | undefined;
+  page?: number | undefined;
+  limit?: 20 | 50 | 100 | undefined;
+}
+
+const shipmentPath = (shipmentId: string) => ({ params: { path: { shipmentId } } });
+
+/** The shipping desk's routes. Label files are streamed once and never stored in the browser. */
+export const shippingApi = {
+  desk: (q: DeskFilter) =>
+    read<Paged<DeskRow>>(api.GET('/shipping/desk', { params: { query: defined(q) } })),
+  carriers: async () =>
+    (await read<{ items: CarrierAccount[] }>(api.GET('/shipping/carriers'))).items,
+  settings: () => read<ShippingSettings>(api.GET('/shipping/settings')),
+  saveSettings: async (body: ShippingSettings) =>
+    reply<ShippingSettings>(api.PUT('/shipping/settings', { body, headers: await csrfHeaders() })),
+  rules: async () => (await read<{ items: ShippingRule[] }>(api.GET('/shipping/rules'))).items,
+  saveRules: async (items: ShippingRuleDraft[]) =>
+    reply<{ items: ShippingRule[] }>(
+      api.PUT('/shipping/rules', { body: { items }, headers: await csrfHeaders() }),
+    ),
+  /** 202 with the batch; poll `batch` until `done`. */
+  createLabels: async (orders: LabelOrderRequest[]) =>
+    reply<LabelBatch>(
+      api.POST('/shipping/labels', { body: { orders }, headers: await csrfHeaders() }),
+    ),
+  /** SHP-9: one label for 2 to 20 orders of one buyer; 409 `order_changed` buys nothing. */
+  shipTogether: async (body: {
+    group_id: string;
+    order_ids: string[];
+    carrier_account_id: string;
+    service_code: string;
+    parcels: Array<{ weight_g: number }>;
+    confirm_shortened?: boolean;
+  }) =>
+    reply<LabelBatch>(api.POST('/shipping/ship-together', { body, headers: await csrfHeaders() })),
+  batch: (batchId: string) =>
+    read<LabelBatch>(api.GET('/shipping/batches/{batchId}', { params: { path: { batchId } } })),
+  printLabels: async (shipmentIds: string[]) =>
+    reply<Blob>(
+      api.POST('/shipping/labels/print', {
+        body: { shipment_ids: shipmentIds },
+        headers: await csrfHeaders(),
+        parseAs: 'blob',
+      }),
+    ),
+  shipment: (shipmentId: string) =>
+    read<Shipment>(api.GET('/shipping/shipments/{shipmentId}', shipmentPath(shipmentId))),
+  /** 200 is the PDF; 202 means the label is being fetched again (never a new label). */
+  reprint: async (shipmentId: string) =>
+    reply<Blob>(
+      api.POST('/shipping/shipments/{shipmentId}/reprint', {
+        ...shipmentPath(shipmentId),
+        body: null,
+        headers: await csrfHeaders(),
+        parseAs: 'blob',
+      }),
+    ),
+  /** SHP-5: 409 `tracking_sent` once tracking has gone to the channel. */
+  void: async (shipmentId: string) =>
+    reply<Shipment>(
+      api.POST('/shipping/shipments/{shipmentId}/void', {
+        ...shipmentPath(shipmentId),
+        body: null,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  reconcile: (q: { page?: number | undefined; limit?: 20 | 50 | 100 | undefined }) =>
+    read<Paged<ReconcileItem>>(api.GET('/shipping/reconcile', { params: { query: defined(q) } })),
+  markReconciled: async (parcelId: string) =>
+    reply<never>(
+      api.POST('/shipping/reconcile/{parcelId}/done', {
+        params: { path: { parcelId } },
+        body: null,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  confirmAddressCheck: async (orderId: string) =>
+    reply<never>(
+      api.POST('/orders/{orderId}/address-check', {
+        params: { path: { orderId } },
+        body: null,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** 404 while the packing slip setting is off. */
+  packingSlips: async (orderIds: string[]) =>
+    reply<Blob>(
+      api.POST('/shipping/packing-slips', {
+        body: { order_ids: orderIds },
+        headers: await csrfHeaders(),
+        parseAs: 'blob',
+      }),
+    ),
+  tracking: async (orderId: string) =>
+    (
+      await read<{ items: TrackingPush[] }>(
+        api.GET('/orders/{orderId}/tracking', { params: { path: { orderId } } }),
+      )
+    ).items,
+  /** Admins only. */
+  resendTracking: async (pushId: string) =>
+    reply<TrackingPush>(
+      api.POST('/shipping/tracking/{pushId}/resend', {
+        params: { path: { pushId } },
+        body: null,
+        headers: await csrfHeaders(),
+      }),
+    ),
+};
+
+/** Carrier setup on Connections (admins): Evri's code flow and the label cost per service. */
+export const carrierSetupApi = {
+  evriAuthoriseUrl: async () =>
+    (await read<{ url: string }>(api.GET('/connections/evri/authorise-url'))).url,
+  connectEvri: async (body: { company_id: string; display_name: string; auth_code: string }) =>
+    reply<Connection>(api.POST('/connections/evri', { body, headers: await csrfHeaders() })),
+  reauthoriseEvri: async (accountId: string, authCode: string) =>
+    reply<Connection>(
+      api.POST('/connections/{accountId}/evri/reauthorise', {
+        ...accountPath(accountId),
+        body: { auth_code: authCode },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  costs: async (accountId: string) =>
+    (
+      await read<{ items: ServiceCost[] }>(
+        api.GET('/connections/{accountId}/service-costs', accountPath(accountId)),
+      )
+    ).items,
+  saveCosts: async (accountId: string, items: ServiceCost[]) =>
+    reply<{ items: ServiceCost[] }>(
+      api.PUT('/connections/{accountId}/service-costs', {
+        ...accountPath(accountId),
+        body: { items },
+        headers: await csrfHeaders(),
+      }),
+    ),
+};
