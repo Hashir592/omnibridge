@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Notifier, type TenantContext } from '@omnibridge/core';
+import { Notifier, providerDay, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
@@ -10,6 +10,7 @@ import {
   createMainDb,
   CredentialRepository,
   EbayBudgetRepository,
+  EbayRevisionGuard,
   JobLeaseRepository,
   migrateMain,
   NotificationRepository,
@@ -123,9 +124,9 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
         payload: { levels: [{ sku, quantity: 4 }] },
       }),
     );
-  const send = (ws: { id: string; account: string }, writeId: string) =>
+  const send = (ws: { id: string; account: string }, writeId: string, at?: Date) =>
     outboundSendHandler({
-      ports,
+      ports: at === undefined ? ports : { ...ports, now: () => at },
       operations: outboundOperations({
         ebay,
         website: () =>
@@ -209,6 +210,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
         limiter: new JobLeaseRepository(db.db),
         notifier,
       }),
+      revisions: new EbayRevisionGuard(db.db, { notifier }),
     };
   });
 
@@ -359,5 +361,105 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       attempts: 0,
     });
     caps = { 'identity.user_token': 1000, 'sell.inventory': 1000, 'sell.fulfillment': 1000 };
+  });
+
+  /** An eBay listing with its stock write queued, as the stock engine queues one (INV-4). */
+  const listingWrite = async (
+    ws: { id: string; account: string },
+    listing: string,
+    sku: string,
+  ) => {
+    const w = await enqueue(ws, sku);
+    await root.query(
+      `INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity, created_at)
+       VALUES ($1, $2, $3, 4, now())`,
+      [ws.id, w.id, listing],
+    );
+    return w;
+  };
+  const ebayListing = async (ws: { id: string; account: string }, sku: string) => {
+    const id = randomUUID();
+    await root.query(
+      `INSERT INTO app.listings (workspace_id, id, channel_account_id, provider, origin,
+                                 external_sku, external_id, inventory_api, discovered_at,
+                                 last_seen_at, updated_at)
+       VALUES ($1, $2, $3, 'ebay', 'ebay', $4, $4, true, now(), now(), now())`,
+      [ws.id, id, ws.account, sku],
+    );
+    return id;
+  };
+  const revisions = async (listing: string) =>
+    (
+      await root.query<{ day: string | null; n: number; until: Date | null }>(
+        `SELECT revision_day::text AS day, revisions_today AS n, revision_hold_until AS until
+           FROM app.listings WHERE id = $1`,
+        [listing],
+      )
+    ).rows[0];
+  const notices = async (ws: string, type: string) =>
+    (
+      await root.query<{ state: string }>(
+        `SELECT CASE WHEN resolved_at IS NULL THEN 'open' ELSE 'resolved' END AS state
+           FROM app.notifications WHERE workspace_id = $1 AND type = $2`,
+        [ws, type],
+      )
+    ).rows.map((r) => r.state);
+
+  it('[AT-7][EBAY-9][RL-2] the 241st revision of one eBay listing in a day is held, nothing is sent, and it goes after eBay’s reset', async () => {
+    const ws = await workspace();
+    const sku = `REV-${randomUUID().slice(0, 8)}`;
+    const listing = await ebayListing(ws, sku);
+    // Noon in London, 4am in California: eBay's day is the Pacific one.
+    const at = new Date('2026-12-03T12:00:00Z');
+    const today = providerDay('ebay', at);
+    await root.query(
+      `UPDATE app.listings SET revision_day = $2::date, revisions_today = 239 WHERE id = $1`,
+      [listing, today],
+    );
+    // The 240th goes.
+    const ok = await listingWrite(ws, listing, sku);
+    expect(await send(ws, ok.id, at)).toEqual({ sent: true });
+    expect(await revisions(listing)).toMatchObject({ day: today, n: 240, until: null });
+    // The 241st is held: counted before the send, so eBay never sees it.
+    const before = pushes.length;
+    const held = await listingWrite(ws, listing, sku);
+    sent.length = 0;
+    expect(await send(ws, held.id, at)).toEqual({ deferred: 'revision_hold' });
+    expect(pushes).toHaveLength(before);
+    // Midnight US Pacific on 3 Dec is 08:00 UTC on 4 Dec.
+    const reset = new Date('2026-12-04T08:00:00Z');
+    expect(await revisions(listing)).toMatchObject({ n: 240, until: reset });
+    expect(await inWs(ws.id, (ctx) => writes().get(ctx, held.id))).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+    });
+    expect(sent.map((x) => x.startAfter)).toEqual([reset]);
+    expect(await notices(ws.id, 'ebay.revision_hold')).toEqual(['open']);
+    // Sent again before the reset, it is still held, and raises nothing more.
+    expect(await send(ws, held.id, new Date('2026-12-04T07:59:00Z'))).toEqual({
+      deferred: 'revision_hold',
+    });
+    // After the reset it goes, as the new day's first revision, and the notice resolves.
+    expect(await send(ws, held.id, new Date('2026-12-04T08:00:30Z'))).toEqual({ sent: true });
+    expect(pushes).toHaveLength(before + 1);
+    expect(await revisions(listing)).toMatchObject({ day: '2026-12-04', n: 1, until: null });
+    expect(await notices(ws.id, 'ebay.revision_hold')).toEqual(['resolved']);
+  });
+
+  it('[EBAY-9] the 200th revision of a listing in a day raises one warning; the writes go on', async () => {
+    const ws = await workspace();
+    const sku = `REV-${randomUUID().slice(0, 8)}`;
+    const listing = await ebayListing(ws, sku);
+    const at = new Date('2026-12-03T12:00:00Z');
+    await root.query(
+      `UPDATE app.listings SET revision_day = $2::date, revisions_today = 198 WHERE id = $1`,
+      [listing, providerDay('ebay', at)],
+    );
+    for (let i = 0; i < 3; i += 1) {
+      const w = await listingWrite(ws, listing, sku);
+      expect(await send(ws, w.id, at)).toEqual({ sent: true });
+    }
+    expect((await revisions(listing))?.n).toBe(201);
+    expect(await notices(ws.id, 'ebay.revisions_high')).toEqual(['open']);
   });
 });

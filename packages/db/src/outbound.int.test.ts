@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '@omnibridge/core';
-import { EbayGovernor } from '@omnibridge/governor-ebay';
+import { EBAY_DAILY_CAPS, EbayGovernor } from '@omnibridge/governor-ebay';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
@@ -346,6 +346,46 @@ describe('outbound writes, switches and rate limits (T-0702)', () => {
         urgent: false,
       }),
     ).toMatchObject({ ok: false });
+  });
+
+  it('[AT-7][RL-2][EBAY-8] simulated days: no API is ever sent above 95% of its daily cap, nor non-urgent work past 80%', async () => {
+    const a = tenant();
+    const account = await newAccount(a);
+    // Every API the governor knows, each cap scaled down so a day runs out in a few hundred calls.
+    const caps = Object.fromEntries(
+      Object.keys(EBAY_DAILY_CAPS).map((api, i) => [api, 97 + i * 13]),
+    );
+    // A small seeded generator: batches of 1 to 25 (a bulk stock call), urgent or not.
+    let seed = 7;
+    const next = (max: number) => {
+      seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+      return seed % max;
+    };
+    for (const day of ['2026-12-01', '2026-12-02']) {
+      const governor = new EbayGovernor(new EbayBudgetRepository(db), caps, () =>
+        at(`${day}T20:00:00.000Z`),
+      );
+      for (const [api, cap] of Object.entries(caps)) {
+        let refusedUrgent = 0;
+        for (let i = 0; i < 400 && refusedUrgent < 5; i += 1) {
+          const urgent = next(3) === 0;
+          const n = 1 + next(25);
+          const r = await governor.reserve(a, { channelAccountId: account, api, urgent, n });
+          if (r.ok) {
+            // Counted before the send: what is reserved is all that may go.
+            expect(r.calls * 100).toBeLessThanOrEqual(cap * (urgent ? 95 : 80));
+          } else if (urgent) {
+            refusedUrgent += 1;
+          }
+        }
+        const { rows } = await owner.query<{ calls: string }>(
+          `SELECT calls FROM app.ebay_budget_daily WHERE api = $1 AND day = $2`,
+          [api, day],
+        );
+        expect(Number(rows[0]?.calls) * 100).toBeLessThanOrEqual(cap * 95);
+        expect(refusedUrgent).toBe(5);
+      }
+    }
   });
 
   it('[RL-4] a fifth parallel request to one carrier account waits for a free slot', async () => {
