@@ -199,6 +199,10 @@ interface TargetRow {
   channel_account_id: string;
   provider: ChannelProvider;
   external_sku: string;
+  /** EBAY-7: the listing's item ID, whether the Inventory API manages it, and if a variation. */
+  external_id: string;
+  inventory_api: boolean | null;
+  variation: boolean;
   fulfilment: 'mfn' | 'fba' | null;
   stock_mode: StockMode;
   manual_qty: string | null;
@@ -1623,7 +1627,15 @@ export class StockEngine {
     level: Level,
   ): Promise<Map<string, TargetRow & { target: number }>> {
     const { rows } = await sql<TargetRow>`
-      SELECT l.id, l.channel_account_id, l.provider, l.external_sku, l.fulfilment, l.stock_mode,
+      SELECT l.id, l.channel_account_id, l.provider, l.external_sku, l.external_id,
+             l.inventory_api,
+             -- EBAY-7: a variation shares its item ID with the other variations of its listing.
+             EXISTS (SELECT 1 FROM app.listings v
+                      WHERE v.workspace_id = l.workspace_id
+                        AND v.channel_account_id = l.channel_account_id
+                        AND v.external_id = l.external_id AND v.id <> l.id
+                        AND v.ended_at IS NULL) AS variation,
+             l.fulfilment, l.stock_mode,
              l.manual_qty, l.manual_sold, l.last_queued_qty, l.pending_write_id, l.push_seq,
              s.pack_size AS pack, coalesce(l.buffer_override, cs.buffer, 0) AS buffer,
              (a.paused_at IS NOT NULL
@@ -1688,13 +1700,26 @@ export class StockEngine {
       }
       if (t.pending_write_id !== null) await cancelPending(trx, ctx, t.pending_write_id, now);
       const seq = n(t.push_seq) + 1;
+      // EBAY-7: an eBay listing the Inventory API does not manage is written through Trading.
+      const trading = t.provider === 'ebay' && t.inventory_api === false;
       const write = await this.#pushes.enqueue(ctx, {
         channelAccountId: t.channel_account_id,
         provider: t.provider,
-        operation: `${t.provider}.stock_push`,
+        operation: trading ? 'ebay.trading_stock_push' : `${t.provider}.stock_push`,
         urgent: false,
         idempotencyKey: `stock:${t.id}:${String(seq)}`,
-        payload: { levels: [{ sku: t.external_sku, quantity: t.target }] },
+        payload: {
+          levels: [
+            trading
+              ? {
+                  sku: t.external_sku,
+                  itemId: t.external_id,
+                  quantity: t.target,
+                  variation: t.variation,
+                }
+              : { sku: t.external_sku, quantity: t.target },
+          ],
+        },
         // EBAY-9: an eBay write waits a minute, so the changes inside it make one revision (a
         // newer target cancels the write still waiting, above).
         ...(t.provider === 'ebay' ? { notBefore: new Date(now.getTime() + EBAY_DEBOUNCE_MS) } : {}),

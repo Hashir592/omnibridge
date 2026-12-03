@@ -61,6 +61,8 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   const pushes: string[] = [];
   /** EBAY-8: the Developer Analytics reads the mock received. */
   const limitReads: string[] = [];
+  /** EBAY-6: the Trading calls the mock received, by name. */
+  const tradingCalls: string[] = [];
   const reads: string[] = [];
   /** eBay shipping fulfilments the mock received (TRK-1). */
   const fulfilments: string[] = [];
@@ -177,6 +179,9 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     mock.addHook('onRequest', (request, _reply, done) => {
       if (request.url.includes('bulk_update_price_quantity')) pushes.push(request.url);
       if (request.url.includes('/developer/analytics/')) limitReads.push(request.url);
+      if (request.url.includes('/ws/api.dll')) {
+        tradingCalls.push(String(request.headers['x-ebay-api-call-name']));
+      }
       if (request.url.includes('/shipping_fulfillment')) {
         fulfilments.push(`${request.method} ${request.url}`);
       } else if (request.url.includes('/sell/fulfillment/')) reads.push(request.url);
@@ -600,5 +605,43 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       async (ctx) => (await connections().get(ctx, c.account, new Date()))?.status,
     );
     expect(status).toBe('needs_reauth');
+  });
+
+  it('[EBAY-7][EBAY-9][RL-2] a legacy listing’s stock write goes through Trading: counted as Trading and as a revision before it is sent', async () => {
+    const ws = await workspace();
+    const listing = await ebayListing(ws, 'MOCK-LEGACY-1');
+    await root.query(
+      `UPDATE app.listings SET inventory_api = false, external_id = '110000000201' WHERE id = $1`,
+      [listing],
+    );
+    const w = await inWs(ws.id, (ctx) =>
+      outbound.enqueue(ctx, {
+        channelAccountId: ws.account,
+        provider: 'ebay',
+        operation: 'ebay.trading_stock_push',
+        urgent: false,
+        idempotencyKey: `stock:${listing}:1`,
+        payload: {
+          levels: [{ sku: 'MOCK-LEGACY-1', itemId: '110000000201', quantity: 2, variation: false }],
+        },
+      }),
+    );
+    await root.query(
+      `INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity, created_at)
+       VALUES ($1, $2, $3, 2, now())`,
+      [ws.id, w.id, listing],
+    );
+    expect(await send(ws, w.id)).toEqual({ sent: true });
+    expect(tradingCalls).toContain('ReviseInventoryStatus');
+    expect((await revisions(listing))?.n).toBe(1);
+    const usage = await root.query<{ api: string }>(
+      `SELECT api FROM app.api_usage_daily WHERE channel_account_id = $1 ORDER BY api`,
+      [ws.account],
+    );
+    expect(usage.rows.map((r) => r.api)).toContain('trading');
+    expect(await inWs(ws.id, (ctx) => writes().get(ctx, w.id))).toMatchObject({
+      state: 'sent',
+      result: { accepted: 1, refused: [] },
+    });
   });
 });
