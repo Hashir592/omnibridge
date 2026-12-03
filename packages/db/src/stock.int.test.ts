@@ -345,6 +345,33 @@ describe('stock engine (T-0901)', () => {
     expect(rows.filter((r) => r.state === 'cancelled').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('[EBAY-9][INV-4] an eBay stock write waits 60 seconds, so changes inside the minute make one revision; the website goes at once', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    await sell(w, w.listings.ebay1, 1);
+    await sell(w, w.listings.ebay1, 1);
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ listing_id: string; quantity: string; next_attempt_at: Date | null }>`
+        SELECT lw.listing_id, lw.quantity, o.next_attempt_at
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'
+         ORDER BY lw.listing_id`.execute(trx),
+    );
+    // One waiting write per listing, at the newest quantity: eBay's a minute after the change.
+    expect(rows.filter((r) => r.listing_id === w.listings.ebay2)).toEqual([
+      {
+        listing_id: w.listings.ebay2,
+        quantity: '8',
+        next_attempt_at: new Date(clock.getTime() + 60_000),
+      },
+    ]);
+    // The website has no revision limit: its write is not held back.
+    expect(rows.filter((r) => r.listing_id === w.listings.website)).toEqual([
+      { listing_id: w.listings.website, quantity: '8', next_attempt_at: null },
+    ]);
+  });
+
   it('[INV-2] buffers: the account default, a listing override and back', async () => {
     const w = await world(20);
     await engine().setAccountBuffer(w.ctx, w.accounts.ebay2, 5);
