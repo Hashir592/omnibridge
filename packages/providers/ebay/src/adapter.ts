@@ -34,10 +34,20 @@ import {
 } from '@omnibridge/provider-kit';
 import { z } from 'zod';
 
-/** User scopes the M07 calls need (sell.fulfillment and sell.inventory). */
+/**
+ * EBAY-4: the user scopes consent asks for; a refresh asks for the same. Names checked against
+ * eBay's official OpenAPI files (the Message API's is commerce.message). Trading API calls use the
+ * same user token.
+ */
 export const EBAY_USER_SCOPES = [
-  'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
   'https://api.ebay.com/oauth/api_scope/sell.inventory',
+  'https://api.ebay.com/oauth/api_scope/sell.fulfillment',
+  'https://api.ebay.com/oauth/api_scope/sell.finances',
+  'https://api.ebay.com/oauth/api_scope/sell.analytics.readonly',
+  'https://api.ebay.com/oauth/api_scope/sell.account.readonly',
+  'https://api.ebay.com/oauth/api_scope/commerce.identity.readonly',
+  'https://api.ebay.com/oauth/api_scope/commerce.notification.subscription',
+  'https://api.ebay.com/oauth/api_scope/commerce.message',
 ] as const;
 
 /** eBay API names as the governor and usage rows count them (EBAY-8). */
