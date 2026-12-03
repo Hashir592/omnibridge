@@ -7,6 +7,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`.
 - **Closed:** M01 to M05, M07 to M12 (M06 still waits on the client's legal details).
 - **M15 eBay core built** (`docs/reviews/M15-end-report.md`): #203 contract merged; T-1501 (high) in its PR with auto-merge. The last Release 1 milestone: S4 reviews eBay core next, then S5's Release 1 audit before the M22 deploy.
+- **Review:** S4 M15 milestone: **BLOCKED** 4 Dec 2026 on 2 Majors, F-M15-end-01 (revision count per variation, not per eBay listing) and -02 (a held write spends eBay budget each time it comes round) (`docs/reviews/M15-end-findings.md`). S3 fixes them in its next task's first commits; 2 Minors go to S1.
 - **Open for S1:** PS-038, PS-039, PS-040 (eBay termination starter, four notice types for the PRD table, void of a channel-cancelled dispatched order, Evri = `Hermes` live check at M22, batching not built, provisional analytics caps).
 - **eBay specs:** official OpenAPI files and the Trading XSD v1489 in `docs/private/specs/ebay/` (git-ignored, Hashir's yes in the M15 paste).
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's.
