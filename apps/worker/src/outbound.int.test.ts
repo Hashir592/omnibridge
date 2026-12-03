@@ -690,4 +690,27 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     expect(result).toMatchObject({ read: 1, shipDates: 1 });
     expect(applied).toEqual([{ orderId: 'order-1', at: '2026-11-27T15:30:00.000Z' }]);
   });
+
+  it('[EBAY-9][RL-2] review: a write the eBay budget defers spends no revision of its listing', async () => {
+    const ws = await workspace();
+    const sku = `REV-${randomUUID().slice(0, 8)}`;
+    const listing = await ebayListing(ws, sku);
+    await root.query(`DELETE FROM app.ebay_budget_daily`);
+    caps = { 'identity.user_token': 1000, 'sell.inventory': 10, 'sell.fulfillment': 1000 };
+    try {
+      await root.query(
+        `INSERT INTO app.ebay_budget_daily (api, day, calls, cap, updated_at)
+         VALUES ('sell.inventory', $1::date, 8, 10, now())`,
+        [providerDay('ebay', new Date())],
+      );
+      const w = await listingWrite(ws, listing, sku);
+      expect(await send(ws, w.id)).toEqual({ deferred: 'rate_limit' });
+      expect(await send(ws, w.id)).toEqual({ deferred: 'rate_limit' });
+      // Nothing reached eBay: the listing has spent no revision today.
+      expect((await revisions(listing))?.n).toBe(0);
+    } finally {
+      caps = { 'identity.user_token': 1000, 'sell.inventory': 1000, 'sell.fulfillment': 1000 };
+      await root.query(`DELETE FROM app.ebay_budget_daily`);
+    }
+  });
 });
