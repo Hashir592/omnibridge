@@ -11,6 +11,7 @@ import {
   AccountCredentials,
   AmazonBucketRepository,
   EbayBudgetRepository,
+  EbayRevisionGuard,
   OutboundWriteRepository,
   AppSecretStore,
   ConnectionRepository,
@@ -361,6 +362,8 @@ await registerHandlers(queue, {
       ...syncPorts,
       writes: outboundWrites,
       dispatch: (ctx, write, seq, startAfter) => outbound.dispatch(ctx, write, seq, startAfter),
+      // EBAY-9: each eBay listing's revisions, counted before its stock write is sent.
+      revisions: new EbayRevisionGuard(handlerDb.db, { notifier }),
     },
     operations: outboundOperations({
       ebay: ebayAdapter,

@@ -461,6 +461,10 @@ export interface ListingsTable {
   last_seen_at: Date;
   ended_at: Date | null;
   updated_at: Date;
+  /** EBAY-9: the eBay (US Pacific) day `revisions_today` counts. */
+  revision_day: Date | null;
+  revisions_today: Generated<number>;
+  revision_hold_until: Date | null;
 }
 
 export interface MainDb {

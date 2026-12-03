@@ -68,6 +68,8 @@ export interface OutboundOperation<P> {
    * app.outbound_writes as failed, with its code: the dead letter.
    */
   readonly deadLetterAlert?: string;
+  /** EBAY-9: each listing the write carries is counted by `ports.revisions` before the send. */
+  readonly revisionGuard?: boolean;
   authenticate(credential: Secret): Promise<AccessToken>;
   /** `write.id` is the same on every attempt of one write: the receiver's idempotency key. */
   send(token: AccessToken, payload: P, write?: { id: string }): Promise<Record<string, unknown>>;
@@ -125,13 +127,24 @@ export interface OutboundPorts {
   notifier: Pick<Notifier, 'raise' | 'resolve' | 'raisePlatform'>;
   tokens: AccessTokenCache;
   governor: ProviderGovernor;
+  /**
+   * EBAY-9, AT-7: counts the revisions of a write's listings before it is sent, in the send's own
+   * transaction; refused, the write waits until `until` (eBay's reset) and spends no attempt.
+   */
+  revisions?: {
+    admit(
+      ctx: TenantContext,
+      writeId: string,
+      at: Date,
+    ): Promise<{ ok: true } | { ok: false; until: Date }>;
+  };
   now?: () => Date;
 }
 
 export type OutboundResult =
   | { sent: true }
   | { paused: 'kill_switch' | 'maintenance' }
-  | { deferred: 'rate_limit' | 'retry' }
+  | { deferred: 'rate_limit' | 'retry' | 'revision_hold' }
   | { failed: string }
   | { skipped: string };
 
@@ -260,6 +273,21 @@ export async function runOutboundSend(
       }
       if (account.provider !== write.provider) return wrongProvider(ctx, write.id);
       if (!(await ports.writes.claim(ctx, write.id, now()))) return { skipped: 'claimed' };
+      // EBAY-9: counted once this delivery owns the write, before anything is sent.
+      if (op.revisionGuard === true) {
+        if (ports.revisions === undefined)
+          throw new Error(`${op.operation} needs a revision guard`);
+        const revision = await ports.revisions.admit(ctx, write.id, now());
+        if (!revision.ok) {
+          const { dispatchSeq } = await ports.writes.defer(ctx, write.id, {
+            until: revision.until,
+            attempted: false,
+            at: now(),
+          });
+          await ports.dispatch(ctx, write, dispatchSeq, revision.until);
+          return { deferred: 'revision_hold' };
+        }
+      }
       return { write, op, payload: parsed.data, credential, companyId: account.companyId };
     },
   );

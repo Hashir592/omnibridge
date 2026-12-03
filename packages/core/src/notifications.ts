@@ -138,6 +138,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'stock-catalogue',
     'INV-10',
   ),
+  // EBAY-9 (T-1501): "alert at 200 revisions", before the hold at 240.
+  t(
+    'ebay.revisions_high',
+    'eBay listing near its daily revision limit',
+    ['warning'],
+    ['derived'],
+    'stock-catalogue',
+    'EBAY-9',
+  ),
   t(
     'ebay.revision_hold',
     'eBay listing held by the revision limit',

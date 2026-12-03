@@ -76,7 +76,10 @@ function stockPush(
   provider: 'ebay' | 'website',
   api: string,
   adapter: () => Promise<StockAdapter>,
-  more: Pick<OutboundOperation<unknown>, 'authApi' | 'retry' | 'deadLetterAlert'> = {},
+  more: Pick<
+    OutboundOperation<unknown>,
+    'authApi' | 'retry' | 'deadLetterAlert' | 'revisionGuard'
+  > = {},
 ): OutboundOperation<StockPushPayload> {
   return {
     operation,
@@ -104,8 +107,10 @@ export function outboundOperations(adapters: {
   // WEB-5: website writes retry from 1 minute up to 24 hours, then dead-letter with one alert.
   const website = { retry: WEBSITE_RETRY, deadLetterAlert: 'website.delivery_failed' };
   return {
+    // EBAY-9: every eBay stock write is a revision of its listing, counted before the send.
     'ebay.stock_push': stockPush('ebay.stock_push', 'ebay', 'sell.inventory', adapters.ebay, {
       authApi: 'identity.user_token',
+      revisionGuard: true,
     }),
     'website.stock_push': stockPush(
       'website.stock_push',
