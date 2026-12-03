@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { TenantContext } from '@omnibridge/core';
+import { providerDay, type TenantContext } from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
@@ -466,6 +466,146 @@ describe('stock engine (T-0901)', () => {
     expect(rows.find((r) => r.listing_id === w.listings.ebay2)?.payload).toEqual({
       levels: [{ sku: 'BB-BAM-M100', itemId: '110000000299', quantity: 9, variation: true }],
     });
+  });
+
+  /** A second SKU listed on the first eBay account, so two listings share it. */
+  const secondSku = async (w: World, code: string) => {
+    const sku = await catalogue.createSku(
+      w.ctx,
+      { sku: code, title: code, shortDescription: code, weightG: 1, vatType: 'standard' },
+      null,
+      clock,
+    );
+    const { autoMapped } = await catalogue.upsertDiscovered(
+      w.ctx,
+      w.accounts.ebay1,
+      'ebay',
+      [
+        {
+          externalSku: code,
+          externalId: `${code}-id`,
+          title: null,
+          fulfilment: null,
+          inventoryApi: null,
+          quantity: null,
+        },
+      ],
+      clock,
+    );
+    await engine().stockIn(w.ctx, sku, { quantity: 10, clientRef: randomUUID(), userId: null });
+    return { sku, listing: autoMapped[0]?.listingId ?? '' };
+  };
+  const pendingOf = async (w: World, account: string) =>
+    (
+      await withTenantTransaction(db, w.ctx, (trx) =>
+        sql<{ id: string; payload: { levels: { sku: string; quantity: number }[] } }>`
+          SELECT id, payload FROM app.outbound_writes
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid
+             AND channel_account_id = ${account}::uuid AND state = 'pending'
+           ORDER BY created_at, id`.execute(trx),
+      )
+    ).rows;
+  const budget = async (calls: number) => {
+    await owner.query(
+      `INSERT INTO app.ebay_budget_daily (api, day, calls, cap, updated_at)
+       VALUES ('sell.inventory', $1::date, $2, 1000, now())
+       ON CONFLICT (api, day) DO UPDATE SET calls = excluded.calls, cap = excluded.cap`,
+      [providerDay('ebay', clock), calls],
+    );
+  };
+
+  it('[EBAY-8][RL-2][INV-4] T-1503: when the eBay budget is past half, an account’s stock changes join one waiting write (one call), and a newer change replaces its own level in it', async () => {
+    const w = await world(10);
+    const two = await secondSku(w, `BB-TWO-${randomUUID().slice(0, 6)}`);
+    await sendAll(w);
+    try {
+      await budget(600);
+      await engine().adjust(w.ctx, w.sku, {
+        delta: -1,
+        reason: 'damaged',
+        clientRef: randomUUID(),
+        userId: null,
+      });
+      await engine().adjust(w.ctx, two.sku, {
+        delta: -2,
+        reason: 'damaged',
+        clientRef: randomUUID(),
+        userId: null,
+      });
+      let pending = await pendingOf(w, w.accounts.ebay1);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.payload.levels).toEqual([
+        { sku: 'BB-BAM-M100', quantity: 9 },
+        { sku: expect.stringMatching(/^BB-TWO-/) as string, quantity: 8 },
+      ]);
+      // A newer target for the first SKU changes its level in the same write; the other stays.
+      await engine().adjust(w.ctx, w.sku, {
+        delta: -1,
+        reason: 'damaged',
+        clientRef: randomUUID(),
+        userId: null,
+      });
+      pending = await pendingOf(w, w.accounts.ebay1);
+      expect(pending).toHaveLength(1);
+      expect(pending[0]?.payload.levels.map((l) => l.quantity)).toEqual([8, 8]);
+      expect(await latest(w)).toEqual(expect.objectContaining(new Map([[two.listing, 8]])));
+    } finally {
+      await budget(0);
+    }
+  });
+
+  it('[INV-8][EBAY-8] T-1503: a write for two listings that eBay half refused marks only the refused one Sync failed', async () => {
+    const w = await world(10);
+    const two = await secondSku(w, `BB-TWO-${randomUUID().slice(0, 6)}`);
+    await sendAll(w);
+    let writeId = '';
+    try {
+      await budget(600);
+      await engine().adjust(w.ctx, w.sku, {
+        delta: -1,
+        reason: 'damaged',
+        clientRef: randomUUID(),
+        userId: null,
+      });
+      await engine().adjust(w.ctx, two.sku, {
+        delta: -2,
+        reason: 'damaged',
+        clientRef: randomUUID(),
+        userId: null,
+      });
+      writeId = (await pendingOf(w, w.accounts.ebay1))[0]?.id ?? '';
+    } finally {
+      await budget(0);
+    }
+    const twoCode = (
+      await owner.query<{ external_sku: string }>(
+        `SELECT external_sku FROM app.listings WHERE id = $1`,
+        [two.listing],
+      )
+    ).rows[0]?.external_sku;
+    await owner.query(
+      `UPDATE app.outbound_writes SET state = 'sent', result = $2::jsonb WHERE id = $1`,
+      [
+        writeId,
+        JSON.stringify({
+          accepted: ['BB-BAM-M100'],
+          refused: [{ sku: twoCode, code: 'ebay.inventory.25002' }],
+        }),
+      ],
+    );
+    await engine().recordPushResult(w.ctx, writeId);
+    const rows = (
+      await owner.query<{ id: string; last_sent_qty: string | null; failed: boolean }>(
+        `SELECT id, last_sent_qty, sync_failed_at IS NOT NULL AS failed FROM app.listings
+          WHERE id = ANY($1::uuid[])`,
+        [[w.listings.ebay1, two.listing]],
+      )
+    ).rows;
+    expect(rows.find((r) => r.id === w.listings.ebay1)).toMatchObject({
+      last_sent_qty: '9',
+      failed: false,
+    });
+    expect(rows.find((r) => r.id === two.listing)).toMatchObject({ failed: true });
   });
 
   it('[INV-2] buffers: the account default, a listing override and back', async () => {
