@@ -372,6 +372,21 @@ describe('stock engine (T-0901)', () => {
     ]);
   });
 
+  it('[EBAY-9][EBAY-10] the stock view shows a revision hold with its end, and when the channel was last read', async () => {
+    const w = await world(10);
+    const until = new Date('2026-12-04T08:00:00.000Z');
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET revisions_today = 240, revision_hold_until = ${until}
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay1}::uuid`.execute(
+        trx,
+      ),
+    );
+    const held = await engine().listingView(w.ctx, w.listings.ebay1);
+    expect(held?.revisionHold).toEqual({ revisionsToday: 240, until });
+    expect(held?.channelReadAt).toBeInstanceOf(Date);
+    expect((await engine().listingView(w.ctx, w.listings.ebay2))?.revisionHold).toBeNull();
+  });
+
   it('[INV-2] buffers: the account default, a listing override and back', async () => {
     const w = await world(20);
     await engine().setAccountBuffer(w.ctx, w.accounts.ebay2, 5);
