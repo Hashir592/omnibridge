@@ -1393,7 +1393,7 @@ describe('order ingest (T-1001)', () => {
     ]);
     const row = await orderRow(w, o.externalId);
     const id = String(row?.id);
-    expect(await ingest.estimatedDispatches(w.ctx, w.account, 10)).toEqual([
+    expect(await ingest.estimatedDispatches(w.ctx, w.account, 10, 'turn')).toEqual([
       { orderId: id, externalOrderId: o.externalId },
     ]);
     calls.length = 0;
@@ -1407,7 +1407,27 @@ describe('order ingest (T-1001)', () => {
     // Once real, a later read changes nothing, and the order is no longer asked about.
     expect(await ingest.realDispatch(w.ctx, id, at(11))).toBe(false);
     expect((await orderRow(w, o.externalId))?.dispatched_at).toEqual(at(12));
-    expect(await ingest.estimatedDispatches(w.ctx, w.account, 10)).toEqual([]);
+    expect(await ingest.estimatedDispatches(w.ctx, w.account, 10, 'turn')).toEqual([]);
+  });
+
+  it('[DEL-1][EBAY-6] review: the ship-date reads rotate, so orders eBay holds no date for never block the rest', async () => {
+    const w = await world();
+    const ids = new Set<string>();
+    for (let i = 0; i < 3; i += 1) {
+      const o = order();
+      await ingest.apply(w.ctx, w.account, [o]);
+      await ingest.apply(w.ctx, w.account, [
+        { ...o, pii: { kind: 'unchanged' }, state: 'dispatched', updatedAt: new Date() },
+      ]);
+    }
+    // One a turn: within a day of hourly turns every order is asked about.
+    for (let hour = 0; hour < 24; hour += 1) {
+      const turn = `2026-12-03T${String(hour).padStart(2, '0')}`;
+      for (const d of await ingest.estimatedDispatches(w.ctx, w.account, 1, turn)) {
+        ids.add(d.orderId);
+      }
+    }
+    expect(ids.size).toBe(3);
   });
 
   it('[DEL-1][ORD-6] a stand-in is marked as one, however it was found; a real date never is', async () => {
