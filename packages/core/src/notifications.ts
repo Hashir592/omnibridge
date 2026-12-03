@@ -362,6 +362,16 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'users',
     'DEL-4, DEL-5',
   ),
+  // T-1501 (M04 and M05 end reports): an eBay deletion notice that matched more records than
+  // one notice may queue; it answered 503 so eBay retries, and an operator must look.
+  t(
+    'ebay.account_deletion.too_large',
+    'eBay account deletion notice too large to finish',
+    ['critical'],
+    ['derived'],
+    'platform',
+    'EBAY-2, DEL-1',
+  ),
   t(
     'ebay.public_key_throttled',
     'eBay notification key fetches throttled',

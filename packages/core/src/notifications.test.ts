@@ -18,9 +18,9 @@ describe('notification types', () => {
     // 34 with T-1101's orders set aside (F-M10-end-14, -17, S5-20261124-07); 35 with its
     // website delivery alert (WEB-5); 37 with T-1201's full group (ADR-087) and changed address
     // after a label (ADR-081); 38 with T-1202's order not dispatched in 30 days (PRD 7.3); 39 with
-    // T-1501's order cancelled after dispatch (ADR-090 6); 40 with its revision alert at 200 (EBAY-9); 41 with the 30-day token warning (EBAY-5).
-    expect(NOTIFICATION_TYPES).toHaveLength(41);
-    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(41);
+    // T-1501's order cancelled after dispatch (ADR-090 6); 40 with its revision alert at 200 (EBAY-9); 41 with the 30-day token warning (EBAY-5); 42 with the too-large eBay deletion notice.
+    expect(NOTIFICATION_TYPES).toHaveLength(42);
+    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(42);
     expect(NOTIFICATION_TYPES.map((t) => t.code)).toEqual(
       expect.arrayContaining([
         'inventory.allocation_used_up',
@@ -42,6 +42,7 @@ describe('notification types', () => {
     }
     const platform = NOTIFICATION_TYPES.filter((t) => t.scope === 'platform').map((t) => t.code);
     expect(platform.sort()).toEqual([
+      'ebay.account_deletion.too_large',
       'ebay.api_usage_high',
       'ebay.public_key_throttled',
       'platform.amazon_auth_limit',
