@@ -225,6 +225,8 @@ export const ListingSchema = z
     master_sku: z.object({ id: z.uuid(), sku: z.string() }).nullable(),
     mapped_at: At.nullable(),
     discovered_at: At,
+    /** EBAY-10: when the channel's data for this listing was last read; show its age past 6 h. */
+    channel_read_at: At.nullable(),
   })
   .meta({ id: 'Listing' });
 

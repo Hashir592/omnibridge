@@ -61,6 +61,12 @@ export function pageOffset(query: PageQuery): number {
  * Builds the response. `countUpTo(n)` must count matching rows but stop at n, for example
  * `SELECT count(*) FROM (SELECT 1 FROM ... WHERE ... LIMIT n) t`.
  */
+/** A count under the same rule as `total` (F-09, ADR-096 3): exact up to the cap, else capped. */
+export function cappedCount(counted: number): { total: number; capped: boolean } {
+  const capped = counted > TOTAL_COUNT_CAP;
+  return { total: capped ? TOTAL_COUNT_CAP : counted, capped };
+}
+
 export async function pageResult<T>(input: {
   items: T[];
   page: number;

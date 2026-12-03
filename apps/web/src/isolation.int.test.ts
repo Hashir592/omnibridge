@@ -898,6 +898,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         startAuthorisation: { params: { accountId: b.account } },
         // Public: the state names nothing of B's; any status, the leak check still runs.
         oauthCallback: { params: { provider: 'ebay' }, query: { state: MARKER, code: MARKER } },
+        // EBAY-3's RuName URLs: public, and the same state rules.
+        ebayConnectCallback: { query: { state: MARKER, code: MARKER } },
+        ebayConnectDeclined: { query: { state: MARKER } },
         // SAFE-1: a bulk write cannot name B's account, nor use a token A never got.
         previewBulkWrite: {
           body: { action: 'stock_push', channel_account_ids: [b.account, randomUUID()] },

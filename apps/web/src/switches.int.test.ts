@@ -441,6 +441,8 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
           hard_limit: 95,
         },
       ],
+      // EBAY-8: eBay's own figures, empty until the hourly read stores some (T-1501).
+      ebay_rate_limits: [],
       items: [
         {
           workspace_id: A.id,

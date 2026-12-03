@@ -63,6 +63,7 @@ function row(over: Partial<DeskRow> = {}): DeskRow {
       rule_name: 'Everything else by Evri Standard',
     },
     partial_dispatch: false,
+    lines: [],
     ...over,
   };
 }

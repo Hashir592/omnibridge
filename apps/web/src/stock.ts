@@ -116,6 +116,14 @@ function listing(l: StockListingView) {
     sync_failed: l.syncFailed,
     last_push:
       l.lastPush === null ? null : { at: l.lastPush.at.toISOString(), result: l.lastPush.result },
+    revision_hold:
+      l.revisionHold === null
+        ? null
+        : {
+            revisions_today: l.revisionHold.revisionsToday,
+            until: l.revisionHold.until.toISOString(),
+          },
+    channel_read_at: l.channelReadAt.toISOString(),
   };
 }
 

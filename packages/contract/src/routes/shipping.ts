@@ -3,7 +3,12 @@ import { FileDownloadSchema } from '../download.ts';
 import { pagedOf, pageQuery } from '../pages.ts';
 import { defineRoute } from '../route.ts';
 import { ConnectionSchema, ProviderSchema } from './connections.ts';
-import { MaskedBuyerSchema, OrderFlagSchema, OrderGroupRefSchema } from './orders.ts';
+import {
+  CappedCountSchema,
+  MaskedBuyerSchema,
+  OrderFlagSchema,
+  OrderGroupRefSchema,
+} from './orders.ts';
 
 /*
  * M12: the shipping desk, Evri and the tracking loop (SHIP-1 to SHIP-4, EVRI-1 to EVRI-7, SHP-1
@@ -150,6 +155,17 @@ export const ServiceSuggestionSchema = z
   .meta({ id: 'ServiceSuggestion' });
 
 /** SHP-1: one order awaiting dispatch. */
+/** ADR-096 (2): a line still to label, so a Shipping-only user can pack and pick lines (SHP-8). */
+export const DeskLineSchema = z
+  .object({
+    id: z.uuid(),
+    /** The Master SKU, else the channel's SKU; null when the channel gave none. */
+    sku: z.string().nullable(),
+    title: z.string().nullable(),
+    quantity: z.number().int().min(1),
+  })
+  .meta({ id: 'DeskLine' });
+
 export const DeskRowSchema = z
   .object({
     order_id: z.uuid(),
@@ -169,8 +185,20 @@ export const DeskRowSchema = z
     suggestion: ServiceSuggestionSchema.nullable(),
     /** SHP-8: whether this channel takes a dispatch of some lines now and the rest later. */
     partial_dispatch: z.boolean(),
+    /** ADR-096 (2): the lines still to label, in line order. */
+    lines: z.array(DeskLineSchema),
   })
   .meta({ id: 'DeskRow' });
+
+/** ADR-096 (3): one capped count per ship-by pill, with the desk's other filters applied. */
+export const DeskCountsSchema = z
+  .object({
+    all: CappedCountSchema,
+    overdue: CappedCountSchema,
+    today: CappedCountSchema,
+    tomorrow: CappedCountSchema,
+  })
+  .meta({ id: 'DeskCounts' });
 
 /** SHIP-4: what the carrier said, in plain words, with its own code. */
 export const CarrierErrorSchema = z
@@ -467,7 +495,7 @@ export const getShippingDesk = defineRoute({
     provider: ProviderSchema.optional(),
     ship_by: z.enum(['today', 'overdue', 'tomorrow']).optional(),
   }),
-  responses: { 200: pagedOf(DeskRowSchema) },
+  responses: { 200: pagedOf(DeskRowSchema).extend({ counts: DeskCountsSchema }) },
   ...shippingTab,
 });
 

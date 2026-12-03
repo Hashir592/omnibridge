@@ -270,6 +270,8 @@ function detail(o: OrderRow): OrderDetail {
     group: g
       ? { id: g.id, size: g.memberIds.length, position: g.memberIds.indexOf(o.id) + 1, hidden: 0 }
       : null,
+    // ADR-096 (1): the mock's labels live in the shipping mock; the detail lists none.
+    shipments: [],
     paid_at: o.status === 'pending_payment' ? null : (d.history[1]?.at ?? null),
     dispatched_at: d.dispatchedAt,
     dispatch_estimated: d.dispatchEstimated && d.dispatchedAt !== null,
