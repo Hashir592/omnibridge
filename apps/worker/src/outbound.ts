@@ -41,6 +41,25 @@ const Shipment = z
 
 type StockAdapter = Pick<ChannelAdapter, 'authenticate' | 'pushStock'>;
 
+/** EBAY-7: a stock write to listings Trading manages: item ID, and SKU for a variation. */
+const TradingStockPush = z
+  .object({
+    levels: z
+      .array(
+        z
+          .object({
+            sku: z.string().min(1).max(200),
+            itemId: z.string().min(1).max(200),
+            quantity: z.number().int().min(0),
+            variation: z.boolean(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(4),
+  })
+  .strict();
+
 /**
  * TRK-1, SHP-8: an eBay shipping fulfilment: the order, the line items this label carries, the
  * tracking number and when (IDs and numbers only, invariant 7a).
@@ -68,6 +87,14 @@ export type EbayWrites = StockAdapter & {
     access: AccessToken,
     fulfilment: z.infer<typeof Fulfilment>,
   ): Promise<{ fulfilmentId: string | null }>;
+  shippingFulfilments(
+    access: AccessToken,
+    orderId: string,
+  ): Promise<{ fulfilmentId: string | null; trackingNumber: string | null }[]>;
+  pushTradingStock(
+    access: AccessToken,
+    levels: z.infer<typeof TradingStockPush>['levels'],
+  ): Promise<{ accepted: readonly string[]; refused: readonly { sku: string; code: string }[] }>;
 };
 
 /** A stock push to one channel: the adapter is built when a write needs it (app secrets then). */
@@ -76,7 +103,10 @@ function stockPush(
   provider: 'ebay' | 'website',
   api: string,
   adapter: () => Promise<StockAdapter>,
-  more: Pick<OutboundOperation<unknown>, 'authApi' | 'retry' | 'deadLetterAlert'> = {},
+  more: Pick<
+    OutboundOperation<unknown>,
+    'authApi' | 'retry' | 'deadLetterAlert' | 'revisionGuard'
+  > = {},
 ): OutboundOperation<StockPushPayload> {
   return {
     operation,
@@ -104,8 +134,10 @@ export function outboundOperations(adapters: {
   // WEB-5: website writes retry from 1 minute up to 24 hours, then dead-letter with one alert.
   const website = { retry: WEBSITE_RETRY, deadLetterAlert: 'website.delivery_failed' };
   return {
+    // EBAY-9: every eBay stock write is a revision of its listing, counted before the send.
     'ebay.stock_push': stockPush('ebay.stock_push', 'ebay', 'sell.inventory', adapters.ebay, {
       authApi: 'identity.user_token',
+      revisionGuard: true,
     }),
     'website.stock_push': stockPush(
       'website.stock_push',
@@ -114,6 +146,21 @@ export function outboundOperations(adapters: {
       adapters.website,
       website,
     ),
+    // EBAY-7: the same for a listing the Inventory API does not manage, through Trading's
+    // ReviseInventoryStatus: counted as a Trading call and as a revision before it is sent.
+    'ebay.trading_stock_push': {
+      operation: 'ebay.trading_stock_push',
+      provider: 'ebay',
+      api: 'trading',
+      authApi: 'identity.user_token',
+      revisionGuard: true,
+      payload: TradingStockPush,
+      authenticate: async (credential) => (await adapters.ebay()).authenticate(credential),
+      send: async (token, payload) => {
+        const result = await (await adapters.ebay()).pushTradingStock(token, payload.levels);
+        return { accepted: result.accepted.length, refused: result.refused.map((r) => r.code) };
+      },
+    } satisfies OutboundOperation<z.infer<typeof TradingStockPush>>,
     // TRK-1, RL-2: a label's tracking on eBay. The governor reserves the eBay budget before the
     // send; TRK-2's schedule, then the dead letter an admin can re-send.
     'ebay.shipping_fulfilment': {
@@ -124,6 +171,15 @@ export function outboundOperations(adapters: {
       retry: TRACKING_RETRY,
       payload: Fulfilment,
       authenticate: async (credential) => (await adapters.ebay()).authenticate(credential),
+      // ADR-090 (2): after a lost answer eBay may hold it already; never upload it twice.
+      beforeRetry: {
+        api: 'sell.fulfillment',
+        check: async (token, payload) => {
+          const held = await (await adapters.ebay()).shippingFulfilments(token, payload.orderId);
+          const found = held.find((f) => f.trackingNumber === payload.trackingNumber);
+          return found === undefined ? undefined : { fulfilment_id: found.fulfilmentId };
+        },
+      },
       send: async (token, payload) => {
         const { fulfilmentId } = await (
           await adapters.ebay()

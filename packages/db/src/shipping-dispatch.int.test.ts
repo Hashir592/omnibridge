@@ -319,6 +319,16 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
         totalMismatch: () => Promise.resolve(),
         lateMapped: () => Promise.resolve(),
         regroup: () => Promise.resolve(),
+        // As order-ingest's ports raise and resolve them.
+        trackingEnded: async (ctx, input) => {
+          await notifier.resolve(ctx, 'tracking.unconfirmed', { id: input.orderId });
+        },
+        cancelledAfterDispatch: async (ctx, input) => {
+          await notifier.raise(ctx, {
+            type: 'shipping.cancelled_after_dispatch',
+            record: { id: input.orderId },
+          });
+        },
       },
       now: () => clock,
     });
@@ -391,7 +401,18 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
       ingest.apply(w.all, w.ebayA, [
         { ...incoming, state: 'dispatched', updatedAt: new Date(clock.getTime() + 60_000) },
       ]);
-    return { o, shippedOnChannel, readBack };
+    /** The channel cancels it (eBay's buyer cancellation went through). */
+    const cancelledOnChannel = () =>
+      ingest.apply(w.all, w.ebayA, [
+        {
+          ...incoming,
+          state: 'cancelled',
+          rawStatus: 'NOT_STARTED/FULLY_REFUNDED',
+          cancelledAt: clock,
+          updatedAt: new Date(clock.getTime() + 60_000),
+        },
+      ]);
+    return { o, shippedOnChannel, readBack, cancelledOnChannel };
   };
 
   afterAll(async () => {
@@ -657,6 +678,34 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     const view = await repo.voidShipment(w.all, shipmentId);
     expect(view.status).toBe('voided');
     expect(await levels(w)).toEqual({ onHand: 50, reserved: 2 });
+  });
+
+  it('[SHP-5][TRK-1] a channel cancellation after auto-dispatch keeps it Dispatched, cancels its held push and raises one notice to stop the parcel and void the label (ADR-090 6)', async () => {
+    clock = T0;
+    const w = await world();
+    const { o, cancelledOnChannel } = await ingested(w);
+    const { shipmentId } = await buy(w, o);
+    await answer(w, shipmentId);
+    expect((await orderRow(o.id))?.status).toBe('dispatched');
+    notices.length = 0;
+    clock = new Date(T0.getTime() + 10 * 60_000);
+    await cancelledOnChannel();
+    // A later poll of the same cancellation raises nothing more.
+    clock = new Date(T0.getTime() + 15 * 60_000);
+    await cancelledOnChannel();
+    expect((await orderRow(o.id))?.status).toBe('dispatched');
+    expect((await pushes(shipmentId)).map((p) => p.state)).toEqual(['cancelled']);
+    expect(notices.filter((n) => n.op === 'raise')).toEqual([
+      { op: 'raise', type: 'shipping.cancelled_after_dispatch', id: o.id },
+    ]);
+    expect(notices).toContainEqual({ op: 'resolve', type: 'tracking.unconfirmed', id: o.id });
+    // The user voids the label: the notice resolves with it.
+    await repo.voidShipment(w.all, shipmentId);
+    expect(notices).toContainEqual({
+      op: 'resolve',
+      type: 'shipping.cancelled_after_dispatch',
+      id: o.id,
+    });
   });
 
   it('[INV-3] the stock movement kind rule is validated against every row', async () => {

@@ -2,7 +2,8 @@ import type { RaiseInput, TenantContext } from '@omnibridge/core';
 import { Secret } from '@omnibridge/crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { ProviderRejected, ProviderUnavailable, RateLimited } from './errors.ts';
+import type { AccessToken } from './adapters.ts';
+import { AuthFailed, ProviderRejected, ProviderUnavailable, RateLimited } from './errors.ts';
 import { passThroughGovernor, type ProviderGovernor } from './governor.ts';
 import {
   MAX_DEFER_MS,
@@ -39,6 +40,9 @@ function harness(
     accountProvider?: 'ebay' | 'website';
     /** A tracking push, with TRK-2's retry schedule. */
     tracking?: true;
+    /** Shared by several harnesses: one worker's token cache. */
+    tokens?: AccessTokenCache;
+    authenticate?: () => Promise<AccessToken>;
   } = {},
 ) {
   const provider = options.website === true ? 'website' : 'ebay';
@@ -67,11 +71,13 @@ function harness(
     payload: z.object({
       levels: z.array(z.object({ sku: z.string(), quantity: z.number().int() })),
     }),
-    authenticate: () =>
-      Promise.resolve({
-        token: new Secret('access'),
-        expiresAt: new Date(NOW.getTime() + 7_200_000),
-      }),
+    authenticate:
+      options.authenticate ??
+      (() =>
+        Promise.resolve({
+          token: new Secret('access'),
+          expiresAt: new Date(NOW.getTime() + 7_200_000),
+        })),
     send: (...[, payload, write]) => {
       sent.push(payload);
       keys.push(write?.id);
@@ -171,7 +177,7 @@ function harness(
         });
       },
     },
-    tokens: new AccessTokenCache(() => NOW.getTime()),
+    tokens: options.tokens ?? new AccessTokenCache(() => NOW.getTime()),
     governor: options.governor ?? passThroughGovernor,
     now: () => NOW,
   };
@@ -384,5 +390,30 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     const h = harness({ send: () => Promise.reject(new ProviderRejected('ebay', 'ebay.25001')) });
     expect(await h.run()).toEqual({ failed: 'provider.rejected' });
     expect(h.row).toMatchObject({ state: 'failed', attempts: 1, lastError: 'provider.rejected' });
+  });
+
+  it('[EBAY-5] a send that joined a refresh which then failed does not refresh again (the refresh race)', async () => {
+    const tokens = new AccessTokenCache(() => NOW.getTime());
+    let calls = 0;
+    let fail: (err: unknown) => void = () => undefined;
+    const authenticate = () => {
+      calls += 1;
+      if (calls > 1) return Promise.reject(new AuthFailed('ebay', false));
+      return new Promise<AccessToken>((_resolve, reject) => {
+        fail = reject;
+      });
+    };
+    const first = harness({ tokens, authenticate });
+    const second = harness({ tokens, authenticate });
+    const runs = [first.run(), second.run()];
+    // Both reach the token cache: the second joins the first's refresh.
+    for (let i = 0; i < 20 && calls === 0; i += 1) await new Promise((r) => setTimeout(r, 0));
+    for (let i = 0; i < 20; i += 1) await new Promise((r) => setTimeout(r, 0));
+    fail(new AuthFailed('ebay', false));
+    await Promise.all(runs);
+    // One refresh for the account, failed: neither caller asks eBay again on its own.
+    expect(calls).toBe(1);
+    expect(first.sent).toEqual([]);
+    expect(second.sent).toEqual([]);
   });
 });

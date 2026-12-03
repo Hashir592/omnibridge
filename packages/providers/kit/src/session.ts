@@ -10,7 +10,7 @@ import {
 } from './errors.ts';
 import type { ProviderGovernor } from './governor.ts';
 import { parserRecordKind } from './parser.ts';
-import type { AccessTokenCache } from './tokens.ts';
+import { runToken, type AccessTokenCache } from './tokens.ts';
 
 /** What a run of provider reads records: account health, notices, tokens and the governors. */
 export interface CallSessionPorts {
@@ -107,18 +107,14 @@ export function callSession(
     // eBay's reservation already wrote the usage row (RL-5): never count it twice.
     if (!decision.usageRecorded) calls.set(api, (calls.get(api) ?? 0) + 1);
   };
-  // An object, not a let: it changes inside the token closure. `issued` is set before the call,
-  // so a refresh that fails is never tried a second time in the same run.
+  // An object, not a let: `runToken` sets it. Any refresh this run waited on, its own or one it
+  // joined, counts as issued, so a refresh that fails is never tried a second time (EBAY-5).
   const auth = { refreshed: false, issued: false };
-  const token = async () => {
-    const got = await ports.tokens.get(accountId, async () => {
-      auth.issued = true;
+  const token = () =>
+    runToken(ports.tokens, accountId, auth, async () => {
       await governed(s.authApi ?? 'auth');
       return s.authenticate(s.credential);
     });
-    auth.refreshed ||= got.refreshed;
-    return got.token;
-  };
   const once = async <R>(api: string, fn: (access: AccessToken) => Promise<R>): Promise<R> => {
     const access = await token();
     await governed(api);

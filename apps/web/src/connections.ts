@@ -203,6 +203,11 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
               id: taken.channelAccountId,
             });
           }
+          // EBAY-5: a new refresh token ends the 30-day warning.
+          await o.oauth.notifier.resolve(ctx, 'channel.auth_expiring', {
+            kind: 'channel_account',
+            id: taken.channelAccountId,
+          });
           // CAT-5: a sales channel's first listing scan (Amazon joins with M18).
           if (provider === 'ebay') await o.oauth.connected?.(ctx, taken.channelAccountId, now());
           await o.oauth.audit.record(ctx, {

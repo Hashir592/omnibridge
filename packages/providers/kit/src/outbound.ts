@@ -13,7 +13,7 @@ import {
 } from './errors.ts';
 import { parserRecordKind } from './parser.ts';
 import type { SyncPorts } from './sync.ts';
-import type { AccessTokenCache } from './tokens.ts';
+import { runToken, type AccessTokenCache } from './tokens.ts';
 import type { CallInput, ProviderGovernor } from './governor.ts';
 
 /** A write that keeps failing in ways that may pass is given up after this many attempts. */
@@ -68,6 +68,17 @@ export interface OutboundOperation<P> {
    * app.outbound_writes as failed, with its code: the dead letter.
    */
   readonly deadLetterAlert?: string;
+  /**
+   * ADR-090 (2): before a retry (an earlier attempt failed after it may have reached the
+   * provider), `check` reads whether it already took the write, counted under `api` first. An
+   * answer means it did: that is the write's result, and nothing is sent again.
+   */
+  readonly beforeRetry?: {
+    readonly api: string;
+    check(token: AccessToken, payload: P): Promise<Record<string, unknown> | undefined>;
+  };
+  /** EBAY-9: each listing the write carries is counted by `ports.revisions` before the send. */
+  readonly revisionGuard?: boolean;
   authenticate(credential: Secret): Promise<AccessToken>;
   /** `write.id` is the same on every attempt of one write: the receiver's idempotency key. */
   send(token: AccessToken, payload: P, write?: { id: string }): Promise<Record<string, unknown>>;
@@ -125,15 +136,36 @@ export interface OutboundPorts {
   notifier: Pick<Notifier, 'raise' | 'resolve' | 'raisePlatform'>;
   tokens: AccessTokenCache;
   governor: ProviderGovernor;
+  /**
+   * EBAY-9, AT-7: counts the revisions of a write's listings before it is sent, in the send's own
+   * transaction; refused, the write waits until `until` (eBay's reset) and spends no attempt.
+   */
+  revisions?: {
+    admit(
+      ctx: TenantContext,
+      writeId: string,
+      at: Date,
+    ): Promise<{ ok: true } | { ok: false; until: Date }>;
+  };
   now?: () => Date;
 }
 
 export type OutboundResult =
   | { sent: true }
   | { paused: 'kill_switch' | 'maintenance' }
-  | { deferred: 'rate_limit' | 'retry' }
+  | { deferred: 'rate_limit' | 'retry' | 'revision_hold' }
   | { failed: string }
   | { skipped: string };
+
+/** EBAY-9: the revision guard held the write until eBay's reset. */
+class RevisionHeld extends Error {
+  readonly until: Date;
+
+  constructor(until: Date) {
+    super('revision hold');
+    this.until = until;
+  }
+}
 
 /** A governor said wait (thrown inside the token call so the path below handles it once). */
 class Wait extends Error {
@@ -260,6 +292,9 @@ export async function runOutboundSend(
       }
       if (account.provider !== write.provider) return wrongProvider(ctx, write.id);
       if (!(await ports.writes.claim(ctx, write.id, now()))) return { skipped: 'claimed' };
+      if (op.revisionGuard === true && ports.revisions === undefined) {
+        throw new Error(`${op.operation} needs a revision guard`);
+      }
       return { write, op, payload: parsed.data, credential, companyId: account.companyId };
     },
   );
@@ -287,18 +322,32 @@ export async function runOutboundSend(
     if (!decision.usageRecorded) calls.set(api, (calls.get(api) ?? 0) + 1);
   };
   const auth = { refreshed: false, issued: false };
-  const token = async () => {
-    const got = await ports.tokens.get(write.channelAccountId, async () => {
-      auth.issued = true;
+  // EBAY-5: a refresh this send joined counts as its own, failed or not (the refresh race).
+  const token = () =>
+    runToken(ports.tokens, write.channelAccountId, auth, async () => {
       await admit(op.authApi ?? 'auth');
       return op.authenticate(credential);
     });
-    auth.refreshed ||= got.refreshed;
-    return got.token;
-  };
+  // EBAY-9: a write's revisions are counted once, after the governor admitted the send and just
+  // before it goes: a delivery the budget defers spends none.
+  let revisionTaken = false;
   const send = async () => {
     const access = await token();
+    const retry = op.beforeRetry;
+    if (retry !== undefined && write.attempts > 0) {
+      await admit(retry.api);
+      const done = await ports.governor.run(call(retry.api), () => retry.check(access, payload));
+      if (done !== undefined) return done;
+    }
     await admit(op.api);
+    const revisions = ports.revisions;
+    if (op.revisionGuard === true && revisions !== undefined && !revisionTaken) {
+      const revision = await ports.tenancy.runWorkspace(actor, (ctx) =>
+        revisions.admit(ctx, write.id, now()),
+      );
+      if (!revision.ok) throw new RevisionHeld(revision.until);
+      revisionTaken = true;
+    }
     return ports.governor.run(call(op.api), () => op.send(access, payload, { id: write.id }));
   };
   const recordCalls = async (ctx: TenantContext) => {
@@ -324,6 +373,16 @@ export async function runOutboundSend(
   } catch (err) {
     return ports.tenancy.runWorkspace(actor, async (ctx): Promise<OutboundResult> => {
       await recordCalls(ctx);
+      // EBAY-9: the listing took 240 revisions today: it waits for eBay's reset, no attempt spent.
+      if (err instanceof RevisionHeld) {
+        const { dispatchSeq } = await ports.writes.defer(ctx, write.id, {
+          until: err.until,
+          attempted: false,
+          at: now(),
+        });
+        await ports.dispatch(ctx, write, dispatchSeq, err.until);
+        return { deferred: 'revision_hold' };
+      }
       // A governor's wait (an empty bucket, eBay's budget, RL-4's full slots): no attempt spent.
       if (err instanceof Wait || err instanceof SlotsFull) {
         const { dispatchSeq } = await ports.writes.defer(ctx, write.id, {

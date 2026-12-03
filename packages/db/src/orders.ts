@@ -127,6 +127,14 @@ export interface OrderIngestPorts {
    * cancelled, and its 4-hour tracking alert (TRK-2) resolves.
    */
   trackingEnded?(ctx: TenantContext, input: { orderId: string; companyId: string }): Promise<void>;
+  /**
+   * ADR-090 (6): the channel cancelled an order already dispatched on its OmniBridge label. It
+   * stays Dispatched; the user is told once to stop the parcel and void the label.
+   */
+  cancelledAfterDispatch?(
+    ctx: TenantContext,
+    input: { orderId: string; companyId: string },
+  ): Promise<void>;
 }
 
 /** The vault subject of an order: one buyer record per order, keyed by account and order ID. */
@@ -354,6 +362,58 @@ export class OrderIngest implements UnmappedDemand {
     this.#stock = deps.stock;
     this.#ports = deps.ports;
     this.#now = deps.now ?? (() => new Date());
+  }
+
+  /**
+   * EBAY-6, S5's needs-validation 2 (PS-036 a): an account's orders whose dispatch date is still a
+   * stand-in (eBay's getOrders carries no ship date), for a read of the real one. The order turns
+   * with `turn` (the hour), so orders eBay holds no date for never block the others; past the
+   * 90-day PII window an order is no longer asked about.
+   */
+  async estimatedDispatches(
+    ctx: TenantContext,
+    channelAccountId: string,
+    limit: number,
+    turn: string,
+  ): Promise<{ orderId: string; externalOrderId: string }[]> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ id: string; external_order_id: string }>`
+        SELECT id, external_order_id FROM app.orders
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid
+           AND dispatch_estimated AND status <> 'cancelled'
+           AND placed_at > ${this.#now()}::timestamptz - interval '90 days'
+         ORDER BY md5(id::text || ${turn}), id
+         LIMIT ${limit}`.execute(trx),
+    );
+    return rows.map((r) => ({ orderId: r.id, externalOrderId: r.external_order_id }));
+  }
+
+  /**
+   * PS-036 (a): the channel's real dispatch date, read after the order was stored with a stand-in,
+   * replaces it once; the buyer's deletion date moves as it does when ingest meets a real date.
+   * False when the date is real already.
+   */
+  async realDispatch(ctx: TenantContext, orderId: string, at: Date): Promise<boolean> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{
+        pii_ref: string | null;
+        pii_deleted_at: Date | null;
+        delivered_at: Date | null;
+      }>`
+        UPDATE app.orders SET dispatched_at = ${at}, dispatch_estimated = false,
+                              updated_at = ${this.#now()}
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${orderId}::uuid
+           AND dispatch_estimated
+        RETURNING pii_ref, pii_deleted_at, delivered_at`.execute(trx);
+      const row = rows[0];
+      if (row === undefined) return false;
+      // As ingest: a record that is gone, or a delivery already known, moves nothing.
+      if (row.pii_ref !== null && row.pii_deleted_at === null && row.delivered_at === null) {
+        await this.#ports.shortenPii(ctx, { orderId, reason: 'dispatch', real: true });
+      }
+      return true;
+    });
   }
 
   /**
@@ -959,6 +1019,31 @@ export class OrderIngest implements UnmappedDemand {
           orderId: existing.id,
           companyId: existing.company_id,
         });
+      }
+    }
+
+    // ADR-090 (6): cancelled by the channel after OmniBridge dispatched it on its own label. FA-10
+    // has no way back from Dispatched; the held push never goes and the user is told once.
+    if (
+      rawChanged &&
+      o.state === 'cancelled' &&
+      next === 'dispatched' &&
+      existing.status === 'dispatched'
+    ) {
+      const { rows: live } = await sql<{ shipment_id: string }>`
+        SELECT shipment_id FROM app.shipment_orders
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND order_id = ${existing.id}::uuid
+           AND live`.execute(trx);
+      if (live.length > 0) {
+        await sql`
+          UPDATE app.outbound_writes w SET state = 'cancelled', claimed_at = NULL, updated_at = ${now}
+            FROM app.shipment_orders so
+           WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.order_id = ${existing.id}::uuid
+             AND so.live AND w.workspace_id = so.workspace_id AND w.id = so.tracking_write_id
+             AND w.state IN ('pending', 'failed')`.execute(trx);
+        const member = { orderId: existing.id, companyId: existing.company_id };
+        await this.#ports.trackingEnded?.(ctx, member);
+        await this.#ports.cancelledAfterDispatch?.(ctx, member);
       }
     }
 

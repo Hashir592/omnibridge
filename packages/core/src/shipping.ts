@@ -19,12 +19,6 @@ export function labelCostShares(cost: bigint, members: number): Pence[] {
   );
 }
 
-/** EVRI-3: `{orderRef}-{parcelNo}`, cut from the front of the reference to Evri's 255. */
-export function clientUid(orderRef: string, parcelNo: number): string {
-  const suffix = `-${String(parcelNo)}`;
-  return `${orderRef.slice(0, 255 - suffix.length)}${suffix}`;
-}
-
 /** A carrier service; `rank` orders services from basic to best (SHP-9: the highest needed). */
 export interface CarrierServiceInfo {
   readonly code: string;

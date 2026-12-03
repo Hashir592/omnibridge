@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import {
-  clientUid,
   labelCostShares,
   nextOrderStatus,
   partialDispatchAllowed,
@@ -1743,6 +1742,11 @@ export class ShippingRepository {
             kind: 'order',
             id: m.orderId,
           });
+          // ADR-090 (6): the label of an order the channel cancelled is voided.
+          await ports.notifier.resolve(bound, 'shipping.cancelled_after_dispatch', {
+            kind: 'order',
+            id: m.orderId,
+          });
         }
       }
       const view = await this.#view(trx, ctx, shipmentId);
@@ -2282,25 +2286,16 @@ export class ShippingRepository {
         trx,
       );
     }
-    // The client UID runs on per reference on this carrier account, so a relabel, or an order of
-    // another channel with the same reference, never repeats one (EVRI-3).
-    const ref = lead.external_order_id.slice(0, 240);
-    const { rows: used } = await sql<{ n: string }>`
-      SELECT coalesce(max(substring(client_uid FROM char_length(${ref}) + 2)::bigint), 0)::text AS n
-        FROM app.parcels
-       WHERE workspace_id = ${ctx.workspaceId}::uuid
-         AND carrier_account_id = ${input.carrier.id}::uuid
-         AND left(client_uid, char_length(${ref}) + 1) = ${`${ref}-`}
-         AND substring(client_uid FROM char_length(${ref}) + 2) ~ '^[0-9]{1,9}$'`.execute(trx);
-    let seq = Number(used[0]?.n ?? 0);
+    // ADR-090 (4): a parcel's client UID is its own UUID, unique across every workspace that
+    // shares an Evri account, so a relabel or another channel's same reference never repeats one.
     for (const [i, p] of input.parcels.entries()) {
-      seq += 1;
+      const parcelId = randomUUID();
       await sql`
         INSERT INTO app.parcels (workspace_id, id, shipment_id, company_id, carrier_account_id,
                                  parcel_no, client_uid, weight_g, state, created_at, updated_at)
-        VALUES (${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${id}::uuid,
+        VALUES (${ctx.workspaceId}::uuid, ${parcelId}::uuid, ${id}::uuid,
                 ${lead.company_id}::uuid, ${input.carrier.id}::uuid, ${i + 1},
-                ${clientUid(ref, seq)}, ${p.weightG}, 'pending', ${now}, ${now})`.execute(trx);
+                ${parcelId}, ${p.weightG}, 'pending', ${now}, ${now})`.execute(trx);
     }
     return id;
   }

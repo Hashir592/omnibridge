@@ -314,6 +314,44 @@ export class PlatformConsole {
     return rows.map((r) => ({ api: r.api, day: r.day, calls: num(r.calls), cap: Number(r.cap) }));
   }
 
+  /** EBAY-8: eBay's own limits as last read, the app's first. API names and counts only. */
+  async ebayRateLimits(userId: string): Promise<
+    {
+      channelAccountId: string | null;
+      apiContext: string;
+      apiName: string;
+      resource: string;
+      limit: number;
+      remaining: number;
+      resetAt: Date;
+      timeWindowS: number;
+      readAt: Date;
+    }[]
+  > {
+    const { rows } = await sql<{
+      channel_account_id: string | null;
+      api_context: string;
+      api_name: string;
+      resource: string;
+      limit: string;
+      remaining: string;
+      reset_at: Date;
+      time_window_s: string;
+      read_at: Date;
+    }>`SELECT * FROM app.console_ebay_rate_limits(${userId}::uuid)`.execute(this.#db);
+    return rows.map((r) => ({
+      channelAccountId: r.channel_account_id,
+      apiContext: r.api_context,
+      apiName: r.api_name,
+      resource: r.resource,
+      limit: Number(r.limit),
+      remaining: Number(r.remaining),
+      resetAt: r.reset_at,
+      timeWindowS: Number(r.time_window_s),
+      readAt: r.read_at,
+    }));
+  }
+
   async credentialExpiry(userId: string, until: Date): Promise<CredentialExpiryRow[]> {
     const { rows } = await sql<{
       workspace_id: string;

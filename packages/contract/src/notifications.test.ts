@@ -10,6 +10,8 @@ describe('notification tabs', () => {
       (ADMIN_ONLY_TABS as readonly string[]).includes(t.tab ?? ''),
     ).map((t) => t.code);
     expect(adminOnly.sort()).toEqual([
+      // T-1501: a refresh token near its end is reconnected on Connections (EBAY-5).
+      'channel.auth_expiring',
       'channel.auth_lost',
       'channel.deletion_scheduled',
       'pii.erasure_failed',

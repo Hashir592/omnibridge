@@ -11,6 +11,7 @@ import {
   createMainDb,
   CredentialRepository,
   EbayBudgetRepository,
+  EbayRevisionGuard,
   JobLeaseRepository,
   migrateMain,
   NotificationRepository,
@@ -166,6 +167,8 @@ describe('stock pushes through the outbound path to the mocks (AT-4, INV-4, INV-
         limiter: new JobLeaseRepository(db.db),
         notifier,
       }),
+      // EBAY-9: eBay stock writes are counted per listing before they are sent, as in the worker.
+      revisions: new EbayRevisionGuard(db.db, { notifier }),
     };
     engine = new StockEngine(db.db, { pushes: outbound, notifier });
     await tenancy.run({ workspaceId: W.id, companyIds: [] }, (c) =>

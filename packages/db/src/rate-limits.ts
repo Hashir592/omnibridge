@@ -97,3 +97,71 @@ export class EbayBudgetRepository implements EbayBudgetStore {
     });
   }
 }
+
+/** EBAY-8: one rate eBay reported, as stored. */
+export interface EbayRateRow {
+  apiContext: string;
+  apiName: string;
+  resource: string;
+  limit: number;
+  remaining: number;
+  resetAt: Date;
+  timeWindowS: number;
+}
+
+/**
+ * EBAY-8, F-M07-T0702-02: eBay's own figures, read hourly. The app's limits (getRateLimits) are
+ * read by one caller an hour app-wide (`claimAppRead`) and set the day's caps; each account's
+ * (getUserRateLimits) are stored under its workspace. All through definers (0069).
+ */
+export class EbayRateLimitRepository {
+  readonly #db: Kysely<MainDb>;
+
+  constructor(db: Kysely<MainDb>) {
+    this.#db = db;
+  }
+
+  /** True for the one caller this hour that reads the app's own limits. */
+  claimAppRead(ctx: TenantContext, now: Date): Promise<boolean> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ claimed: boolean }>`
+        SELECT app.ebay_rate_limits_claim(${now}::timestamptz) AS claimed`.execute(trx);
+      return rows[0]?.claimed === true;
+    });
+  }
+
+  /** Replaces the app's (`channelAccountId` null) or one account's rows with what eBay said. */
+  store(
+    ctx: TenantContext,
+    channelAccountId: string | null,
+    rates: readonly EbayRateRow[],
+    now: Date,
+  ): Promise<void> {
+    const rows = rates.map((r) => ({
+      api_context: r.apiContext,
+      api_name: r.apiName,
+      resource: r.resource,
+      time_window_s: r.timeWindowS,
+      limit: r.limit,
+      remaining: r.remaining,
+      reset_at: r.resetAt.toISOString(),
+    }));
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await sql`SELECT app.ebay_rate_limits_store(${channelAccountId}::uuid,
+                  ${JSON.stringify(rows)}::jsonb, ${now}::timestamptz)`.execute(trx);
+    });
+  }
+
+  /** F-M07-T0702-02: the day's caps per API, from the app's own limits. */
+  setCaps(
+    ctx: TenantContext,
+    day: string,
+    caps: Readonly<Record<string, number>>,
+    now: Date,
+  ): Promise<void> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await sql`SELECT app.ebay_budget_set_caps(${day}::date, ${JSON.stringify(caps)}::jsonb,
+                  ${now}::timestamptz)`.execute(trx);
+    });
+  }
+}

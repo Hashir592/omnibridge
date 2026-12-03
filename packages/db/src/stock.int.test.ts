@@ -345,6 +345,105 @@ describe('stock engine (T-0901)', () => {
     expect(rows.filter((r) => r.state === 'cancelled').length).toBeGreaterThanOrEqual(1);
   });
 
+  it('[EBAY-9][INV-4] an eBay stock write waits 60 seconds, so changes inside the minute make one revision; the website goes at once', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    await sell(w, w.listings.ebay1, 1);
+    await sell(w, w.listings.ebay1, 1);
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ listing_id: string; quantity: string; next_attempt_at: Date | null }>`
+        SELECT lw.listing_id, lw.quantity, o.next_attempt_at
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'
+         ORDER BY lw.listing_id`.execute(trx),
+    );
+    // One waiting write per listing, at the newest quantity: eBay's a minute after the change.
+    expect(rows.filter((r) => r.listing_id === w.listings.ebay2)).toEqual([
+      {
+        listing_id: w.listings.ebay2,
+        quantity: '8',
+        next_attempt_at: new Date(clock.getTime() + 60_000),
+      },
+    ]);
+    // The website has no revision limit: its write is not held back.
+    expect(rows.filter((r) => r.listing_id === w.listings.website)).toEqual([
+      { listing_id: w.listings.website, quantity: '8', next_attempt_at: null },
+    ]);
+  });
+
+  it('[EBAY-9][EBAY-10] the stock view shows a revision hold with its end, and when the channel was last read', async () => {
+    const w = await world(10);
+    const until = new Date(clock.getTime() + 3_600_000);
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET revisions_today = 240, revision_hold_until = ${until}
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay1}::uuid`.execute(
+        trx,
+      ),
+    );
+    const held = await engine().listingView(w.ctx, w.listings.ebay1);
+    expect(held?.revisionHold).toEqual({ revisionsToday: 240, until });
+    expect(held?.channelReadAt).toBeInstanceOf(Date);
+    expect((await engine().listingView(w.ctx, w.listings.ebay2))?.revisionHold).toBeNull();
+    // Review: once eBay's reset has passed, the badge goes, even before the next write.
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET revision_hold_until = ${new Date(clock.getTime() - 1)}
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay1}::uuid`.execute(
+        trx,
+      ),
+    );
+    expect((await engine().listingView(w.ctx, w.listings.ebay1))?.revisionHold).toBeNull();
+  });
+
+  it('[EBAY-9][INV-4] review: changes inside the minute never push the eBay write back, so a busy listing is still sent', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    const start = clock;
+    try {
+      await sell(w, w.listings.ebay1, 1);
+      clock = new Date(start.getTime() + 40_000);
+      await sell(w, w.listings.ebay1, 1);
+      clock = new Date(start.getTime() + 80_000);
+      await sell(w, w.listings.ebay1, 1);
+    } finally {
+      clock = start;
+    }
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ quantity: string; next_attempt_at: Date | null }>`
+        SELECT lw.quantity, o.next_attempt_at
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'
+           AND lw.listing_id = ${w.listings.ebay2}::uuid`.execute(trx),
+    );
+    // The newest quantity, still due one minute after the first change, not after the last.
+    expect(rows).toEqual([{ quantity: '7', next_attempt_at: new Date(start.getTime() + 60_000) }]);
+  });
+
+  it('[EBAY-7][INV-4] a listing the Inventory API does not manage gets its stock through Trading, by item ID (and SKU for a variation)', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET inventory_api = false, external_id = '110000000201'
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay2}::uuid`.execute(
+        trx,
+      ),
+    );
+    await sell(w, w.listings.ebay1, 1);
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ listing_id: string; operation: string; payload: unknown }>`
+        SELECT lw.listing_id, o.operation, o.payload
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'`.execute(trx),
+    );
+    const legacy = rows.find((r) => r.listing_id === w.listings.ebay2);
+    expect(legacy?.operation).toBe('ebay.trading_stock_push');
+    expect(legacy?.payload).toEqual({
+      levels: [{ sku: 'BB-BAM-M100', itemId: '110000000201', quantity: 9, variation: false }],
+    });
+  });
+
   it('[INV-2] buffers: the account default, a listing override and back', async () => {
     const w = await world(20);
     await engine().setAccountBuffer(w.ctx, w.accounts.ebay2, 5);

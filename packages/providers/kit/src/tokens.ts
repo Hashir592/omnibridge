@@ -44,3 +44,26 @@ export class AccessTokenCache {
     this.#tokens.delete(key);
   }
 }
+
+/**
+ * One run's token through the cache (EBAY-5, the M07 refresh race). `issued` is set by any
+ * refresh this run waited on, its own or one it joined, whether it worked or failed: a 401 after
+ * a fresh token, or a failed refresh, is never answered with another refresh in the same run.
+ */
+export async function runToken(
+  cache: AccessTokenCache,
+  key: string,
+  auth: { refreshed: boolean; issued: boolean },
+  issue: () => Promise<AccessToken>,
+): Promise<AccessToken> {
+  let got: { token: AccessToken; refreshed: boolean };
+  try {
+    got = await cache.get(key, issue);
+  } catch (err) {
+    auth.issued = true;
+    throw err;
+  }
+  auth.refreshed ||= got.refreshed;
+  auth.issued ||= got.refreshed;
+  return got.token;
+}

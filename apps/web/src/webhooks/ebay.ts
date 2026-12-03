@@ -115,6 +115,7 @@ async function queueEbayDeletion(
   deps: EbayDeletionDeps,
   notice: ReturnType<typeof noticeUser>,
   logger: Logger,
+  tooLarge: () => Promise<void>,
 ): Promise<{ workspaces: number; records: number }> {
   if (notice.userId === undefined && notice.username === undefined) {
     return { workspaces: 0, records: 0 };
@@ -130,6 +131,8 @@ async function queueEbayDeletion(
         { event: 'ebay.account_deletion.too_large', pages, records },
         'eBay notice matched more records than one notice may queue: not finished',
       );
+      // T-1501: platform admins see it at once, not only in the logs (one notice an hour).
+      await tooLarge();
       throw new ApiError({ status: 503, code: 'service_unavailable' });
     }
     pages += 1;
@@ -335,6 +338,24 @@ export function ebayWebhook(options: EbayWebhookOptions): EbayWebhook {
                 options.deletion,
                 noticeUser(body.notification),
                 options.logger,
+                async () => {
+                  const hour = new Date((options.now ?? Date.now)()).toISOString().slice(0, 13);
+                  await options.alerts
+                    ?.raisePlatform(null, {
+                      type: 'ebay.account_deletion.too_large',
+                      record: { kind: 'hour', id: hour },
+                    })
+                    .catch((alertErr: unknown) => {
+                      options.logger.error(
+                        {
+                          event: 'notify.raise_failed',
+                          type: 'ebay.account_deletion.too_large',
+                          err: alertErr,
+                        },
+                        'could not raise the too-large alert',
+                      );
+                    });
+                },
               );
         // The receipt: no identifier of the eBay user or of the notice (EBAY-2, invariant 5).
         options.logger.info(

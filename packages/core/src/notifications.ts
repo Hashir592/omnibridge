@@ -79,6 +79,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'connections',
     'AMZ-12, EBAY-5, EVRI-2',
   ),
+  // EBAY-5 (T-1501): warn admins 30 days before a refresh token ends.
+  t(
+    'channel.auth_expiring',
+    'Channel authorisation ends within 30 days: reconnect',
+    ['warning'],
+    ['derived'],
+    'connections',
+    'EBAY-5',
+  ),
   t(
     'channel.deletion_scheduled',
     'Data deletion scheduled for a disconnected account',
@@ -137,6 +146,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     ['derived'],
     'stock-catalogue',
     'INV-10',
+  ),
+  // EBAY-9 (T-1501): "alert at 200 revisions", before the hold at 240.
+  t(
+    'ebay.revisions_high',
+    'eBay listing near its daily revision limit',
+    ['warning'],
+    ['derived'],
+    'stock-catalogue',
+    'EBAY-9',
   ),
   t(
     'ebay.revision_hold',
@@ -199,6 +217,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     ['derived'],
     'shipping',
     'ORD-4, SHP-5',
+  ),
+  // ADR-090 (6): the channel cancelled an order already dispatched on its label.
+  t(
+    'shipping.cancelled_after_dispatch',
+    'Order cancelled after dispatch: stop the parcel and void the label',
+    ['warning'],
+    ['native'],
+    'shipping',
+    'SHP-5, TRK-1',
   ),
   // PRD 7.3 (ADR-081 9): neither dispatched nor cancelled 30 days after it was placed.
   t(
@@ -334,6 +361,16 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     ['derived'],
     'users',
     'DEL-4, DEL-5',
+  ),
+  // T-1501 (M04 and M05 end reports): an eBay deletion notice that matched more records than
+  // one notice may queue; it answered 503 so eBay retries, and an operator must look.
+  t(
+    'ebay.account_deletion.too_large',
+    'eBay account deletion notice too large to finish',
+    ['critical'],
+    ['derived'],
+    'platform',
+    'EBAY-2, DEL-1',
   ),
   t(
     'ebay.public_key_throttled',

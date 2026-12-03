@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clientUid, labelCostShares } from './shipping.ts';
+import { labelCostShares } from './shipping.ts';
 
 /** A small seeded generator (mulberry32), so property runs are repeatable without a dependency. */
 function rng(seed: number): (max: number) => number {
@@ -42,12 +42,5 @@ describe('shipping money and references (SHP-9, SHP-7, EVRI-3)', () => {
     expect(() => labelCostShares(100n, 0)).toThrow(RangeError);
     expect(() => labelCostShares(100n, 21)).toThrow(RangeError);
     expect(() => labelCostShares(-1n, 2)).toThrow(RangeError);
-  });
-
-  it('[EVRI-3] the client UID is {orderRef}-{parcelNo}, at most 255 characters', () => {
-    expect(clientUid('W18400', 1)).toBe('W18400-1');
-    expect(clientUid('12-34567-89012', 3)).toBe('12-34567-89012-3');
-    expect(clientUid('x'.repeat(300), 2)).toHaveLength(255);
-    expect(clientUid('x'.repeat(300), 2).endsWith('-2')).toBe(true);
   });
 });

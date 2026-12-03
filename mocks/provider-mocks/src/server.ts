@@ -24,6 +24,10 @@ export function buildMockServer(logger: Logger, scenarios: ScenarioStore = new S
       done(null, body);
     },
   );
+  // eBay's Trading API is XML (EBAY-6).
+  app.addContentTypeParser('text/xml', { parseAs: 'string' }, (_request, body, done) => {
+    done(null, body);
+  });
   // Amazon Ads v3 sends a vendor JSON type.
   app.addContentTypeParser(
     /^application\/vnd\.[a-z0-9.]+\+json$/,

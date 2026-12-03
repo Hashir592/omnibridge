@@ -236,12 +236,15 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
       for (const parcel of work.parcels) {
         if (parcel.state !== 'pending' && parcel.state !== 'requesting') continue;
         let result: EvriParcelResult | 'skip' | 'busy';
+        // F-M12-T1203-01: only an attempt that took the lease may give it up.
+        const lease = { taken: false };
         try {
           // Inside the slot: a full cap waits before the parcel is even marked sent (RL-4).
           result = await f.slotted(ws, work.carrierAccountId, async () => {
             const before = await f.run(ws, (ctx) => deps.shipping.parcelSending(ctx, parcel.id));
             if (before === 'busy') return 'busy' as const;
             if (before !== 'pending' && before !== 'requesting') return 'skip' as const;
+            lease.taken = true;
             return evri.createParcel(token, {
               clientUid: parcel.clientUid,
               deliveryReference: lead.externalOrderId,
@@ -274,7 +277,9 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
             continue;
           }
           // A timeout, a 5xx or a 429: retried; the parcel stays sent, so the retry is safe. Its
-          // lease goes now, so that retry may post again (EVRI-3); a dead worker's lapses.
+          // lease goes now, so that retry may post again (EVRI-3); a dead worker's lapses. A full
+          // cap or a database error before the lease was taken leaves another delivery's alone.
+          if (!lease.taken) throw err;
           await f
             .run(ws, (ctx) => deps.shipping.parcelReleased(ctx, parcel.id))
             .catch((releaseErr: unknown) => {

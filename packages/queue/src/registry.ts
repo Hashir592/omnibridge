@@ -322,6 +322,36 @@ export const shippingWatchSweepJob = definePlatformJob({
   heavy: false,
 });
 
+/** EBAY-8, EBAY-5: one workspace's hourly read of eBay's own limits (and the app's, once). */
+export const ebayHourlyJob = defineJob({
+  type: 'ebay.hourly',
+  payload: z.object({}).strict(),
+  retry: { limit: 2, delaySeconds: 300, backoff: true, maxDelaySeconds: 1_200 },
+  expireInSeconds: 600,
+});
+
+/** Hourly: one ebay.hourly job per workspace. */
+export const ebayHourlySweepJob = definePlatformJob({
+  type: 'ebay.hourly-sweep',
+  cron: '7 * * * *',
+  heavy: false,
+});
+
+/** EBAY-5: one workspace's refresh tokens against their end dates, daily. */
+export const tokenWatchJob = defineJob({
+  type: 'connections.token_watch',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 300, backoff: true, maxDelaySeconds: 3600 },
+  expireInSeconds: 300,
+});
+
+/** Daily, 08:00 London: one connections.token_watch job per workspace. */
+export const tokenWatchSweepJob = definePlatformJob({
+  type: 'connections.token-watch-sweep',
+  cron: '0 8 * * *',
+  heavy: false,
+});
+
 export const JOBS: readonly JobDefinition[] = [
   filesScanJob,
   auditRetentionJob,
@@ -351,6 +381,8 @@ export const JOBS: readonly JobDefinition[] = [
   labelsFetchJob,
   labelsDiscardJob,
   shippingWatchJob,
+  tokenWatchJob,
+  ebayHourlyJob,
 ];
 
 /**
@@ -455,4 +487,6 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
   shippingWatchSweepJob,
+  tokenWatchSweepJob,
+  ebayHourlySweepJob,
 ];

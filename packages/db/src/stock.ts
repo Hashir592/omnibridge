@@ -199,6 +199,10 @@ interface TargetRow {
   channel_account_id: string;
   provider: ChannelProvider;
   external_sku: string;
+  /** EBAY-7: the listing's item ID, whether the Inventory API manages it, and if a variation. */
+  external_id: string;
+  inventory_api: boolean | null;
+  variation: boolean;
   fulfilment: 'mfn' | 'fba' | null;
   stock_mode: StockMode;
   manual_qty: string | null;
@@ -221,6 +225,9 @@ function units(value: number): number {
   if (!Number.isSafeInteger(value)) throw new RangeError('stock quantities are whole units');
   return value;
 }
+
+/** EBAY-9: how long an eBay stock write waits for a newer target before it is sent. */
+export const EBAY_DEBOUNCE_MS = 60_000;
 
 export class StockEngine {
   readonly #db: Kysely<MainDb>;
@@ -1620,7 +1627,15 @@ export class StockEngine {
     level: Level,
   ): Promise<Map<string, TargetRow & { target: number }>> {
     const { rows } = await sql<TargetRow>`
-      SELECT l.id, l.channel_account_id, l.provider, l.external_sku, l.fulfilment, l.stock_mode,
+      SELECT l.id, l.channel_account_id, l.provider, l.external_sku, l.external_id,
+             l.inventory_api,
+             -- EBAY-7: a variation shares its item ID with the other variations of its listing.
+             EXISTS (SELECT 1 FROM app.listings v
+                      WHERE v.workspace_id = l.workspace_id
+                        AND v.channel_account_id = l.channel_account_id
+                        AND v.external_id = l.external_id AND v.id <> l.id
+                        AND v.ended_at IS NULL) AS variation,
+             l.fulfilment, l.stock_mode,
              l.manual_qty, l.manual_sold, l.last_queued_qty, l.pending_write_id, l.push_seq,
              s.pack_size AS pack, coalesce(l.buffer_override, cs.buffer, 0) AS buffer,
              (a.paused_at IS NOT NULL
@@ -1683,15 +1698,42 @@ export class StockEngine {
         pushes.push({ listingId: t.id, result: 'held' });
         continue;
       }
-      if (t.pending_write_id !== null) await cancelPending(trx, ctx, t.pending_write_id, now);
+      const replaced =
+        t.pending_write_id === null ? null : await cancelPending(trx, ctx, t.pending_write_id, now);
       const seq = n(t.push_seq) + 1;
+      // EBAY-7: an eBay listing the Inventory API does not manage is written through Trading.
+      const trading = t.provider === 'ebay' && t.inventory_api === false;
       const write = await this.#pushes.enqueue(ctx, {
         channelAccountId: t.channel_account_id,
         provider: t.provider,
-        operation: `${t.provider}.stock_push`,
+        operation: trading ? 'ebay.trading_stock_push' : `${t.provider}.stock_push`,
         urgent: false,
         idempotencyKey: `stock:${t.id}:${String(seq)}`,
-        payload: { levels: [{ sku: t.external_sku, quantity: t.target }] },
+        payload: {
+          levels: [
+            trading
+              ? {
+                  sku: t.external_sku,
+                  itemId: t.external_id,
+                  quantity: t.target,
+                  variation: t.variation,
+                }
+              : { sku: t.external_sku, quantity: t.target },
+          ],
+        },
+        // EBAY-9: an eBay write waits a minute, so the changes inside it make one revision (a
+        // newer target cancels the write still waiting, above).
+        // A replaced write keeps its own time, so a busy listing is never pushed back for ever.
+        ...(t.provider === 'ebay'
+          ? {
+              notBefore: new Date(
+                Math.min(
+                  now.getTime() + EBAY_DEBOUNCE_MS,
+                  replaced?.getTime() ?? Number.POSITIVE_INFINITY,
+                ),
+              ),
+            }
+          : {}),
       });
       await sql`
         INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity,
@@ -1757,6 +1799,8 @@ export class StockEngine {
       channel_qty: string | null;
       sync_failed_at: Date | null;
       last_seen_at: Date;
+      revisions_today: string;
+      revision_hold_until: Date | null;
       push_at: Date | null;
       push_state: string | null;
       push_paused: string | null;
@@ -1765,7 +1809,7 @@ export class StockEngine {
       SELECT l.id, l.channel_account_id, acc.display_name AS account_name, l.provider, l.external_sku, l.external_id, l.title,
              l.fulfilment, l.buffer_override, cs.buffer AS account_buffer, s.pack_size AS pack,
              l.stock_mode, l.manual_qty, l.manual_sold, l.manual_set_at, l.manual_set_by,
-             l.last_sent_qty, l.channel_qty, l.sync_failed_at, l.last_seen_at,
+             l.last_sent_qty, l.channel_qty, l.sync_failed_at, l.last_seen_at, l.revisions_today, l.revision_hold_until,
              p.created_at AS push_at, p.state AS push_state, p.paused_reason AS push_paused,
              p.refused AS push_refused
         FROM app.listings l
@@ -1824,7 +1868,11 @@ export class StockEngine {
         manual,
         syncFailed: r.sync_failed_at !== null,
         lastPush: r.push_at === null ? null : { at: r.push_at, result: pushResult(r) },
-        revisionHold: null,
+        // EBAY-9: shown until eBay's reset, even when no write has come since to clear it.
+        revisionHold:
+          r.revision_hold_until === null || r.revision_hold_until <= this.#now()
+            ? null
+            : { revisionsToday: Number(r.revisions_today), until: r.revision_hold_until },
         channelReadAt: r.last_seen_at,
       };
     });
@@ -1845,16 +1893,19 @@ function pushResult(r: {
 }
 
 /** A newer quantity replaces a write still waiting to be sent (one write per listing). */
+/** Cancels a write still waiting; answers when it was due (null when it was not waiting). */
 async function cancelPending(
   trx: Transaction<MainDb>,
   ctx: TenantContext,
   writeId: string,
   now: Date,
-): Promise<void> {
-  await sql`
+): Promise<Date | null> {
+  const { rows } = await sql<{ next_attempt_at: Date | null }>`
     UPDATE app.outbound_writes SET state = 'cancelled', updated_at = ${now}
      WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${writeId}::uuid
-       AND state = 'pending'`.execute(trx);
+       AND state = 'pending'
+    RETURNING next_attempt_at`.execute(trx);
+  return rows[0]?.next_attempt_at ?? null;
 }
 
 interface StockRowSql {

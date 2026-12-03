@@ -204,10 +204,11 @@ describe('listings.discover against the eBay and website mocks (CAT-5, CAT-6)', 
     );
     sent.length = 0;
     const result = await handler().prepare(job(accounts.ebay));
-    // The mock serves 2 per page: the scan reads both pages before it concludes.
-    expect(result).toEqual({ pages: 2, listings: 3, complete: true, concluded: true });
+    // The mock serves 2 per page: two Inventory API pages, then three of Trading's active
+    // listings (EBAY-7), before the scan concludes.
+    expect(result).toEqual({ pages: 5, listings: 9, complete: true, concluded: true });
     expect(governed).toEqual(
-      expect.arrayContaining(['ebay:identity.user_token', 'ebay:sell.inventory']),
+      expect.arrayContaining(['ebay:identity.user_token', 'ebay:sell.inventory', 'ebay:trading']),
     );
     const listed = await inA((c) =>
       catalogue.listListings(c, { channelAccountId: accounts.ebay, offset: 0, limit: 50 }, 100),
@@ -217,6 +218,19 @@ describe('listings.discover against the eBay and website mocks (CAT-5, CAT-6)', 
     expect(bySku.get('MOCK-SKU-2')?.masterSku?.sku).toBe('MOCK-SKU-2');
     expect(bySku.get('MOCK-UNMATCHED-1')?.masterSku).toBeNull();
     expect(bySku.get('OLD-GONE-1')?.endedAt).toEqual(NOW);
+    // EBAY-7: each listing's own listing ID, and whether the Inventory API manages its stock.
+    expect(
+      ['MOCK-SKU-1', 'MOCK-LEGACY-1', 'MOCK-VAR-S', 'MOCK-VAR-M'].map((sku) => [
+        sku,
+        bySku.get(sku)?.externalId,
+        bySku.get(sku)?.inventoryApi,
+      ]),
+    ).toEqual([
+      ['MOCK-SKU-1', 'MOCK-L-1', true],
+      ['MOCK-LEGACY-1', '110000000201', false],
+      ['MOCK-VAR-S', '110000000202', false],
+      ['MOCK-VAR-M', '110000000202', false],
+    ]);
     expect(sent.map((s) => s.type)).toEqual([
       'catalogue.listing_mapped',
       'catalogue.listing_mapped',
@@ -229,7 +243,7 @@ describe('listings.discover against the eBay and website mocks (CAT-5, CAT-6)', 
     const again = await inA((c) =>
       catalogue.listListings(c, { channelAccountId: accounts.ebay, offset: 0, limit: 50 }, 100),
     );
-    expect(again.total).toBe(4);
+    expect(again.total).toBe(7);
   });
 
   it('[CAT-5] a scan that reaches its deadline stops without concluding: nothing is ended', async () => {

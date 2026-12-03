@@ -177,6 +177,11 @@ export interface DiscoveredListing {
   fulfilment: 'mfn' | 'fba' | null;
   inventoryApi: boolean | null;
   quantity: number | null;
+  /**
+   * EBAY-7: found by eBay's Trading API: Inventory-API-managed only if this scan's Inventory API
+   * pages found the same SKU, otherwise managed through Trading.
+   */
+  listedByTrading?: true;
 }
 
 /** A map, remap or unmap: what M09 (stock back-fill) and M10 (snapshots) react to (CAT-6). */
@@ -821,7 +826,7 @@ export class CatalogueRepository {
             external_id: item.externalId,
             title: item.title,
             fulfilment: item.fulfilment,
-            inventory_api: item.inventoryApi,
+            inventory_api: item.listedByTrading === true ? false : item.inventoryApi,
             channel_qty: item.quantity,
             master_sku_id: match,
             mapping_source: match === null ? null : 'auto',
@@ -837,7 +842,13 @@ export class CatalogueRepository {
                 external_id: item.externalId,
                 title: item.title,
                 fulfilment: item.fulfilment,
-                inventory_api: item.inventoryApi,
+                // EBAY-7: Trading's page keeps what this scan's Inventory API pages said.
+                inventory_api:
+                  item.listedByTrading === true
+                    ? sql<boolean>`CASE WHEN app.listings.last_seen_at = ${seenAt}
+                                        THEN coalesce(app.listings.inventory_api, false)
+                                        ELSE false END`
+                    : item.inventoryApi,
                 channel_qty: item.quantity,
                 last_seen_at: seenAt,
                 ended_at: null,

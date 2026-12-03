@@ -11,6 +11,8 @@ import {
   AccountCredentials,
   AmazonBucketRepository,
   EbayBudgetRepository,
+  EbayRateLimitRepository,
+  EbayRevisionGuard,
   OutboundWriteRepository,
   AppSecretStore,
   ConnectionRepository,
@@ -102,6 +104,8 @@ import {
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
+import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
+import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
 import {
   outboundOperations,
   outboundRecoverHandler,
@@ -361,6 +365,8 @@ await registerHandlers(queue, {
       ...syncPorts,
       writes: outboundWrites,
       dispatch: (ctx, write, seq, startAfter) => outbound.dispatch(ctx, write, seq, startAfter),
+      // EBAY-9: each eBay listing's revisions, counted before its stock write is sent.
+      revisions: new EbayRevisionGuard(handlerDb.db, { notifier }),
     },
     operations: outboundOperations({
       ebay: ebayAdapter,
@@ -432,6 +438,15 @@ await registerHandlers(queue, {
   }),
   'labels.create': labelsCreateHandler(labelDeps),
   'shipping.watch': shippingWatchHandler({ shipping }),
+  'connections.token_watch': tokenWatchHandler({ connections, notifier }),
+  'ebay.hourly': ebayHourlyHandler({
+    ports: syncPorts,
+    connections,
+    limits: new EbayRateLimitRepository(handlerDb.db),
+    orders: orderIngest,
+    adapter: ebayAdapter,
+    logger: log,
+  }),
   'labels.fetch': labelsFetchHandler(labelDeps),
   'labels.discard': labelsDiscardHandler(labelDeps),
   'notify.email': notifyEmailHandler({
@@ -462,6 +477,10 @@ const closePlatformJobs = await startPlatformJobs({
   recoverOutbound: (directory) => sweepOutboundRecover({ directory, queue }),
   // T-1202: the tracking alert and the 30-day warning, every ten minutes.
   watchShipping: (directory) => sweepShippingWatch({ directory, queue }),
+  // T-1501: the 30-day refresh-token warning (EBAY-5), daily.
+  watchTokens: (directory) => sweepTokenWatch({ directory, queue }),
+  // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
+  runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-0801: the daily listing discovery (CAT-5).
   discoverListings: (directory) => sweepListingsDiscover({ directory, queue }),
   // SEC-12: platform admins' sign-ins, once per security sweep (T-0507, ADR-076).

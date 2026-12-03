@@ -380,6 +380,15 @@ export function orderIngestPorts(
         id: input.orderId,
       });
     },
+    cancelledAfterDispatch: async (ctx, input) => {
+      // ADR-090 (6): the parcel is on its way to a cancelled order; stop it and void the label.
+      await notices.notifier.raise(ctx, {
+        type: 'shipping.cancelled_after_dispatch',
+        record: { kind: 'order', id: input.orderId },
+        signal: 'native',
+        companyId: input.companyId,
+      });
+    },
     regroup: async (ctx, input) => {
       // One per account and minute, run after that minute has ended and every transaction that
       // shares its key has committed, so no change under the key is missed.

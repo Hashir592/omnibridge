@@ -222,6 +222,54 @@ describe('eBay account deletion endpoint (EBAY-2)', () => {
     await app.close();
   });
 
+  it('[EBAY-2][DEL-1] a notice that matches more than one notice may queue answers 503 and raises one platform notice for the hour', async () => {
+    const raised: RaiseInput[] = [];
+    let pages = 0;
+    const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
+    const app = buildWebApp({
+      logger,
+      version: '0',
+      checks: { dbMain: () => Promise.resolve(true), dbPii: () => Promise.resolve(true) },
+      ebay: ebayWebhook({
+        verificationToken: TOKEN,
+        endpoint: ENDPOINT,
+        keys: () => Promise.resolve(SAMPLE.key),
+        logger,
+        now: () => Date.parse('2026-12-03T21:15:00.000Z'),
+        alerts: {
+          raisePlatform: (_ctx, input) => {
+            raised.push(input);
+            return Promise.resolve({
+              id: '7b0c3c9e-5d0e-4a8e-9a43-6d1f5f0b2c11',
+              version: 1,
+              created: true,
+              escalated: false,
+              reopened: false,
+            });
+          },
+        },
+        deletion: {
+          // Every page says there is another: the cap stops it, loudly.
+          vault: {
+            ebayUserMatch: () => {
+              pages += 1;
+              return Promise.resolve({ workspaces: [], next: { after: String(pages) } } as never);
+            },
+          },
+          accounts: { list: () => Promise.resolve([]) },
+          tenancy: { runWorkspace: () => Promise.reject(new Error('not reached')) } as never,
+          queue: { send: () => Promise.reject(new Error('not reached')) },
+        },
+      }),
+    });
+    expect((await app.inject(notice())).statusCode).toBe(503);
+    expect(pages).toBe(1000);
+    expect(raised).toEqual([
+      { type: 'ebay.account_deletion.too_large', record: { kind: 'hour', id: '2026-12-03T21' } },
+    ]);
+    await app.close();
+  });
+
   it('[EBAY-2] no CSRF token is needed, nothing is accepted unconfigured, and floods are cut', async () => {
     const off = server({ configured: false });
     expect((await off.app.inject(notice())).statusCode).toBe(401);

@@ -67,7 +67,15 @@ export const DISCOVERY_MAX_RUN_MS = 25 * 60_000;
 
 /** Builds an adapter when a job needs it: app secrets are read then, not at boot. */
 export type DiscoveryAdapters = Partial<
-  Record<'ebay', () => Promise<Pick<ChannelAdapter, 'authenticate' | 'listListings'>>>
+  Record<
+    'ebay',
+    () => Promise<
+      Pick<ChannelAdapter, 'authenticate' | 'listListings'> & {
+        /** EBAY-7: the API each page is counted under (Trading's pages as Trading). */
+        listingsApi?(page: string | undefined): string;
+      }
+    >
+  >
 >;
 
 /**
@@ -124,6 +132,9 @@ export function listingsDiscoverHandler(deps: {
             ...SCAN_APIS[provider],
             authenticate: (credential) => adapter.authenticate(credential),
             fetchPage: (token, page) => adapter.listListings(token, page),
+            ...(adapter.listingsApi === undefined
+              ? {}
+              : { apiOf: (page: string | undefined) => adapter.listingsApi?.(page) ?? '' }),
             sinkPage: async (ctx, accountId, items, startedAt) => {
               const { autoMapped } = await deps.catalogue.upsertDiscovered(
                 ctx,
