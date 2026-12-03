@@ -387,6 +387,31 @@ describe('stock engine (T-0901)', () => {
     expect((await engine().listingView(w.ctx, w.listings.ebay2))?.revisionHold).toBeNull();
   });
 
+  it('[EBAY-9][INV-4] review: changes inside the minute never push the eBay write back, so a busy listing is still sent', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    const start = clock;
+    try {
+      await sell(w, w.listings.ebay1, 1);
+      clock = new Date(start.getTime() + 40_000);
+      await sell(w, w.listings.ebay1, 1);
+      clock = new Date(start.getTime() + 80_000);
+      await sell(w, w.listings.ebay1, 1);
+    } finally {
+      clock = start;
+    }
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ quantity: string; next_attempt_at: Date | null }>`
+        SELECT lw.quantity, o.next_attempt_at
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'
+           AND lw.listing_id = ${w.listings.ebay2}::uuid`.execute(trx),
+    );
+    // The newest quantity, still due one minute after the first change, not after the last.
+    expect(rows).toEqual([{ quantity: '7', next_attempt_at: new Date(start.getTime() + 60_000) }]);
+  });
+
   it('[EBAY-7][INV-4] a listing the Inventory API does not manage gets its stock through Trading, by item ID (and SKU for a variation)', async () => {
     const w = await world(10);
     await sendAll(w);
