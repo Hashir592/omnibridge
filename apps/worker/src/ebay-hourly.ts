@@ -119,7 +119,12 @@ export function ebayHourlyHandler(deps: {
           const orders = deps.orders;
           if (orders !== undefined) {
             const due = await ports.tenancy.runWorkspace(actor, (ctx) =>
-              orders.estimatedDispatches(ctx, id, SHIP_DATES_PER_HOUR),
+              orders.estimatedDispatches(
+                ctx,
+                id,
+                SHIP_DATES_PER_HOUR,
+                now().toISOString().slice(0, 13),
+              ),
             );
             for (const o of due) {
               const held = await session.call(EBAY_APIS.orders, (access) =>

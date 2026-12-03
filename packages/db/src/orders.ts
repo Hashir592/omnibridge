@@ -366,12 +366,15 @@ export class OrderIngest implements UnmappedDemand {
 
   /**
    * EBAY-6, S5's needs-validation 2 (PS-036 a): an account's orders whose dispatch date is still a
-   * stand-in (eBay's getOrders carries no ship date), oldest first, for a read of the real one.
+   * stand-in (eBay's getOrders carries no ship date), for a read of the real one. The order turns
+   * with `turn` (the hour), so orders eBay holds no date for never block the others; past the
+   * 90-day PII window an order is no longer asked about.
    */
   async estimatedDispatches(
     ctx: TenantContext,
     channelAccountId: string,
     limit: number,
+    turn: string,
   ): Promise<{ orderId: string; externalOrderId: string }[]> {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<{ id: string; external_order_id: string }>`
@@ -379,7 +382,8 @@ export class OrderIngest implements UnmappedDemand {
          WHERE workspace_id = ${ctx.workspaceId}::uuid
            AND channel_account_id = ${channelAccountId}::uuid
            AND dispatch_estimated AND status <> 'cancelled'
-         ORDER BY dispatched_at, id
+           AND placed_at > ${this.#now()}::timestamptz - interval '90 days'
+         ORDER BY md5(id::text || ${turn}), id
          LIMIT ${limit}`.execute(trx),
     );
     return rows.map((r) => ({ orderId: r.id, externalOrderId: r.external_order_id }));
