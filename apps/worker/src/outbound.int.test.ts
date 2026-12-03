@@ -27,6 +27,7 @@ import { createLogger } from '@omnibridge/logger';
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import {
   AccessTokenCache,
+  AuthFailed,
   ProviderHttp,
   runIncrementalSync,
   type OutboundPorts,
@@ -712,5 +713,39 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       caps = { 'identity.user_token': 1000, 'sell.inventory': 1000, 'sell.fulfillment': 1000 };
       await root.query(`DELETE FROM app.ebay_budget_daily`);
     }
+  });
+
+  it('[EBAY-8][INT-4] review: the app’s own limits failing never counts against a seller’s account', async () => {
+    await root.query(`DELETE FROM app.ebay_rate_limit_reads`);
+    const ws = await workspace();
+    const result = await ebayHourlyHandler({
+      ports,
+      connections: connections(),
+      limits: new EbayRateLimitRepository(db.db),
+      // The keyset is refused at eBay: the client-credentials call answers 401.
+      adapter: async () => ({
+        ...(await ebay()),
+        appToken: () => Promise.reject(new AuthFailed('ebay', false)),
+      }),
+      logger,
+    }).prepare({
+      jobId: randomUUID(),
+      envelope: {
+        workspace_id: ws.id,
+        idempotency_key: randomUUID(),
+        attempt: 1,
+        type: 'ebay.hourly',
+        payload: {},
+      },
+      payload: {},
+      attempt: 1,
+      progress: () => Promise.resolve(),
+    } satisfies PreparingJob<Record<string, never>>);
+    expect(result).toMatchObject({ read: 1, app: false });
+    const account = await inWs(ws.id, (ctx) => connections().get(ctx, ws.account, new Date()));
+    expect({ status: account?.status, failures: account?.authFailures }).toEqual({
+      status: 'active',
+      failures: 0,
+    });
   });
 });
