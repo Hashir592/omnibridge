@@ -1,17 +1,25 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 30 Nov 2026 by S3 (M12 end).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 3 Dec 2026 by S3 (M15 end).
 
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`.
-- **Closed:** M01 to M05, M07 to M10 (M06 still waits on the client's legal details). M11 built (`docs/reviews/M11-end-report.md`).
-- **M12 built** (`docs/reviews/M12-end-report.md`): #182 contract and #183 T-1201 (critical) merged; T-1202 (high) in its PR with auto-merge.
-- **Review:** S4 M11 + M12 milestone: **APPROVED** 3 Dec 2026 after T-1203 (#195), F-M12-end-01 and -02 verified (`docs/reviews/M12-T1203-findings.md`). One Minor left, F-M12-T1203-01 (label lease freed by another delivery's error): S3's next task, first commits.
-- **Open for S1:** PS-038, PS-039; the M12 points in the end report (Evri vs PRD, SIT host, eBay carrier code and duplicate fulfilment, website retry schedule).
+- **Closed:** M01 to M05, M07 to M12 (M06 still waits on the client's legal details).
+- **M15 eBay core built** (`docs/reviews/M15-end-report.md`): #203 contract merged; T-1501 (high) in its PR with auto-merge. The last Release 1 milestone: S4 reviews eBay core next, then S5's Release 1 audit before the M22 deploy.
+- **Open for S1:** PS-038, PS-039, PS-040 (eBay termination starter, four notice types for the PRD table, void of a channel-cancelled dispatched order, Evri = `Hermes` live check at M22, batching not built, provisional analytics caps).
+- **eBay specs:** official OpenAPI files and the Trading XSD v1489 in `docs/private/specs/ebay/` (git-ignored, Hashir's yes in the M15 paste).
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's.
-- **Next (S3):** M13 on S1's paste. Not before.
-- **S2:** T-0320 shipping desk screens on the #182 contract.
+- **Next (S3):** the next module on S1's paste. Not before.
+- **S2:** ADR-096's four gaps and the eBay screens on the #203 contract (handoff 20261203-1959).
+
+## M15 in short (what later modules use)
+
+- **eBay calls:** adapter `packages/providers/ebay/src/adapter.ts`; Trading through `trading()` and `xml.ts` (no XML dependency). Budget APIs: `sell.inventory`, `sell.fulfillment`, `trading`, `developer.analytics`, `identity.user_token`, `identity.app_token`.
+- **Revision guard (EBAY-9):** `EbayRevisionGuard` (db), run by the kit runner for `revisionGuard` operations after the governor admits; 0068 columns on listings. eBay stock writes wait 60 s (`EBAY_DEBOUNCE_MS`).
+- **Stock writes:** `ebay.stock_push` (Inventory API, max 25) or `ebay.trading_stock_push` (legacy listing, `inventory_api = false`, 1 to 4).
+- **Hourly `ebay.hourly`:** user and app rate limits (0069, caps only lowered by reservations), revocation within the hour, real ship dates for stand-ins.
+- **Daily `connections.token_watch`:** `channel.auth_expiring` 30 days ahead. **Kit:** `beforeRetry` (read before a retry), `runToken` (refresh race).
 
 ## M12 in short (what later modules use)
 
@@ -75,18 +83,11 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 
 ## Follow-ups noted (for S1 to place)
 
-- **From M07 and M08:**
-  - Amazon 429 metering and CS-6 (M18);
-  - token refresh race, eBay stock-push batching, F-M07-T0702-02 (T-1501);
-  - credentials environment index (M22).
-- **From M10:**
-  - a settings route for `group_midnight_grace_hours` (TEN-6);
-  - a return-to-stock flag on refunds;
-  - Amazon orders and the returns report (M18);
-  - a visible order flag for a channel total that does not add up (today a platform notice).
-- **M15:** the eBay endpoint's token and keyset move into app secrets. **M18:** LWA rotation reminders. **M21:** platform-audit read route.
-- **PS-026 / picomatch:** the audit exception **expires 1 Dec 2026**. Bump the package when a fix ships and delete the entry.
-- **M22 (backups):** apply `infra/backup/b2.md`; nightly `backup.sh` and `retention.sh`; the 15-minute journal timer (now also expiry lines); pin restic by digest on `ob_backup`; backup-age alert.
+- **From M07 to M10:** Amazon 429 metering and CS-6 (M18); credentials environment index (M22); settings route for `group_midnight_grace_hours`; return-to-stock flag on refunds; Amazon orders and returns report (M18); a visible flag for a channel total that does not add up.
+- **M15 leftovers:** eBay stock batching (PS-040 6); the eBay endpoint's token and keyset into app secrets; eBay termination starter (PS-040 1).
+- **M18:** LWA rotation reminders. **M21:** platform-audit read route.
+- **cross-spawn:** the `minimumReleaseAgeExclude` entry is removed in T-1501's last commit (ADR-093, ADR-095).
+- **M22 (backups):** apply `infra/backup/b2.md`; nightly `backup.sh` and `retention.sh`; the 15-minute journal timer; pin restic by digest on `ob_backup`; backup-age alert. Check eBay's live carrier code for Evri.
 
 ## Rules in force
 

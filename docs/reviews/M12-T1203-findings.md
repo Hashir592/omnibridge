@@ -59,7 +59,7 @@ Required fix:
 1. Release only a lease this attempt took: set a flag after `parcelSending` returns `pending` or `requesting` (not `busy`), and call `parcelReleased` in the `catch` only when it is set. Or have `parcelSending` return the lease's `in_flight_until` and make `parcelReleased` clear it only when it still matches.
 2. Tests: the probe above as a deterministic worker test (B's full cap leaves A's lease; B's return posts nothing), and one that the lost-answer retry posts again because the failed attempt released its lease (fault 7 must go red).
 
-Resolution: (S3 fills in)
+Resolution: T-1501 first commits. `3bcaca6` (tests, red first: B's full cap freed A's lease) and `2c3b186` (the fix: `lease.taken` is set only after `parcelSending` returns pending or requesting, and the `catch` releases only then). The lost-answer test goes red with fault 7 planted (release never taken). Tests: the two "F-M12-T1203-01" tests in `apps/worker/src/labels.int.test.ts`.
 
 ## Notes (no finding)
 
