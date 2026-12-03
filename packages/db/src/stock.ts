@@ -218,6 +218,9 @@ function units(value: number): number {
   return value;
 }
 
+/** EBAY-9: how long an eBay stock write waits for a newer target before it is sent. */
+export const EBAY_DEBOUNCE_MS = 60_000;
+
 export class StockEngine {
   readonly #db: Kysely<MainDb>;
   readonly #pushes: StockPushQueue;
@@ -1688,6 +1691,9 @@ export class StockEngine {
         urgent: false,
         idempotencyKey: `stock:${t.id}:${String(seq)}`,
         payload: { levels: [{ sku: t.external_sku, quantity: t.target }] },
+        // EBAY-9: an eBay write waits a minute, so the changes inside it make one revision (a
+        // newer target cancels the write still waiting, above).
+        ...(t.provider === 'ebay' ? { notBefore: new Date(now.getTime() + EBAY_DEBOUNCE_MS) } : {}),
       });
       await sql`
         INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity,
