@@ -92,6 +92,8 @@ export {
   shippingWatchSweepJob,
   tokenWatchJob,
   tokenWatchSweepJob,
+  ebayLimitsJob,
+  ebayLimitsSweepJob,
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
   notifyEmailJob,

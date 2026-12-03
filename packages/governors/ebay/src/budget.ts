@@ -12,9 +12,40 @@ import { providerDay, type TenantContext } from '@omnibridge/core';
  */
 export const EBAY_DAILY_CAPS: Readonly<Record<string, number>> = {
   'identity.user_token': 50_000,
+  'identity.app_token': 50_000,
   'sell.fulfillment': 100_000,
   'sell.inventory': 2_000_000,
+  // EBAY-6: Trading's 5,000 a day (ReviseInventoryStatus, GetMyeBaySelling).
+  trading: 5_000,
+  // EBAY-8: the hourly limits read itself; a ceiling until eBay's own figure is read.
+  'developer.analytics': 5_000,
 };
+
+/** EBAY-8: eBay's API (context and name, as getRateLimits reports it) for each budget name. */
+const BUDGET_APIS: Readonly<Record<string, string>> = {
+  'sell.inventory': 'sell.inventory',
+  'sell.fulfillment': 'sell.fulfillment',
+  'tradingapi.tradingapi': 'trading',
+  'developer.analytics': 'developer.analytics',
+};
+
+/**
+ * F-M07-T0702-02: the day's cap per budget API from getRateLimits: the smallest daily limit of
+ * any of its resources, so no single method can pass eBay's own. APIs eBay did not report keep
+ * their stored cap.
+ */
+export function capsFromRates(
+  rates: readonly { apiContext: string; apiName: string; limit: number; timeWindowS: number }[],
+): Record<string, number> {
+  const caps: Record<string, number> = {};
+  for (const r of rates) {
+    if (r.timeWindowS !== 86_400) continue;
+    const api = BUDGET_APIS[`${r.apiContext}.${r.apiName}`];
+    if (api === undefined || r.limit < 1) continue;
+    caps[api] = Math.min(caps[api] ?? r.limit, r.limit);
+  }
+  return caps;
+}
 
 /** EBAY-8: non-urgent work stops at 80% of a cap, everything at 95%. */
 export const EBAY_THRESHOLDS = { nonUrgentPercent: 80, hardPercent: 95 } as const;

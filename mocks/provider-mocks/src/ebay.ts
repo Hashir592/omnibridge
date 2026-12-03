@@ -252,6 +252,60 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     },
   );
 
+  // EBAY-8: Developer Analytics v1_beta getRateLimits (application token) and getUserRateLimits
+  // (user token): { rateLimits: [{ apiContext, apiName, apiVersion, resources: [{ name, rates:
+  // [{ count, limit, remaining, reset, timeWindow }] }] }] }, as eBay's spec.
+  const rate = (limit: number, count: number, timeWindow = 86_400) => ({
+    count,
+    limit,
+    remaining: Math.max(0, limit - count),
+    reset: new Date(Date.now() + 3_600_000).toISOString(),
+    timeWindow,
+  });
+  app.get('/ebay/developer/analytics/v1_beta/rate_limit/', (request, reply) => {
+    if (request.headers.authorization !== `Bearer ${APP_TOKEN}`) {
+      return reply.code(401).send({ errors: [{ errorId: 1001, message: 'Invalid access token' }] });
+    }
+    return {
+      rateLimits: [
+        {
+          apiContext: 'sell',
+          apiName: 'inventory',
+          apiVersion: 'v1',
+          resources: [{ name: 'sell.inventory', rates: [rate(2_000_000, 120)] }],
+        },
+        {
+          apiContext: 'sell',
+          apiName: 'fulfillment',
+          apiVersion: 'v1',
+          resources: [
+            { name: 'sell.fulfillment', rates: [rate(100_000, 40)] },
+            { name: 'sell.fulfillment.order', rates: [rate(80_000, 12), rate(5_000, 2, 3600)] },
+          ],
+        },
+        {
+          apiContext: 'tradingapi',
+          apiName: 'tradingapi',
+          apiVersion: 'v1',
+          resources: [{ name: 'ReviseInventoryStatus', rates: [rate(5_000, 3)] }],
+        },
+      ],
+    };
+  });
+  app.get('/ebay/developer/analytics/v1_beta/user_rate_limit/', (request, reply) => {
+    if (callAccount(request.headers.authorization, reply) === undefined) return reply;
+    return {
+      rateLimits: [
+        {
+          apiContext: 'tradingapi',
+          apiName: 'tradingapi',
+          apiVersion: 'v1',
+          resources: [{ name: 'ReviseInventoryStatus', rates: [rate(5_000, 7)] }],
+        },
+      ],
+    };
+  });
+
   // T-0602: the Notification API public key the account deletion endpoint fetches to check
   // X-EBAY-SIGNATURE. The key is eBay's own SDK sample, so eBay's sample signature verifies.
   app.get<{ Params: { kid: string } }>(

@@ -53,9 +53,73 @@ export const EBAY_USER_SCOPES = [
 /** eBay API names as the governor and usage rows count them (EBAY-8). */
 export const EBAY_APIS = {
   identity: 'identity.user_token',
+  appToken: 'identity.app_token',
   orders: 'sell.fulfillment',
   inventory: 'sell.inventory',
+  trading: 'trading',
+  analytics: 'developer.analytics',
 } as const;
+
+/** EBAY-8: one rate of one API resource, as eBay's Developer Analytics API reports it. */
+export interface EbayRate {
+  apiContext: string;
+  apiName: string;
+  resource: string;
+  limit: number;
+  remaining: number;
+  resetAt: Date;
+  timeWindowS: number;
+}
+
+/** Developer Analytics v1_beta: getRateLimits and getUserRateLimits, as eBay's spec. */
+const RateLimitsV1 = defineParser(
+  'ebay',
+  'rate_limits',
+  1,
+  z.object({
+    rateLimits: z
+      .array(
+        z.object({
+          apiContext: z.string().max(100),
+          apiName: z.string().max(100),
+          resources: z
+            .array(
+              z.object({
+                name: z.string().max(200),
+                rates: z
+                  .array(
+                    z.object({
+                      limit: z.number().int().min(0),
+                      remaining: z.number().int().min(0),
+                      reset: z.iso.datetime({ offset: true }),
+                      timeWindow: z.number().int().min(0),
+                    }),
+                  )
+                  .default([]),
+              }),
+            )
+            .default([]),
+        }),
+      )
+      .default([]),
+  }),
+);
+
+function rates(body: unknown): EbayRate[] {
+  return RateLimitsV1.parse(body).rateLimits.flatMap((l) =>
+    l.resources.flatMap((r) =>
+      r.rates.map((x) => ({
+        apiContext: l.apiContext,
+        apiName: l.apiName,
+        resource: r.name,
+        limit: x.limit,
+        remaining: x.remaining,
+        resetAt: new Date(x.reset),
+        timeWindowS: x.timeWindow,
+      })),
+    ),
+  );
+}
 
 const TokenV1 = defineParser(
   'ebay',
@@ -421,6 +485,12 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       access: AccessToken,
       fulfilment: EbayShippingFulfilment,
     ): Promise<{ fulfilmentId: string | null }>;
+    /** EBAY-8: an application token (client credentials), for the app's own limits. */
+    appToken(): Promise<AccessToken>;
+    /** EBAY-8: getRateLimits with an application token. */
+    rateLimits(app: AccessToken): Promise<EbayRate[]>;
+    /** EBAY-8: getUserRateLimits with the seller's token. */
+    userRateLimits(access: AccessToken): Promise<EbayRate[]>;
     /** ADR-090 (2): getShippingFulfillments, the tracking numbers eBay holds for an order. */
     shippingFulfilments(
       access: AccessToken,
@@ -537,6 +607,30 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       const location = res.headers.get('location');
       const id = location === null ? null : (location.split('/').pop() ?? null);
       return { fulfilmentId: id !== null && /^[\w-]{1,100}$/.test(id) ? id : null };
+    },
+
+    async appToken() {
+      const t = await token(
+        new URLSearchParams({
+          grant_type: 'client_credentials',
+          scope: 'https://api.ebay.com/oauth/api_scope',
+        }),
+      );
+      return { token: new Secret(t.access_token), expiresAt: expiry(t.expires_in) };
+    },
+
+    async rateLimits(app) {
+      const url = new URL('developer/analytics/v1_beta/rate_limit/', base);
+      return rates(
+        await ebayJson(await options.http.request('ebay', { url, headers: bearer(app) })),
+      );
+    },
+
+    async userRateLimits(access) {
+      const url = new URL('developer/analytics/v1_beta/user_rate_limit/', base);
+      return rates(
+        await ebayJson(await options.http.request('ebay', { url, headers: bearer(access) })),
+      );
     },
 
     async shippingFulfilments(access, orderId) {

@@ -64,6 +64,7 @@ export async function startPlatformJobs({
   discoverListings,
   watchShipping,
   watchTokens,
+  readEbayLimits,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send'>;
@@ -87,6 +88,8 @@ export async function startPlatformJobs({
   watchShipping: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one connections.token_watch job per workspace (EBAY-5), daily. */
   watchTokens: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1501: one ebay.limits job per workspace (EBAY-8), hourly. */
+  readEbayLimits: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
 }): Promise<() => Promise<void>> {
   const platformDb = createMainDb(platformDbConfig('omnibridge-worker-fanout'), onDbError);
   const directory = new WorkspaceDirectory(platformDb.db);
@@ -125,6 +128,9 @@ export async function startPlatformJobs({
       },
       'connections.token-watch-sweep': async () => {
         await watchTokens(directory);
+      },
+      'ebay.limits-sweep': async () => {
+        await readEbayLimits(directory);
       },
       'listings.discover-sweep': async () => {
         const workspaces = await discoverListings(directory);

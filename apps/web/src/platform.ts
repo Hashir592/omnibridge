@@ -36,6 +36,7 @@ export interface PlatformOptions {
     | 'setMaintenance'
     | 'liveUsage'
     | 'ebayBudget'
+    | 'ebayRateLimits'
   >;
   /**
    * SAFE-3: turning maintenance off sends every workspace's held writes at once (T-0702); the
@@ -555,6 +556,7 @@ export function platformHandlers(
       const rows = (await p.console.liveUsage(platform.userId, from)).filter(
         (r) => today.get(r.provider as (typeof PROVIDERS)[number]) === r.day,
       );
+      const limits = await p.console.ebayRateLimits(platform.userId);
       const budget = (await p.console.ebayBudget(platform.userId, from)).filter(
         (b) => b.day === providerDay('ebay', at),
       );
@@ -569,8 +571,18 @@ export function platformHandlers(
             non_urgent_limit: Math.floor((b.cap * 80) / 100),
             hard_limit: Math.floor((b.cap * 95) / 100),
           })),
-          // EBAY-8: eBay's own figures, read hourly; T-1501 stores them.
-          ebay_rate_limits: [],
+          // EBAY-8: eBay's own figures as the hourly read left them.
+          ebay_rate_limits: limits.map((l) => ({
+            channel_account_id: l.channelAccountId,
+            api_context: l.apiContext,
+            api_name: l.apiName,
+            resource: l.resource,
+            limit: l.limit,
+            remaining: l.remaining,
+            reset_at: l.resetAt.toISOString(),
+            time_window_s: l.timeWindowS,
+            read_at: l.readAt.toISOString(),
+          })),
           items: rows.map((r) => ({
             workspace_id: r.workspaceId,
             channel_account_id: r.channelAccountId,

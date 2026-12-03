@@ -160,7 +160,12 @@ export {
   type BulkParams,
   type BulkTake,
 } from './bulk-confirmations.ts';
-export { AmazonBucketRepository, EbayBudgetRepository } from './rate-limits.ts';
+export {
+  AmazonBucketRepository,
+  EbayBudgetRepository,
+  EbayRateLimitRepository,
+  type EbayRateRow,
+} from './rate-limits.ts';
 export { EBAY_REVISIONS, EbayRevisionGuard } from './ebay-revisions.ts';
 export {
   CatalogueRefused,

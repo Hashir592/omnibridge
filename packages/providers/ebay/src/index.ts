@@ -18,6 +18,7 @@ export {
 export {
   createEbayAdapter,
   EBAY_APIS,
+  EBAY_BULK_MAX,
   EBAY_CARRIER_CODES,
   EBAY_USER_SCOPES,
   EbayOrdersV1,
@@ -25,5 +26,6 @@ export {
   parseEbayOrders,
   ebayOrderStream,
   type EbayAdapterOptions,
+  type EbayRate,
   type EbayShippingFulfilment,
 } from './adapter.ts';

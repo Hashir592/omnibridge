@@ -51,6 +51,7 @@ export class DailyCallBudget<Api extends string> {
 export {
   EBAY_DAILY_CAPS,
   EBAY_THRESHOLDS,
+  capsFromRates,
   EbayGovernor,
   type EbayBudgetStore,
   type EbayReservation,
