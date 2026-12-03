@@ -68,6 +68,15 @@ export interface OutboundOperation<P> {
    * app.outbound_writes as failed, with its code: the dead letter.
    */
   readonly deadLetterAlert?: string;
+  /**
+   * ADR-090 (2): before a retry (an earlier attempt failed after it may have reached the
+   * provider), `check` reads whether it already took the write, counted under `api` first. An
+   * answer means it did: that is the write's result, and nothing is sent again.
+   */
+  readonly beforeRetry?: {
+    readonly api: string;
+    check(token: AccessToken, payload: P): Promise<Record<string, unknown> | undefined>;
+  };
   /** EBAY-9: each listing the write carries is counted by `ports.revisions` before the send. */
   readonly revisionGuard?: boolean;
   authenticate(credential: Secret): Promise<AccessToken>;
@@ -323,6 +332,12 @@ export async function runOutboundSend(
     });
   const send = async () => {
     const access = await token();
+    const retry = op.beforeRetry;
+    if (retry !== undefined && write.attempts > 0) {
+      await admit(retry.api);
+      const done = await ports.governor.run(call(retry.api), () => retry.check(access, payload));
+      if (done !== undefined) return done;
+    }
     await admit(op.api);
     return ports.governor.run(call(op.api), () => op.send(access, payload, { id: write.id }));
   };

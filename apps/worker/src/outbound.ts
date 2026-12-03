@@ -68,6 +68,10 @@ export type EbayWrites = StockAdapter & {
     access: AccessToken,
     fulfilment: z.infer<typeof Fulfilment>,
   ): Promise<{ fulfilmentId: string | null }>;
+  shippingFulfilments(
+    access: AccessToken,
+    orderId: string,
+  ): Promise<{ fulfilmentId: string | null; trackingNumber: string | null }[]>;
 };
 
 /** A stock push to one channel: the adapter is built when a write needs it (app secrets then). */
@@ -129,6 +133,15 @@ export function outboundOperations(adapters: {
       retry: TRACKING_RETRY,
       payload: Fulfilment,
       authenticate: async (credential) => (await adapters.ebay()).authenticate(credential),
+      // ADR-090 (2): after a lost answer eBay may hold it already; never upload it twice.
+      beforeRetry: {
+        api: 'sell.fulfillment',
+        check: async (token, payload) => {
+          const held = await (await adapters.ebay()).shippingFulfilments(token, payload.orderId);
+          const found = held.find((f) => f.trackingNumber === payload.trackingNumber);
+          return found === undefined ? undefined : { fulfilment_id: found.fulfilmentId };
+        },
+      },
       send: async (token, payload) => {
         const { fulfilmentId } = await (
           await adapters.ebay()

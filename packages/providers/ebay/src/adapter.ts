@@ -327,6 +327,23 @@ export const EbayInventoryItemsV1 = defineParser(
   }),
 );
 
+/** ADR-090 (2): getShippingFulfillments, as eBay's spec (the tracking number of each). */
+const FulfilmentsV1 = defineParser(
+  'ebay',
+  'shipping_fulfillments',
+  1,
+  z.object({
+    fulfillments: z
+      .array(
+        z.object({
+          fulfillmentId: z.string().optional(),
+          shipmentTrackingNumber: z.string().optional(),
+        }),
+      )
+      .default([]),
+  }),
+);
+
 const BulkUpdateV1 = defineParser(
   'ebay',
   'bulk_update',
@@ -394,6 +411,11 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       access: AccessToken,
       fulfilment: EbayShippingFulfilment,
     ): Promise<{ fulfilmentId: string | null }>;
+    /** ADR-090 (2): getShippingFulfillments, the tracking numbers eBay holds for an order. */
+    shippingFulfilments(
+      access: AccessToken,
+      orderId: string,
+    ): Promise<{ fulfilmentId: string | null; trackingNumber: string | null }[]>;
   } {
   const now = options.now ?? (() => new Date());
   const base = options.http.base('ebay', 'api');
@@ -505,6 +527,18 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       const location = res.headers.get('location');
       const id = location === null ? null : (location.split('/').pop() ?? null);
       return { fulfilmentId: id !== null && /^[\w-]{1,100}$/.test(id) ? id : null };
+    },
+
+    async shippingFulfilments(access, orderId) {
+      const url = new URL(
+        `sell/fulfillment/v1/order/${encodeURIComponent(orderId)}/shipping_fulfillment`,
+        base,
+      );
+      const res = await options.http.request('ebay', { url, headers: bearer(access) });
+      return FulfilmentsV1.parse(await ebayJson(res)).fulfillments.map((f) => ({
+        fulfilmentId: f.fulfillmentId ?? null,
+        trackingNumber: f.shipmentTrackingNumber ?? null,
+      }));
     },
 
     async pushStock(access, levels: readonly StockLevel[]): Promise<WriteResult> {
