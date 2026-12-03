@@ -313,7 +313,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 
   Token lifetime is undocumented and there is no refresh. A 401 marks the carrier account Needs re-authorisation, with an alert and the runbook link.
 - **EVRI-3** Create parcels: `POST /api/parcels`, `Content-Type: application/vnd.myhermes.parcels-v1+json`, `Accept: application/vnd.myhermes.parcelsummaries-v1+json`; body `{parcels: [...]}`, answer `{parcelSummaries: [...]}`. One parcel per call.
-  - `clientUID` = the parcel's own UUID (at most 255 characters), so it is unique across every workspace that shares an Evri account. A duplicate returns 400 and Evri has no lookup: after a lost answer the parcel goes to the reconcile list as "unknown, check Evri My Shipments" and is never bought again.
+  - `clientUID` = the parcel's own UUID (at most 255 characters), so it is unique across every workspace that shares an Evri account. A duplicate returns 400 and Evri has no lookup: after a lost answer the parcel goes to the reconcile list as "unknown, check Evri My Shipments" and is never bought again. While a parcel is being posted it holds a short lease, so a second delivery of the same label job waits instead of posting it twice (ADR-094).
   - Mandatory: line1, postcode, firstName, lastName, weightKg (half-up to the gram), itemDescription, deliveryReference, estimatedParcelValuePounds. Optional: line2 to line4, email, telephone, delivery instructions, safe place, signature, next day.
   - Errors are `missing_property`, `invalid_property` and `delivery_unavailable`, each with `error_paths`.
   - `deliveryReference` = channel order ID.
