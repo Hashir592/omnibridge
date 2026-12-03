@@ -4,15 +4,18 @@
 // CSP needs no inline styles and makes no outside request.
 import '@fontsource-variable/inter';
 import interLatin from '@fontsource-variable/inter/files/inter-latin-wght-normal.woff2?url';
-import { APP_URL, CONTACT, readSettings } from '../settings.ts';
+import { CONTACT, readSettings, signInHref } from '../settings.ts';
 import '../styles/site.css';
 
 interface Props {
   title: string;
   description: string;
+  /** Pages that should never be indexed (the sign-in holding page, page not found). */
+  noindex?: boolean;
 }
 
-const { title, description } = Astro.props;
+const { title, description, noindex = false } = Astro.props;
+const signIn = signInHref(process.env);
 const settings = readSettings(process.env);
 const here = Astro.url.pathname.replace(/\/$/, '') || '/';
 const nav = [
@@ -28,7 +31,7 @@ const footer = [
     links: [
       { href: '/features', label: 'Features' },
       { href: '/security', label: 'Security and data' },
-      { href: `${APP_URL}/login`, label: 'Sign in' },
+      { href: signIn, label: 'Sign in' },
     ],
   },
   {
@@ -65,6 +68,7 @@ const pageTitle = title === 'OmniBridge' ? title : `${title} | OmniBridge`;
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <meta name="theme-color" content="#ffffff" />
     <!-- Load the font before first paint, so text does not change width while a page opens. -->
     <link rel="preload" href={interLatin} as="font" type="font/woff2" crossorigin />
@@ -92,7 +96,7 @@ const pageTitle = title === 'OmniBridge' ? title : `${title} | OmniBridge`;
             ))
           }
         </nav>
-        <a class="button small signin" href={`${APP_URL}/login`}>Sign in</a>
+        <a class="button small signin" href={signIn}>Sign in</a>
       </div>
     </header>
     <main id="content">

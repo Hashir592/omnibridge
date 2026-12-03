@@ -1,0 +1,31 @@
+---
+// "Sign in" outside a production build (ADR-091 preview): no app runs beside the preview, so the
+// link lands here instead of on a page that does not exist yet.
+import Base from '../layouts/Base.astro';
+import { CONTACT } from '../settings.ts';
+
+const requestAccess = `mailto:${CONTACT.support}?subject=${encodeURIComponent('Request access to OmniBridge')}`;
+---
+
+<Base
+  title="Sign in"
+  description="Sign-in to OmniBridge opens when the service launches."
+  noindex
+>
+  <div class="wrap">
+    <header class="page-head">
+      <h1>Sign-in opens at launch</h1>
+      <p class="lead">
+        OmniBridge is getting ready for its first sellers. Accounts are set up with each business
+        before launch, and sign-in opens here when the service goes live.
+      </p>
+    </header>
+    <div class="prose section-tail">
+      <p>Want to be one of the first? Ask for access and we will be in touch.</p>
+      <div class="actions">
+        <a class="button" href={requestAccess}>Request access</a>
+        <a class="button secondary" href="/features">See the features</a>
+      </div>
+    </div>
+  </div>
+</Base>

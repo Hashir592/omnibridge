@@ -1,10 +1,18 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
 import { Tooltip } from '@base-ui/react/tooltip';
-import { Download, Link2Off, OctagonAlert } from 'lucide-react';
+import { Download, OctagonAlert, RotateCcw } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { rememberOrdersSearch } from '../app/lastSearch.ts';
 import { useAppState } from '../app/session.tsx';
+import {
+  ordersApi,
+  saveFile,
+  type BuyerSearch,
+  type OrderFlag,
+  type OrderRow,
+  type OrderStatus,
+} from '../auth/api.ts';
 import {
   ChannelMark,
   CompanyBadge,
@@ -20,15 +28,16 @@ import {
   GroupPosition,
   GroupRail,
   NotSameBuyerDialog,
-  ShipTogetherDialog,
+  type RowGroup,
 } from '../components/sameBuyer.tsx';
+import { TabGate } from '../components/TabGate.tsx';
+import { DatePicker } from '../kit/DatePicker.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
+import { useToast } from '../kit/Toast.tsx';
 import { EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
 import {
-  BulkAction,
-  BulkBar,
   ColumnPicker,
   FilterChips,
   FilterMenu,
@@ -38,49 +47,50 @@ import {
   type Chip,
 } from '../kit/table/Toolbar.tsx';
 import { cn } from '../lib/cn.ts';
-import { daysFromToday, formatDate, formatInt, formatTime, overdueText } from '../lib/format.ts';
+import { todayLondon } from '../lib/dates.ts';
+import { daysFromToday, formatDate, formatTime, overdueText } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
-import { mockApi } from '../mocks/api.ts';
-import { PACKING_SLIPS } from '../mocks/shipping.ts';
-import type {
-  Company,
-  OrderFlag,
-  OrderListItem,
-  OrderRow,
-  OrderRowGroup,
-  OrderStatus,
-} from '../mocks/types.ts';
+import type { Channel, Company } from '../mocks/types.ts';
+import {
+  TRACKING_STATE,
+  buyerSearch,
+  orderFilter,
+  withRowGroups,
+  type OrderListRow,
+} from './orders-rules.ts';
 
 export interface OrdersSearch {
-  view?: 'all' | 'awaiting' | 'overdue' | 'today' | 'flagged' | undefined;
+  view?: 'all' | 'awaiting' | 'overdue' | 'today' | undefined;
+  /** Order ref or SKU prefix (ORD-2). Buyer details never go in the URL. */
   q?: string | undefined;
+  /** One channel account id. */
   channel?: string | undefined;
-  status?: string | undefined;
-  flag?: string | undefined;
+  status?: OrderStatus | undefined;
+  flag?: OrderFlag | undefined;
+  /** Placed between these London days, inclusive (DD/MM/YYYY on screen, YYYY-MM-DD here). */
+  from?: string | undefined;
+  to?: string | undefined;
   /** C1 "View all": orders placed today (London day). */
   placed?: 'today' | undefined;
-  /** C3 "+1 related order not shown": only this same-buyer group, whatever the filters. */
-  group?: string | undefined;
   page?: number | undefined;
   size?: PageSize | undefined;
 }
 
 const route = getRouteApi('/orders');
 
-interface GroupActions {
-  shipTogether: (groupId: string) => void;
-  notSame: (group: OrderRowGroup) => void;
-  showGroup: (groupId: string) => void;
-}
-
 /** The same-buyer rail at the row's left edge (C3); module scope keeps it stable for the table. */
-const groupAccent = (o: OrderListItem) => (o.group ? <GroupRail group={o.group} /> : null);
-const groupTone = (o: OrderListItem) => (o.group ? GROUP_TONE : undefined);
+const groupAccent = (o: OrderListRow) => (o.rowGroup ? <GroupRail group={o.rowGroup} /> : null);
+const groupTone = (o: OrderListRow) => (o.rowGroup ? GROUP_TONE : undefined);
+
+interface GroupActions {
+  notSame: (group: RowGroup) => void;
+  open: (orderId: string) => void;
+}
 
 function orderColumns(
   company: (id: string) => Company | undefined,
   groups: GroupActions,
-): Array<DataColumn<OrderListItem>> {
+): Array<DataColumn<OrderListRow>> {
   return [
     {
       id: 'order',
@@ -93,22 +103,20 @@ function orderColumns(
             params={{ orderId: o.id }}
             className="ref truncate text-13 leading-[18px] font-medium text-ink hover:text-brand-600 hover:underline"
           >
-            {o.ref}
+            {o.order_ref}
           </Link>
           <span className="flex min-w-0 items-center gap-2">
-            <Sub className="num shrink-0">{whenLabel(o.placedAt)}</Sub>
-            {o.group && o.group.index > 0 && <GroupPosition group={o.group} />}
-            {o.group?.index === 0 && (
+            <Sub className="num shrink-0">{whenLabel(o.placed_at)}</Sub>
+            {o.rowGroup && o.rowGroup.index > 0 && <GroupPosition group={o.rowGroup} />}
+            {o.rowGroup?.index === 0 && (
               <GroupChip
-                group={o.group}
-                onShipTogether={() => {
-                  groups.shipTogether(o.group?.id ?? '');
+                group={o.rowGroup}
+                showLabel="Open the group"
+                onShowGroup={() => {
+                  groups.open(o.id);
                 }}
                 onNotSame={() => {
-                  if (o.group) groups.notSame(o.group);
-                }}
-                onShowGroup={() => {
-                  groups.showGroup(o.group?.id ?? '');
+                  if (o.rowGroup) groups.notSame(o.rowGroup);
                 }}
               />
             )}
@@ -116,23 +124,21 @@ function orderColumns(
         </>
       ),
     },
-    {
-      id: 'sku',
-      header: 'SKU',
-      width: 160,
-      optional: true,
-      cell: (o) => <SkuCell o={o} />,
-    },
+    { id: 'sku', header: 'SKU', width: 160, optional: true, cell: (o) => <SkuCell o={o} /> },
     {
       id: 'channel',
       header: 'Channel',
-      width: 140,
+      width: 150,
       cell: (o) => {
-        const c = company(o.companyId);
+        const c = company(o.company_id);
         return (
           <span className="grid min-w-0 grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-            <ChannelMark channel={o.channel} />
-            {c && <CompanyBadge company={c} full />}
+            <ChannelMark channel={o.provider as Channel} />
+            {o.channel_account_name === null ? (
+              <span className="truncate text-xs text-ink-muted">Another company’s account</span>
+            ) : (
+              c && <CompanyBadge company={c} full />
+            )}
           </span>
         );
       },
@@ -144,7 +150,7 @@ function orderColumns(
       header: 'Total',
       width: 84,
       align: 'right',
-      cell: (o) => <MoneyCell pence={o.totalPence} strong />,
+      cell: (o) => <MoneyCell pence={o.total_gross_pence} strong />,
     },
     {
       id: 'items',
@@ -152,19 +158,13 @@ function orderColumns(
       width: 52,
       align: 'right',
       optional: true,
-      cell: (o) => <span className="num text-13">{o.itemCount}</span>,
+      cell: (o) => <span className="num text-13">{o.item_count}</span>,
     },
-    {
-      id: 'shipTo',
-      header: 'Ship to',
-      width: 108,
-      optional: true,
-      cell: (o) => <span className="truncate text-13 text-ink-muted">{o.shipToMasked}</span>,
-    },
+    { id: 'shipTo', header: 'Ship to', width: 116, optional: true, cell: (o) => <ShipTo o={o} /> },
     {
       id: 'shipping',
       header: 'Shipping',
-      width: 124,
+      width: 140,
       optional: true,
       cell: (o) => <Shipping o={o} />,
     },
@@ -174,11 +174,11 @@ function orderColumns(
       width: 'minmax(104px,1fr)',
       optional: true,
       cell: (o) =>
-        o.group?.index === 0 && (o.group.warnings.length > 0 || o.group.hidden > 0) ? (
+        o.rowGroup?.index === 0 && o.rowGroup.hidden > 0 ? (
           <GroupNotes
-            group={o.group}
+            group={o.rowGroup}
             onShowGroup={() => {
-              groups.showGroup(o.group?.id ?? '');
+              groups.open(o.id);
             }}
           />
         ) : o.flags.length === 0 ? (
@@ -202,30 +202,37 @@ const VIEWS: Array<{ id: NonNullable<OrdersSearch['view']>; label: string }> = [
   { id: 'awaiting', label: 'Awaiting dispatch' },
   { id: 'today', label: 'Due today' },
   { id: 'overdue', label: 'Past ship-by' },
-  { id: 'flagged', label: 'Needs attention' },
 ];
 
-const split = (v: string | undefined) => (v ? v.split(',').filter(Boolean) : []);
-
 export function OrdersPage() {
+  return (
+    <TabGate tab="orders">
+      <Orders />
+    </TabGate>
+  );
+}
+
+function Orders() {
   const search = route.useSearch();
   useEffect(() => {
     rememberOrdersSearch(search);
   }, [search]);
   const navigate = useNavigate({ from: '/orders' });
+  const toast = useToast();
   const { session, persona, companyId, company } = useAppState();
   const [hidden, setHidden] = useState<Set<string>>(
-    // Items, Ship to and Shipping start in the Columns menu: the SKU column shows "+N", and the
-    // Flags column needs room for same-buyer group notes (C2, C3).
-    () =>
-      new Set(
-        isTablet() ? ['items', 'shipTo', 'shipping', 'sku'] : ['items', 'shipTo', 'shipping'],
-      ),
+    // Items and Shipping start in the Columns menu: the SKU column shows "+N", and the Flags
+    // column needs room for same-buyer group notes (C2, C3).
+    () => new Set(isTablet() ? ['items', 'shipTo', 'shipping', 'sku'] : ['items', 'shipping']),
   );
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [qDraft, setQDraft] = useState(search.q ?? '');
-  const [shipGroup, setShipGroup] = useState<string | null>(null);
-  const [notSame, setNotSame] = useState<OrderRowGroup | null>(null);
+  // Buyer name or postcode: component state only, never the URL or browser storage (ORD-2).
+  const [buyerDraft, setBuyerDraft] = useState('');
+  const [buyer, setBuyer] = useState<BuyerSearch | null>(null);
+  // Counts buyer searches, so each new one is a new query without its values in the cache key.
+  const [buyerSeq, setBuyerSeq] = useState(0);
+  const [notSame, setNotSame] = useState<RowGroup | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   // Any filter change goes back to page 1; paging itself passes `page` explicitly.
   const setSearch = (patch: Partial<OrdersSearch>) =>
@@ -234,72 +241,52 @@ export function OrdersPage() {
       replace: !('page' in patch),
     });
 
-  // Debounce the search box into the URL.
+  // Debounce both search boxes.
   useEffect(() => {
     const t = setTimeout(() => {
       if ((search.q ?? '') !== qDraft) setSearch({ q: qDraft || undefined });
-    }, 200);
+      const b = buyerSearch(buyerDraft);
+      if (JSON.stringify(b) !== JSON.stringify(buyer)) {
+        setBuyer(b);
+        setBuyerSeq((n) => n + 1);
+        if (search.page) setSearch({});
+      }
+    }, 250);
     return () => {
       clearTimeout(t);
     };
-  }, [qDraft]);
+  }, [qDraft, buyerDraft]);
 
   const columns = useMemo(
     () =>
       orderColumns(company, {
-        shipTogether: setShipGroup,
         notSame: setNotSame,
-        showGroup: (groupId) => {
-          setQDraft('');
-          void navigate({ search: { group: groupId } });
-        },
+        open: (orderId) => void navigate({ to: '/orders/$orderId', params: { orderId } }),
       }),
     [company, navigate],
   );
 
   const view = search.view ?? 'all';
-  const filterKey = [
-    companyId,
-    persona,
-    view,
-    search.q,
-    search.channel,
-    search.status,
-    search.flag,
-    search.placed,
-    search.group,
-  ];
+  const filter = orderFilter(search, companyId);
   const size: PageSize = search.size ?? 50;
   const page = search.page ?? 1;
-  const scrollKey = JSON.stringify([...filterKey, page, size]);
-
-  // Selection belongs to the page on screen, so the bulk counts always match the rows shown.
-  useEffect(() => {
-    setSelected(new Set());
-  }, [scrollKey]);
+  const scrollKey = JSON.stringify([filter, persona, page, size, buyer !== null]);
 
   const query = useQuery({
-    queryKey: ['orders', ...filterKey, page, size],
+    // A buyer search is in the key only as a sequence number: its values never sit in the cache key.
+    queryKey: ['orders', filter, persona, page, size, buyer ? buyerSeq : 0],
     queryFn: () =>
-      mockApi.orders({
-        company: companyId,
-        view,
-        q: search.q,
-        channel: search.channel,
-        status: search.status,
-        flag: search.flag,
-        placed: search.placed,
-        group: search.group,
-        cursor: (page - 1) * size,
-        limit: size,
-      }),
+      buyer
+        ? ordersApi.search({ ...filter, page, limit: size }, buyer)
+        : ordersApi.list({ ...filter, page, limit: size }),
     placeholderData: keepPreviousData,
     enabled: !!session,
+    // Buyer results hold masked values only, but are still dropped as soon as they go off screen.
+    gcTime: buyer ? 0 : 5 * 60_000,
   });
 
-  const rows = useMemo(() => query.data?.items ?? [], [query.data]);
+  const rows = useMemo(() => withRowGroups(query.data?.items ?? []), [query.data]);
   const total = query.data?.total ?? 0;
-  const counts = query.data?.counts;
   const pageCount = Math.max(1, Math.ceil(total / size));
 
   // A page past the end (an old link, or fewer orders after switching company) goes to the last page.
@@ -308,47 +295,24 @@ export function OrdersPage() {
       setSearch({ page: pageCount === 1 ? undefined : pageCount });
   }, [query.data, page, pageCount]);
 
-  const removeFrom = (key: 'channel' | 'status' | 'flag', id: string) => () => {
-    setSearch({
-      [key]:
-        split(search[key])
-          .filter((x) => x !== id)
-          .join(',') || undefined,
+  const accountName = (id: string) =>
+    session?.channelAccounts.find((x) => x.id === id)?.name ?? 'Another company’s account';
+  const chips: Chip[] = [];
+  const chip = (key: string, label: string, patch: Partial<OrdersSearch>) => {
+    chips.push({
+      key,
+      label,
+      onRemove: () => {
+        setSearch(patch);
+      },
     });
   };
-  const chips: Chip[] = [
-    ...split(search.channel).map((id) => ({
-      key: `c-${id}`,
-      label: `Channel: ${session?.channelAccounts.find((x) => x.id === id)?.name ?? id}`,
-      onRemove: removeFrom('channel', id),
-    })),
-    ...split(search.status).map((id) => ({
-      key: `s-${id}`,
-      label: `Status: ${id in STATUS ? STATUS[id as OrderStatus].label : id}`,
-      onRemove: removeFrom('status', id),
-    })),
-    ...split(search.flag).map((id) => ({
-      key: `f-${id}`,
-      label: `Flag: ${id in FLAG ? FLAG[id as OrderFlag].label : id}`,
-      onRemove: removeFrom('flag', id),
-    })),
-  ];
-  if (search.placed)
-    chips.push({
-      key: 'placed',
-      label: 'Placed: Today',
-      onRemove: () => {
-        setSearch({ placed: undefined });
-      },
-    });
-  if (search.group)
-    chips.push({
-      key: 'group',
-      label: 'Same-buyer group',
-      onRemove: () => {
-        setSearch({ group: undefined });
-      },
-    });
+  if (search.channel)
+    chip('channel', `Channel: ${accountName(search.channel)}`, { channel: undefined });
+  if (search.status && view === 'all')
+    chip('status', `Status: ${STATUS[search.status].label}`, { status: undefined });
+  if (search.flag) chip('flag', `Flag: ${FLAG[search.flag].label}`, { flag: undefined });
+  if (search.placed) chip('placed', 'Placed: Today', { placed: undefined });
   if (search.q)
     chips.push({
       key: 'q',
@@ -357,110 +321,139 @@ export function OrdersPage() {
         setQDraft('');
       },
     });
+  if (buyer)
+    chips.push({
+      key: 'buyer',
+      label: 'Buyer search',
+      onRemove: () => {
+        setBuyerDraft('');
+      },
+    });
 
   const clearAll = () => {
     setQDraft('');
+    setBuyerDraft('');
     void navigate({ search: { view: search.view, size: search.size }, replace: true });
   };
 
-  const selectedRows = rows.filter((r) => selected.has(r.id));
-  const labelable = selectedRows.filter((r) => r.status === 'awaiting_dispatch').length;
+  const exportCsv = async () => {
+    setExporting(true);
+    const r = await ordersApi.exportCsv(filter);
+    setExporting(false);
+    if (!r.ok || !(r.body instanceof Blob)) {
+      toast({ title: 'The export could not be made. Try again.', tone: 'error' });
+      return;
+    }
+    saveFile(r.body, `orders-${todayLondon()}.csv`);
+  };
 
   return (
     <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
       <div className="flex items-center gap-3">
         <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.015em]">Orders</h1>
         <div className="ml-auto flex items-center gap-2">
-          <button
+          <Link
+            to="/orders/returns"
             className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover"
-            title="CSV export never includes customer details (ORD-8)"
+          >
+            <RotateCcw className="size-4 text-ink-muted" aria-hidden />
+            Returns and refunds
+          </Link>
+          <button
+            onClick={() => void exportCsv()}
+            disabled={exporting || buyer !== null}
+            aria-busy={exporting}
+            className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover disabled:opacity-60"
+            title={
+              buyer
+                ? 'Clear the buyer search to export: the CSV has no customer details to search by'
+                : 'The CSV never includes customer details'
+            }
           >
             <Download className="size-4 text-ink-muted" aria-hidden />
-            Export CSV
+            {exporting ? 'Exporting…' : 'Export CSV'}
           </button>
         </div>
       </div>
 
-      {/* Saved views: the dispatch picture at a glance, and one click to act on it. */}
       <div className="mt-4">
         <ViewTabs
           label="Order views"
           value={view}
           onChange={(v) => {
-            setSearch({ view: v === 'all' ? undefined : v });
+            setSearch({ view: v === 'all' ? undefined : v, status: undefined });
           }}
-          tabs={VIEWS.map((v) => ({
-            ...v,
-            alarm: v.id === 'overdue',
-            count:
-              counts &&
-              {
-                all: counts.all,
-                awaiting: counts.awaiting,
-                today: counts.dueToday,
-                overdue: counts.overdue,
-                flagged: counts.flagged,
-              }[v.id],
-          }))}
+          // The list route counts only the view on screen, so only that tab shows a number.
+          tabs={VIEWS.map((v) =>
+            v.id === view && query.data && !query.data.totalCapped
+              ? { ...v, alarm: v.id === 'overdue', count: total }
+              : v,
+          )}
         />
       </div>
 
-      <ListToolbar
-        bulk={
-          selected.size > 0 && (
-            <BulkBar
-              count={selected.size}
-              pageRows={rows.length}
-              onSelectPage={() => {
-                setSelected(new Set(rows.map((r) => r.id)));
-              }}
-              onClear={() => {
-                setSelected(new Set());
-              }}
-              note={
-                labelable < selected.size &&
-                `${formatInt(selected.size - labelable)} not awaiting dispatch will be skipped for labels`
-              }
-            >
-              <BulkAction primary disabled={labelable === 0}>
-                Create labels{labelable > 0 ? ` (${formatInt(labelable)})` : ''}
-              </BulkAction>
-              {PACKING_SLIPS && <BulkAction>Print packing slips</BulkAction>}
-              <BulkAction>Export selected</BulkAction>
-            </BulkBar>
-          )
-        }
-      >
+      <ListToolbar>
         <SearchBox
           label="Search by order ref or SKU"
           placeholder="Order ref or SKU"
           value={qDraft}
           onChange={setQDraft}
         />
+        <SearchBox
+          label="Search by buyer name or postcode"
+          placeholder="Buyer or postcode"
+          maxLength={100}
+          value={buyerDraft}
+          onChange={setBuyerDraft}
+        />
         <FilterMenu
           label="Channel"
           options={(session?.channelAccounts ?? []).map((a) => ({ value: a.id, label: a.name }))}
-          value={split(search.channel)}
+          value={search.channel ? [search.channel] : []}
           onChange={(v) => {
-            setSearch({ channel: v.join(',') || undefined });
+            setSearch({ channel: v.find((x) => x !== search.channel) });
           }}
         />
-        <FilterMenu
-          label="Status"
-          options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))}
-          value={split(search.status)}
-          onChange={(v) => {
-            setSearch({ status: v.join(',') || undefined });
-          }}
-        />
+        {view === 'all' && (
+          <FilterMenu
+            label="Status"
+            options={Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }))}
+            value={search.status ? [search.status] : []}
+            onChange={(v) => {
+              setSearch({ status: v.find((x) => x !== search.status) as OrderStatus | undefined });
+            }}
+          />
+        )}
         <FilterMenu
           label="Flag"
           options={Object.entries(FLAG).map(([value, f]) => ({ value, label: f.label }))}
-          value={split(search.flag)}
+          value={search.flag ? [search.flag] : []}
           onChange={(v) => {
-            setSearch({ flag: v.join(',') || undefined });
+            setSearch({ flag: v.find((x) => x !== search.flag) as OrderFlag | undefined });
           }}
         />
+        {!search.placed && (
+          <span className="flex items-center gap-2 text-13 text-ink-muted">
+            Placed
+            <DatePicker
+              className="w-36"
+              value={search.from ?? null}
+              {...(search.to ? { max: search.to } : {})}
+              onChange={(v) => {
+                setSearch({ from: v ?? undefined });
+              }}
+            />
+            to
+            <DatePicker
+              className="w-36"
+              value={search.to ?? null}
+              {...(search.from ? { min: search.from } : {})}
+              onChange={(v) => {
+                setSearch({ to: v ?? undefined });
+              }}
+            />
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-1.5">
           <ColumnPicker columns={columns} hidden={hidden} onChange={setHidden} />
         </div>
@@ -472,21 +465,22 @@ export function OrdersPage() {
         label="Orders"
         rows={rows}
         rowId={(o) => o.id}
-        rowLabel={(o) => `Select order ${o.ref}`}
         columns={columns}
         rowAccent={groupAccent}
         rowTone={groupTone}
         hidden={hidden}
-        selected={selected}
-        onSelectedChange={setSelected}
         rowOffset={(page - 1) * size}
         totalRows={total}
         scrollKey={scrollKey}
         status={query.isError ? 'error' : query.isPending ? 'loading' : 'ready'}
         empty={
           <EmptyState
-            title="No orders match these filters"
-            body="Remove a filter or switch to Combined to see more orders."
+            title={buyer ? 'No orders for this buyer' : 'No orders match these filters'}
+            body={
+              buyer
+                ? 'Buyer search finds only orders whose customer details are still held.'
+                : 'Remove a filter or switch to Combined to see more orders.'
+            }
             action={{ label: 'Clear filters', onClick: clearAll }}
           />
         }
@@ -499,14 +493,6 @@ export function OrdersPage() {
         }
       />
 
-      {shipGroup && (
-        <ShipTogetherDialog
-          groupId={shipGroup}
-          onOpenChange={(o) => {
-            if (!o) setShipGroup(null);
-          }}
-        />
-      )}
       {notSame && (
         <NotSameBuyerDialog
           group={notSame}
@@ -532,33 +518,29 @@ export function OrdersPage() {
   );
 }
 
-/** C2: the first line's SKU, and "+N" with a tooltip listing every SKU and quantity. */
-function SkuCell({ o }: { o: OrderListItem }) {
-  const [first, ...rest] = o.skus;
-  if (!first) return <EmptyCell label="No items" />;
+/** C2: the first line's SKU, and "+N" with a tooltip listing every SKU. */
+function SkuCell({ o }: { o: OrderRow }) {
+  if (!o.first_sku) return <EmptyCell label="No items" />;
+  const all = [o.first_sku, ...o.more_skus];
   return (
     <>
       <span className="flex min-w-0 items-center gap-1.5">
-        {!first.mapped && (
-          <Link2Off className="size-3.5 shrink-0 text-warning" aria-label="Unmapped" />
-        )}
-        <span className="ref truncate text-13 leading-[18px]">{first.sku}</span>
-        {rest.length > 0 && (
+        <span className="ref truncate text-13 leading-[18px]">{o.first_sku}</span>
+        {o.more_skus.length > 0 && (
           <Tooltip.Root>
             <Tooltip.Trigger
-              aria-label={`All SKUs: ${o.skus.map((l) => `${l.sku} × ${String(l.qty)}`).join(', ')}`}
+              aria-label={`All SKUs: ${all.join(', ')}`}
               className="num shrink-0 rounded-full bg-[#e2e5ea] px-1.5 text-[11px] leading-4 font-medium text-ink-muted hover:bg-[#d6dae0]"
             >
-              +{rest.length}
+              +{o.more_skus.length}
             </Tooltip.Trigger>
             <Tooltip.Portal>
               <Tooltip.Positioner sideOffset={6} className="z-50">
                 <Tooltip.Popup className="rounded-ctl border border-border bg-card px-3 py-2 text-xs shadow-pop">
                   <ul className="flex flex-col gap-1">
-                    {o.skus.map((l) => (
-                      <li key={l.sku} className="flex justify-between gap-4">
-                        <span className="ref">{l.sku}</span>
-                        <span className="num text-ink-muted">× {l.qty}</span>
+                    {all.map((sku, i) => (
+                      <li key={`${sku}-${String(i)}`} className="ref">
+                        {sku}
                       </li>
                     ))}
                   </ul>
@@ -569,8 +551,7 @@ function SkuCell({ o }: { o: OrderListItem }) {
         )}
       </span>
       <Sub className="num">
-        {o.itemCount} item{o.itemCount === 1 ? '' : 's'}
-        {!first.mapped && ', unmapped'}
+        {o.item_count} item{o.item_count === 1 ? '' : 's'}
       </Sub>
     </>
   );
@@ -584,22 +565,23 @@ function whenLabel(iso: string): string {
 }
 
 function ShipBy({ o }: { o: OrderRow }) {
-  const date = formatDate(o.shipBy);
+  if (!o.ship_by) return <EmptyCell label="No ship-by date" />;
+  const date = formatDate(o.ship_by);
   if (o.status !== 'awaiting_dispatch')
     return <span className="num text-13 text-ink-muted">{date}</span>;
-  const d = daysFromToday(o.shipBy);
-  if (Date.parse(o.shipBy) < Date.now()) {
+  const d = daysFromToday(o.ship_by);
+  if (Date.parse(o.ship_by) < Date.now()) {
     return (
       <>
         <span className="flex items-center gap-1 text-13 leading-[18px] font-medium whitespace-nowrap text-danger">
           <OctagonAlert className="size-3.5 shrink-0" aria-hidden />
-          {overdueText(o.shipBy)}
+          {overdueText(o.ship_by)}
         </span>
         <Sub className="num">was due {date}</Sub>
       </>
     );
   }
-  const time = formatTime(o.shipBy);
+  const time = formatTime(o.ship_by);
   const label = d === 0 ? `Today, ${time}` : d === 1 ? `Tomorrow, ${time}` : `In ${String(d)} days`;
   return (
     <>
@@ -616,24 +598,29 @@ function ShipBy({ o }: { o: OrderRow }) {
   );
 }
 
-const TRACKING: Record<OrderRow['tracking'], string> = {
-  none: '',
-  pending: 'Awaiting first scan',
-  pushed: 'Tracking sent to channel',
-  confirmed: 'Tracking confirmed',
-  not_confirmed: 'Channel has not confirmed',
-};
-
-function Shipping({ o }: { o: OrderRow }) {
-  if (!o.shipping) return <span className="text-13 text-ink-muted">Not shipped</span>;
+/** ORD-5: masked name and postcode only; never the full record in a list. */
+function ShipTo({ o }: { o: OrderRow }) {
+  if (o.customer_state === 'deleted')
+    return <span className="text-xs text-ink-muted">Details deleted</span>;
+  if (!o.buyer) return <EmptyCell label="No customer details held" />;
   return (
     <>
-      <span className="truncate text-13 leading-[18px]">
-        {o.shipping.carrier} {o.shipping.service}
-      </span>
-      <Sub className={o.tracking === 'not_confirmed' ? 'text-warning' : undefined}>
-        {TRACKING[o.tracking]}
-      </Sub>
+      <span className="truncate text-13 leading-[18px]">{o.buyer.name ?? '-'}</span>
+      <Sub className="num">{o.buyer.postcode ?? ''}</Sub>
+    </>
+  );
+}
+
+function Shipping({ o }: { o: OrderRow }) {
+  if (!o.shipping_status) return <span className="text-13 text-ink-muted">No label yet</span>;
+  return (
+    <>
+      <span className="truncate text-13 leading-[18px]">{o.shipping_status}</span>
+      {o.tracking_state && (
+        <Sub className={o.tracking_state === 'failed' ? 'font-medium text-danger' : undefined}>
+          {TRACKING_STATE[o.tracking_state]}
+        </Sub>
+      )}
     </>
   );
 }

@@ -16,9 +16,9 @@ const s = readSettings(process.env);
       number {s.operatorCompanyNumber}, registered office {s.operatorRegisteredAddress} (“we”, “us”).
     </p>
     <p>
-      Each business that uses OmniBridge (a “workspace customer”) is the <strong>controller</strong>
-      of its own customers’ and staff data. We process that data on its behalf as its
-      <strong>processor</strong>, under the data processing terms that form part of our
+      Each business that uses OmniBridge (a “workspace customer”) is the <strong>controller</strong>{' '}
+      of its own customers’ and staff data. We process that data on its behalf as its{' '}
+      <strong>processor</strong>, under the data processing terms that form part of our{' '}
       <a href="/terms">terms of service</a>. For eBay data, eBay’s terms treat us as an independent
       controller. For our own account and billing contacts, we are the controller.
     </p>
@@ -34,7 +34,6 @@ const s = readSettings(process.env);
         <strong>From eBay:</strong> orders, buyer names and delivery addresses, messages and
         feedback.
       </li>
-      <li><strong>From the workspace customer’s own website:</strong> orders and delivery details.</li>
       <li><strong>From carriers (Evri, DPD):</strong> labels, tracking and delivery events.</li>
       <li>
         <strong>From users of OmniBridge:</strong> name, work email, sign-in records (time and IP
@@ -80,31 +79,36 @@ const s = readSettings(process.env);
     </table>
 
     <h2>6. Who else processes data for us (sub-processors)</h2>
+    <p>We use a small number of trusted providers, each bound by a written data processing agreement:</p>
     <table>
       <thead>
-        <tr><th>Who</th><th>What for</th><th>Where</th></tr>
+        <tr><th>Who</th><th>What for</th></tr>
       </thead>
       <tbody>
-        <tr><td>netcup GmbH</td><td>Server hosting</td><td>Germany</td></tr>
-        <tr><td>Scaleway SAS (Transactional Email)</td><td>Sending system email (invitations, password resets, alerts)</td><td>EU (France)</td></tr>
-        <tr><td>Zoho Corporation (Zoho Mail)</td><td>Our mailboxes, including the inbound addresses for Amazon’s buyer–seller email relay</td><td>EU data centre</td></tr>
-        <tr><td>Evri and DPD</td><td>Delivering parcels; they receive delivery details as carriers</td><td>United Kingdom</td></tr>
-        <tr><td>Our development team</td><td>Building and supporting the service, under an International Data Transfer Agreement</td><td>Pakistan</td></tr>
+        <tr><td>Hosting provider</td><td>Running the service on secure servers</td></tr>
+        <tr><td>Email delivery provider</td><td>Sending system email (invitations, password resets, alerts)</td></tr>
+        <tr><td>Business email provider</td><td>Our mailboxes, including the addresses for Amazon’s buyer–seller messages</td></tr>
+        <tr><td>Carriers you connect</td><td>Delivering parcels; they receive delivery details as carriers</td></tr>
+        <tr><td>Our development and support team</td><td>Building and supporting the service</td></tr>
       </tbody>
     </table>
+    <p>
+      Workspace customers can ask for the named list of our current sub-processors at{' '}
+      <a href={`mailto:${CONTACT.privacy}`}>{CONTACT.privacy}</a>.
+    </p>
 
     <h2>7. International transfers</h2>
     <p>
-      Data is hosted in the EU. Our development team works from Pakistan, which has no UK adequacy
-      decision; access from there is covered by the ICO’s International Data Transfer Agreement and
-      limited to what support needs. Buyers’ personal details are kept in a separate encrypted store.
+      Data is hosted securely. Where it is accessed from outside the UK, that access is covered by
+      the ICO’s International Data Transfer Agreement and limited to what support needs. Buyers’
+      personal details are kept in a separate encrypted store.
     </p>
 
     <h2>8. Security</h2>
     <p>
       Data travels over HTTPS. Buyers’ personal details are encrypted with a key for each workspace.
       Every user signs in with two-step verification, access is limited to the tabs and companies
-      each user is given, and every access to full buyer details is logged. More on our
+      each user is given, and every access to full buyer details is logged. More on our{' '}
       <a href="/security">security page</a>.
     </p>
 

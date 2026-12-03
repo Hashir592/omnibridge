@@ -2,6 +2,7 @@ import { Menu } from '@base-ui/react/menu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, TriangleAlert, Users } from 'lucide-react';
 import { useState } from 'react';
+import { ordersApi } from '../auth/api.ts';
 import { Button } from '../kit/Button.tsx';
 import { Dialog } from '../kit/Dialog.tsx';
 import { Field } from '../kit/Field.tsx';
@@ -11,7 +12,23 @@ import { cn } from '../lib/cn.ts';
 import { formatDate, formatInt, formatTime } from '../lib/format.ts';
 import { mockApi } from '../mocks/api.ts';
 import { PACKAGING_GRAMS, SERVICES, defaultWeightGrams, ruleFor } from '../mocks/shipping.ts';
-import type { OrderRowGroup } from '../mocks/types.ts';
+
+/**
+ * Where a list row sits in its same-buyer group, worked out from adjacent rows (ORD-9, C3.3).
+ * The order list fills only the contract fields; the shipping desk mock-up also has the members'
+ * refs and the warnings.
+ */
+export interface RowGroup {
+  id: string;
+  size: number;
+  /** 0 for the first member shown; members are adjacent rows. */
+  index: number;
+  last: boolean;
+  /** Members the current filters hide ("+1 related order not shown"). */
+  hidden: number;
+  warnings?: string[];
+  memberRefs?: string[];
+}
 
 /**
  * Same-buyer groups (client change C3, ORD-9 and SHP-9). Members are adjacent rows joined by a
@@ -20,7 +37,7 @@ import type { OrderRowGroup } from '../mocks/types.ts';
  */
 
 /** The rail and bracket for one member row. Place it inside a positioned cell or list item. */
-export function GroupRail({ group }: { group: OrderRowGroup }) {
+export function GroupRail({ group }: { group: RowGroup }) {
   const first = group.index === 0;
   const last = group.last;
   return (
@@ -50,7 +67,7 @@ const menuItem =
 export const GROUP_TONE = 'bg-brand-50';
 
 /** "2 of 3" with the people icon on the rows after the first, so every member says it belongs. */
-export function GroupPosition({ group }: { group: OrderRowGroup }) {
+export function GroupPosition({ group }: { group: RowGroup }) {
   return (
     <span
       title="Same buyer"
@@ -69,38 +86,46 @@ export function GroupChip({
   onShipTogether,
   onNotSame,
   onShowGroup,
+  showLabel = 'Show only this group',
 }: {
-  group: OrderRowGroup;
-  onShipTogether: () => void;
+  group: RowGroup;
+  onShipTogether?: () => void;
   onNotSame: () => void;
   onShowGroup?: () => void;
+  showLabel?: string;
 }) {
+  const warnings = group.warnings ?? [];
+  const refs = group.memberRefs ?? [];
   return (
     <Menu.Root>
       <Menu.Trigger
-        aria-label={`Same buyer, ${String(group.size)} orders${group.warnings.length ? ', with warnings' : ''}. Open group actions`}
+        aria-label={`Same buyer, ${String(group.size)} orders${warnings.length ? ', with warnings' : ''}. Open group actions`}
         className="inline-flex h-5 max-w-full shrink-0 items-center gap-1 rounded-full border border-brand-600/40 bg-card px-1.5 text-[11px] leading-none font-medium whitespace-nowrap text-brand-900 hover:bg-brand-50"
       >
         <Users className="size-3" aria-hidden />
         Same buyer · {group.size} orders
-        {group.warnings.length > 0 && <TriangleAlert className="size-3 text-warning" aria-hidden />}
+        {warnings.length > 0 && <TriangleAlert className="size-3 text-warning" aria-hidden />}
         <ChevronDown className="size-3 text-ink-muted" aria-hidden />
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="start" sideOffset={4} className="z-50">
           <Menu.Popup className="w-72 rounded-card border border-border bg-card p-1.5 text-13 shadow-pop outline-none">
             <div className="px-2 pt-1 pb-2">
-              <p className="text-xs font-medium text-ink-muted">Orders in this group</p>
-              <ul className="mt-1">
-                {group.memberRefs.map((r) => (
-                  <li key={r} className="ref text-13">
-                    {r}
-                  </li>
-                ))}
-              </ul>
-              {group.warnings.length > 0 && (
+              <p className="text-xs font-medium text-ink-muted">
+                Same buyer and address on one channel account
+              </p>
+              {refs.length > 0 && (
+                <ul className="mt-1">
+                  {refs.map((r) => (
+                    <li key={r} className="ref text-13">
+                      {r}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {warnings.length > 0 && (
                 <ul className="mt-2 flex flex-col gap-1">
-                  {group.warnings.map((w) => (
+                  {warnings.map((w) => (
                     <li key={w} className="flex items-start gap-1.5 text-xs text-warning">
                       <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
                       <span className="text-ink">{w}</span>
@@ -110,12 +135,14 @@ export function GroupChip({
               )}
             </div>
             <Menu.Separator className="my-1 h-px bg-divider" />
-            <Menu.Item className={menuItem} onClick={onShipTogether}>
-              Ship together…
-            </Menu.Item>
+            {onShipTogether && (
+              <Menu.Item className={menuItem} onClick={onShipTogether}>
+                Ship together…
+              </Menu.Item>
+            )}
             {onShowGroup && (
               <Menu.Item className={menuItem} onClick={onShowGroup}>
-                Show only this group
+                {showLabel}
               </Menu.Item>
             )}
             <Menu.Item className={menuItem} onClick={onNotSame}>
@@ -129,26 +156,21 @@ export function GroupChip({
 }
 
 /** The group's first warning and "+1 related order not shown", for the first row's Flags cell. */
-export function GroupNotes({
-  group,
-  onShowGroup,
-}: {
-  group: OrderRowGroup;
-  onShowGroup: () => void;
-}) {
+export function GroupNotes({ group, onShowGroup }: { group: RowGroup; onShowGroup: () => void }) {
   if (group.index !== 0) return null;
-  const first = group.warnings[0];
+  const warnings = group.warnings ?? [];
+  const first = warnings[0];
   return (
     <>
       {first && (
         <span
-          title={group.warnings.join('\n')}
+          title={warnings.join('\n')}
           className="flex min-w-0 items-center gap-1 text-xs font-medium whitespace-nowrap text-warning"
         >
           <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
           <span className="truncate">
             {first}
-            {group.warnings.length > 1 ? ` (+${String(group.warnings.length - 1)})` : ''}
+            {warnings.length > 1 ? ` (+${String(warnings.length - 1)})` : ''}
           </span>
         </span>
       )}
@@ -387,7 +409,7 @@ export function NotSameBuyerDialog({
   group,
   onOpenChange,
 }: {
-  group: Pick<OrderRowGroup, 'id' | 'memberRefs'>;
+  group: Pick<RowGroup, 'id' | 'size' | 'memberRefs'>;
   onOpenChange: (open: boolean) => void;
 }) {
   const toast = useToast();
@@ -401,7 +423,7 @@ export function NotSameBuyerDialog({
       return;
     }
     setBusy(true);
-    const r = await mockApi.dismissGroup(group.id, reason.trim());
+    const r = await ordersApi.dismissGroup(group.id, reason.trim());
     setBusy(false);
     if (!r.ok) {
       setError('The group could not be dismissed. Try again.');
@@ -420,7 +442,7 @@ export function NotSameBuyerDialog({
       open
       onOpenChange={onOpenChange}
       title="Not the same buyer?"
-      description={`${group.memberRefs.join(', ')} will be shown as separate orders and never grouped again.`}
+      description={`${group.memberRefs?.length ? group.memberRefs.join(', ') : `The ${String(group.size)} orders`} will be shown as separate orders and never grouped again.`}
       footer={
         <>
           <Button

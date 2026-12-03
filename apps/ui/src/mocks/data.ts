@@ -146,7 +146,7 @@ function generate(count: number): OrderRow[] {
       const r = rand();
       tracking =
         status === 'dispatched' && r < 0.08 ? 'not_confirmed' : r < 0.3 ? 'pushed' : 'confirmed';
-      if (tracking === 'not_confirmed') flags.push('tracking_unconfirmed');
+      if (tracking === 'not_confirmed') flags.push('tracking_not_confirmed');
     }
 
     const itemCount = rand() < 0.75 ? 1 : int(2, 4);

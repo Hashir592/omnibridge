@@ -15,4 +15,12 @@ allowBuilds:
 # Supply-chain hardening (Semgrep pnpm rules, SEC-4):
 blockExoticSubdeps: true # sub-dependencies may come only from the registry, never git/tarball URLs
 minimumReleaseAge: 10080 # minutes (7 days)
+# One exact version, let in early because it fixes a critical advisory (ADR-092): cross-spawn
+# 7.1.0 (published 28 Nov 2026, GHSA-ghv9-86vm-4v8m). Remove this line once it is 7 days old.
+minimumReleaseAgeExclude:
+  - cross-spawn@7.1.0
 trustPolicy: no-downgrade # refuse an update whose publish provenance is weaker than before
+
+# Security fixes for transitive packages (ADR-092): cross-spawn GHSA-ghv9-86vm-4v8m is fixed in 7.1.0.
+overrides:
+  cross-spawn@7: 7.1.0

@@ -1,0 +1,23 @@
+---
+// Page not found: static-web-server serves 404.html for any path that does not exist.
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Page not found" description="This page does not exist." noindex>
+  <div class="wrap">
+    <header class="page-head">
+      <h1>Page not found</h1>
+      <p class="lead">
+        The page you asked for does not exist or has moved. These are good places to start:
+      </p>
+    </header>
+    <div class="prose section-tail">
+      <ul>
+        <li><a href="/">Home</a></li>
+        <li><a href="/features">Features</a></li>
+        <li><a href="/security">Security and data</a></li>
+        <li><a href="/contact">Contact</a></li>
+      </ul>
+    </div>
+  </div>
+</Base>

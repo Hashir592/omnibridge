@@ -783,3 +783,87 @@ export const stockApi = {
       }),
     ),
 };
+
+/* ---------- orders (M10 routes, T-0318 screens: ORD-1, ORD-2, ORD-5 to ORD-9) ---------- */
+
+export type OrderRow = components['schemas']['OrderRow'];
+export type OrderDetail = components['schemas']['OrderDetail'];
+export type OrderCustomer = components['schemas']['OrderCustomer'];
+export type OrderGroup = components['schemas']['OrderGroup'];
+export type OrderStatus = components['schemas']['OrderStatus'];
+export type OrderFlag = components['schemas']['OrderFlag'];
+export type ReturnRow = components['schemas']['ReturnRow'];
+
+/** ORD-2 filters. Dates are London days. `q` is an order ref or SKU prefix, never buyer details. */
+export interface OrderFilter {
+  company_id?: string | undefined;
+  channel_account_id?: string | undefined;
+  status?: OrderStatus | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  ship_by?: 'today' | 'overdue' | undefined;
+  flag?: OrderFlag | undefined;
+  q?: string | undefined;
+}
+
+/** A buyer search; it goes only in a POST body, never in a URL or browser storage (ORD-2). */
+export interface BuyerSearch {
+  buyer_name?: string | undefined;
+  buyer_postcode?: string | undefined;
+}
+
+type PageOpts = { page?: number | undefined; limit?: 20 | 50 | 100 | undefined };
+const orderPath = (orderId: string) => ({ params: { path: { orderId } } });
+
+export const ordersApi = {
+  list: (q: OrderFilter & PageOpts) =>
+    read<Paged<OrderRow>>(api.GET('/orders', { params: { query: defined(q) } })),
+  search: async (q: OrderFilter & PageOpts, buyer: BuyerSearch) =>
+    read<Paged<OrderRow>>(
+      api.POST('/orders/search', {
+        params: { query: defined(q) },
+        body: defined(buyer),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** ORD-8: CSV with the list's filters; it holds no customer details. */
+  exportCsv: (q: OrderFilter) =>
+    reply<Blob>(api.GET('/orders/export', { params: { query: defined(q) }, parseAs: 'blob' })),
+  get: (orderId: string) => read<OrderDetail>(api.GET('/orders/{orderId}', orderPath(orderId))),
+  /** ORD-5: the full buyer record. Every call is logged; 404 once the details are gone. */
+  customer: async (orderId: string) =>
+    reply<OrderCustomer>(
+      api.POST('/orders/{orderId}/customer', {
+        ...orderPath(orderId),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  setNotes: async (orderId: string, notes: string) =>
+    reply<{ notes: string | null; notes_updated_at: string }>(
+      api.PUT('/orders/{orderId}/notes', {
+        ...orderPath(orderId),
+        body: { notes },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  returns: (q: Pick<OrderFilter, 'company_id' | 'channel_account_id' | 'from' | 'to'> & PageOpts) =>
+    read<Paged<ReturnRow>>(api.GET('/returns', { params: { query: defined(q) } })),
+  /** "Not the same buyer" (ORD-9): these orders are never grouped again. */
+  dismissGroup: async (groupId: string, reason: string) =>
+    reply<never>(
+      api.POST('/order-groups/{groupId}/dismiss', {
+        params: { path: { groupId } },
+        body: { reason },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** ADR-057: one order out of its group for good; returns the group as it now stands. */
+  removeFromGroup: async (groupId: string, orderId: string, reason: string) =>
+    reply<OrderGroup>(
+      api.POST('/order-groups/{groupId}/members/{orderId}/remove', {
+        params: { path: { groupId, orderId } },
+        body: { reason },
+        headers: await csrfHeaders(),
+      }),
+    ),
+};

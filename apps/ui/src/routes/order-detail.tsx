@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, getRouteApi } from '@tanstack/react-router';
 import {
   Check,
@@ -8,33 +8,44 @@ import {
   Link2Off,
   MapPinOff,
   OctagonAlert,
-  Printer,
   ShieldAlert,
-  Tag,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { lastOrdersSearch } from '../app/lastSearch.ts';
 import { useAppState } from '../app/session.tsx';
-import { ChannelMark, CompanySwatch, StatusChip } from '../components/badges.tsx';
+import { ordersApi, type OrderCustomer, type OrderDetail, type OrderGroup } from '../auth/api.ts';
+import { ChannelMark, CompanySwatch, STATUS, StatusChip } from '../components/badges.tsx';
+import { NotSameBuyerDialog } from '../components/sameBuyer.tsx';
+import { TabGate } from '../components/TabGate.tsx';
+import { Button } from '../kit/Button.tsx';
+import { useToast } from '../kit/Toast.tsx';
 import { cn } from '../lib/cn.ts';
-import { overdueText, formatDate, formatDateTime, formatPence, formatTime } from '../lib/format.ts';
-import { mockApi } from '../mocks/api.ts';
-import { PACKING_SLIPS } from '../mocks/shipping.ts';
-import type { OrderDetail, OrderRow } from '../mocks/types.ts';
+import { formatUkDate } from '../lib/dates.ts';
+import { formatDate, formatDateTime, formatPence, overdueText } from '../lib/format.ts';
+import type { Channel } from '../mocks/types.ts';
+import { TRACKING_STATE } from './orders-rules.ts';
 
 const route = getRouteApi('/orders/$orderId');
 
-/** Order detail (ORD-6). Full buyer details appear only here and on the shipping desk (ORD-5). */
+/** Order detail (ORD-6). Full buyer details appear only on request, here and on the shipping desk (ORD-5). */
 export function OrderDetailPage() {
+  return (
+    <TabGate tab="orders">
+      <OrderPage />
+    </TabGate>
+  );
+}
+
+function OrderPage() {
   const { orderId } = route.useParams();
   const { session, persona } = useAppState();
   const query = useQuery({
     queryKey: ['order', orderId, persona],
-    queryFn: () => mockApi.order(orderId),
+    queryFn: () => ordersApi.get(orderId),
     enabled: !!session,
-    gcTime: 0, // holds buyer PII: drop it from memory as soon as the page closes
+    gcTime: 0, // masked buyer values: dropped from memory as soon as the page closes
     retry: false,
   });
 
@@ -51,7 +62,7 @@ export function OrderDetailPage() {
         {query.isError ? (
           <NotFound />
         ) : query.data ? (
-          <Detail d={query.data} />
+          <Detail key={query.data.id} d={query.data} />
         ) : (
           <div aria-busy className="mt-4 h-40" />
         )}
@@ -73,65 +84,49 @@ function NotFound() {
 }
 
 function Detail({ d }: { d: OrderDetail }) {
-  const o = d.order;
   const { company } = useAppState();
-  const c = company(o.companyId);
-  const awaiting = o.status === 'awaiting_dispatch';
+  const c = company(d.company_id);
 
   return (
     <>
-      {/* Header */}
-      <div className="mt-2 flex flex-wrap items-start gap-x-6 gap-y-3">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-            <h1 className="ref text-[22px] leading-7 font-semibold tracking-[-0.01em]">{o.ref}</h1>
-            <CopyButton value={o.ref} label="Copy order ref" />
-            <StatusChip status={o.status} />
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-13 text-ink-muted">
-            <span className="inline-grid grid-cols-[18px_auto] items-center gap-x-2">
-              <ChannelMark channel={o.channel} />
-            </span>
-            <span>{d.channelAccountName}</span>
-            {c && (
-              <span className="inline-flex items-center gap-1.5">
-                <CompanySwatch company={c} />
-                {c.tradingName}
-              </span>
-            )}
-            <span className="num">Placed {formatDateTime(o.placedAt)}</span>
-          </div>
+      <div className="mt-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <h1 className="ref text-[22px] leading-7 font-semibold tracking-[-0.01em]">
+            {d.order_ref}
+          </h1>
+          <CopyButton value={d.order_ref} label="Copy order ref" />
+          <StatusChip status={d.status} />
+          <span className="text-xs text-ink-muted" title="The channel's own status">
+            {d.raw_status}
+          </span>
         </div>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {d.label && (
-            <button className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover">
-              <Printer className="size-4 text-ink-muted" aria-hidden /> Reprint label
-            </button>
+        <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1 text-13 text-ink-muted">
+          <span className="inline-grid grid-cols-[18px_auto] items-center gap-x-2">
+            <ChannelMark channel={d.provider as Channel} />
+          </span>
+          <span>{d.channel_account_name ?? 'Another company’s account'}</span>
+          {c && (
+            <span className="inline-flex items-center gap-1.5">
+              <CompanySwatch company={c} />
+              {c.tradingName}
+            </span>
           )}
-          {PACKING_SLIPS && (
-            <button className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover">
-              <Printer className="size-4 text-ink-muted" aria-hidden /> Packing slip
-            </button>
-          )}
-          {awaiting && (
-            <button className="flex h-9 items-center gap-1.5 rounded-ctl bg-brand-700 px-4 text-13 font-medium text-white shadow-card hover:bg-brand-800">
-              <Tag className="size-4" aria-hidden /> Create label
-            </button>
-          )}
+          <span className="num">Placed {formatDateTime(d.placed_at)}</span>
         </div>
       </div>
 
-      <Alerts o={o} />
+      <Alerts d={d} />
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="flex min-w-0 flex-col gap-5">
           <Items d={d} />
-          <Profit d={d} />
+          <Vat d={d} />
+          {d.refunds.length > 0 && <Refunds d={d} />}
           <History d={d} />
         </div>
         <div className="flex min-w-0 flex-col gap-5">
-          <ShipTo d={d} />
-          {d.sameBuyer.length > 0 && <SameBuyer d={d} />}
+          <Customer d={d} />
+          {d.same_buyer && <SameBuyer orderId={d.id} group={d.same_buyer} />}
           <Shipping d={d} />
           <Notes d={d} />
         </div>
@@ -190,7 +185,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** A label for figures that are not exact (PRD signal labels). */
+/** A label for figures that are not final (PRD signal labels). */
 function Signal({ children }: { children: ReactNode }) {
   return (
     <span className="inline-flex h-5 items-center rounded-full border border-border px-2 text-[11px] font-medium text-ink-muted">
@@ -222,89 +217,78 @@ const Row = ({
   </div>
 );
 
-/* ---------- alerts ---------- */
+const percent = (bp: number) => `${String(bp / 100)}%`;
 
-function Alerts({ o }: { o: OrderRow }) {
+/* ---------- alerts: plain lines, no tinted boxes ---------- */
+
+function Alerts({ d }: { d: OrderDetail }) {
   const items: Array<{
     tone: 'danger' | 'warning';
     icon: LucideIcon;
     title: string;
     body: string;
   }> = [];
-  if (o.status === 'awaiting_dispatch' && Date.parse(o.shipBy) < Date.now()) {
+  if (d.status === 'awaiting_dispatch' && d.ship_by && Date.parse(d.ship_by) < Date.now())
     items.push({
       tone: 'danger',
       icon: OctagonAlert,
-      title: `Past ship-by: ${overdueText(o.shipBy).toLowerCase()}`,
-      body: `It was due by ${formatDateTime(o.shipBy)}. Late dispatch counts against account health.`,
+      title: `Past ship-by: ${overdueText(d.ship_by).toLowerCase()}`,
+      body: `It was due by ${formatDateTime(d.ship_by)}. Late dispatch counts against account health.`,
     });
-  }
-  if (o.flags.includes('oversold'))
+  if (d.flags.includes('address_changed_after_label'))
+    items.push({
+      tone: 'danger',
+      icon: MapPinOff,
+      title: 'Address changed after the label',
+      body: 'The buyer’s address changed after the label was printed. Check it before the parcel goes.',
+    });
+  if (d.flags.includes('oversold'))
     items.push({
       tone: 'danger',
       icon: OctagonAlert,
       title: 'Oversold',
       body: 'Stock went below zero when this order arrived. Check the shelf before packing.',
     });
-  if (o.flags.includes('unmapped'))
+  if (d.flags.includes('unmapped'))
     items.push({
       tone: 'warning',
       icon: Link2Off,
       title: 'Unmapped item',
-      body: 'An item is not linked to a Master SKU, so stock and profit are not updated. Map it in Stock & Catalogue.',
+      body: 'An item is not linked to a Master SKU, so stock is not updated and VAT counts at the default rate. Map it in Stock & Catalogue.',
     });
-  if (o.flags.includes('address_shortened'))
+  if (d.flags.includes('address_shortened'))
     items.push({
       tone: 'warning',
       icon: MapPinOff,
       title: 'Address shortened',
       body: "The address was cut to fit the carrier's field limits. Check it before printing the label.",
     });
-  if (o.flags.includes('tracking_unconfirmed'))
+  if (d.flags.includes('tracking_not_confirmed'))
     items.push({
       tone: 'warning',
       icon: TriangleAlert,
       title: 'Tracking not confirmed',
-      body: 'The channel has not accepted the tracking number yet. OmniBridge retries automatically.',
+      body: 'The channel has not confirmed the tracking 4 hours after the label. OmniBridge keeps retrying.',
     });
   if (items.length === 0) return null;
   return (
-    <div className="mt-4 flex flex-col gap-2">
+    <ul className="mt-4 flex flex-col gap-1.5">
       {items.map((a) => {
         const Icon = a.icon;
+        const tone = a.tone === 'danger' ? 'text-danger' : 'text-warning';
         return (
-          <div
-            key={a.title}
-            role="status"
-            className={cn(
-              'flex items-start gap-3 rounded-ctl border px-4 py-3 text-13',
-              a.tone === 'danger'
-                ? 'border-[#f0caca] bg-danger-bg'
-                : 'border-[#f1d9b8] bg-warning-bg',
-            )}
-          >
-            <Icon
-              className={cn(
-                'mt-px size-4 shrink-0',
-                a.tone === 'danger' ? 'text-danger' : 'text-warning',
-              )}
-              aria-hidden
-            />
+          <li key={a.title} className="flex items-start gap-2 text-13">
+            <Icon className={cn('mt-0.5 size-4 shrink-0', tone)} aria-hidden />
             <p>
-              <span
-                className={cn(
-                  'font-semibold',
-                  a.tone === 'danger' ? 'text-danger' : 'text-warning',
-                )}
-              >
+              <span className={cn('font-semibold', a.tone === 'danger' ? tone : 'text-ink')}>
                 {a.title}.{' '}
               </span>
               <span className="text-ink">{a.body}</span>
             </p>
-          </div>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -313,7 +297,7 @@ function Alerts({ o }: { o: OrderRow }) {
 function Items({ d }: { d: OrderDetail }) {
   const m = d.money;
   return (
-    <Card title={`Items (${String(d.order.itemCount)})`}>
+    <Card title={`Items (${String(d.item_count)})`}>
       <div className="overflow-x-auto">
         <table className="w-full min-w-[520px] text-13">
           <thead>
@@ -321,30 +305,44 @@ function Items({ d }: { d: OrderDetail }) {
               <th className="px-5 py-2.5 font-medium">Item</th>
               <th className="px-3 py-2.5 text-right font-medium">Qty</th>
               <th className="px-3 py-2.5 text-right font-medium">Unit price</th>
-              <th className="px-3 py-2.5 text-right font-medium">VAT</th>
+              <th className="px-3 py-2.5 text-right font-medium">VAT rate</th>
               <th className="px-5 py-2.5 text-right font-medium">Total</th>
             </tr>
           </thead>
           <tbody>
             {d.lines.map((l) => (
-              <tr key={l.sku} className="border-b border-divider align-top last:border-0">
+              <tr key={l.id} className="border-b border-divider align-top last:border-0">
                 <td className="px-5 py-3">
-                  <div className="font-medium text-ink">{l.title}</div>
+                  <div className="font-medium text-ink">{l.title ?? 'Untitled item'}</div>
                   <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-ink-muted">
-                    <span>SKU {l.sku}</span>
-                    {l.externalSku !== l.sku && <span>Channel SKU {l.externalSku}</span>}
+                    {l.sku && <span>SKU {l.sku}</span>}
+                    {l.external_sku && l.external_sku !== l.sku && (
+                      <span>Channel SKU {l.external_sku}</span>
+                    )}
                   </div>
-                  {!l.mapped && (
+                  {l.sku_id === null && (
                     <div className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-warning">
                       <Link2Off className="size-3.5" aria-hidden /> Not mapped to a Master SKU
                     </div>
                   )}
+                  {l.oversold && (
+                    <div className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-danger">
+                      <OctagonAlert className="size-3.5" aria-hidden /> Oversold
+                    </div>
+                  )}
                 </td>
-                <td className="num px-3 py-3 text-right">{l.qty}</td>
-                <td className="num px-3 py-3 text-right">{formatPence(l.unitPence)}</td>
-                <td className="num px-3 py-3 text-right text-ink-muted">{l.vatRate}%</td>
+                <td className="num px-3 py-3 text-right">{l.quantity}</td>
+                <td className="num px-3 py-3 text-right">{formatPence(l.unit_gross_pence)}</td>
+                <td className="num px-3 py-3 text-right text-ink-muted">
+                  {percent(l.vat_rate_bp)}
+                  {l.provisional && (
+                    <span className="mt-1 block">
+                      <Signal>Provisional</Signal>
+                    </span>
+                  )}
+                </td>
                 <td className="num px-5 py-3 text-right font-medium">
-                  {formatPence(l.unitPence * l.qty)}
+                  {formatPence(l.line_gross_pence)}
                 </td>
               </tr>
             ))}
@@ -353,21 +351,23 @@ function Items({ d }: { d: OrderDetail }) {
       </div>
       <div className="flex justify-end border-t border-divider px-5 py-3">
         <div className="w-full max-w-72">
-          <Row label="Items" value={formatPence(m.itemsGross)} />
+          <Row label="Items" value={formatPence(m.goods_pence)} />
           <Row
             label="Shipping charged"
-            value={m.shippingPence ? formatPence(m.shippingPence) : 'Free'}
+            value={m.shipping_pence ? formatPence(m.shipping_pence) : 'Free'}
           />
-          {m.discountPence > 0 && <Row label="Discounts" value={formatPence(-m.discountPence)} />}
+          {m.discount_pence > 0 && <Row label="Discounts" value={formatPence(-m.discount_pence)} />}
           <div className="mt-1 border-t border-divider pt-1">
-            <Row label="Total paid" value={formatPence(m.totalPence)} strong />
+            <Row label="Total paid" value={formatPence(m.gross_pence)} strong />
           </div>
-          <Row label="Includes VAT" value={formatPence(m.vatPence)} muted />
-          {m.refundPence > 0 && <Row label="Refunded" value={formatPence(-m.refundPence)} muted />}
-          {m.amountsDiffer.map((why) => (
+          <Row label="Includes VAT" value={formatPence(m.vat_pence)} muted />
+          {m.refunded_pence > 0 && (
+            <Row label="Refunded" value={formatPence(-m.refunded_pence)} muted />
+          )}
+          {m.amounts_differ.map((why) => (
             <p key={why} className="mt-1 flex items-start gap-1.5 text-xs text-warning">
               <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
-              {AMOUNTS_DIFFER[why]}
+              <span className="text-ink">{AMOUNTS_DIFFER[why]}</span>
             </p>
           ))}
         </div>
@@ -377,54 +377,39 @@ function Items({ d }: { d: OrderDetail }) {
 }
 
 /** Why the pence here differ from the channel's, in plain words (ORD-6). */
-const AMOUNTS_DIFFER: Record<OrderDetail['money']['amountsDiffer'][number], string> = {
+const AMOUNTS_DIFFER: Record<OrderDetail['money']['amounts_differ'][number], string> = {
   channel_total: 'The channel states a different total for this order.',
   late_change: 'The channel later sent different amounts or items. Nothing here was changed.',
   refund_above: 'Refunds come to more than the order. VAT was given back up to what was left.',
 };
 
-/** VAT at 20% on an ex VAT amount, rounded half-up once per row (PRF-6). */
-const vat20 = (exPence: number) => Math.round(exPence * 0.2);
+const VAT_TYPE: Record<NonNullable<OrderDetail['lines'][number]['vat_type']>, string> = {
+  standard: 'Standard',
+  reduced: 'Reduced',
+  zero: 'Zero-rated',
+  no_vat: 'No VAT',
+};
 
-/**
- * Profit card (client change C4, PRF-6): one table with Ex VAT, VAT and Inc VAT. Profit is the
- * ex VAT figure (PRF-2); Inc VAT is the cash before the VAT settlement. Fees are estimates until
- * the channel settles them (PRF-5).
- */
-function Profit({ d }: { d: OrderDetail }) {
-  const m = d.money;
-  const salesInc = m.totalPence - m.refundPence;
-  const salesVat = Math.round(salesInc / 6);
-  const rows = [
-    {
-      label: 'Sales',
-      note: 'Paid by the buyer, less refunds',
-      ex: salesInc - salesVat,
-      vat: salesVat,
-    },
-    { label: 'Channel fees', estimate: true, ex: -m.feePence, vat: -vat20(m.feePence) },
-    { label: 'Label cost', ex: -m.labelPence, vat: -vat20(m.labelPence) },
-    {
-      label: 'Cost of goods',
-      note: 'Snapshot when the order was placed',
-      ex: -m.cogsPence,
-      vat: -vat20(m.cogsPence),
-    },
-  ];
-  const profitEx = rows.reduce((a, r) => a + r.ex, 0);
-  const netVat = rows.reduce((a, r) => a + r.vat, 0);
-  const salesEx = rows[0]?.ex ?? 0;
-  const money = (p: number) => (p === 0 ? '-' : formatPence(p));
+/** VAT-3: one row per rate group, VAT rounded once on the group; the tax point decides the quarter. */
+function Vat({ d }: { d: OrderDetail }) {
+  const groups = d.money.vat_groups;
   return (
-    <Card title="Profit" aside={<Signal>Estimate</Signal>}>
+    <Card
+      title="VAT"
+      aside={
+        <span className="num text-xs text-ink-muted">
+          Tax point {formatUkDate(d.tax_point_date)}
+        </span>
+      }
+    >
       <div className="overflow-x-auto">
-        <table aria-label="Profit on this order" className="w-full border-collapse text-13">
+        <table aria-label="VAT on this order" className="w-full border-collapse text-13">
           <thead>
             <tr className="h-10 bg-rail text-xs text-ink-muted">
               <th scope="col" className="border-b border-divider pl-5 text-left font-medium">
-                Line
+                Rate
               </th>
-              {['Ex VAT', 'VAT', 'Inc VAT'].map((h) => (
+              {['Net', 'VAT', 'Gross'].map((h) => (
                 <th
                   key={h}
                   scope="col"
@@ -436,109 +421,95 @@ function Profit({ d }: { d: OrderDetail }) {
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => (
-              <tr key={r.label} className="border-b border-divider">
+            {groups.map((g) => (
+              <tr
+                key={`${g.vat_type ?? 'none'}-${String(g.rate_bp)}`}
+                className="border-b border-divider last:border-0"
+              >
                 <th scope="row" className="py-2 pl-5 text-left font-normal">
                   <span className="flex items-center gap-2">
-                    {r.label}
-                    {r.estimate && <Signal>Estimate</Signal>}
+                    {g.vat_type ? VAT_TYPE[g.vat_type] : 'Default rate'} {percent(g.rate_bp)}
+                    {g.provisional && <Signal>Provisional</Signal>}
                   </span>
-                  {r.note && <span className="block text-xs text-ink-muted">{r.note}</span>}
                 </th>
-                <td className="num px-4 text-right">{money(r.ex)}</td>
-                <td className="num px-4 text-right text-ink-muted">{money(r.vat)}</td>
-                <td className="num px-4 pr-5 text-right">{money(r.ex + r.vat)}</td>
+                <td className="num px-4 text-right">{formatPence(g.net_pence)}</td>
+                <td className="num px-4 text-right">{formatPence(g.vat_pence)}</td>
+                <td className="num px-4 pr-5 text-right">{formatPence(g.gross_pence)}</td>
               </tr>
             ))}
-            <tr className="h-11 bg-rail">
-              <th scope="row" className="pl-5 text-left font-semibold">
-                Profit
-              </th>
-              <td
-                className={cn('num px-4 text-right font-semibold', profitEx < 0 && 'text-danger')}
-              >
-                {formatPence(profitEx)}
-              </td>
-              <td className="num px-4 text-right font-semibold">{formatPence(netVat)}</td>
-              <td className="num px-4 pr-5 text-right font-semibold">
-                {formatPence(profitEx + netVat)}
-              </td>
-            </tr>
           </tbody>
         </table>
       </div>
-      <div className="flex flex-col gap-1 px-5 py-3 text-xs text-ink-muted">
-        <span className="num font-medium text-ink">
-          {salesEx > 0
-            ? `${String(Math.round((profitEx / salesEx) * 100))}% of sales after VAT`
-            : 'No sales left after refunds'}
-        </span>
-        <span>
-          Profit is the ex VAT figure. Inc VAT is the cash before you settle VAT with HMRC; the
-          difference is the net VAT of {formatPence(netVat)}.
-        </span>
-      </div>
+      {groups.some((g) => g.provisional) && (
+        <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
+          Provisional: an unmapped item counts at the workspace default rate until it is mapped.
+        </p>
+      )}
+      {d.money.refunded_vat_pence > 0 && (
+        <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
+          Refunds gave back {formatPence(d.money.refunded_vat_pence)} of VAT at the original rates.
+        </p>
+      )}
     </Card>
   );
 }
 
-/** C3: the other orders of this order's same-buyer group, with links. */
-function SameBuyer({ d }: { d: OrderDetail }) {
+function Refunds({ d }: { d: OrderDetail }) {
   return (
-    <Card
-      title="Same buyer"
-      aside={<span className="num text-xs text-ink-muted">{d.sameBuyer.length + 1} orders</span>}
-    >
+    <Card title="Refunds">
       <ul className="px-5 py-2">
-        {d.sameBuyer.map((o) => (
-          <li key={o.id} className="border-b border-divider py-2.5 text-13 last:border-0">
-            <Link
-              to="/orders/$orderId"
-              params={{ orderId: o.id }}
-              className="ref font-medium whitespace-nowrap text-brand-600 hover:underline"
-            >
-              {o.ref}
-            </Link>
-            <span className="num block text-xs text-ink-muted">
-              Placed {formatDate(o.placedAt)} {formatTime(o.placedAt)} · {formatPence(o.totalPence)}
-            </span>
+        {d.refunds.map((r) => (
+          <li key={r.id} className="border-b border-divider py-2.5 text-13 last:border-0">
+            <div className="flex items-baseline justify-between gap-4">
+              <span className="num">{formatDateTime(r.refunded_at)}</span>
+              <span className="num font-medium">{formatPence(r.amount_pence)}</span>
+            </div>
+            <div className="num mt-0.5 flex flex-wrap justify-between gap-x-4 text-xs text-ink-muted">
+              <span>
+                {r.lines
+                  .map(
+                    (l) =>
+                      `${l.sku ?? 'Unmapped item'}${l.quantity ? ` × ${String(l.quantity)}` : ''}`,
+                  )
+                  .join(', ') || 'Whole order'}
+              </span>
+              <span>
+                VAT {formatPence(r.vat_pence)} ·{' '}
+                {r.return_to_stock ? 'Back to stock' : 'Not back to stock'}
+              </span>
+            </div>
           </li>
         ))}
       </ul>
-      <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
-        Same buyer and address on this channel account. Ship them as one parcel with Ship together
-        on the order list or the shipping desk.
-      </p>
     </Card>
   );
 }
 
 function History({ d }: { d: OrderDetail }) {
+  const h = [...d.history].sort((a, b) => a.at.localeCompare(b.at));
   return (
     <Card title="History">
       <ol className="px-5 py-4">
-        {d.history.map((e, i) => (
+        {h.map((e, i) => (
           <li
-            key={`${e.at}-${e.label}`}
+            key={`${e.at}-${e.raw_status}-${String(i)}`}
             className="relative grid grid-cols-[132px_16px_minmax(0,1fr)] gap-x-3 pb-4 last:pb-0"
           >
-            <span className="num pt-px text-xs text-ink-muted">
-              {formatDate(e.at)} {formatTime(e.at)}
-            </span>
+            <span className="num pt-px text-xs text-ink-muted">{formatDateTime(e.at)}</span>
             <span aria-hidden className="relative flex justify-center">
               <span
                 className={cn(
                   'mt-1 size-2.5 rounded-full border-2',
-                  i === d.history.length - 1 ? 'border-side bg-side' : 'border-[#b9c0ca] bg-card',
+                  i === h.length - 1 ? 'border-side bg-side' : 'border-[#b9c0ca] bg-card',
                 )}
               />
-              {i < d.history.length - 1 && (
-                <span className="absolute top-4 -bottom-4 w-px bg-border" />
-              )}
+              {i < h.length - 1 && <span className="absolute top-4 -bottom-4 w-px bg-border" />}
             </span>
             <span className="text-13">
-              <span className="font-medium text-ink">{e.label}</span>
-              <span className="text-ink-muted"> by {e.by}</span>
+              <span className="font-medium text-ink">
+                {e.status ? STATUS[e.status].label : 'Update from the channel'}
+              </span>
+              <span className="text-ink-muted"> · {e.raw_status}</span>
             </span>
           </li>
         ))}
@@ -549,88 +520,287 @@ function History({ d }: { d: OrderDetail }) {
 
 /* ---------- right column ---------- */
 
-function ShipTo({ d }: { d: OrderDetail }) {
-  const b = d.buyer;
+/**
+ * ORD-5 / ORD-6: masked values first; the full record only when the user asks, and every ask is
+ * logged. It lives in this component's state only: never in the query cache or browser storage.
+ */
+function Customer({ d }: { d: OrderDetail }) {
+  const [full, setFull] = useState<OrderCustomer | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (d.customer_state === 'deleted')
+    return (
+      <Card title="Customer">
+        <p className="px-5 py-4 text-13 text-ink-muted">
+          Customer details deleted
+          {d.customer_deleted_at ? ` on ${formatDate(d.customer_deleted_at)}` : ''} under the 30-day
+          rule.
+        </p>
+      </Card>
+    );
+  if (d.customer_state === 'none' || !d.buyer)
+    return (
+      <Card title="Customer">
+        <p className="px-5 py-4 text-13 text-ink-muted">
+          No customer details are held for this order.
+        </p>
+      </Card>
+    );
+
+  const reveal = async () => {
+    setBusy(true);
+    setError(null);
+    const r = await ordersApi.customer(d.id);
+    setBusy(false);
+    if (r.ok) setFull(r.body as OrderCustomer);
+    else
+      setError(
+        r.status === 404
+          ? 'The customer details are no longer held.'
+          : 'The details could not be shown. Try again.',
+      );
+  };
+
   return (
-    <Card title="Ship to">
-      <address className="px-5 pt-4 pb-3 text-13 leading-5 not-italic">
-        <div className="text-sm font-semibold text-ink">{b.name}</div>
-        {b.lines.map((l) => (
-          <div key={l}>{l}</div>
-        ))}
-        <div>{b.town}</div>
-        <div className="font-medium">{b.postcode}</div>
-        <div className="text-ink-muted">{b.country}</div>
-        <div className="num mt-2 text-ink-muted">{b.phone}</div>
-      </address>
+    <Card title="Customer">
+      {full ? (
+        <address className="px-5 pt-4 pb-3 text-13 leading-5 not-italic">
+          {full.name && <div className="text-sm font-semibold text-ink">{full.name}</div>}
+          {[full.address_line1, full.address_line2, full.town, full.county].map(
+            (l, i) => l && <div key={`${String(i)}-${l}`}>{l}</div>,
+          )}
+          {full.postcode && <div className="font-medium">{full.postcode}</div>}
+          {full.country && <div className="text-ink-muted">{full.country}</div>}
+          {full.phone && <div className="num mt-2 text-ink-muted">{full.phone}</div>}
+          {full.email && <div className="text-ink-muted">{full.email}</div>}
+          {full.buyer_username && <div className="text-ink-muted">{full.buyer_username}</div>}
+          {full.delivery_instructions && (
+            <div className="mt-2 text-ink-muted">Note: {full.delivery_instructions}</div>
+          )}
+        </address>
+      ) : (
+        <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 text-13">
+          <div>
+            <div className="font-medium text-ink">{d.buyer.name ?? '-'}</div>
+            <div className="num text-ink-muted">{d.buyer.postcode ?? ''}</div>
+          </div>
+          <Button size="sm" disabled={busy} onClick={() => void reveal()}>
+            <Eye className="size-4" aria-hidden /> {busy ? 'Opening…' : 'Show full details'}
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p className="flex items-start gap-1.5 px-5 pb-3 text-xs text-danger">
+          <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+          {error}
+        </p>
+      )}
       <p className="flex items-start gap-2 border-t border-divider px-5 py-3 text-xs text-ink-muted">
         <Eye className="mt-px size-3.5 shrink-0" aria-hidden />
-        Full customer details. Each view is logged with your name and the time.
+        Each view of the full details is logged with your name and the time.
       </p>
     </Card>
   );
 }
 
-const TRACK: Record<OrderRow['tracking'], { text: string; tone: 'ok' | 'wait' | 'bad' | 'none' }> =
-  {
-    none: { text: 'Nothing to send until a label exists', tone: 'none' },
-    pending: { text: 'Sent after the first carrier scan', tone: 'wait' },
-    pushed: { text: 'Sent, waiting for the channel to confirm', tone: 'wait' },
-    confirmed: { text: 'Confirmed by the channel', tone: 'ok' },
-    not_confirmed: { text: 'Not confirmed yet; retrying', tone: 'bad' },
+const GROUP_WARNING: Record<OrderGroup['warnings'][number], string> = {
+  different_ship_by: 'The orders have different ship-by dates: ship by the earliest.',
+  different_service: 'One order paid for a faster service.',
+  address_shortened: 'An address was shortened to fit the carrier.',
+  unmapped: 'An item is not mapped to a Master SKU.',
+};
+
+/** C3.3 / ORD-9: the other orders from the same buyer, with "Not the same buyer" and remove. */
+function SameBuyer({ orderId, group }: { orderId: string; group: OrderGroup }) {
+  const toast = useToast();
+  const qc = useQueryClient();
+  const [dismissing, setDismissing] = useState(false);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const remove = async (memberId: string, ref: string) => {
+    if (reason.trim() === '') return;
+    setBusy(true);
+    const r = await ordersApi.removeFromGroup(group.id, memberId, reason.trim());
+    setBusy(false);
+    if (!r.ok) {
+      toast({ title: 'The order could not be removed. Try again.', tone: 'error' });
+      return;
+    }
+    setRemoving(null);
+    setReason('');
+    void qc.invalidateQueries();
+    toast({
+      title: `${ref} removed from the group`,
+      description: 'It now ships on its own. The reason is kept in the audit log.',
+      tone: 'success',
+    });
   };
 
+  return (
+    <Card
+      title="Same buyer"
+      aside={<span className="num text-xs text-ink-muted">{group.members.length} orders</span>}
+    >
+      <ul className="px-5 py-2">
+        {group.members.map((m) => (
+          <li key={m.id} className="border-b border-divider py-2.5 text-13 last:border-0">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                {m.id === orderId ? (
+                  <span className="ref font-medium">{m.order_ref} (this order)</span>
+                ) : (
+                  <Link
+                    to="/orders/$orderId"
+                    params={{ orderId: m.id }}
+                    className="ref font-medium whitespace-nowrap text-brand-600 hover:underline"
+                  >
+                    {m.order_ref}
+                  </Link>
+                )}
+                <span className="num block text-xs text-ink-muted">
+                  Placed {formatDateTime(m.placed_at)} · {STATUS[m.status].label}
+                </span>
+              </div>
+              {group.state === 'open' && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-expanded={removing === m.id}
+                  onClick={() => {
+                    setRemoving(removing === m.id ? null : m.id);
+                    setReason('');
+                  }}
+                >
+                  Remove
+                </Button>
+              )}
+            </div>
+            {removing === m.id && (
+              <div className="mt-2 flex flex-col gap-2">
+                <label className="text-xs text-ink-muted" htmlFor={`why-${m.id}`}>
+                  Why does {m.order_ref} ship on its own? Kept in the audit log. Do not enter
+                  customer details.
+                </label>
+                <input
+                  id={`why-${m.id}`}
+                  value={reason}
+                  maxLength={500}
+                  onChange={(e) => {
+                    setReason(e.target.value);
+                  }}
+                  className="h-8 rounded-ctl border border-border bg-card px-2 text-13 outline-none focus:border-brand-600"
+                />
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    disabled={busy || reason.trim() === ''}
+                    onClick={() => void remove(m.id, m.order_ref)}
+                  >
+                    Remove from group
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setRemoving(null);
+                    }}
+                  >
+                    Keep
+                  </Button>
+                </div>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+      {(group.warnings.length > 0 || group.earliest_ship_by) && (
+        <ul className="flex flex-col gap-1 border-t border-divider px-5 py-3 text-xs">
+          {group.earliest_ship_by && (
+            <li className="num text-ink-muted">
+              Earliest ship-by {formatDateTime(group.earliest_ship_by)}
+            </li>
+          )}
+          {group.warnings.map((w) => (
+            <li key={w} className="flex items-start gap-1.5">
+              <TriangleAlert className="mt-px size-3.5 shrink-0 text-warning" aria-hidden />
+              <span>{GROUP_WARNING[w]}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="flex items-center justify-between gap-3 border-t border-divider px-5 py-3">
+        <p className="text-xs text-ink-muted">Same buyer and address on this channel account.</p>
+        {group.state === 'open' && (
+          <Button
+            size="sm"
+            onClick={() => {
+              setDismissing(true);
+            }}
+          >
+            Not the same buyer…
+          </Button>
+        )}
+      </div>
+      {dismissing && (
+        <NotSameBuyerDialog
+          group={{
+            id: group.id,
+            size: group.members.length,
+            memberRefs: group.members.map((m) => m.order_ref),
+          }}
+          onOpenChange={(o) => {
+            if (!o) setDismissing(false);
+          }}
+        />
+      )}
+    </Card>
+  );
+}
+
 function Shipping({ d }: { d: OrderDetail }) {
-  const o = d.order;
-  const t = TRACK[o.tracking];
   return (
     <Card title="Shipping">
       <dl className="px-5 py-3 text-13">
         <div className="flex justify-between gap-4 py-1.5">
           <dt className="text-ink-muted">Ship by</dt>
-          <dd className="num text-right">{formatDateTime(o.shipBy)}</dd>
+          <dd className="num text-right">{d.ship_by ? formatDateTime(d.ship_by) : '-'}</dd>
         </div>
-        {d.dispatchedAt && (
+        {d.dispatched_at && (
           <div className="flex justify-between gap-4 py-1.5">
             <dt className="text-ink-muted">Dispatched</dt>
             <dd className="num text-right">
-              {formatDateTime(d.dispatchedAt)}
-              {d.dispatchEstimated && <span className="text-ink-muted"> (estimated)</span>}
+              {formatDateTime(d.dispatched_at)}
+              {d.dispatch_estimated && <span className="text-ink-muted"> (estimated)</span>}
             </dd>
           </div>
         )}
-        <div className="flex justify-between gap-4 py-1.5">
-          <dt className="text-ink-muted">Service</dt>
-          <dd className="text-right">
-            {o.shipping ? `${o.shipping.carrier} ${o.shipping.service}` : 'No label yet'}
-          </dd>
-        </div>
-        {d.label && (
-          <>
-            <div className="flex items-center justify-between gap-4 py-1">
-              <dt className="text-ink-muted">Tracking</dt>
-              <dd className="flex items-center gap-1">
-                <span className="ref font-medium">{d.label.trackingNumber}</span>
-                <CopyButton value={d.label.trackingNumber} label="Copy tracking number" />
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4 py-1.5">
-              <dt className="text-ink-muted">Label created</dt>
-              <dd className="num text-right">{formatDateTime(d.label.createdAt)}</dd>
-            </div>
-          </>
+        {d.delivered_at && (
+          <div className="flex justify-between gap-4 py-1.5">
+            <dt className="text-ink-muted">Delivered</dt>
+            <dd className="num text-right">{formatDateTime(d.delivered_at)}</dd>
+          </div>
         )}
+        <div className="flex justify-between gap-4 py-1.5">
+          <dt className="text-ink-muted">Label</dt>
+          <dd className="text-right">{d.shipping_status ?? 'No label yet'}</dd>
+        </div>
         <div className="flex justify-between gap-4 py-1.5">
           <dt className="text-ink-muted">Tracking to channel</dt>
           <dd
             className={cn(
               'max-w-44 text-right',
-              t.tone === 'ok' && 'text-success',
-              t.tone === 'bad' && 'font-medium text-warning',
-              t.tone === 'none' && 'text-ink-muted',
+              d.tracking_state === 'confirmed' && 'text-success',
+              d.tracking_state === 'failed' && 'font-medium text-danger',
+              !d.tracking_state && 'text-ink-muted',
             )}
           >
-            {t.text}
+            {d.tracking_state
+              ? TRACKING_STATE[d.tracking_state]
+              : 'Nothing to send until a label exists'}
           </dd>
         </div>
       </dl>
@@ -639,60 +809,59 @@ function Shipping({ d }: { d: OrderDetail }) {
 }
 
 function Notes({ d }: { d: OrderDetail }) {
-  const [notes, setNotes] = useState(d.notes);
-  const [draft, setDraft] = useState('');
-  const { session } = useAppState();
+  const toast = useToast();
+  const [saved, setSaved] = useState({ notes: d.notes, at: d.notes_updated_at });
+  const [draft, setDraft] = useState(d.notes ?? '');
+  const [busy, setBusy] = useState(false);
+  const changed = draft.trim() !== (saved.notes ?? '');
+
+  const save = async () => {
+    setBusy(true);
+    const r = await ordersApi.setNotes(d.id, draft.trim());
+    setBusy(false);
+    if (!r.ok) {
+      toast({ title: 'The notes could not be saved. Try again.', tone: 'error' });
+      return;
+    }
+    const body = r.body as { notes: string | null; notes_updated_at: string };
+    setSaved({ notes: body.notes, at: body.notes_updated_at });
+    setDraft(body.notes ?? '');
+  };
+
   return (
     <Card title="Internal notes">
-      <p className="mx-5 mt-4 flex items-start gap-2 rounded-ctl bg-surface px-3 py-2 text-xs text-ink">
+      <p className="mx-5 mt-4 flex items-start gap-2 text-xs text-ink">
         <ShieldAlert className="mt-px size-3.5 shrink-0 text-ink-muted" aria-hidden />
         Do not store customer details here.
       </p>
-      {notes.length > 0 && (
-        <ul className="mt-3 flex flex-col gap-3 px-5">
-          {notes.map((n) => (
-            <li key={n.at + n.text} className="text-13">
-              <p className="text-ink">{n.text}</p>
-              <p className="num mt-0.5 text-xs text-ink-muted">
-                {n.by}, {formatDateTime(n.at)}
-              </p>
-            </li>
-          ))}
-        </ul>
-      )}
       <form
         className="px-5 pt-3 pb-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!draft.trim()) return;
-          setNotes((ns) => [
-            ...ns,
-            { at: new Date().toISOString(), by: session?.user.name ?? 'You', text: draft.trim() },
-          ]);
-          setDraft('');
+          if (changed) void save();
         }}
       >
-        <label htmlFor="note" className="sr-only">
-          Add a note
+        <label htmlFor="order-notes" className="sr-only">
+          Internal notes
         </label>
         <textarea
-          id="note"
+          id="order-notes"
           value={draft}
+          maxLength={2000}
           onChange={(e) => {
             setDraft(e.target.value);
           }}
-          rows={2}
-          placeholder="Add a note for the team"
+          rows={3}
+          placeholder="A note for the team"
           className="w-full resize-y rounded-ctl border border-border bg-card px-3 py-2 text-13 outline-none placeholder:text-ink-muted focus:border-brand-600"
         />
-        <div className="mt-2 flex justify-end">
-          <button
-            type="submit"
-            disabled={!draft.trim()}
-            className="h-8 rounded-ctl bg-side px-3 text-13 font-medium text-white hover:bg-side-hover disabled:opacity-40"
-          >
-            Add note
-          </button>
+        <div className="mt-2 flex items-center justify-between gap-3">
+          <span className="num text-xs text-ink-muted">
+            {saved.at ? `Saved ${formatDateTime(saved.at)}` : ''}
+          </span>
+          <Button size="sm" type="submit" disabled={!changed || busy}>
+            {busy ? 'Saving…' : 'Save notes'}
+          </Button>
         </div>
       </form>
     </Card>
