@@ -1387,6 +1387,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/platform/ebay-termination': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The eBay termination run and its progress */
+    get: operations['getEbayTermination'];
+    put?: never;
+    /** Start the eBay termination (destroy all eBay buyer data within 10 days) */
+    post: operations['startEbayTermination'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/platform/ebay-termination/certificate': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Download the certificate of the eBay termination */
+    get: operations['getEbayTerminationCertificate'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/platform/flags': {
     parameters: {
       query?: never;
@@ -3066,6 +3101,30 @@ export interface components {
       reset_at: string;
       resource: string;
       time_window_s: number;
+    };
+    EbayTermination: {
+      accounts_done: number;
+      accounts_total: number;
+      completed_at: string | null;
+      /** Format: date-time */
+      deadline_at: string;
+      /** Format: uuid */
+      id: string;
+      records_deleted: number;
+      /** Format: date-time */
+      started_at: string;
+    };
+    EbayTerminationInput: {
+      accounts_done: number;
+      accounts_total: number;
+      completed_at: string | null;
+      /** Format: date-time */
+      deadline_at: string;
+      /** Format: uuid */
+      id: string;
+      records_deleted: number;
+      /** Format: date-time */
+      started_at: string;
     };
     EmailPreference: {
       email: boolean;
@@ -9454,6 +9513,131 @@ export interface operations {
           'application/json': {
             items: components['schemas']['CredentialExpiry'][];
           };
+        };
+      };
+    };
+  };
+  getEbayTermination: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            termination: components['schemas']['EbayTermination'] | null;
+          };
+        };
+      };
+    };
+  };
+  startEbayTermination: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @enum {string} */
+          confirm: 'TERMINATE EBAY';
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            termination: components['schemas']['EbayTermination'];
+          };
+        };
+      };
+    };
+  };
+  getEbayTerminationCertificate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
         };
       };
     };

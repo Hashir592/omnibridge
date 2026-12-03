@@ -117,6 +117,9 @@ export function platformHandlers(
       getMaintenance: unavailable,
       setMaintenance: unavailable,
       getLiveApiUsage: unavailable,
+      getEbayTermination: unavailable,
+      startEbayTermination: unavailable,
+      getEbayTerminationCertificate: unavailable,
     };
   }
   const p: PlatformOptions = options;
@@ -596,5 +599,9 @@ export function platformHandlers(
         },
       };
     },
+    // T-1503: the eBay termination is built with its task; until then the console says so.
+    getEbayTermination: unavailable,
+    startEbayTermination: unavailable,
+    getEbayTerminationCertificate: unavailable,
   };
 }
