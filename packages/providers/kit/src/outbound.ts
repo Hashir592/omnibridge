@@ -13,7 +13,7 @@ import {
 } from './errors.ts';
 import { parserRecordKind } from './parser.ts';
 import type { SyncPorts } from './sync.ts';
-import type { AccessTokenCache } from './tokens.ts';
+import { runToken, type AccessTokenCache } from './tokens.ts';
 import type { CallInput, ProviderGovernor } from './governor.ts';
 
 /** A write that keeps failing in ways that may pass is given up after this many attempts. */
@@ -315,15 +315,12 @@ export async function runOutboundSend(
     if (!decision.usageRecorded) calls.set(api, (calls.get(api) ?? 0) + 1);
   };
   const auth = { refreshed: false, issued: false };
-  const token = async () => {
-    const got = await ports.tokens.get(write.channelAccountId, async () => {
-      auth.issued = true;
+  // EBAY-5: a refresh this send joined counts as its own, failed or not (the refresh race).
+  const token = () =>
+    runToken(ports.tokens, write.channelAccountId, auth, async () => {
       await admit(op.authApi ?? 'auth');
       return op.authenticate(credential);
     });
-    auth.refreshed ||= got.refreshed;
-    return got.token;
-  };
   const send = async () => {
     const access = await token();
     await admit(op.api);
