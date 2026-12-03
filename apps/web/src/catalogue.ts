@@ -140,6 +140,7 @@ function listing(l: Listing) {
     master_sku: l.masterSku,
     mapped_at: iso(l.mappedAt),
     discovered_at: l.discoveredAt.toISOString(),
+    channel_read_at: l.lastSeenAt.toISOString(),
   };
 }
 

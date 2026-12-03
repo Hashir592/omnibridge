@@ -40,6 +40,8 @@ function listing(over: Partial<StockListing> = {}): StockListing {
     manual: null,
     sync_failed: false,
     last_push: null,
+    revision_hold: null,
+    channel_read_at: null,
     ...over,
   };
 }

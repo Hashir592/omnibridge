@@ -86,6 +86,13 @@ export const StockListingSchema = z
       .nullable(),
     sync_failed: z.boolean(),
     last_push: z.object({ at: At, result: PushResultSchema }).nullable(),
+    /**
+     * EBAY-9: the listing reached 240 revisions today, so its stock writes wait for eBay's reset
+     * (midnight US Pacific). Show "stock may be stale until midnight". Null otherwise.
+     */
+    revision_hold: z.object({ revisions_today: Units, until: At }).nullable(),
+    /** EBAY-10: when the channel's data for this listing was last read; show its age past 6 h. */
+    channel_read_at: At.nullable(),
   })
   .meta({ id: 'StockListing' });
 

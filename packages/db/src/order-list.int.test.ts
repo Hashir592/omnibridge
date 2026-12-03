@@ -283,6 +283,91 @@ describe('the order list (T-1004)', () => {
     expect(await reads.filterVisible(w.ctx, { companyId: randomUUID() })).toBe(false);
   });
 
+  it('[ORD-1] ADR-096: the any-flag filter, a capped count per view, and the order’s labels on its detail', async () => {
+    const w = await world();
+    const set = (ref: string, sqlSet: string) =>
+      root.query(
+        `UPDATE app.orders SET ${sqlSet} WHERE workspace_id = $1 AND external_order_id = $2`,
+        [w.ctx.workspaceId, ref],
+      );
+    await put(w, { ref: 'V-LATE', at: '2026-11-18T10:00:00Z' });
+    await put(w, { ref: 'V-TODAY', at: '2026-11-19T10:00:00Z' });
+    await put(w, { ref: 'V-FBA', at: '2026-11-19T11:00:00Z' });
+    await put(w, { ref: 'V-SHIPPED', at: '2026-11-19T12:00:00Z', status: 'dispatched' });
+    await set('V-LATE', `ship_by = '2026-11-20T08:00:00Z', unmapped = true`);
+    await set('V-TODAY', `ship_by = '2026-11-20T20:00:00Z'`);
+    await set('V-FBA', `fba = true`);
+    await set('V-SHIPPED', `address_changed_after_label = true`);
+    // FBA is how the order ships, not something to look at; a delivered order's old flag neither.
+    await put(w, { ref: 'V-DONE', at: '2026-11-17T10:00:00Z', status: 'delivered' });
+    await set('V-DONE', `oversold = true`);
+    expect((await refs(w, { anyFlag: true })).refs.sort()).toEqual(['V-LATE', 'V-SHIPPED']);
+    await root.query(
+      `DELETE FROM app.order_lines WHERE workspace_id = $1 AND order_id =
+      (SELECT id FROM app.orders WHERE workspace_id = $1 AND external_order_id = 'V-DONE')`,
+      [w.ctx.workspaceId],
+    );
+    await root.query(
+      `DELETE FROM app.orders WHERE workspace_id = $1 AND external_order_id = 'V-DONE'`,
+      [w.ctx.workspaceId],
+    );
+    expect(await reads.viewCounts(w.ctx, { flag: 'fba', status: 'dispatched' }, COUNT_CAP)).toEqual(
+      { all: 4, awaiting: 3, today: 2, overdue: 1, attention: 2 },
+    );
+    // The company, account, date and search filters still apply; each count stops at its cap.
+    expect(await reads.viewCounts(w.ctx, { from: '2026-11-19' }, COUNT_CAP)).toEqual({
+      all: 3,
+      awaiting: 2,
+      today: 1,
+      overdue: 0,
+      attention: 1,
+    });
+    expect(await reads.viewCounts(w.ctx, {}, 2)).toEqual({
+      all: 2,
+      awaiting: 2,
+      today: 2,
+      overdue: 1,
+      attention: 2,
+    });
+    // The detail lists the order's labels, newest first, voided ones included.
+    const shipped = (await refs(w, { status: 'dispatched' })).items[0]?.id ?? '';
+    const carrier = randomUUID();
+    await root.query(
+      `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
+       VALUES ($1, $2, $3, 'evri', 'Evri')`,
+      [carrier, w.ctx.workspaceId, w.ctx.companyIds[0]],
+    );
+    const label = async (status: string, at: string, tracking: string | null) => {
+      const id = randomUUID();
+      await root.query(
+        `INSERT INTO app.shipments (workspace_id, id, company_id, carrier_account_id, provider,
+                                    service_code, status, tracking_number, idempotency_key,
+                                    label_format, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'evri', 'standard', $5, $6, $8, 'THERMAL', $7, $7)`,
+        [w.ctx.workspaceId, id, w.ctx.companyIds[0], carrier, status, tracking, at, `key:${id}`],
+      );
+      await root.query(
+        `INSERT INTO app.shipment_orders (workspace_id, shipment_id, order_id, company_id, position, live)
+         VALUES ($1, $2, $3, $4, 1, $5)`,
+        [w.ctx.workspaceId, id, shipped, w.ctx.companyIds[0], status !== 'voided'],
+      );
+      return id;
+    };
+    const old = await label('voided', '2026-11-19T13:00:00Z', 'H00OLD');
+    const live = await label('created', '2026-11-19T14:00:00Z', 'H00NEW');
+    expect((await reads.detail(w.ctx, shipped))?.shipments).toEqual([
+      {
+        id: live,
+        status: 'created',
+        trackingNumber: 'H00NEW',
+        provider: 'evri',
+        serviceCode: 'standard',
+        createdAt: new Date('2026-11-19T14:00:00Z'),
+      },
+      expect.objectContaining({ id: old, status: 'voided' }),
+    ]);
+  });
+
   it('[ORD-5][ORD-6] a row says whether the customer is held, deleted (and when) or was never kept', async () => {
     const w = await world();
     const [held, deleted, tombstoned] = [randomUUID(), randomUUID(), randomUUID()];

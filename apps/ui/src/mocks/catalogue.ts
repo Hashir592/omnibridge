@@ -119,6 +119,7 @@ export function resetCatalogueMock(): void {
         master_sku: { id, sku: s.sku },
         mapped_at: ago(30 * DAY),
         discovered_at: ago(60 * DAY),
+        channel_read_at: ago(DAY / 8),
       });
     }
   }
@@ -137,6 +138,7 @@ export function resetCatalogueMock(): void {
       master_sku: null,
       mapped_at: null,
       discovered_at: u.foundAt,
+      channel_read_at: u.foundAt,
     });
   }
 }

@@ -258,6 +258,8 @@ function toListing(s: CatalogueSku, l: ReturnType<typeof listingsOf>[number]): S
     manual: ls?.manual ?? null,
     sync_failed: ls?.lastPush?.result === 'failed',
     last_push: ls?.lastPush ?? null,
+    revision_hold: null,
+    channel_read_at: null,
   };
 }
 

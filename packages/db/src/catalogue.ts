@@ -156,6 +156,8 @@ export interface Listing {
   mappingSource: 'auto' | 'manual' | null;
   mappedAt: Date | null;
   discoveredAt: Date;
+  /** EBAY-10: the last discovery or reconciliation that read it. */
+  lastSeenAt: Date;
   endedAt: Date | null;
 }
 
@@ -1123,6 +1125,7 @@ interface ListingRow {
   mapping_source: 'auto' | 'manual' | null;
   mapped_at: Date | null;
   discovered_at: Date;
+  last_seen_at: Date;
   ended_at: Date | null;
 }
 
@@ -1130,7 +1133,7 @@ function listingSelect() {
   return sql`
     SELECT l.id, l.channel_account_id, a.display_name AS account_name, l.provider,
            l.external_sku, l.external_id, l.title, l.fulfilment, l.inventory_api, l.master_sku_id,
-           s.sku, l.mapping_source, l.mapped_at, l.discovered_at, l.ended_at
+           s.sku, l.mapping_source, l.mapped_at, l.discovered_at, l.last_seen_at, l.ended_at
       FROM app.listings l
       LEFT JOIN app.master_skus s ON s.workspace_id = l.workspace_id AND s.id = l.master_sku_id
       -- LEFT JOIN: channel accounts are company-scoped, listings are not (ARCHITECTURE 6.1).
@@ -1153,6 +1156,7 @@ function toListing(row: ListingRow): Listing {
     mappingSource: row.mapping_source,
     mappedAt: row.mapped_at,
     discoveredAt: row.discovered_at,
+    lastSeenAt: row.last_seen_at,
     endedAt: row.ended_at,
   };
 }

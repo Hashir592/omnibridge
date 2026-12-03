@@ -165,7 +165,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     await server.close();
   });
 
-  it('[INT-2][INT-3] connecting: consent, the code exchange against the mock, the token stored encrypted, the state used once', async () => {
+  it('[INT-2][INT-3][EBAY-3] connecting: consent, the RuName accept URL, the code exchange against the mock, the token stored encrypted, the state used once', async () => {
     const server = app();
     const start = await server.inject({
       method: 'POST',
@@ -175,12 +175,12 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     expect(start.statusCode).toBe(200);
     const consent = new URL(start.json<{ redirect_url: string }>().redirect_url);
     expect(consent.origin).toBe(new URL(mockUrl).origin);
-    expect(consent.searchParams.get('redirect_uri')).toBe(`${APP}/api/oauth/ebay/callback`);
+    expect(consent.searchParams.get('redirect_uri')).toBe(`${APP}/connect/ebay/callback`);
 
     // The seller agrees on the mock consent page, which sends the browser back with a code.
     const agreed = await fetch(consent, { redirect: 'manual' });
     const back = new URL(agreed.headers.get('location') ?? '');
-    expect(back.pathname).toBe('/api/oauth/ebay/callback');
+    expect(back.pathname).toBe('/connect/ebay/callback');
     const callback = `${back.pathname}${back.search}`;
 
     const done = await server.inject({ method: 'GET', url: callback });
@@ -218,7 +218,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     // A made-up state goes nowhere.
     const forged = await server.inject({
       method: 'GET',
-      url: `/api/oauth/ebay/callback?state=${A}.${'x'.repeat(43)}&code=abc`,
+      url: `/connect/ebay/callback?state=${A}.${'x'.repeat(43)}&code=abc`,
     });
     expect(forged.headers.location).toBe(`${APP}/connections?error=state_invalid`);
     // The seller declines on the provider page: access_denied, and nothing is stored.
@@ -230,11 +230,32 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     const state = new URL(again.json<{ redirect_url: string }>().redirect_url).searchParams.get(
       'state',
     );
+    // EBAY-3: eBay sends a "no" to the RuName's decline URL; its state is spent with it.
     const declined = await server.inject({
       method: 'GET',
-      url: `/api/oauth/ebay/callback?state=${state ?? ''}&error=access_denied`,
+      url: `/connect/ebay/declined?state=${state ?? ''}`,
     });
+    expect(declined.statusCode).toBe(303);
     expect(declined.headers.location).toBe(`${APP}/connections?error=access_denied`);
+    const late = await server.inject({
+      method: 'GET',
+      url: `/connect/ebay/callback?state=${state ?? ''}&code=abc`,
+    });
+    expect(late.headers.location).toBe(`${APP}/connections?error=state_invalid`);
+    // The older return path still answers a provider error the same way.
+    const viaApi = await server.inject({
+      method: 'POST',
+      url: `/api/connections/${ebay}/authorise`,
+      headers: { ...asAdmin, origin: APP },
+    });
+    const apiState = new URL(viaApi.json<{ redirect_url: string }>().redirect_url).searchParams.get(
+      'state',
+    );
+    const refused = await server.inject({
+      method: 'GET',
+      url: `/api/oauth/ebay/callback?state=${apiState ?? ''}&error=access_denied`,
+    });
+    expect(refused.headers.location).toBe(`${APP}/connections?error=access_denied`);
     expect(
       (await root.query(`SELECT 1 FROM app.credentials WHERE channel_account_id = $1`, [ebay]))
         .rows,

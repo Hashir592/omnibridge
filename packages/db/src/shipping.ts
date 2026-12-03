@@ -218,6 +218,24 @@ export interface DeskRow {
   /** SHP-2: SKU weights plus the packaging allowance; 0 when a line has no weight. */
   defaultWeightG: number;
   partialDispatch: boolean;
+  /** ADR-096 (2): the lines still to label, in line order. */
+  lines: DeskLine[];
+}
+
+export interface DeskLine {
+  id: string;
+  /** The Master SKU, else the channel's. */
+  sku: string | null;
+  title: string | null;
+  quantity: number;
+}
+
+/** ADR-096 (3): the desk's size per ship-by pill, with its other filters. */
+export interface DeskCounts {
+  all: number;
+  overdue: number;
+  today: number;
+  tomorrow: number;
 }
 
 /** TRK-3: one channel push of a tracking number. */
@@ -446,7 +464,7 @@ export class ShippingRepository {
     ctx: TenantContext,
     filter: DeskFilter,
     page: { limit: number; offset: number },
-  ): Promise<{ rows: DeskRow[]; total: number }> {
+  ): Promise<{ rows: DeskRow[]; total: number; counts: DeskCounts }> {
     const now = this.#now();
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const settings = await this.#settingsIn(trx, ctx);
@@ -463,9 +481,42 @@ export class ShippingRepository {
       const day = (offset: number) =>
         sql`((${now}::timestamptz AT TIME ZONE 'Europe/London')::date + ${offset}::int)`;
       const shipDay = sql`(o.ship_by AT TIME ZONE 'Europe/London')::date`;
-      if (filter.shipBy === 'overdue') where.push(sql`o.ship_by < ${now}`);
-      if (filter.shipBy === 'today') where.push(sql`${shipDay} = ${day(0)}`);
-      if (filter.shipBy === 'tomorrow') where.push(sql`${shipDay} = ${day(1)}`);
+      const pills = {
+        overdue: sql`o.ship_by < ${now}`,
+        today: sql`${shipDay} = ${day(0)}`,
+        tomorrow: sql`${shipDay} = ${day(1)}`,
+      };
+      // ADR-096 (3): every pill counted with the other filters, before the pill's own.
+      const { rows: counted } = await sql<{
+        all: string;
+        overdue: string;
+        today: string;
+        tomorrow: string;
+      }>`
+        SELECT count(*) AS all,
+               count(*) FILTER (WHERE ${pills.overdue}) AS overdue,
+               count(*) FILTER (WHERE ${pills.today}) AS today,
+               count(*) FILTER (WHERE ${pills.tomorrow}) AS tomorrow
+          FROM app.orders o
+         WHERE ${sql.join(where, sql` AND `)}
+           AND EXISTS (SELECT 1 FROM app.order_lines l
+                        WHERE l.workspace_id = o.workspace_id AND l.order_id = o.id
+                          AND l.removed_at IS NULL
+                          AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
+                                           WHERE so.workspace_id = o.workspace_id
+                                             AND so.order_id = o.id AND so.live
+                                             AND l.id = ANY (so.line_ids)))
+           AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
+                            WHERE so.workspace_id = o.workspace_id AND so.order_id = o.id
+                              AND so.live AND so.line_ids IS NULL)`.execute(trx);
+      const c = counted[0];
+      const counts: DeskCounts = {
+        all: Number(c?.all ?? 0),
+        overdue: Number(c?.overdue ?? 0),
+        today: Number(c?.today ?? 0),
+        tomorrow: Number(c?.tomorrow ?? 0),
+      };
+      if (filter.shipBy !== undefined) where.push(pills[filter.shipBy]);
       const { rows } = await sql<{
         id: string;
         external_order_id: string;
@@ -534,8 +585,14 @@ export class ShippingRepository {
           ) gs ON f.group_id IS NOT NULL
          ORDER BY f.ship_by ASC NULLS LAST, f.placed_at, f.id
          LIMIT ${page.limit} OFFSET ${page.offset}`.execute(trx);
+      const lines = await this.#deskLines(
+        trx,
+        ctx,
+        rows.map((r) => r.id),
+      );
       return {
         total: Number(rows[0]?.total ?? 0),
+        counts,
         rows: rows.map((r) => {
           const flags: OrderFlag[] = [];
           if (r.oversold) flags.push('oversold');
@@ -567,10 +624,46 @@ export class ShippingRepository {
                   },
             defaultWeightG: weight > 0 ? weight + settings.packagingAllowanceG : 0,
             partialDispatch: partialDispatchAllowed(r.provider) && Number(r.open_lines) > 1,
+            lines: lines.get(r.id) ?? [],
           };
         }),
       };
     });
+  }
+
+  /** ADR-096 (2): the lines still to label of the desk's page, by order, in line order. */
+  async #deskLines(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    orderIds: readonly string[],
+  ): Promise<Map<string, DeskLine[]>> {
+    const out = new Map<string, DeskLine[]>();
+    if (orderIds.length === 0) return out;
+    const { rows } = await sql<{
+      order_id: string;
+      id: string;
+      sku: string | null;
+      title: string | null;
+      quantity: string;
+    }>`
+      SELECT l.order_id, l.id, coalesce(s.sku, l.external_sku) AS sku, l.title, l.quantity
+        FROM app.order_lines l
+        LEFT JOIN app.listings li ON li.workspace_id = l.workspace_id AND li.id = l.listing_id
+        LEFT JOIN app.master_skus s
+          ON s.workspace_id = l.workspace_id AND s.id = coalesce(l.master_sku_id, li.master_sku_id)
+       WHERE l.workspace_id = ${ctx.workspaceId}::uuid
+         AND l.order_id = ANY (${sql.val([...orderIds])}::uuid[])
+         AND l.removed_at IS NULL
+         AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
+                          WHERE so.workspace_id = l.workspace_id AND so.order_id = l.order_id
+                            AND so.live AND l.id = ANY (so.line_ids))
+       ORDER BY l.order_id, l.line_no`.execute(trx);
+    for (const r of rows) {
+      const list = out.get(r.order_id) ?? [];
+      list.push({ id: r.id, sku: r.sku, title: r.title, quantity: Number(r.quantity) });
+      out.set(r.order_id, list);
+    }
+    return out;
   }
 
   // ---- Rules (SHP-3) --------------------------------------------------------------------------

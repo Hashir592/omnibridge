@@ -59,7 +59,13 @@ describe('OpenAPI document', () => {
         .sort(),
     );
     expect(new Set(atRoot.map((r) => r.path))).toEqual(
-      new Set(['/healthz', '/webhooks/ebay/account-deletion']),
+      // EBAY-3 fixes the RuName's accept and decline URLs.
+      new Set([
+        '/healthz',
+        '/webhooks/ebay/account-deletion',
+        '/connect/ebay/callback',
+        '/connect/ebay/declined',
+      ]),
     );
     for (const r of atRoot) expect(r.servers).toEqual([{ url: '/' }]);
   });

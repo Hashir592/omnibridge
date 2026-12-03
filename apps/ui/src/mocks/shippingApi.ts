@@ -26,6 +26,7 @@ import type {
 } from '../auth/api.ts';
 import { addCarrierConnection, carrierSeeds, reauthoriseCarrier } from './connections.ts';
 import { orders } from './data.ts';
+import { orderSkus } from './detail.ts';
 import { computeGroups } from './groups.ts';
 import { uid } from './ids.ts';
 import { channelOn, currentSession } from './session.ts';
@@ -251,6 +252,12 @@ function deskRows(p: URLSearchParams): DeskRow[] {
         default_weight_g: weightOf(o),
         suggestion: suggestionFor(o),
         partial_dispatch: o.channel === 'ebay' && o.itemCount > 1,
+        lines: orderSkus(o).map((l, i) => ({
+          id: uid(`${o.id}-line-${String(i + 1)}`),
+          sku: l.sku,
+          title: null,
+          quantity: l.qty,
+        })),
       };
     });
 }
@@ -539,7 +546,22 @@ export const shippingHandlers = [
   http.get('*/api/shipping/desk', ({ request }) => {
     if (!hasShipping()) return forbidden();
     const p = new URL(request.url).searchParams;
-    return HttpResponse.json(page(groupAdjacent(deskRows(p)), p));
+    // ADR-096 (3): each pill counted with the other filters.
+    const count = (shipBy: string | null) => {
+      const q = new URLSearchParams(p);
+      if (shipBy === null) q.delete('ship_by');
+      else q.set('ship_by', shipBy);
+      return { total: deskRows(q).length, capped: false };
+    };
+    return HttpResponse.json({
+      ...page(groupAdjacent(deskRows(p)), p),
+      counts: {
+        all: count(null),
+        overdue: count('overdue'),
+        today: count('today'),
+        tomorrow: count('tomorrow'),
+      },
+    });
   }),
 
   http.post('*/api/shipping/labels/print', async ({ request }) => {

@@ -40,6 +40,11 @@ export interface OrderFilter {
   to?: string | undefined;
   shipBy?: 'today' | 'overdue' | undefined;
   flag?: OrderFlag | undefined;
+  /**
+   * ADR-096 (4): an order still in hand with at least one flag that needs a look. FBA is how it
+   * ships, not a problem, so it does not count.
+   */
+  anyFlag?: boolean | undefined;
   /** How an order reference or SKU (Master or channel) starts, case-insensitive (ADR-081 6). */
   q?: string | undefined;
   /** ORD-2 buyer search: only orders whose vault record is one of these. */
@@ -141,6 +146,17 @@ export interface OrderDetailView extends OrderListRow {
   notes: string | null;
   notesUpdatedAt: Date | null;
   sameBuyer: OrderGroupView | null;
+  /** ADR-096 (1): every label on the order, newest first, voided ones included. */
+  shipments: OrderShipmentView[];
+}
+
+export interface OrderShipmentView {
+  id: string;
+  status: 'requested' | 'created' | 'failed' | 'voided';
+  trackingNumber: string | null;
+  provider: 'evri' | 'dpd';
+  serviceCode: string;
+  createdAt: Date;
 }
 
 export interface ReturnRowView {
@@ -237,6 +253,12 @@ function orderWhere(
   // M12: a push unconfirmed 4 hours after its label (TRK-2); the address changed after it (ADR-081).
   if (f.flag === 'tracking_not_confirmed') parts.push(trackingNotConfirmed(o));
   if (f.flag === 'address_changed_after_label') parts.push(sql`${o}.address_changed_after_label`);
+  if (f.anyFlag === true) {
+    // Orders still in hand only: a delivered or closed order's old flag needs no look now.
+    parts.push(sql`${o}.status IN ('pending_payment', 'awaiting_dispatch', 'label_created', 'dispatched')
+                   AND (${o}.oversold OR ${o}.unmapped OR ${o}.address_shortened
+                        OR ${o}.address_changed_after_label OR ${trackingNotConfirmed(o)})`);
+  }
   if (f.piiRefs !== undefined) parts.push(sql`${o}.pii_ref = ANY (${sql.val(f.piiRefs)}::uuid[])`);
   return sql.join(parts, sql` AND `);
 }
@@ -476,6 +498,47 @@ export class OrderReads {
     });
   }
 
+  /**
+   * ADR-096 (3): the list's size in each order view, counted as the list counts (a same-buyer
+   * group is one unit) and each stopped at `countUpTo`. The views keep the company, account,
+   * date and search filters and set their own status, ship-by and flag rules.
+   */
+  async viewCounts(
+    ctx: TenantContext,
+    f: OrderFilter,
+    countUpTo: number,
+  ): Promise<Record<'all' | 'awaiting' | 'today' | 'overdue' | 'attention', number>> {
+    const now = this.#now();
+    const base: OrderFilter = {
+      companyId: f.companyId,
+      channelAccountId: f.channelAccountId,
+      from: f.from,
+      to: f.to,
+      q: f.q,
+      piiRefs: f.piiRefs,
+    };
+    const views = {
+      all: base,
+      awaiting: { ...base, status: 'awaiting_dispatch' },
+      today: { ...base, status: 'awaiting_dispatch', shipBy: 'today' },
+      overdue: { ...base, status: 'awaiting_dispatch', shipBy: 'overdue' },
+      attention: { ...base, anyFlag: true },
+    } as const satisfies Record<string, OrderFilter>;
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await sql`SET LOCAL jit = off`.execute(trx);
+      const out = { all: 0, awaiting: 0, today: 0, overdue: 0, attention: 0 };
+      for (const view of Object.keys(views) as (keyof typeof views)[]) {
+        const v = views[view];
+        const { rows } = await sql<{ n: string }>`
+          WITH ${hits(ctx, v, now)}
+               u AS (SELECT 1 FROM (${heads(ctx, v, now)}) x LIMIT ${countUpTo})
+          SELECT count(*) AS n FROM u`.execute(trx);
+        out[view] = Number(rows[0]?.n ?? 0);
+      }
+      return out;
+    });
+  }
+
   /** ORD-8: the rows of the CSV export, at most `cap`, newest first. IDs and figures only. */
   async exportRows(
     ctx: TenantContext,
@@ -636,8 +699,37 @@ export class OrderReads {
         notesUpdatedAt: o.notes_updated_at,
         sameBuyer:
           row.group === null ? null : ((await this.#group(trx, ctx, row.group.id)) ?? null),
+        shipments: await this.#shipments(trx, ctx, orderId),
       };
     });
+  }
+
+  async #shipments(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    orderId: string,
+  ): Promise<OrderShipmentView[]> {
+    const { rows } = await sql<{
+      id: string;
+      status: OrderShipmentView['status'];
+      tracking_number: string | null;
+      provider: OrderShipmentView['provider'];
+      service_code: string;
+      created_at: Date;
+    }>`
+      SELECT s.id, s.status, s.tracking_number, s.provider, s.service_code, s.created_at
+        FROM app.shipment_orders so
+        JOIN app.shipments s ON s.workspace_id = so.workspace_id AND s.id = so.shipment_id
+       WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.order_id = ${orderId}::uuid
+       ORDER BY s.created_at DESC, s.id`.execute(trx);
+    return rows.map((r) => ({
+      id: r.id,
+      status: r.status,
+      trackingNumber: r.tracking_number,
+      provider: r.provider,
+      serviceCode: r.service_code,
+      createdAt: r.created_at,
+    }));
   }
 
   async #refunds(trx: Transaction<MainDb>, ctx: TenantContext, orderId: string) {

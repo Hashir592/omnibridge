@@ -569,6 +569,8 @@ export function platformHandlers(
             non_urgent_limit: Math.floor((b.cap * 80) / 100),
             hard_limit: Math.floor((b.cap * 95) / 100),
           })),
+          // EBAY-8: eBay's own figures, read hourly; T-1501 stores them.
+          ebay_rate_limits: [],
           items: rows.map((r) => ({
             workspace_id: r.workspaceId,
             channel_account_id: r.channelAccountId,

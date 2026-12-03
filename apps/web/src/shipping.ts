@@ -1,6 +1,11 @@
 import { Readable } from 'node:stream';
 import type { shippingRoutes } from '@omnibridge/contract';
-import { pageOffset, pageResult, ShippingRuleConditionsSchema } from '@omnibridge/contract';
+import {
+  cappedCount,
+  pageOffset,
+  pageResult,
+  ShippingRuleConditionsSchema,
+} from '@omnibridge/contract';
 import {
   ApiError,
   CARRIER_SERVICES,
@@ -369,7 +374,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
 
     getShippingDesk: async ({ query, tenant }) => {
       await visibleFilter(tenant, query);
-      const { rows, total } = await o.shipping.desk(
+      const { rows, total, counts } = await o.shipping.desk(
         tenant,
         {
           ...(query.company_id === undefined ? {} : { companyId: query.company_id }),
@@ -388,51 +393,60 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
       const rules = await o.shipping.rules(tenant);
       return {
         status: 200,
-        body: await pageResult({
-          items: rows.map((r) => {
-            const mask = r.piiRef === null ? undefined : masked.get(r.piiRef);
-            // SHP-3: the first match from the outward code the mask shows; the user may override.
-            const rule = matchShippingRule(rules, {
-              provider: r.provider,
-              channelAccountId: r.channelAccountId,
-              companyId: r.companyId,
-              weightG: r.defaultWeightG,
-              itemCount: r.itemCount,
-              postcode: mask?.postcode ?? null,
-            });
-            return {
-              order_id: r.orderId,
-              order_ref: r.orderRef,
-              provider: r.provider,
-              channel_account_id: r.channelAccountId,
-              company_id: r.companyId,
-              placed_at: r.placedAt.toISOString(),
-              ship_by: iso(r.shipBy),
-              item_count: r.itemCount,
-              total_gross_pence: Number(r.totalGrossPence),
-              flags: r.flags,
-              buyer:
-                r.piiRef === null
-                  ? null
-                  : { name: mask?.name ?? null, postcode: mask?.postcode ?? null },
-              group: r.group,
-              default_weight_g: r.defaultWeightG,
-              suggestion:
-                rule === null
-                  ? null
-                  : {
-                      carrier_account_id: rule.carrierAccountId,
-                      service_code: rule.serviceCode,
-                      rule_id: rule.id,
-                      rule_name: rule.name,
-                    },
-              partial_dispatch: r.partialDispatch,
-            };
-          }),
-          page: query.page,
-          limit: query.limit,
-          countUpTo: () => Promise.resolve(total),
-        }),
+        body: {
+          ...(await pageResult({
+            items: rows.map((r) => {
+              const mask = r.piiRef === null ? undefined : masked.get(r.piiRef);
+              // SHP-3: the first match from the outward code the mask shows; the user may override.
+              const rule = matchShippingRule(rules, {
+                provider: r.provider,
+                channelAccountId: r.channelAccountId,
+                companyId: r.companyId,
+                weightG: r.defaultWeightG,
+                itemCount: r.itemCount,
+                postcode: mask?.postcode ?? null,
+              });
+              return {
+                order_id: r.orderId,
+                order_ref: r.orderRef,
+                provider: r.provider,
+                channel_account_id: r.channelAccountId,
+                company_id: r.companyId,
+                placed_at: r.placedAt.toISOString(),
+                ship_by: iso(r.shipBy),
+                item_count: r.itemCount,
+                total_gross_pence: Number(r.totalGrossPence),
+                flags: r.flags,
+                buyer:
+                  r.piiRef === null
+                    ? null
+                    : { name: mask?.name ?? null, postcode: mask?.postcode ?? null },
+                group: r.group,
+                default_weight_g: r.defaultWeightG,
+                suggestion:
+                  rule === null
+                    ? null
+                    : {
+                        carrier_account_id: rule.carrierAccountId,
+                        service_code: rule.serviceCode,
+                        rule_id: rule.id,
+                        rule_name: rule.name,
+                      },
+                partial_dispatch: r.partialDispatch,
+                lines: r.lines,
+              };
+            }),
+            page: query.page,
+            limit: query.limit,
+            countUpTo: () => Promise.resolve(total),
+          })),
+          counts: {
+            all: cappedCount(counts.all),
+            overdue: cappedCount(counts.overdue),
+            today: cappedCount(counts.today),
+            tomorrow: cappedCount(counts.tomorrow),
+          },
+        },
       };
     },
 

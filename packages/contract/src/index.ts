@@ -17,6 +17,7 @@ export {
 } from './metadata.ts';
 export { listQuery, pageOf, PAGE_LIMIT_DEFAULT, PAGE_LIMIT_MAX } from './pagination.ts';
 export {
+  cappedCount,
   pagedOf,
   pageOffset,
   pageQuery,
