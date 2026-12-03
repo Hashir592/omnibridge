@@ -711,7 +711,9 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       `SELECT state, result FROM app.outbound_writes WHERE id = $1`,
       [w.id],
     );
-    expect(stored.rows).toEqual([{ state: 'sent', result: { accepted: 1, refused: [] } }]);
+    expect(stored.rows).toEqual([
+      { state: 'sent', result: { accepted: ['MOCK-LEGACY-1'], refused: [] } },
+    ]);
   });
 
   it('[DEL-1][EBAY-6] S5 needs-validation 2: the hourly job reads eBay’s real ship date for an order stored with a stand-in', async () => {

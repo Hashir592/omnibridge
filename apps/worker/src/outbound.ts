@@ -97,6 +97,20 @@ export type EbayWrites = StockAdapter & {
   ): Promise<{ accepted: readonly string[]; refused: readonly { sku: string; code: string }[] }>;
 };
 
+/**
+ * INV-8, T-1503: a stock write's result names each SKU, so a write carrying several listings
+ * marks only the refused ones Sync failed. SKUs and stable codes only, never a provider message.
+ */
+function stockResult(result: {
+  accepted: readonly string[];
+  refused: readonly { sku: string; code: string }[];
+}): { accepted: string[]; refused: { sku: string; code: string }[] } {
+  return {
+    accepted: [...result.accepted],
+    refused: result.refused.map((r) => ({ sku: r.sku, code: r.code })),
+  };
+}
+
 /** A stock push to one channel: the adapter is built when a write needs it (app secrets then). */
 function stockPush(
   operation: string,
@@ -117,8 +131,7 @@ function stockPush(
     authenticate: async (credential) => (await adapter()).authenticate(credential),
     send: async (token, payload, write) => {
       const result = await (await adapter()).pushStock(token, payload.levels, write?.id);
-      // SKUs and stable codes only, never a provider message.
-      return { accepted: result.accepted.length, refused: result.refused.map((r) => r.code) };
+      return stockResult(result);
     },
   };
 }
@@ -158,7 +171,7 @@ export function outboundOperations(adapters: {
       authenticate: async (credential) => (await adapters.ebay()).authenticate(credential),
       send: async (token, payload) => {
         const result = await (await adapters.ebay()).pushTradingStock(token, payload.levels);
-        return { accepted: result.accepted.length, refused: result.refused.map((r) => r.code) };
+        return stockResult(result);
       },
     } satisfies OutboundOperation<z.infer<typeof TradingStockPush>>,
     // TRK-1, RL-2: a label's tracking on eBay. The governor reserves the eBay budget before the
