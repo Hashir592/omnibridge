@@ -1030,3 +1030,52 @@ export const carrierSetupApi = {
       }),
     ),
 };
+
+/* ---------- website setup and disconnect (M11 routes, T-0319: WEB-1) ---------- */
+
+export type WebsiteSettings = components['schemas']['WebsiteSettings'];
+export type WebsiteKeys = components['schemas']['WebsiteKeys'];
+export type WebsiteConnectionCreated = components['schemas']['WebsiteConnectionCreated'];
+export type AccountDisconnected = components['schemas']['AccountDisconnected'];
+
+/**
+ * Website setup (admins, only while the website_connector module is on: 404 otherwise). The
+ * inbound key and signing secret come back once, from create and reissue only.
+ */
+export const websiteApi = {
+  create: async (body: {
+    company_id: string;
+    display_name: string;
+    base_url: string;
+    outbound_api_key: string;
+  }) =>
+    reply<WebsiteConnectionCreated>(
+      api.POST('/connections/website', { body, headers: await csrfHeaders() }),
+    ),
+  settings: (accountId: string) =>
+    read<WebsiteSettings>(api.GET('/connections/{accountId}/website', accountPath(accountId))),
+  update: async (accountId: string, body: { base_url?: string; outbound_api_key?: string }) =>
+    reply<WebsiteSettings>(
+      api.PUT('/connections/{accountId}/website', {
+        ...accountPath(accountId),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** The old key and secret stop working at once. */
+  reissueKeys: async (accountId: string) =>
+    reply<WebsiteKeys>(
+      api.POST('/connections/{accountId}/website/keys', {
+        ...accountPath(accountId),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** Any channel account: listings end, writes stop, history stays. */
+  disconnect: async (accountId: string) =>
+    reply<AccountDisconnected>(
+      api.POST('/connections/{accountId}/disconnect', {
+        ...accountPath(accountId),
+        headers: await csrfHeaders(),
+      }),
+    ),
+};

@@ -2477,7 +2477,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "light",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T-1201",

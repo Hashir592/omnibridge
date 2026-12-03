@@ -133,6 +133,27 @@ export function addCarrierConnection(
   return toConnection(seed);
 }
 
+/** T-0319: disconnect any account (listings end, writes stop, history stays). Null if unknown. */
+export function disconnectConnection(
+  id: string,
+): { connection: Connection; first: boolean } | null {
+  const s = seeds.find((x) => x.id === id);
+  if (!s) return null;
+  const first = !s.disconnected;
+  s.disconnected = true;
+  return { connection: toConnection(s), first };
+}
+
+/** The provider and company of an account the admin can see, for the website mock. */
+export function connectionSeed(
+  id: string,
+): Pick<Seed, 'id' | 'provider' | 'company_id' | 'display_name'> | null {
+  const s = inScope()?.find((x) => x.id === id);
+  return s
+    ? { id: s.id, provider: s.provider, company_id: s.company_id, display_name: s.display_name }
+    : null;
+}
+
 /** T-0320: an Evri account re-authorised with a fresh code is active again. */
 export function reauthoriseCarrier(id: string): Connection | null {
   const s = seeds.find((x) => x.id === id);

@@ -90,3 +90,24 @@ export function parsePounds(text: string): number | null {
   const [p = '0', d = ''] = t.split('.');
   return Number(p) * 100 + Number(d.padEnd(2, '0'));
 }
+
+/** WEB-1: the website form's first problem in plain words, or null. Mirrors the route's checks. */
+export function websiteFormError(f: {
+  name: string;
+  baseUrl: string;
+  key: string;
+  keyOptional?: boolean;
+}): string | null {
+  if (!f.name.trim()) return 'Give the website a name.';
+  let ok = false;
+  try {
+    ok = new URL(f.baseUrl.trim()).protocol === 'https:' && f.baseUrl.trim().length <= 500;
+  } catch {
+    ok = false;
+  }
+  if (!ok) return 'The website address must start https://.';
+  if (f.keyOptional && f.key === '') return null;
+  if (f.key.length < 16 || f.key.length > 512)
+    return 'The website’s API key is 16 to 512 characters.';
+  return null;
+}
