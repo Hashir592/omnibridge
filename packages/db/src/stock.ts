@@ -1868,8 +1868,9 @@ export class StockEngine {
         manual,
         syncFailed: r.sync_failed_at !== null,
         lastPush: r.push_at === null ? null : { at: r.push_at, result: pushResult(r) },
+        // EBAY-9: shown until eBay's reset, even when no write has come since to clear it.
         revisionHold:
-          r.revision_hold_until === null
+          r.revision_hold_until === null || r.revision_hold_until <= this.#now()
             ? null
             : { revisionsToday: r.revisions_today, until: r.revision_hold_until },
         channelReadAt: r.last_seen_at,
