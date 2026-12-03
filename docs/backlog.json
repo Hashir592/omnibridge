@@ -2675,10 +2675,12 @@
         "INV-4",
         "TRK-1",
         "ORD-4",
-        "DEL-1"
+        "DEL-1",
+        "SHP-5",
+        "SHP-8"
       ],
       "scope": [
-        "First marketplace (ADR-079 6). Contract PR first if any route is new",
+        "First marketplace (ADR-079 6). Contract PR first if any route is new; the contract PR also closes S2's four route gaps (ADR-096): shipments on getOrder, lines on DeskRow, counts per desk filter and order view, an any-flag filter",
         "First commits (ADR-095): F-M12-T1203-01 (release only a lease this attempt took; S4's two deterministic worker tests); remove cross-spawn 7.1.0 from minimumReleaseAgeExclude (ADR-093, it is 7 days old from 5 Dec 2026)",
         "Connect (EBAY-1, EBAY-3, EBAY-4) with the RuName settings and scopes; tokens (EBAY-5): refresh on expiry or invalid token, 30-day expiry warning, revocation marks Needs re-authorisation; the token refresh race fixed",
         "Listings: discovery with the offer's listing ID as external_id and the Inventory-API flag (EBAY-7); a discovery scan that resumes across runs",
