@@ -86,7 +86,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **From M07 to M10:** Amazon 429 metering and CS-6 (M18); credentials environment index (M22); settings route for `group_midnight_grace_hours`; return-to-stock flag on refunds; Amazon orders and returns report (M18); a visible flag for a channel total that does not add up.
 - **M15 leftovers:** eBay stock batching (PS-040 6); the eBay endpoint's token and keyset into app secrets; eBay termination starter (PS-040 1).
 - **M18:** LWA rotation reminders. **M21:** platform-audit read route.
-- **cross-spawn:** the `minimumReleaseAgeExclude` entry is removed in T-1501's last commit (ADR-093, ADR-095).
+- **cross-spawn:** the `minimumReleaseAgeExclude` entry can go only after 5 Dec 2026, 18:49 UTC (published 28 Nov, 18:48): earlier, CI's frozen install fails `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`. The first PR after that removes it (ADR-093), trivial lane.
 - **M22 (backups):** apply `infra/backup/b2.md`; nightly `backup.sh` and `retention.sh`; the 15-minute journal timer; pin restic by digest on `ob_backup`; backup-age alert. Check eBay's live carrier code for Evri.
 
 ## Rules in force

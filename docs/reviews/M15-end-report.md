@@ -70,6 +70,8 @@ Module: M15, eBay core only (ADR-079 6, ADR-095). One task, T-1501 (high), plus 
 - Caps: the hourly read sets them; reservations take `least(stored, passed)`.
 - `shipping.cancelled_after_dispatch` is a `native` signal; `channel.auth_expiring` covers any provider that states a refresh-token end.
 
+**cross-spawn:** not removed. Before 5 Dec 2026, 18:49 UTC, removing the `minimumReleaseAgeExclude` entry fails CI's frozen install (`ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION`, checked locally). The first PR after that time removes it (ADR-093).
+
 ## Risks and open points (PS-040)
 
 - eBay termination has no starter yet.
