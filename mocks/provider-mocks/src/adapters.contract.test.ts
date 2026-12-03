@@ -86,6 +86,39 @@ describe('adapters against provider-mocks (INT-1)', () => {
     });
   });
 
+  it('[EBAY-7] eBay inventory items page by page number, as eBay’s spec says (offset is the page)', async () => {
+    const adapter = ebay();
+    const token = await adapter.authenticate(account());
+    const first = await adapter.listListings(token);
+    expect(first.items.map((l) => l.externalSku)).toEqual(['MOCK-SKU-1', 'MOCK-SKU-2']);
+    const second = await adapter.listListings(token, first.next);
+    expect(second.items.map((l) => l.externalSku)).toEqual(['MOCK-UNMATCHED-1']);
+  });
+
+  it('[TRK-1] eBay: a tracking upload names Evri by eBay’s own carrier code; a bulk stock write holds at most 25', async () => {
+    const adapter = ebay();
+    const token = await adapter.authenticate(account());
+    // eBay's carrier enumeration (Trading XSD ShippingCarrierCodeType) has Hermes and DPD.
+    for (const carrier of ['evri', 'dpd'] as const) {
+      await expect(
+        adapter.createShippingFulfilment(token, {
+          orderId: 'MOCK-1002',
+          lineItems: [{ lineItemId: 'MOCK-LI-1', quantity: 1 }],
+          trackingNumber: 'H00MOCK000000001',
+          carrier,
+          shippedAt: '2026-11-21T10:00:00.000Z',
+        }),
+      ).resolves.toMatchObject({ fulfilmentId: expect.stringMatching(/^MOCK-FUL-/) as unknown });
+    }
+    const levels = Array.from({ length: 26 }, (_, i) => ({
+      sku: `MOCK-BULK-${String(i)}`,
+      quantity: i,
+    }));
+    const result = await adapter.pushStock(token, levels);
+    expect(result.accepted).toHaveLength(26);
+    expect(result.refused).toEqual([]);
+  });
+
   it('[INT-1] eBay scenarios: invalid_grant and revoked are revocations; cap exhaustion is a daily limit', async () => {
     const adapter = ebay();
     const grant = account();

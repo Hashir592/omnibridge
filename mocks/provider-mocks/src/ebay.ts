@@ -25,6 +25,11 @@ const gbp = (value: string) => ({ value, currency: 'GBP' });
  * - Rate limits: HTTP 429 with errorId 2001 when a daily call limit is spent.
  */
 const APP_TOKEN = 'mock-ebay-application-token';
+/**
+ * eBay's carrier codes for the UK carriers, from the Trading XSD's ShippingCarrierCodeType (version
+ * 1489); eBay's live list is GeteBayDetails' ShippingCarrierDetails.
+ */
+const EBAY_CARRIERS: readonly string[] = ['Hermes', 'DPD', 'RoyalMail', 'Yodel'];
 const PAGE = 2;
 
 export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
@@ -162,15 +167,18 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     (request, reply) => {
       if (callAccount(request.headers.authorization, reply) === undefined) return reply;
       const all = MOCK_LISTINGS.filter((l) => !l.fba);
-      const offset = Number(request.query.offset ?? '0');
+      // eBay's spec: `offset` here is the page number (0 is the first page), not a record count.
+      const pageNo = Number(request.query.offset ?? '0');
       const limit = Math.min(Number(request.query.limit ?? String(PAGE)), PAGE);
-      const page = all.slice(offset, offset + limit);
+      const page = all.slice(pageNo * limit, (pageNo + 1) * limit);
       return {
         total: all.length,
         size: page.length,
         limit,
-        offset,
-        ...(offset + limit < all.length ? { next: `mock?offset=${String(offset + limit)}` } : {}),
+        offset: pageNo,
+        ...((pageNo + 1) * limit < all.length
+          ? { next: `mock?limit=${String(limit)}&offset=${String(pageNo + 1)}` }
+          : {}),
         inventoryItems: page.map((l) => ({
           sku: l.sku,
           locale: 'en_GB',
@@ -185,6 +193,10 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     '/ebay/sell/inventory/v1/bulk_update_price_quantity',
     (request, reply) => {
       if (callAccount(request.headers.authorization, reply) === undefined) return reply;
+      // eBay's spec: up to 25 inventory items per call.
+      if ((request.body.requests ?? []).length > 25) {
+        return reply.code(400).send({ errors: [{ errorId: 25001, message: 'Too many requests' }] });
+      }
       return {
         responses: (request.body.requests ?? []).map((r) => ({
           statusCode: 200,
@@ -201,7 +213,11 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
   }>('/ebay/sell/fulfillment/v1/order/:orderId/shipping_fulfillment', (request, reply) => {
     if (callAccount(request.headers.authorization, reply) === undefined) return reply;
     const b = request.body;
-    if (!Array.isArray(b.lineItems) || typeof b.trackingNumber !== 'string') {
+    if (
+      !Array.isArray(b.lineItems) ||
+      typeof b.trackingNumber !== 'string' ||
+      (b.shippingCarrierCode !== undefined && !EBAY_CARRIERS.includes(b.shippingCarrierCode))
+    ) {
       return reply.code(400).send({ errors: [{ errorId: 32100, message: 'Invalid request' }] });
     }
     const id = `MOCK-FUL-${String((fulfilments += 1)).padStart(6, '0')}`;
