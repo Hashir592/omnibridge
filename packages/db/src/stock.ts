@@ -1698,7 +1698,8 @@ export class StockEngine {
         pushes.push({ listingId: t.id, result: 'held' });
         continue;
       }
-      if (t.pending_write_id !== null) await cancelPending(trx, ctx, t.pending_write_id, now);
+      const replaced =
+        t.pending_write_id === null ? null : await cancelPending(trx, ctx, t.pending_write_id, now);
       const seq = n(t.push_seq) + 1;
       // EBAY-7: an eBay listing the Inventory API does not manage is written through Trading.
       const trading = t.provider === 'ebay' && t.inventory_api === false;
@@ -1722,7 +1723,17 @@ export class StockEngine {
         },
         // EBAY-9: an eBay write waits a minute, so the changes inside it make one revision (a
         // newer target cancels the write still waiting, above).
-        ...(t.provider === 'ebay' ? { notBefore: new Date(now.getTime() + EBAY_DEBOUNCE_MS) } : {}),
+        // A replaced write keeps its own time, so a busy listing is never pushed back for ever.
+        ...(t.provider === 'ebay'
+          ? {
+              notBefore: new Date(
+                Math.min(
+                  now.getTime() + EBAY_DEBOUNCE_MS,
+                  replaced?.getTime() ?? Number.POSITIVE_INFINITY,
+                ),
+              ),
+            }
+          : {}),
       });
       await sql`
         INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity,
@@ -1881,16 +1892,19 @@ function pushResult(r: {
 }
 
 /** A newer quantity replaces a write still waiting to be sent (one write per listing). */
+/** Cancels a write still waiting; answers when it was due (null when it was not waiting). */
 async function cancelPending(
   trx: Transaction<MainDb>,
   ctx: TenantContext,
   writeId: string,
   now: Date,
-): Promise<void> {
-  await sql`
+): Promise<Date | null> {
+  const { rows } = await sql<{ next_attempt_at: Date | null }>`
     UPDATE app.outbound_writes SET state = 'cancelled', updated_at = ${now}
      WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${writeId}::uuid
-       AND state = 'pending'`.execute(trx);
+       AND state = 'pending'
+    RETURNING next_attempt_at`.execute(trx);
+  return rows[0]?.next_attempt_at ?? null;
 }
 
 interface StockRowSql {
