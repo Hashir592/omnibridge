@@ -1629,12 +1629,14 @@ export class StockEngine {
     const { rows } = await sql<TargetRow>`
       SELECT l.id, l.channel_account_id, l.provider, l.external_sku, l.external_id,
              l.inventory_api,
-             -- EBAY-7: a variation shares its item ID with the other variations of its listing.
-             EXISTS (SELECT 1 FROM app.listings v
-                      WHERE v.workspace_id = l.workspace_id
-                        AND v.channel_account_id = l.channel_account_id
-                        AND v.external_id = l.external_id AND v.id <> l.id
-                        AND v.ended_at IS NULL) AS variation,
+             -- EBAY-7, F-M15-end-04: kept from Trading discovery; a row no Trading page has
+             -- listed yet falls back to sharing its item ID with another live row.
+             coalesce(l.ebay_variation,
+                      EXISTS (SELECT 1 FROM app.listings v
+                               WHERE v.workspace_id = l.workspace_id
+                                 AND v.channel_account_id = l.channel_account_id
+                                 AND v.external_id = l.external_id AND v.id <> l.id
+                                 AND v.ended_at IS NULL)) AS variation,
              l.fulfilment, l.stock_mode,
              l.manual_qty, l.manual_sold, l.last_queued_qty, l.pending_write_id, l.push_seq,
              s.pack_size AS pack, coalesce(l.buffer_override, cs.buffer, 0) AS buffer,

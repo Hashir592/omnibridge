@@ -182,6 +182,8 @@ export interface DiscoveredListing {
    * pages found the same SKU, otherwise managed through Trading.
    */
   listedByTrading?: true;
+  /** F-M15-end-04: Trading listed the item with <Variations> (set only by a Trading page). */
+  variation?: boolean;
 }
 
 /** A map, remap or unmap: what M09 (stock back-fill) and M10 (snapshots) react to (CAT-6). */
@@ -827,6 +829,7 @@ export class CatalogueRepository {
             title: item.title,
             fulfilment: item.fulfilment,
             inventory_api: item.listedByTrading === true ? false : item.inventoryApi,
+            ebay_variation: item.variation ?? null,
             channel_qty: item.quantity,
             master_sku_id: match,
             mapping_source: match === null ? null : 'auto',
@@ -849,6 +852,11 @@ export class CatalogueRepository {
                                         THEN coalesce(app.listings.inventory_api, false)
                                         ELSE false END`
                     : item.inventoryApi,
+                // Only a Trading page knows about variations; an Inventory API page keeps it.
+                ebay_variation:
+                  item.variation === undefined
+                    ? sql<boolean | null>`app.listings.ebay_variation`
+                    : item.variation,
                 channel_qty: item.quantity,
                 last_seen_at: seenAt,
                 ended_at: null,

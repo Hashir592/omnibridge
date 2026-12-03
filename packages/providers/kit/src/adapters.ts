@@ -157,6 +157,8 @@ export interface ListingInfo {
    * through the Inventory API only if the same scan found its SKU there; otherwise through Trading.
    */
   readonly listedByTrading?: true;
+  /** EBAY-7, F-M15-end-04: Trading listed the item with <Variations>; this row is one of them. */
+  readonly variation?: boolean;
 }
 
 export interface StockLevel {

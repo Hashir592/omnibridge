@@ -127,6 +127,7 @@ describe('db-main roles and migrations', () => {
       '0067_validate_stock_kind',
       '0068_ebay_revisions',
       '0069_ebay_rate_limits',
+      '0070_ebay_variation',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });
