@@ -2725,7 +2725,11 @@
         "AT-7",
         "INV-8",
         "DEL-1",
-        "DEL-3"
+        "DEL-3",
+        "WEB-2",
+        "WEB-4",
+        "SAFE-2",
+        "SAFE-3"
       ],
       "scope": [
         "F-M15-end-01 and -02 exactly as S4 requires (revisions per eBay listing; a held write reserves nothing)",
@@ -2734,7 +2738,10 @@
         "Batching when the budget is tight, with a per-SKU result for INV-8 (PS-040 6)",
         "eBay termination: an operator action in the platform console that queues ebay_termination for every eBay account, finishes inside 10 days, with a DEL-3 certificate; contract first, then the PASTE INTO SESSION 2 block for its button",
         "PS-040 (3): voiding the label of an order the channel cancelled after dispatch moves it on to Cancelled (stock returned and released, buyer record deleted)",
-        "After 5 Dec 2026 18:49 UTC: remove cross-spawn 7.1.0 from minimumReleaseAgeExclude (ADR-093)"
+        "After 5 Dec 2026 18:49 UTC: remove cross-spawn 7.1.0 from minimumReleaseAgeExclude (ADR-093)",
+        "S5's Release 1 Majors S5-20261204-01 and -02, as S5's private paste says (ADR-098 1)",
+        "WEB-2 signs method, path, timestamp, Idempotency-Key and body, both directions (S5-20261204-03, ADR-098 2)",
+        "SAFE-2: a carrier account's kill switch also stops label purchases, the same path as maintenance (ADR-098 3)"
       ],
       "out_of_scope": [
         "Messages, feedback, health, finances (T-1502)"

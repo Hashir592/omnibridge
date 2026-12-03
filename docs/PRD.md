@@ -153,7 +153,7 @@ The hierarchy is Platform → Workspace → Company → Channel account. Inside 
 ### 2.5 Safety controls on actions
 
 - **SAFE-1** Any action that writes to more than one channel account at once (bulk stock push, bulk ad change, bulk tracking re-send) MUST show a confirmation that names each affected account.
-- **SAFE-2** Kill switch per channel account: an admin can pause all automated writes to one account (stock, tracking, ads, review requests) without affecting others. Reads continue. Paused state shows as a red banner on that account everywhere.
+- **SAFE-2** Kill switch per channel account: an admin can pause all automated writes to one account (stock, tracking, ads, review requests; on a carrier account, label purchases, ADR-098) without affecting others. Reads continue. Paused state shows as a red banner on that account everywhere.
 - **SAFE-3** Global maintenance switch (platform admin) pauses all outbound writes for all workspaces.
 
 ### 2.6 Audit log
@@ -352,7 +352,11 @@ OmniBridge and JeezMart keep **separate databases**. JeezMart tells OmniBridge a
 
 - **WEB-1** Setup: the admin creates a Website channel account under a company and gets a connection ID, an inbound API key (shown once) and a signing secret. The admin enters the website's base URL and the website's API key for outbound calls. **The website connector is a per-workspace module toggle `website_connector` (PLAT-2), off by default; at launch it is switched on only for the client's workspace (in seed data and the platform console, never by name in code). With it off, no website screens, menu items, channel filters or routes are available (routes answer 404), and the public site does not offer it (v1.4, Hashir 17 Nov 2026).**
 - **WEB-2** Signing (both directions):
-  - Headers `Authorization: Bearer {apiKey}`, `X-OB-Timestamp` (Unix seconds), `X-OB-Signature` = hex HMAC-SHA256 of `timestamp + "." + rawBody`, and `Idempotency-Key`.
+  - Headers `Authorization: Bearer {apiKey}`, `X-OB-Timestamp` (Unix seconds), `X-OB-Signature` = hex HMAC-SHA256 of `METHOD + "
+" + path + "
+" + timestamp + "
+" + Idempotency-Key + "
+" + rawBody` (path including the connection ID and order ID; v1.4 addendum, ADR-098), and `Idempotency-Key`. A signed call cannot be replayed on another order or route.
   - Reject timestamps more than 5 minutes off.
   - Same idempotency key = same result.
 - **WEB-3** Inbound (website → OmniBridge), base `https://app.omnibridge.co.uk/api/v1/website/{connectionId}`:
@@ -1390,3 +1394,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 1 Dec 2026 (2):** WWW-5: the public site names sub-processors by kind and gives the named list on request; it says data may be accessed from outside the UK under the IDTA without naming the country, and names no vendor or region (Hashir, ADR-092). DP-2 is unchanged as fact.
 
 **v1.4 addendum, 4 Dec 2026:** section 6 gains four notice types from eBay core and shipping (ADR-097).
+
+**v1.4 addendum, 4 Dec 2026 (2):** WEB-2 signs the method, path, timestamp, idempotency key and body, in both directions; SAFE-2's kill switch on a carrier account also stops label purchases (ADR-098).
