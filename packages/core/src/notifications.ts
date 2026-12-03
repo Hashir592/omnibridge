@@ -200,6 +200,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'shipping',
     'ORD-4, SHP-5',
   ),
+  // ADR-090 (6): the channel cancelled an order already dispatched on its label.
+  t(
+    'shipping.cancelled_after_dispatch',
+    'Order cancelled after dispatch: stop the parcel and void the label',
+    ['warning'],
+    ['native'],
+    'shipping',
+    'SHP-5, TRK-1',
+  ),
   // PRD 7.3 (ADR-081 9): neither dispatched nor cancelled 30 days after it was placed.
   t(
     'orders.not_dispatched',

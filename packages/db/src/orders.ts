@@ -127,6 +127,14 @@ export interface OrderIngestPorts {
    * cancelled, and its 4-hour tracking alert (TRK-2) resolves.
    */
   trackingEnded?(ctx: TenantContext, input: { orderId: string; companyId: string }): Promise<void>;
+  /**
+   * ADR-090 (6): the channel cancelled an order already dispatched on its OmniBridge label. It
+   * stays Dispatched; the user is told once to stop the parcel and void the label.
+   */
+  cancelledAfterDispatch?(
+    ctx: TenantContext,
+    input: { orderId: string; companyId: string },
+  ): Promise<void>;
 }
 
 /** The vault subject of an order: one buyer record per order, keyed by account and order ID. */
@@ -959,6 +967,31 @@ export class OrderIngest implements UnmappedDemand {
           orderId: existing.id,
           companyId: existing.company_id,
         });
+      }
+    }
+
+    // ADR-090 (6): cancelled by the channel after OmniBridge dispatched it on its own label. FA-10
+    // has no way back from Dispatched; the held push never goes and the user is told once.
+    if (
+      rawChanged &&
+      o.state === 'cancelled' &&
+      next === 'dispatched' &&
+      existing.status === 'dispatched'
+    ) {
+      const { rows: live } = await sql<{ shipment_id: string }>`
+        SELECT shipment_id FROM app.shipment_orders
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND order_id = ${existing.id}::uuid
+           AND live`.execute(trx);
+      if (live.length > 0) {
+        await sql`
+          UPDATE app.outbound_writes w SET state = 'cancelled', claimed_at = NULL, updated_at = ${now}
+            FROM app.shipment_orders so
+           WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.order_id = ${existing.id}::uuid
+             AND so.live AND w.workspace_id = so.workspace_id AND w.id = so.tracking_write_id
+             AND w.state IN ('pending', 'failed')`.execute(trx);
+        const member = { orderId: existing.id, companyId: existing.company_id };
+        await this.#ports.trackingEnded?.(ctx, member);
+        await this.#ports.cancelledAfterDispatch?.(ctx, member);
       }
     }
 

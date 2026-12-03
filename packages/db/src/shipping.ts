@@ -1649,6 +1649,11 @@ export class ShippingRepository {
             kind: 'order',
             id: m.orderId,
           });
+          // ADR-090 (6): the label of an order the channel cancelled is voided.
+          await ports.notifier.resolve(bound, 'shipping.cancelled_after_dispatch', {
+            kind: 'order',
+            id: m.orderId,
+          });
         }
       }
       const view = await this.#view(trx, ctx, shipmentId);
