@@ -195,16 +195,15 @@ describe('labels and shipments in db-main (T-1201)', () => {
     expect(refusals).toEqual(['already_labelled', null]);
     // Both point at the same shipment.
     expect(new Set(views.map((v) => v?.[0]?.shipmentId)).size).toBe(1);
-    const { rows: parcels } = await root.query<{ client_uid: string; state: string }>(
-      `SELECT p.client_uid, p.state FROM app.parcels p JOIN app.shipment_orders so
+    const { rows: parcels } = await root.query<{ id: string; client_uid: string; state: string }>(
+      `SELECT p.id, p.client_uid, p.state FROM app.parcels p JOIN app.shipment_orders so
           ON so.workspace_id = p.workspace_id AND so.shipment_id = p.shipment_id
         WHERE so.order_id = $1 ORDER BY p.parcel_no`,
       [o.id],
     );
-    expect(parcels).toEqual([
-      { client_uid: `${o.ref}-1`, state: 'pending' },
-      { client_uid: `${o.ref}-2`, state: 'pending' },
-    ]);
+    // ADR-090 (4): the client UID is the parcel's own UUID.
+    expect(parcels.map((p) => p.state)).toEqual(['pending', 'pending']);
+    for (const p of parcels) expect(p.client_uid).toBe(p.id);
   });
 
   it('[EVRI-3] a parcel is sent once: a send in flight is left alone, a retry finds it requesting, and an unknown answer goes to the reconcile list', async () => {
@@ -228,16 +227,18 @@ describe('labels and shipments in db-main (T-1201)', () => {
     expect(await repo.settle(w.all, shipmentId)).toBe('failed');
     const list = await repo.reconcile(w.all, { limit: 20, offset: 0 });
     expect(list.rows).toEqual([
-      expect.objectContaining({ parcelId: parcel, reason: 'unknown', clientUid: `${o.ref}-1` }),
+      expect.objectContaining({ parcelId: parcel, reason: 'unknown', clientUid: parcel }),
     ]);
-    // The order can be labelled again; the next parcel gets the next client UID.
+    // The order can be labelled again; the new parcel's client UID is its own UUID.
     const again = await repo.requestLabels(
       w.all,
       { userId: null, orders: [label(o.id, w.evri)] },
       ports,
     );
     const next = (await repo.batch(w.all, again.batchId))?.[0]?.shipmentId ?? '';
-    expect((await repo.work(w.all, next))?.parcels[0]?.clientUid).toBe(`${o.ref}-2`);
+    const fresh = (await repo.work(w.all, next))?.parcels[0];
+    expect(fresh?.clientUid).toBe(fresh?.id);
+    expect(fresh?.clientUid).not.toBe(parcel);
   });
 
   it('[EVRI-3] a label job that gave up frees its orders: a sent parcel is unknown, an unsent one refused', async () => {
@@ -291,10 +292,12 @@ describe('labels and shipments in db-main (T-1201)', () => {
       ports,
     );
     const items = (await repo.batch(w.all, batchId)) ?? [];
-    const uids = await Promise.all(
-      items.map(async (i) => (await repo.work(w.all, i.shipmentId ?? ''))?.parcels[0]?.clientUid),
+    const parcels = await Promise.all(
+      items.map(async (i) => (await repo.work(w.all, i.shipmentId ?? ''))?.parcels[0]),
     );
-    expect(uids).toEqual([`${first.ref}-1`, `${first.ref}-2`]);
+    // ADR-090 (4): each is its parcel's UUID, so the same reference never repeats one.
+    for (const p of parcels) expect(p?.clientUid).toBe(p?.id);
+    expect(new Set(parcels.map((p) => p?.clientUid)).size).toBe(2);
   });
 
   it('[AT-12][SHIP-4] an INVALID parcel fails its order with the carrier code and paths; the batch shows it', async () => {

@@ -334,7 +334,7 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
       (await (
         await fetch(`${mocksUrl}/_mock/evri/parcels?account=${encodeURIComponent(code)}`)
       ).json()) as { parcels: { clientUID: string }[] }
-    ).parcels.filter((p) => p.clientUID === `${o.ref}-1`);
+    ).parcels.filter((p) => p.clientUID === view?.parcels[0]?.id);
     expect(held).toHaveLength(1);
   });
 
