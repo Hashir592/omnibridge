@@ -18,7 +18,8 @@ import { VoidDialog, download } from './parts.tsx';
 
 const LABEL_STATE: Record<OrderShipment['status'], { text: string; tone: string }> = {
   requested: { text: 'Being bought', tone: 'bg-[#e2e5ea] text-ink-muted' },
-  created: { text: 'Created', tone: 'bg-success-bg text-success' },
+  // Dark ink on the green fill: success green on success-bg is under 4.5:1 at this size.
+  created: { text: 'Created', tone: 'bg-success-bg text-ink' },
   failed: { text: 'Failed', tone: 'bg-danger-bg text-danger' },
   voided: { text: 'Voided', tone: 'bg-[#e2e5ea] text-ink-muted' },
 };
