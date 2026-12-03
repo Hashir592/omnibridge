@@ -476,6 +476,41 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     expect(await notices(ws.id, 'ebay.revisions_high')).toEqual(['open']);
   });
 
+  it('[AT-7][EBAY-9] F-M15-end-01: two variations of one eBay listing share its 240 revisions; the next write to either is held until the reset, with one notice', async () => {
+    const ws = await workspace();
+    const itemId = `1100${randomUUID().replace(/\D/g, '').slice(0, 8)}`;
+    const red = await ebayListing(ws, `VAR-${randomUUID().slice(0, 8)}-RED`);
+    const blue = await ebayListing(ws, `VAR-${randomUUID().slice(0, 8)}-BLUE`);
+    await root.query(
+      `UPDATE app.listings SET inventory_api = false, external_id = $2 WHERE id = ANY($1::uuid[])`,
+      [[red, blue], itemId],
+    );
+    const at = new Date('2026-12-03T12:00:00Z');
+    const today = providerDay('ebay', at);
+    // The listing took 239 revisions today, all through its red variation.
+    await root.query(
+      `UPDATE app.listings SET revision_day = $2::date, revisions_today = 239 WHERE id = $1`,
+      [red, today],
+    );
+    // The 240th, to blue, goes: one revision of the listing, shown on both variations.
+    const ok = await listingWrite(ws, blue, 'blue');
+    expect(await send(ws, ok.id, at)).toEqual({ sent: true });
+    expect(await revisions(red)).toMatchObject({ day: today, n: 240, until: null });
+    expect(await revisions(blue)).toMatchObject({ day: today, n: 240, until: null });
+    // The next write to either variation is held until midnight US Pacific.
+    const reset = new Date('2026-12-04T08:00:00Z');
+    for (const [listing, sku] of [
+      [blue, 'blue'],
+      [red, 'red'],
+    ] as const) {
+      const held = await listingWrite(ws, listing, sku);
+      expect(await send(ws, held.id, at)).toEqual({ deferred: 'revision_hold' });
+    }
+    expect(await revisions(red)).toMatchObject({ n: 240, until: reset });
+    expect(await revisions(blue)).toMatchObject({ n: 240, until: reset });
+    expect(await notices(ws.id, 'ebay.revision_hold')).toEqual(['open']);
+  });
+
   it('[TRK-1][RL-2][EBAY-8] a fulfilment retried after a lost answer reads the order’s fulfilments first and never uploads the tracking twice (ADR-090 2)', async () => {
     const ws = await workspace();
     // A cap an earlier test lowered stays lowered for the day (F-M07-T0702-02): start afresh.
