@@ -777,6 +777,10 @@ All alerts land in one notification centre (bell icon). Critical alerts are also
 | Oversold | Critical | Derived | INV-6 |
 | Stock sync failed / drift | Warning | Derived | INV-7, INV-8 |
 | eBay listing held by revision limit | Warning | Derived | EBAY-9 |
+| eBay listing near the revision limit (200) | Warning | Derived | EBAY-9 |
+| Channel authorisation expiring in 30 days | Warning | Native | EBAY-5 |
+| eBay account deletion notice too large to process | Critical (platform) | Derived | EBAY-2 |
+| Order cancelled on the channel after dispatch: stop the parcel, void the label | Warning | Native | ADR-090 |
 | eBay API usage above 80% | Warning (platform) | Derived | EBAY-8 |
 | Low stock / reorder | Info | Derived | FC-2 |
 | New eBay message | Info | Native | CS-1 |
@@ -1384,3 +1388,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 1 Dec 2026:** EVRI-1 to EVRI-6 follow Evri's official spec v1.4 documents: paths under `/api/`, the authorise link and token parameters, media types, mandatory fields, error codes, the parcel UUID as `clientUID`, and the fixed services list (ADR-090).
 
 **v1.4 addendum, 1 Dec 2026 (2):** WWW-5: the public site names sub-processors by kind and gives the named list on request; it says data may be accessed from outside the UK under the IDTA without naming the country, and names no vendor or region (Hashir, ADR-092). DP-2 is unchanged as fact.
+
+**v1.4 addendum, 4 Dec 2026:** section 6 gains four notice types from eBay core and shipping (ADR-097).

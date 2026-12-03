@@ -2709,6 +2709,48 @@
       "status": "review"
     },
     {
+      "id": "T-1503",
+      "module": "M15",
+      "session": "S3",
+      "title": "eBay core milestone fixes (ADR-097)",
+      "goal": "eBay's revision and call limits hold per listing and per day, discovery resumes, and eBay termination can be run inside its 10 days.",
+      "prd_ids": [],
+      "supports": [
+        "EBAY-2",
+        "EBAY-7",
+        "EBAY-8",
+        "EBAY-9",
+        "EBAY-11",
+        "RL-2",
+        "AT-7",
+        "INV-8",
+        "DEL-1",
+        "DEL-3"
+      ],
+      "scope": [
+        "F-M15-end-01 and -02 exactly as S4 requires (revisions per eBay listing; a held write reserves nothing)",
+        "F-M15-end-03 and -04 (caps over the resources OmniBridge calls; the variation flag kept from discovery)",
+        "Discovery that resumes across runs (T-1501 scope, not built)",
+        "Batching when the budget is tight, with a per-SKU result for INV-8 (PS-040 6)",
+        "eBay termination: an operator action in the platform console that queues ebay_termination for every eBay account, finishes inside 10 days, with a DEL-3 certificate; contract first, then the PASTE INTO SESSION 2 block for its button",
+        "PS-040 (3): voiding the label of an order the channel cancelled after dispatch moves it on to Cancelled (stock returned and released, buyer record deleted)",
+        "After 5 Dec 2026 18:49 UTC: remove cross-spawn 7.1.0 from minimumReleaseAgeExclude (ADR-093)"
+      ],
+      "out_of_scope": [
+        "Messages, feedback, health, finances (T-1502)"
+      ],
+      "depends_on": [
+        "T-1501"
+      ],
+      "acceptance": [
+        "Tests first as their own commits: S4's probes for F-01 and F-02, red before the fix; the PS-040 (3) void; the termination run with its certificate",
+        "S4 checks this PR alone right after merge",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-1502",
       "module": "M15",
       "session": "S3",

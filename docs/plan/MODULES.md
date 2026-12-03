@@ -283,6 +283,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - recurring templates
   - employees and payroll records
   - finance audit
+- **Carried in (ADR-097):** acceptance: no machine learning or AI on eBay data, and no eBay figures compared side by side with another channel's (EBAY-11), on the routes and the screens.
 - **Owns:** EXP-1, EXP-2, EXP-3, EXP-4, EXP-5, EXP-6, EXP-7, REC-1, REC-2, REC-3, IMP-1, IMP-2, IMP-3, IMP-4, PAY-1, PAY-2, PAY-3, PAY-4, PAY-5, PAY-6, USR-10, FIN-3, FIN-4, AT-19, AT-20
 - **Depends on:** M05, M08 (money type).
 - **External gate:** none.
@@ -300,6 +301,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - six exports and Xero journals
   - drill-down
   - marketplace VAT setting
+- **Carried in (ADR-097):** acceptance: no machine learning or AI on eBay data, and no eBay figures compared side by side with another channel's (EBAY-11), on the routes and the screens.
 - **Owns:** FEE-1, FEE-2, FEE-3, FEE-4, ICT-1, ICT-2, ICT-3, ICT-4, ICT-5, VQ-1, VQ-2, VQ-3, VQ-4, PL-1, PL-2, PL-3, PL-4, XP-1, XP-2, XP-3, FIN-2, FIN-5, AT-17, AT-18, AT-21
 - **Depends on:** M16, M10.
 - **External gate:** accountant answers (§13.3). These change settings only.
