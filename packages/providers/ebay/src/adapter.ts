@@ -371,13 +371,17 @@ export interface EbayShippingFulfilment {
 }
 
 /**
- * eBay's shipping carrier codes for the carriers OmniBridge buys labels from. To be checked
- * against eBay's carrier list before go-live (reported to S1, M12).
+ * eBay's shipping carrier codes for the carriers OmniBridge buys labels from (ADR-090 3): the
+ * Trading XSD's ShippingCarrierCodeType (v1489) lists Evri under its old name, Hermes. eBay's live
+ * list (GeteBayDetails, ShippingCarrierDetails) is checked once more at the M22 go-live.
  */
 export const EBAY_CARRIER_CODES: Readonly<Record<'evri' | 'dpd', string>> = {
-  evri: 'EVRI',
+  evri: 'Hermes',
   dpd: 'DPD',
 };
+
+/** eBay's spec: bulkUpdatePriceQuantity takes up to 25 inventory items per call. */
+export const EBAY_BULK_MAX = 25;
 
 export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   ChannelAdapter,
@@ -459,10 +463,11 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
 
     async listListings(access, page): Promise<Page<ListingInfo>> {
       const limit = options.pageSize ?? 200;
-      const offset = Number(page ?? '0');
+      // eBay's spec: getInventoryItems' offset is the page number (0 first), not a record count.
+      const pageNo = Number(page ?? '0');
       const url = new URL('sell/inventory/v1/inventory_item', base);
       url.searchParams.set('limit', String(limit));
-      url.searchParams.set('offset', String(offset));
+      url.searchParams.set('offset', String(pageNo));
       const res = await options.http.request('ebay', { url, headers: bearer(access) });
       const body = EbayInventoryItemsV1.parse(await ebayJson(res));
       return {
@@ -475,11 +480,7 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
           inventoryApi: true,
           quantity: i.availability?.shipToLocationAvailability?.quantity ?? null,
         })),
-        // The page eBay actually served, which may be smaller than the one asked for.
-        next:
-          body.next === undefined
-            ? undefined
-            : String((body.offset ?? offset) + (body.limit ?? limit)),
+        next: body.next === undefined ? undefined : String(pageNo + 1),
       };
     },
 
@@ -507,6 +508,11 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
     },
 
     async pushStock(access, levels: readonly StockLevel[]): Promise<WriteResult> {
+      // One call per write, counted before it is sent (RL-2): a write never holds more than eBay
+      // takes in one call.
+      if (levels.length > EBAY_BULK_MAX) {
+        throw new RangeError(`eBay takes at most ${String(EBAY_BULK_MAX)} items per stock write`);
+      }
       const res = await options.http.request('ebay', {
         url: new URL('sell/inventory/v1/bulk_update_price_quantity', base),
         method: 'POST',

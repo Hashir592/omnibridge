@@ -114,9 +114,11 @@ describe('adapters against provider-mocks (INT-1)', () => {
       sku: `MOCK-BULK-${String(i)}`,
       quantity: i,
     }));
-    const result = await adapter.pushStock(token, levels);
-    expect(result.accepted).toHaveLength(26);
+    const result = await adapter.pushStock(token, levels.slice(0, 25));
+    expect(result.accepted).toHaveLength(25);
     expect(result.refused).toEqual([]);
+    // One write is one call, counted before it is sent (RL-2): never more than eBay takes in one.
+    await expect(adapter.pushStock(token, levels)).rejects.toBeInstanceOf(RangeError);
   });
 
   it('[INT-1] eBay scenarios: invalid_grant and revoked are revocations; cap exhaustion is a daily limit', async () => {
