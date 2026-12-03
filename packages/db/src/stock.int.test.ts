@@ -374,7 +374,7 @@ describe('stock engine (T-0901)', () => {
 
   it('[EBAY-9][EBAY-10] the stock view shows a revision hold with its end, and when the channel was last read', async () => {
     const w = await world(10);
-    const until = new Date('2026-12-04T08:00:00.000Z');
+    const until = new Date(clock.getTime() + 3_600_000);
     await withTenantTransaction(db, w.ctx, (trx) =>
       sql`UPDATE app.listings SET revisions_today = 240, revision_hold_until = ${until}
            WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay1}::uuid`.execute(
@@ -385,6 +385,14 @@ describe('stock engine (T-0901)', () => {
     expect(held?.revisionHold).toEqual({ revisionsToday: 240, until });
     expect(held?.channelReadAt).toBeInstanceOf(Date);
     expect((await engine().listingView(w.ctx, w.listings.ebay2))?.revisionHold).toBeNull();
+    // Review: once eBay's reset has passed, the badge goes, even before the next write.
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET revision_hold_until = ${new Date(clock.getTime() - 1)}
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay1}::uuid`.execute(
+        trx,
+      ),
+    );
+    expect((await engine().listingView(w.ctx, w.listings.ebay1))?.revisionHold).toBeNull();
   });
 
   it('[EBAY-9][INV-4] review: changes inside the minute never push the eBay write back, so a busy listing is still sent', async () => {
