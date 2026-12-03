@@ -2602,8 +2602,7 @@
         "F-M12-end-01: #release never dispatches or re-dates a member the channel already shipped; ingest records channel_shipped_at once (expand only); voidShipment refuses when it is set",
         "F-M12-end-02: a marker the re-send never clears (first_attempted_at); the void refuses once a push was ever tried",
         "F-M12-end-03: packing slip setting off means the route answers 404 and the button is hidden",
-        "F-M12-end-04 to -07 as S4 requires: two label jobs at once, TRACKING_RETRY pinned for both tracking ops, the void resolves tracking.unconfirmed for every member, VALIDATE CONSTRAINT stock_movements_kind",
-        "On or after 5 Dec 2026: remove cross-spawn 7.1.0 from minimumReleaseAgeExclude in pnpm-workspace.yaml (ADR-093)"
+        "F-M12-end-04 to -07 as S4 requires: two label jobs at once, TRACKING_RETRY pinned for both tracking ops, the void resolves tracking.unconfirmed for every member, VALIDATE CONSTRAINT stock_movements_kind"
       ],
       "out_of_scope": [
         "New features"
@@ -2617,7 +2616,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0320",
@@ -2680,6 +2679,7 @@
       ],
       "scope": [
         "First marketplace (ADR-079 6). Contract PR first if any route is new",
+        "First commits (ADR-095): F-M12-T1203-01 (release only a lease this attempt took; S4's two deterministic worker tests); remove cross-spawn 7.1.0 from minimumReleaseAgeExclude (ADR-093, it is 7 days old from 5 Dec 2026)",
         "Connect (EBAY-1, EBAY-3, EBAY-4) with the RuName settings and scopes; tokens (EBAY-5): refresh on expiry or invalid token, 30-day expiry warning, revocation marks Needs re-authorisation; the token refresh race fixed",
         "Listings: discovery with the offer's listing ID as external_id and the Inventory-API flag (EBAY-7); a discovery scan that resumes across runs",
         "Orders through the M10 ingest; stock push with the revision guard (EBAY-9: hold at 240, alert at 200) and batching when the budget is tight; tracking push through the M12 loop",
