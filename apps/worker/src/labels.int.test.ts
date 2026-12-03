@@ -355,6 +355,47 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     expect((await shipping.shipment(ctx, shipments[0] ?? ''))?.status).toBe('created');
   });
 
+  it('[EVRI-3] F-M12-T1203-01: a delivery that meets a full cap leaves another delivery’s lease alone and posts nothing', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const id = shipments[0] ?? '';
+    const parcelId = (await shipping.shipment(ctx, id))?.parcels[0]?.id ?? '';
+    // Delivery A has taken the lease and is posting.
+    expect(await shipping.parcelSending(ctx, parcelId)).toBe('pending');
+    const before = await posts();
+    // Delivery B meets a full cap before it ever took the lease.
+    slotFull = true;
+    try {
+      await expect(run(id)).rejects.toBeInstanceOf(GovernorWait);
+    } finally {
+      slotFull = false;
+    }
+    // B comes back with A still in flight: it waits and posts nothing.
+    await expect(run(id)).rejects.toBeInstanceOf(GovernorWait);
+    expect(await posts()).toBe(before);
+  });
+
+  it('[EVRI-3] F-M12-T1203-01: an attempt that lost its answer releases its own lease, so the retry posts again', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const id = shipments[0] ?? '';
+    const parcelId = (await shipping.shipment(ctx, id))?.parcels[0]?.id ?? '';
+    scenarios.set('evri', code, 'lost_answer', 1);
+    const before = await posts();
+    await expect(run(id)).rejects.toBeInstanceOf(ProviderUnavailable);
+    const afterLost = await posts();
+    const { rows } = await root.query<{ in_flight_until: Date | null }>(
+      `SELECT in_flight_until FROM app.parcels WHERE id = $1`,
+      [parcelId],
+    );
+    expect(rows[0]?.in_flight_until).toBeNull();
+    // The retry is not held as busy: it posts once more and meets Evri's duplicate check.
+    await run(id);
+    expect(afterLost).toBeGreaterThan(before);
+    expect((await posts()) - afterLost).toBe(1);
+    expect((await shipping.shipment(ctx, id))?.parcels[0]?.state).toBe('unknown');
+  });
+
   it('[EVRI-4] a shortened address without the user’s yes buys nothing', async () => {
     const o = await order(`${PII_MARKER}Llanfairpwllgwyngyllgogerychwyrndrobwll`);
     // db-main does not know yet; the job finds out from the vault record and refuses.
