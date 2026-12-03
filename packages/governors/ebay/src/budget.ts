@@ -30,20 +30,45 @@ const BUDGET_APIS: Readonly<Record<string, string>> = {
 };
 
 /**
- * F-M07-T0702-02: the day's cap per budget API from getRateLimits: the smallest daily limit of
- * any of its resources, so no single method can pass eBay's own. APIs eBay did not report keep
- * their stored cap.
+ * F-M15-end-03: the resources OmniBridge calls, per budget API, as getRateLimits names them
+ * (Trading lists each call; REST names are dotted context and name). Checked live at M22.
+ */
+const CALLED_RESOURCES: Readonly<Record<string, ReadonlySet<string>>> = {
+  trading: new Set(['ReviseInventoryStatus', 'GetMyeBaySelling']),
+  'sell.inventory': new Set(['sell.inventory', 'sell.inventory.bulk']),
+  'sell.fulfillment': new Set(['sell.fulfillment', 'sell.fulfillment.order']),
+  'developer.analytics': new Set(['developer.analytics', 'developer.analytics.rate_limit']),
+};
+
+/**
+ * F-M07-T0702-02, F-M15-end-03: the day's cap per budget API from getRateLimits: the smallest
+ * daily limit of the resources OmniBridge calls, so none of them can pass eBay's own, and a call
+ * OmniBridge never makes cannot lower it. An API none of whose reported resources OmniBridge
+ * knows takes the smallest of them all (the safe side). APIs eBay did not report keep their
+ * stored cap.
  */
 export function capsFromRates(
-  rates: readonly { apiContext: string; apiName: string; limit: number; timeWindowS: number }[],
+  rates: readonly {
+    apiContext: string;
+    apiName: string;
+    limit: number;
+    timeWindowS: number;
+    resource: string;
+  }[],
 ): Record<string, number> {
-  const caps: Record<string, number> = {};
+  const all: Record<string, number> = {};
+  const called: Record<string, number> = {};
   for (const r of rates) {
     if (r.timeWindowS !== 86_400) continue;
     const api = BUDGET_APIS[`${r.apiContext}.${r.apiName}`];
     if (api === undefined || r.limit < 1) continue;
-    caps[api] = Math.min(caps[api] ?? r.limit, r.limit);
+    all[api] = Math.min(all[api] ?? r.limit, r.limit);
+    if (CALLED_RESOURCES[api]?.has(r.resource) === true) {
+      called[api] = Math.min(called[api] ?? r.limit, r.limit);
+    }
   }
+  const caps: Record<string, number> = {};
+  for (const [api, limit] of Object.entries(all)) caps[api] = called[api] ?? limit;
   return caps;
 }
 
