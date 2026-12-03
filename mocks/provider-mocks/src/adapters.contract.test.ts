@@ -95,6 +95,59 @@ describe('adapters against provider-mocks (INT-1)', () => {
     expect(second.items.map((l) => l.externalSku)).toEqual(['MOCK-UNMATCHED-1']);
   });
 
+  it('[EBAY-7] eBay discovery reads the Inventory API, then every active listing through Trading, variations included', async () => {
+    const adapter = ebay();
+    const token = await adapter.authenticate(account());
+    const pages: {
+      next: string | undefined;
+      items: {
+        externalSku: string;
+        externalId: string;
+        inventoryApi: boolean | null;
+        listedByTrading?: true;
+        quantity: number | null;
+      }[];
+    }[] = [];
+    let page: string | undefined;
+    do {
+      const got = await adapter.listListings(token, page);
+      pages.push({ next: got.next, items: [...got.items] });
+      page = got.next;
+    } while (page !== undefined && pages.length < 10);
+    // Two Inventory API pages, then Trading's GetMyeBaySelling pages (each counted as Trading).
+    expect(pages.map((p) => p.next)).toEqual(['1', 'trd:1', 'trd:2', 'trd:3', undefined]);
+    expect(adapter.listingsApi('1')).toBe('sell.inventory');
+    expect(adapter.listingsApi('trd:2')).toBe('trading');
+    const trading = pages.slice(2).flatMap((p) => p.items);
+    expect(trading.every((i) => i.listedByTrading === true && i.inventoryApi === null)).toBe(true);
+    expect(trading.map((i) => [i.externalSku, i.externalId, i.quantity])).toEqual([
+      ['MOCK-SKU-1', 'MOCK-L-1', 5],
+      ['MOCK-SKU-2', 'MOCK-L-2', 8],
+      ['MOCK-UNMATCHED-1', 'MOCK-L-3', 1],
+      ['MOCK-LEGACY-1', '110000000201', 3],
+      ['MOCK-VAR-S', '110000000202', 2],
+      ['MOCK-VAR-M', '110000000202', 4],
+    ]);
+  });
+
+  it('[EBAY-7][EBAY-6] a legacy listing’s stock goes through Trading’s ReviseInventoryStatus, at most 4 a call', async () => {
+    const adapter = ebay();
+    const token = await adapter.authenticate(account());
+    const result = await adapter.pushTradingStock(token, [
+      { sku: 'MOCK-LEGACY-1', itemId: '110000000201', quantity: 2 },
+      { sku: 'MOCK-VAR-S', itemId: '110000000202', quantity: 1, variation: true },
+      { sku: 'MOCK-GONE-1', itemId: '110000000999', quantity: 1 },
+    ]);
+    expect(result.accepted).toEqual(['MOCK-LEGACY-1', 'MOCK-VAR-S']);
+    expect(result.refused).toEqual([{ sku: 'MOCK-GONE-1', code: 'ebay.trading.21916750' }]);
+    const five = Array.from({ length: 5 }, (_, i) => ({
+      sku: `MOCK-LEGACY-${String(i)}`,
+      itemId: '110000000201',
+      quantity: 1,
+    }));
+    await expect(adapter.pushTradingStock(token, five)).rejects.toBeInstanceOf(RangeError);
+  });
+
   it('[TRK-1] eBay: a tracking upload names Evri by eBay’s own carrier code; a bulk stock write holds at most 25', async () => {
     const adapter = ebay();
     const token = await adapter.authenticate(account());

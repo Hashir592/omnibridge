@@ -12,6 +12,8 @@ export interface ListingScan {
   readonly provider: Provider;
   /** The API name usage is counted under (RL-5). */
   readonly api: string;
+  /** EBAY-7: a page read through another API (eBay's Trading pages) is counted under it. */
+  apiOf?(page: string | undefined): string;
   /** The API name of the token call; `auth` when left out. */
   readonly authApi?: string;
   authenticate(credential: Secret): Promise<AccessToken>;
@@ -85,8 +87,9 @@ export async function runListingScan(
     let pages = 0;
     let listings = 0;
     do {
-      const result: Page<ListingInfo> = await session.call(scan.api, (access) =>
-        scan.fetchPage(access, page),
+      const result: Page<ListingInfo> = await session.call(
+        scan.apiOf?.(page) ?? scan.api,
+        (access) => scan.fetchPage(access, page),
       );
       pages += 1;
       listings += result.items.length;

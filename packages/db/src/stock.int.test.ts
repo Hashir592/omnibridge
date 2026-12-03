@@ -387,6 +387,30 @@ describe('stock engine (T-0901)', () => {
     expect((await engine().listingView(w.ctx, w.listings.ebay2))?.revisionHold).toBeNull();
   });
 
+  it('[EBAY-7][INV-4] a listing the Inventory API does not manage gets its stock through Trading, by item ID (and SKU for a variation)', async () => {
+    const w = await world(10);
+    await sendAll(w);
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.listings SET inventory_api = false, external_id = '110000000201'
+           WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${w.listings.ebay2}::uuid`.execute(
+        trx,
+      ),
+    );
+    await sell(w, w.listings.ebay1, 1);
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ listing_id: string; operation: string; payload: unknown }>`
+        SELECT lw.listing_id, o.operation, o.payload
+          FROM app.listing_writes lw
+          JOIN app.outbound_writes o ON o.workspace_id = lw.workspace_id AND o.id = lw.outbound_write_id
+         WHERE lw.workspace_id = ${w.ctx.workspaceId}::uuid AND o.state = 'pending'`.execute(trx),
+    );
+    const legacy = rows.find((r) => r.listing_id === w.listings.ebay2);
+    expect(legacy?.operation).toBe('ebay.trading_stock_push');
+    expect(legacy?.payload).toEqual({
+      levels: [{ sku: 'BB-BAM-M100', itemId: '110000000201', quantity: 9, variation: false }],
+    });
+  });
+
   it('[INV-2] buffers: the account default, a listing override and back', async () => {
     const w = await world(20);
     await engine().setAccountBuffer(w.ctx, w.accounts.ebay2, 5);

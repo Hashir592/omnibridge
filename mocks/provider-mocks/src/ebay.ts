@@ -252,6 +252,105 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     },
   );
 
+  // EBAY-6, EBAY-7: the Trading API, from the Trading XSD (v1489): one URL, the call named in
+  // X-EBAY-API-CALL-NAME, the seller's OAuth token in X-EBAY-API-IAF-TOKEN, XML both ways.
+  // GetMyeBaySelling's ActiveList pages every active listing (Inventory API ones included, with
+  // the item ID that is their listing ID); ReviseInventoryStatus takes one to four items.
+  const tradingItems = [
+    ...MOCK_LISTINGS.filter((l) => !l.fba).map((l) => ({
+      itemId: l.id,
+      sku: l.sku,
+      title: l.title,
+      quantity: l.quantity,
+      variations: [] as { sku: string; quantity: number }[],
+    })),
+    {
+      itemId: '110000000201',
+      sku: 'MOCK-LEGACY-1',
+      title: 'Mock legacy tray',
+      quantity: 3,
+      variations: [],
+    },
+    {
+      itemId: '110000000202',
+      sku: '',
+      title: 'Mock apron',
+      quantity: 6,
+      variations: [
+        { sku: 'MOCK-VAR-S', quantity: 2 },
+        { sku: 'MOCK-VAR-M', quantity: 4 },
+      ],
+    },
+  ];
+  const xmlText = (body: string, tag: string) =>
+    new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(body)?.[1];
+  const tradingReply = (call: string, inner: string) =>
+    `<?xml version="1.0" encoding="UTF-8"?><${call}Response xmlns="urn:ebay:apis:eBLBaseComponents"><Timestamp>${new Date().toISOString()}</Timestamp>${inner}<Version>1489</Version></${call}Response>`;
+  const tradingError = (call: string, code: string, message: string) =>
+    tradingReply(
+      call,
+      `<Ack>Failure</Ack><Errors><ShortMessage>${message}</ShortMessage><ErrorCode>${code}</ErrorCode><SeverityCode>Error</SeverityCode></Errors>`,
+    );
+  app.post<{ Body: string }>('/ebay/ws/api.dll', (request, reply) => {
+    const call = String(request.headers['x-ebay-api-call-name'] ?? '');
+    void reply.type('text/xml');
+    const account = accountOf('ebay', String(request.headers['x-ebay-api-iaf-token'] ?? ''));
+    if (account === undefined || scenarios.on('ebay', account, 'revoked')) {
+      return tradingError(call, '21916984', 'Invalid IAF token.');
+    }
+    const body = typeof request.body === 'string' ? request.body : '';
+    if (/<!DOCTYPE/i.test(body) || request.headers['x-ebay-api-siteid'] !== '3') {
+      return reply.code(400).send(tradingError(call, '10012', 'Invalid value'));
+    }
+    if (call === 'GetMyeBaySelling') {
+      const per = Math.min(Number(xmlText(body, 'EntriesPerPage') ?? '200'), PAGE);
+      const pageNo = Number(xmlText(body, 'PageNumber') ?? '1');
+      const pages = Math.ceil(tradingItems.length / per);
+      const items = tradingItems.slice((pageNo - 1) * per, pageNo * per).map((i) => {
+        const variations =
+          i.variations.length === 0
+            ? ''
+            : `<Variations>${i.variations
+                .map(
+                  (v) =>
+                    `<Variation><SKU>${v.sku}</SKU><Quantity>${String(v.quantity)}</Quantity><SellingStatus><QuantitySold>0</QuantitySold></SellingStatus></Variation>`,
+                )
+                .join('')}</Variations>`;
+        return `<Item><ItemID>${i.itemId}</ItemID>${i.sku === '' ? '' : `<SKU>${i.sku}</SKU>`}<Title>${i.title}</Title><Quantity>${String(i.quantity)}</Quantity><QuantityAvailable>${String(i.quantity)}</QuantityAvailable><SellingStatus><QuantitySold>0</QuantitySold></SellingStatus>${variations}</Item>`;
+      });
+      return tradingReply(
+        call,
+        `<Ack>Success</Ack><ActiveList><ItemArray>${items.join('')}</ItemArray><PaginationResult><TotalNumberOfPages>${String(pages)}</TotalNumberOfPages><TotalNumberOfEntries>${String(tradingItems.length)}</TotalNumberOfEntries></PaginationResult></ActiveList>`,
+      );
+    }
+    if (call === 'ReviseInventoryStatus') {
+      const statuses = [...body.matchAll(/<InventoryStatus>([\s\S]*?)<\/InventoryStatus>/g)].map(
+        (m) => m[1] ?? '',
+      );
+      if (statuses.length < 1 || statuses.length > 4) {
+        return tradingError(call, '21916596', 'Too many InventoryStatus containers');
+      }
+      const known = new Set(tradingItems.map((i) => i.itemId));
+      const done = statuses.filter((x) => known.has(xmlText(x, 'ItemID') ?? ''));
+      const errors = statuses
+        .filter((x) => !known.has(xmlText(x, 'ItemID') ?? ''))
+        .map(
+          (x) =>
+            `<Errors><ShortMessage>Item not found</ShortMessage><ErrorCode>21916750</ErrorCode><SeverityCode>Error</SeverityCode><ErrorParameters ParamID="0"><Value>${xmlText(x, 'SKU') ?? ''}</Value></ErrorParameters></Errors>`,
+        );
+      return tradingReply(
+        call,
+        `<Ack>${errors.length === 0 ? 'Success' : 'Warning'}</Ack>${errors.join('')}${done
+          .map(
+            (x) =>
+              `<InventoryStatus><SKU>${xmlText(x, 'SKU') ?? ''}</SKU><ItemID>${xmlText(x, 'ItemID') ?? ''}</ItemID><Quantity>${xmlText(x, 'Quantity') ?? '0'}</Quantity></InventoryStatus>`,
+          )
+          .join('')}`,
+      );
+    }
+    return reply.code(400).send(tradingError(call, '2', 'Unsupported API call'));
+  });
+
   // EBAY-8: Developer Analytics v1_beta getRateLimits (application token) and getUserRateLimits
   // (user token): { rateLimits: [{ apiContext, apiName, apiVersion, resources: [{ name, rates:
   // [{ count, limit, remaining, reset, timeWindow }] }] }] }, as eBay's spec.

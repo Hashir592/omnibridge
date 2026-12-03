@@ -152,6 +152,11 @@ export interface ListingInfo {
   readonly inventoryApi: boolean | null;
   /** The quantity the channel shows now (INV-7), when it says. */
   readonly quantity: number | null;
+  /**
+   * EBAY-7: found by eBay's Trading API, which lists every active listing. Its stock is managed
+   * through the Inventory API only if the same scan found its SKU there; otherwise through Trading.
+   */
+  readonly listedByTrading?: true;
 }
 
 export interface StockLevel {

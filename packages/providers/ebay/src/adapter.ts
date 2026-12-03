@@ -11,7 +11,9 @@ import {
   defineParser,
   freeText,
   parseEach,
+  ProviderParserError,
   ProviderRejected,
+  ProviderUnavailable,
   RateLimited,
   readJson,
   GbpAmount,
@@ -33,6 +35,7 @@ import {
   type WriteResult,
 } from '@omnibridge/provider-kit';
 import { z } from 'zod';
+import { checkDocument, elements, escapeXml, text, XmlRefused } from './xml.ts';
 
 /**
  * EBAY-4: the user scopes consent asks for; a refresh asks for the same. Names checked against
@@ -474,6 +477,60 @@ export const EBAY_CARRIER_CODES: Readonly<Record<'evri' | 'dpd', string>> = {
 /** eBay's spec: bulkUpdatePriceQuantity takes up to 25 inventory items per call. */
 export const EBAY_BULK_MAX = 25;
 
+/** The Trading XSD: ReviseInventoryStatus takes one to four items per call. */
+export const EBAY_TRADING_REVISE_MAX = 4;
+
+/** The Trading schema version the requests and the mock follow (ebaySvc.xsd v1489). */
+const TRADING_LEVEL = '1489';
+/** eBay UK. */
+const TRADING_SITE = '3';
+/** Trading errors that mean the token no longer works (EBAY-5). */
+const TRADING_AUTH_ERRORS = new Set(['931', '932', '16110', '17470', '21916984', '21917053']);
+/** Trading's call usage limit is spent for the day (EBAY-8). */
+const TRADING_LIMIT_ERRORS = new Set(['518']);
+
+/** EBAY-7: one stock level of a listing Trading manages: its item ID and, for a variation, SKU. */
+export interface TradingStockLevel {
+  readonly sku: string;
+  readonly itemId: string;
+  readonly quantity: number;
+  /** One variation of a multi-variation listing: named by item ID and SKU (Trading XSD). */
+  readonly variation?: boolean;
+}
+
+const Qty = z.coerce.number().int().min(0);
+/** GetMyeBaySelling's ActiveList, as the Trading XSD: what discovery needs of each item. */
+const TradingSellingV1 = defineParser(
+  'ebay',
+  'trading_selling',
+  1,
+  z.object({
+    pages: z.coerce.number().int().min(0),
+    items: z.array(
+      z.object({
+        itemId: z.string().regex(/^[\w-]{1,40}$/),
+        sku: z.string().max(200).optional(),
+        title: z.string().optional(),
+        quantity: Qty.optional(),
+        available: Qty.optional(),
+        sold: Qty.optional(),
+        variations: z.array(
+          z.object({ sku: z.string().max(200).optional(), quantity: Qty, sold: Qty.optional() }),
+        ),
+      }),
+    ),
+  }),
+);
+const TradingReviseV1 = defineParser(
+  'ebay',
+  'trading_revise',
+  1,
+  z.object({
+    done: z.array(z.object({ itemId: z.string().optional(), sku: z.string().optional() })),
+    errors: z.array(z.string()),
+  }),
+);
+
 export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   ChannelAdapter,
   'ordersUpdatedSince'
@@ -485,6 +542,13 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       access: AccessToken,
       fulfilment: EbayShippingFulfilment,
     ): Promise<{ fulfilmentId: string | null }>;
+    /** EBAY-7: the API a discovery page is counted under. */
+    listingsApi(page: string | undefined): string;
+    /** EBAY-7: a legacy listing's stock through Trading's ReviseInventoryStatus (1 to 4 items). */
+    pushTradingStock(
+      access: AccessToken,
+      levels: readonly TradingStockLevel[],
+    ): Promise<WriteResult>;
     /** EBAY-8: an application token (client credentials), for the app's own limits. */
     appToken(): Promise<AccessToken>;
     /** EBAY-8: getRateLimits with an application token. */
@@ -519,6 +583,104 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   }
 
   const bearer = (t: AccessToken) => ({ authorization: `Bearer ${t.token.reveal()}` });
+
+  /** One Trading API call (EBAY-6): XML both ways, the seller's OAuth token in the IAF header. */
+  async function trading(access: AccessToken, call: string, inner: string): Promise<string> {
+    const res = await options.http.request('ebay', {
+      url: new URL('ws/api.dll', base),
+      method: 'POST',
+      headers: {
+        'content-type': 'text/xml',
+        'x-ebay-api-call-name': call,
+        'x-ebay-api-siteid': TRADING_SITE,
+        'x-ebay-api-compatibility-level': TRADING_LEVEL,
+        'x-ebay-api-iaf-token': access.token.reveal(),
+      },
+      body: `<?xml version="1.0" encoding="utf-8"?><${call}Request xmlns="urn:ebay:apis:eBLBaseComponents">${inner}</${call}Request>`,
+    });
+    if (res.status === 429) {
+      await res.body?.cancel();
+      throw new RateLimited('ebay', { daily: true });
+    }
+    if (res.status >= 500) {
+      await res.body?.cancel();
+      throw new ProviderUnavailable('ebay', res.status);
+    }
+    let xml: string;
+    try {
+      xml = checkDocument(await res.text(), `${call}Response`);
+    } catch (err) {
+      if (err instanceof XmlRefused) throw new ProviderParserError('ebay', 'trading_xml', 1, call);
+      throw err;
+    }
+    // Errors are read by code only: the messages are eBay's text, never kept (INT-5).
+    const codes = elements(xml, 'Errors').flatMap((e) =>
+      text(e, 'SeverityCode') === 'Warning' ? [] : [text(e, 'ErrorCode') ?? ''],
+    );
+    if (text(xml, 'Ack') === 'Failure' || (!res.ok && codes.length > 0)) {
+      if (codes.some((c) => TRADING_AUTH_ERRORS.has(c))) throw new AuthFailed('ebay', false);
+      if (codes.some((c) => TRADING_LIMIT_ERRORS.has(c))) {
+        throw new RateLimited('ebay', { daily: true });
+      }
+      if (call !== 'ReviseInventoryStatus' || !res.ok) {
+        throw new ProviderRejected('ebay', `trading.${codes[0] ?? String(res.status)}`);
+      }
+    }
+    if (!res.ok) throw new ProviderRejected('ebay', `http_${String(res.status)}`);
+    return xml;
+  }
+
+  /** EBAY-7: one page of GetMyeBaySelling's active listings, variations as listings of their own. */
+  async function tradingPage(access: AccessToken, pageNo: number): Promise<Page<ListingInfo>> {
+    const per = Math.min(options.pageSize ?? 200, 200);
+    const xml = await trading(
+      access,
+      'GetMyeBaySelling',
+      `<ActiveList><Include>true</Include><Pagination><EntriesPerPage>${String(per)}</EntriesPerPage><PageNumber>${String(pageNo)}</PageNumber></Pagination></ActiveList><HideVariations>false</HideVariations>`,
+    );
+    const active = elements(xml, 'ActiveList')[0] ?? '';
+    const body = TradingSellingV1.parse({
+      pages: text(active, 'TotalNumberOfPages') ?? '0',
+      items: elements(elements(active, 'ItemArray')[0] ?? '', 'Item').map((item) => {
+        const own = item.replace(/<Variations>[\s\S]*<\/Variations>/, '');
+        const status = elements(own, 'SellingStatus')[0] ?? '';
+        return {
+          itemId: text(own, 'ItemID'),
+          sku: text(own, 'SKU'),
+          title: text(own, 'Title'),
+          quantity: text(own, 'Quantity'),
+          available: text(own, 'QuantityAvailable'),
+          sold: text(status, 'QuantitySold'),
+          variations: elements(item, 'Variation').map((v) => ({
+            sku: text(v, 'SKU'),
+            quantity: text(v, 'Quantity'),
+            sold: text(elements(v, 'SellingStatus')[0] ?? '', 'QuantitySold'),
+          })),
+        };
+      }),
+    });
+    const items: ListingInfo[] = body.items.flatMap((i) => {
+      const base = {
+        externalId: i.itemId,
+        title: i.title ?? null,
+        fulfilment: null,
+        inventoryApi: null,
+        listedByTrading: true as const,
+      };
+      if (i.variations.length > 0) {
+        return i.variations.flatMap((v) =>
+          v.sku === undefined || v.sku === ''
+            ? []
+            : [{ ...base, externalSku: v.sku, quantity: Math.max(0, v.quantity - (v.sold ?? 0)) }],
+        );
+      }
+      const quantity =
+        i.available ?? (i.quantity === undefined ? null : Math.max(0, i.quantity - (i.sold ?? 0)));
+      // A listing with no SKU is known by its item ID until the seller gives it one.
+      return [{ ...base, externalSku: i.sku ?? i.itemId, quantity }];
+    });
+    return { items, next: pageNo < body.pages ? `trd:${String(pageNo + 1)}` : undefined };
+  }
   const expiry = (seconds: number) => new Date(now().getTime() + seconds * 1000);
 
   return {
@@ -563,7 +725,14 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       return { items: orders, next, setAside };
     },
 
+    /** EBAY-7: the API a discovery page is counted under: Trading's pages are Trading calls. */
+    listingsApi(page) {
+      return page?.startsWith('trd:') === true ? EBAY_APIS.trading : EBAY_APIS.inventory;
+    },
+
     async listListings(access, page): Promise<Page<ListingInfo>> {
+      // EBAY-7: the Inventory API's items first, then every active listing through Trading.
+      if (page?.startsWith('trd:') === true) return tradingPage(access, Number(page.slice(4)));
       const limit = options.pageSize ?? 200;
       // eBay's spec: getInventoryItems' offset is the page number (0 first), not a record count.
       const pageNo = Number(page ?? '0');
@@ -582,7 +751,7 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
           inventoryApi: true,
           quantity: i.availability?.shipToLocationAvailability?.quantity ?? null,
         })),
-        next: body.next === undefined ? undefined : String(pageNo + 1),
+        next: body.next === undefined ? 'trd:1' : String(pageNo + 1),
       };
     },
 
@@ -631,6 +800,45 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       return rates(
         await ebayJson(await options.http.request('ebay', { url, headers: bearer(access) })),
       );
+    },
+
+    async pushTradingStock(access, levels) {
+      // One call per write, counted before it is sent (RL-2).
+      if (levels.length < 1 || levels.length > EBAY_TRADING_REVISE_MAX) {
+        throw new RangeError(
+          `Trading takes 1 to ${String(EBAY_TRADING_REVISE_MAX)} items per stock write`,
+        );
+      }
+      const xml = await trading(
+        access,
+        'ReviseInventoryStatus',
+        levels
+          .map(
+            (l) =>
+              `<InventoryStatus><ItemID>${escapeXml(l.itemId)}</ItemID>${
+                l.variation === true ? `<SKU>${escapeXml(l.sku)}</SKU>` : ''
+              }<Quantity>${String(l.quantity)}</Quantity></InventoryStatus>`,
+          )
+          .join(''),
+      );
+      const body = TradingReviseV1.parse({
+        done: elements(xml, 'InventoryStatus').map((s) => ({
+          itemId: text(s, 'ItemID'),
+          sku: text(s, 'SKU'),
+        })),
+        errors: elements(xml, 'Errors').flatMap((e) =>
+          text(e, 'SeverityCode') === 'Warning' ? [] : [text(e, 'ErrorCode') ?? ''],
+        ),
+      });
+      // A single listing is answered by its item ID, a variation by item ID and SKU.
+      const isDone = (l: TradingStockLevel) =>
+        body.done.some((d) => d.itemId === l.itemId && (l.variation !== true || d.sku === l.sku));
+      return {
+        accepted: levels.filter(isDone).map((l) => l.sku),
+        refused: levels
+          .filter((l) => !isDone(l))
+          .map((l) => ({ sku: l.sku, code: `ebay.trading.${body.errors[0] ?? 'refused'}` })),
+      };
     },
 
     async shippingFulfilments(access, orderId) {
