@@ -165,7 +165,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     await server.close();
   });
 
-  it('[INT-2][INT-3][EBAY-3] connecting: consent, the RuName accept URL, the code exchange against the mock, the token stored encrypted, the state used once', async () => {
+  it('[INT-2][INT-3][EBAY-1][EBAY-3] connecting: consent with the app’s one keyset, the RuName accept URL, the code exchange against the mock, the token stored encrypted, the state used once', async () => {
     const server = app();
     const start = await server.inject({
       method: 'POST',
@@ -176,6 +176,8 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     const consent = new URL(start.json<{ redirect_url: string }>().redirect_url);
     expect(consent.origin).toBe(new URL(mockUrl).origin);
     expect(consent.searchParams.get('redirect_uri')).toBe(`${APP}/connect/ebay/callback`);
+    // EBAY-1: the operator's one keyset: the app's own client id, for every company.
+    expect(consent.searchParams.get('client_id')).toBe('synthetic-ebay.client_id');
 
     // The seller agrees on the mock consent page, which sends the browser back with a code.
     const agreed = await fetch(consent, { redirect: 'manual' });
@@ -205,6 +207,12 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     );
     expect(stored.rows).toHaveLength(1);
     expect(stored.rows[0]?.v.includes(Buffer.from(code))).toBe(false);
+    // EBAY-1: the keyset itself is never stored with a company's account, only its token.
+    const kinds = await root.query<{ kind: string }>(
+      `SELECT kind FROM app.credentials WHERE channel_account_id = $1`,
+      [ebay],
+    );
+    expect(kinds.rows).toEqual([{ kind: 'ebay.refresh_token' }]);
     expect(lines.join('\n')).not.toContain(code);
     const audit = await root.query<{ action: string }>(
       `SELECT action FROM app.audit_events WHERE workspace_id = $1 AND entity_id = $2`,

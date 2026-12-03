@@ -177,4 +177,10 @@ describe('eBay getOrders parser (M10)', () => {
     // A page the parser cannot read at all still fails, with its parser notice (INT-5).
     expect(() => parseEbayOrderPage({ offset: 0, limit: 50 })).toThrow();
   });
+
+  it('[EBAY-11][ORD-4] the buyer’s eBay user ID (spec: buyer.username) leaves the parser only in the buyer block, for the PII store', () => {
+    const [o] = parseEbayOrders(page(order({ buyer: { username: 'PIIMARK-ebay-user-42' } })));
+    expect(o?.buyer?.channel_username).toBe('PIIMARK-ebay-user-42');
+    expect(JSON.stringify({ ...o, buyer: null })).not.toContain('PIIMARK');
+  });
 });
