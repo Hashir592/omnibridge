@@ -130,6 +130,8 @@ const orderFilter = {
   to: Day.optional(),
   ship_by: z.enum(['today', 'overdue']).optional(),
   flag: OrderFlagSchema.optional(),
+  /** ADR-096 (4): only orders with at least one flag (the "Needs attention" view). */
+  any_flag: z.enum(['true']).optional(),
   /** How an order reference or SKU (Master or channel) starts, any case. Never buyer details. */
   q: z.string().trim().min(1).max(100).optional(),
 };
@@ -237,6 +239,38 @@ export const AmountsDifferSchema = z
   .enum(['channel_total', 'late_change', 'refund_above'])
   .meta({ id: 'AmountsDiffer' });
 
+/**
+ * ADR-096 (1): a label on this order, so the order page offers Reprint and Void (SHP-5). Ship
+ * together (SHP-9) puts one label on several orders; a partial dispatch (SHP-8) gives several.
+ */
+export const OrderShipmentSchema = z
+  .object({
+    id: z.uuid(),
+    status: z.enum(['requested', 'created', 'failed', 'voided']),
+    /** For Evri the first parcel's barcode (EVRI-6); null until bought. */
+    tracking_number: z.string().nullable(),
+    provider: ProviderSchema,
+    service_code: z.string(),
+    created_at: At,
+  })
+  .meta({ id: 'OrderShipment' });
+
+/** A count under F-09's rule: exact up to 10,000 (TOTAL_COUNT_CAP), else the cap and `capped`. */
+export const CappedCountSchema = z
+  .object({ total: z.number().int().min(0), capped: z.boolean() })
+  .meta({ id: 'CappedCount' });
+
+/** ADR-096 (3): one count per order view, with the list's other filters applied. */
+export const OrderViewCountsSchema = z
+  .object({
+    all: CappedCountSchema,
+    awaiting: CappedCountSchema,
+    today: CappedCountSchema,
+    overdue: CappedCountSchema,
+    attention: CappedCountSchema,
+  })
+  .meta({ id: 'OrderViewCounts' });
+
 export const OrderDetailSchema = OrderRowSchema.extend({
   paid_at: At.nullable(),
   dispatched_at: At.nullable(),
@@ -270,6 +304,8 @@ export const OrderDetailSchema = OrderRowSchema.extend({
   customer_deleted_at: At.nullable(),
   /** The "Same buyer" panel (C3.3); null when the order is in no open group. */
   same_buyer: OrderGroupSchema.nullable(),
+  /** ADR-096 (1): every label on the order, newest first; voided ones included. */
+  shipments: z.array(OrderShipmentSchema),
 }).meta({ id: 'OrderDetail' });
 
 /** The full buyer record from pii-vault (ORD-4, DP-5). Each read is logged (ORD-5). */
@@ -320,14 +356,19 @@ const GroupReason = z.string().trim().min(1).max(500);
 /**
  * Every order the user may see, newest first. A same-buyer group sorts as one unit by its earliest
  * member, and a page never splits a group, so a page may run over `limit` rows (C3.3).
+ * `counts=true` adds `view_counts` (ADR-096 3): one capped count per view, each with the list's
+ * company, account, date and search filters but its own status, ship-by or flag rule. Ask for
+ * them when the filters change, not on every page.
  */
 export const listOrders = defineRoute({
   id: 'listOrders',
   method: 'GET',
   path: '/orders',
   summary: 'List orders across channels and permitted companies',
-  query: pageQuery.extend(orderFilter),
-  responses: { 200: pagedOf(OrderRowSchema) },
+  query: pageQuery.extend(orderFilter).extend({ counts: z.enum(['true']).optional() }),
+  responses: {
+    200: pagedOf(OrderRowSchema).extend({ view_counts: OrderViewCountsSchema.optional() }),
+  },
   ...ordersTab,
 });
 

@@ -1,6 +1,6 @@
 import { Readable } from 'node:stream';
 import type { ordersRoutes } from '@omnibridge/contract';
-import { pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridge/contract';
+import { cappedCount, pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridge/contract';
 import {
   CARRIER_SERVICES,
   ApiError,
@@ -36,6 +36,7 @@ export interface OrdersOptions {
     OrderReads,
     | 'filterVisible'
     | 'list'
+    | 'viewCounts'
     | 'exportRows'
     | 'detail'
     | 'customerRef'
@@ -67,6 +68,7 @@ type ListQuery = {
   to?: string | undefined;
   ship_by?: 'today' | 'overdue' | undefined;
   flag?: OrderFilter['flag'];
+  any_flag?: 'true' | undefined;
   q?: string | undefined;
 };
 
@@ -78,6 +80,7 @@ const filterOf = (q: ListQuery): OrderFilter => ({
   to: q.to,
   shipBy: q.ship_by,
   flag: q.flag,
+  anyFlag: q.any_flag === 'true' ? true : undefined,
   q: q.q,
 });
 
@@ -205,6 +208,14 @@ function detailBody(d: OrderDetailView, masked: ReadonlyMap<string, Record<strin
     notes_updated_at: iso(d.notesUpdatedAt),
     customer_deleted_at: iso(d.customerDeletedAt),
     same_buyer: d.sameBuyer === null ? null : groupBody(d.sameBuyer),
+    shipments: d.shipments.map((x) => ({
+      id: x.id,
+      status: x.status,
+      tracking_number: x.trackingNumber,
+      provider: x.provider,
+      service_code: x.serviceCode,
+      created_at: x.createdAt.toISOString(),
+    })),
   };
 }
 
@@ -282,7 +293,23 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
     listOrders: async ({ tenant, query }) => {
       const f = filterOf(query);
       await checkFilter(tenant, f);
-      return page(tenant, f, query);
+      const listed = await page(tenant, f, query);
+      if (query.counts !== 'true') return listed;
+      // ADR-096 (3): one capped count per view, asked for when the filters change.
+      const n = await o.reads.viewCounts(tenant, f, TOTAL_COUNT_CAP + 1);
+      return {
+        ...listed,
+        body: {
+          ...listed.body,
+          view_counts: {
+            all: cappedCount(n.all),
+            awaiting: cappedCount(n.awaiting),
+            today: cappedCount(n.today),
+            overdue: cappedCount(n.overdue),
+            attention: cappedCount(n.attention),
+          },
+        },
+      };
     },
 
     searchOrders: async ({ tenant, session, query, body }) => {

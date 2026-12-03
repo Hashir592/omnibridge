@@ -143,6 +143,10 @@ export interface StockListingView {
   manual: { qty: number; sold: number; setAt: Date; setBy: string | null } | null;
   syncFailed: boolean;
   lastPush: { at: Date; result: PushResult } | null;
+  /** EBAY-9: writes held until eBay's reset after 240 revisions today. */
+  revisionHold: { revisionsToday: number; until: Date } | null;
+  /** EBAY-10: when the channel's data for the listing was last read. */
+  channelReadAt: Date;
 }
 
 export interface StockRowView {
@@ -1752,6 +1756,7 @@ export class StockEngine {
       last_sent_qty: string | null;
       channel_qty: string | null;
       sync_failed_at: Date | null;
+      last_seen_at: Date;
       push_at: Date | null;
       push_state: string | null;
       push_paused: string | null;
@@ -1760,7 +1765,7 @@ export class StockEngine {
       SELECT l.id, l.channel_account_id, acc.display_name AS account_name, l.provider, l.external_sku, l.external_id, l.title,
              l.fulfilment, l.buffer_override, cs.buffer AS account_buffer, s.pack_size AS pack,
              l.stock_mode, l.manual_qty, l.manual_sold, l.manual_set_at, l.manual_set_by,
-             l.last_sent_qty, l.channel_qty, l.sync_failed_at,
+             l.last_sent_qty, l.channel_qty, l.sync_failed_at, l.last_seen_at,
              p.created_at AS push_at, p.state AS push_state, p.paused_reason AS push_paused,
              p.refused AS push_refused
         FROM app.listings l
@@ -1819,6 +1824,8 @@ export class StockEngine {
         manual,
         syncFailed: r.sync_failed_at !== null,
         lastPush: r.push_at === null ? null : { at: r.push_at, result: pushResult(r) },
+        revisionHold: null,
+        channelReadAt: r.last_seen_at,
       };
     });
   }

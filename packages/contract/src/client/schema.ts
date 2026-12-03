@@ -652,6 +652,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/connect/ebay/callback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** eBay consent accepted (RuName accept URL) */
+    get: operations['ebayConnectCallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connect/ebay/declined': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** eBay consent declined (RuName decline URL) */
+    get: operations['ebayConnectDeclined'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/connections': {
     parameters: {
       query?: never;
@@ -2583,6 +2617,14 @@ export interface components {
       phone?: string;
       postcode?: string;
     };
+    CappedCount: {
+      capped: boolean;
+      total: number;
+    };
+    CappedCountInput: {
+      capped: boolean;
+      total: number;
+    };
     /** @enum {string} */
     Carrier: 'evri' | 'dpd';
     CarrierAccount: {
@@ -2871,6 +2913,32 @@ export interface components {
       type: string;
       workspace_id: string | null;
     };
+    DeskCounts: {
+      all: components['schemas']['CappedCount'];
+      overdue: components['schemas']['CappedCount'];
+      today: components['schemas']['CappedCount'];
+      tomorrow: components['schemas']['CappedCount'];
+    };
+    DeskCountsInput: {
+      all: components['schemas']['CappedCountInput'];
+      overdue: components['schemas']['CappedCountInput'];
+      today: components['schemas']['CappedCountInput'];
+      tomorrow: components['schemas']['CappedCountInput'];
+    };
+    DeskLine: {
+      /** Format: uuid */
+      id: string;
+      quantity: number;
+      sku: string | null;
+      title: string | null;
+    };
+    DeskLineInput: {
+      /** Format: uuid */
+      id: string;
+      quantity: number;
+      sku: string | null;
+      title: string | null;
+    };
     DeskRow: {
       buyer: components['schemas']['MaskedBuyer'] | null;
       /** Format: uuid */
@@ -2881,6 +2949,7 @@ export interface components {
       flags: components['schemas']['OrderFlag'][];
       group: components['schemas']['OrderGroupRef'] | null;
       item_count: number;
+      lines: components['schemas']['DeskLine'][];
       /** Format: uuid */
       order_id: string;
       order_ref: string;
@@ -2902,6 +2971,7 @@ export interface components {
       flags: components['schemas']['OrderFlagInput'][];
       group: components['schemas']['OrderGroupRefInput'] | null;
       item_count: number;
+      lines: components['schemas']['DeskLineInput'][];
       /** Format: uuid */
       order_id: string;
       order_ref: string;
@@ -2970,6 +3040,32 @@ export interface components {
     };
     EbayChallengeResponseInput: {
       challengeResponse: string;
+    };
+    EbayRateLimit: {
+      api_context: string;
+      api_name: string;
+      channel_account_id: string | null;
+      limit: number;
+      /** Format: date-time */
+      read_at: string;
+      remaining: number;
+      /** Format: date-time */
+      reset_at: string;
+      resource: string;
+      time_window_s: number;
+    };
+    EbayRateLimitInput: {
+      api_context: string;
+      api_name: string;
+      channel_account_id: string | null;
+      limit: number;
+      /** Format: date-time */
+      read_at: string;
+      remaining: number;
+      /** Format: date-time */
+      reset_at: string;
+      resource: string;
+      time_window_s: number;
     };
     EmailPreference: {
       email: boolean;
@@ -3291,6 +3387,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       channel_account_name: string | null;
+      channel_read_at: string | null;
       /** Format: date-time */
       discovered_at: string;
       external_id: string;
@@ -3312,6 +3409,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       channel_account_name: string | null;
+      channel_read_at: string | null;
       /** Format: date-time */
       discovered_at: string;
       external_id: string;
@@ -3795,6 +3893,7 @@ export interface components {
       same_buyer: components['schemas']['OrderGroup'] | null;
       ship_by: string | null;
       ship_to_country: string | null;
+      shipments: components['schemas']['OrderShipment'][];
       shipping_status: string | null;
       status: components['schemas']['OrderStatus'];
       /** Format: date */
@@ -3848,6 +3947,7 @@ export interface components {
       same_buyer: components['schemas']['OrderGroupInput'] | null;
       ship_by: string | null;
       ship_to_country: string | null;
+      shipments: components['schemas']['OrderShipmentInput'][];
       shipping_status: string | null;
       status: components['schemas']['OrderStatusInput'];
       /** Format: date */
@@ -4029,6 +4129,28 @@ export interface components {
       total_gross_pence: number;
       tracking_state: ('pending' | 'sent' | 'confirmed' | 'failed') | null;
     };
+    OrderShipment: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      provider: components['schemas']['Provider'];
+      service_code: string;
+      /** @enum {string} */
+      status: 'requested' | 'created' | 'failed' | 'voided';
+      tracking_number: string | null;
+    };
+    OrderShipmentInput: {
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      provider: components['schemas']['ProviderInput'];
+      service_code: string;
+      /** @enum {string} */
+      status: 'requested' | 'created' | 'failed' | 'voided';
+      tracking_number: string | null;
+    };
     /** @enum {string} */
     OrderStatus:
       | 'pending_payment'
@@ -4051,6 +4173,20 @@ export interface components {
       | 'partly_refunded'
       | 'refunded'
       | 'returned';
+    OrderViewCounts: {
+      all: components['schemas']['CappedCount'];
+      attention: components['schemas']['CappedCount'];
+      awaiting: components['schemas']['CappedCount'];
+      overdue: components['schemas']['CappedCount'];
+      today: components['schemas']['CappedCount'];
+    };
+    OrderViewCountsInput: {
+      all: components['schemas']['CappedCountInput'];
+      attention: components['schemas']['CappedCountInput'];
+      awaiting: components['schemas']['CappedCountInput'];
+      overdue: components['schemas']['CappedCountInput'];
+      today: components['schemas']['CappedCountInput'];
+    };
     /** @enum {string} */
     ParcelState: 'pending' | 'requesting' | 'created' | 'invalid' | 'unknown' | 'voided';
     /** @enum {string} */
@@ -4641,6 +4777,7 @@ export interface components {
       channel_account_id: string;
       channel_account_name: string | null;
       channel_qty: number | null;
+      channel_read_at: string | null;
       external_id: string;
       external_sku: string;
       fulfilment: components['schemas']['Fulfilment'] | null;
@@ -4661,6 +4798,11 @@ export interface components {
       } | null;
       mode: components['schemas']['StockMode'];
       provider: components['schemas']['Provider'];
+      revision_hold: {
+        revisions_today: number;
+        /** Format: date-time */
+        until: string;
+      } | null;
       sync_failed: boolean;
       target: number | null;
       title: string | null;
@@ -4673,6 +4815,7 @@ export interface components {
       channel_account_id: string;
       channel_account_name: string | null;
       channel_qty: number | null;
+      channel_read_at: string | null;
       external_id: string;
       external_sku: string;
       fulfilment: components['schemas']['FulfilmentInput'] | null;
@@ -4693,6 +4836,11 @@ export interface components {
       } | null;
       mode: components['schemas']['StockModeInput'];
       provider: components['schemas']['ProviderInput'];
+      revision_hold: {
+        revisions_today: number;
+        /** Format: date-time */
+        until: string;
+      } | null;
       sync_failed: boolean;
       target: number | null;
       title: string | null;
@@ -7228,6 +7376,84 @@ export interface operations {
       };
     };
   };
+  ebayConnectCallback: {
+    parameters: {
+      query: {
+        code: string;
+        expires_in?: string;
+        state: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  ebayConnectDeclined: {
+    parameters: {
+      query?: {
+        state?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listConnections: {
     parameters: {
       query?: never;
@@ -8565,8 +8791,10 @@ export interface operations {
   listOrders: {
     parameters: {
       query?: {
+        any_flag?: 'true';
         channel_account_id?: string;
         company_id?: string;
+        counts?: 'true';
         flag?: components['schemas']['OrderFlagInput'];
         from?: string;
         /** @description Rows per page: 20, 50, 100 (default 50) */
@@ -8614,6 +8842,7 @@ export interface operations {
             page: number;
             total: number;
             totalCapped: boolean;
+            view_counts?: components['schemas']['OrderViewCounts'];
           };
         };
       };
@@ -8836,6 +9065,7 @@ export interface operations {
   exportOrders: {
     parameters: {
       query?: {
+        any_flag?: 'true';
         channel_account_id?: string;
         company_id?: string;
         flag?: components['schemas']['OrderFlagInput'];
@@ -8883,6 +9113,7 @@ export interface operations {
   searchOrders: {
     parameters: {
       query?: {
+        any_flag?: 'true';
         channel_account_id?: string;
         company_id?: string;
         flag?: components['schemas']['OrderFlagInput'];
@@ -9022,6 +9253,7 @@ export interface operations {
         content: {
           'application/json': {
             ebay_budget: components['schemas']['EbayBudget'][];
+            ebay_rate_limits: components['schemas']['EbayRateLimit'][];
             items: {
               api: string;
               calls: number;
@@ -10364,6 +10596,7 @@ export interface operations {
         };
         content: {
           'application/json': {
+            counts: components['schemas']['DeskCounts'];
             items: components['schemas']['DeskRow'][];
             limit: number;
             page: number;

@@ -186,6 +186,45 @@ export const oauthCallback = defineRoute({
   companyScoped: false,
 });
 
+/**
+ * EBAY-3: the RuName's accept URL. eBay sends the browser here with the code and our state; it
+ * does what `oauthCallback` does for eBay, under the same state rules, then 303 to /connections.
+ */
+export const ebayConnectCallback = defineRoute({
+  id: 'ebayConnectCallback',
+  method: 'GET',
+  path: '/connect/ebay/callback',
+  summary: 'eBay consent accepted (RuName accept URL)',
+  query: z.object({
+    state: z.string().min(1).max(512),
+    code: z.string().min(1).max(2048),
+    /** eBay adds the code's lifetime in seconds; not used. */
+    expires_in: z.string().max(16).optional(),
+  }),
+  responses: { 303: z.null() },
+  auth: 'public',
+  tab: 'none',
+  adminOnly: false,
+  companyScoped: false,
+});
+
+/**
+ * EBAY-3: the RuName's decline URL: the seller said no on eBay's page. Nothing is stored; the
+ * browser goes on to /connections with `error=access_denied`. The state is used up when present.
+ */
+export const ebayConnectDeclined = defineRoute({
+  id: 'ebayConnectDeclined',
+  method: 'GET',
+  path: '/connect/ebay/declined',
+  summary: 'eBay consent declined (RuName decline URL)',
+  query: z.object({ state: z.string().min(1).max(512).optional() }),
+  responses: { 303: z.null() },
+  auth: 'public',
+  tab: 'none',
+  adminOnly: false,
+  companyScoped: false,
+});
+
 /** Writes that reach more than one account at once (SAFE-1). Modules register their handlers. */
 export const BulkActionSchema = z
   .enum(['stock_push', 'tracking_resend', 'ads_change'])
@@ -273,6 +312,8 @@ export const connectionRoutes = [
   setKillSwitch,
   startAuthorisation,
   oauthCallback,
+  ebayConnectCallback,
+  ebayConnectDeclined,
   previewBulkWrite,
   confirmBulkWrite,
 ] as const;

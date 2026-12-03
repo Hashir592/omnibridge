@@ -80,6 +80,16 @@ const CONSOLE_FIELDS = new Set([
   'ebay_budget',
   'non_urgent_limit',
   'hard_limit',
+  // T-1501: eBay's own rate limits as read hourly (EBAY-8): API names and counts only
+  'ebay_rate_limits',
+  'api_context',
+  'api_name',
+  'resource',
+  'limit',
+  'remaining',
+  'reset_at',
+  'time_window_s',
+  'read_at',
 ]);
 
 /** Every property name anywhere in a JSON Schema. */

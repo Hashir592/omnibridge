@@ -410,8 +410,27 @@ export const EbayBudgetSchema = z
   .meta({ id: 'EbayBudget' });
 
 /**
+ * EBAY-8: what eBay itself says, read hourly: `getRateLimits` for the app (no account) and
+ * `getUserRateLimits` per account. One row per API and resource.
+ */
+export const EbayRateLimitSchema = z
+  .object({
+    /** Null for the app's own limits. */
+    channel_account_id: z.uuid().nullable(),
+    api_context: z.string(),
+    api_name: z.string(),
+    resource: z.string(),
+    limit: z.number().int().min(0),
+    remaining: z.number().int().min(0),
+    reset_at: z.iso.datetime(),
+    time_window_s: z.number().int().min(0),
+    read_at: z.iso.datetime(),
+  })
+  .meta({ id: 'EbayRateLimit' });
+
+/**
  * Usage against limits right now (RL-5): today's eBay budget per API, and today's calls per
- * provider, account and API, each written as the call is made.
+ * provider, account and API, each written as the call is made; eBay's own figures as last read.
  */
 export const getLiveApiUsage = defineRoute({
   id: 'getLiveApiUsage',
@@ -421,6 +440,7 @@ export const getLiveApiUsage = defineRoute({
   responses: {
     200: z.object({
       ebay_budget: z.array(EbayBudgetSchema),
+      ebay_rate_limits: z.array(EbayRateLimitSchema),
       items: z.array(ApiUsageSchema.extend({ updated_at: z.iso.datetime() })),
     }),
   },

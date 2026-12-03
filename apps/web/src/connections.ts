@@ -125,20 +125,104 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
       startAuthorisation: notFound,
       oauthCallback: () =>
         Promise.reject(new ApiError({ status: 503, code: 'service_unavailable' })),
+      ebayConnectCallback: () =>
+        Promise.reject(new ApiError({ status: 503, code: 'service_unavailable' })),
+      ebayConnectDeclined: () =>
+        Promise.reject(new ApiError({ status: 503, code: 'service_unavailable' })),
       previewBulkWrite: notFound,
       confirmBulkWrite: notFound,
     };
   }
   const o = options;
   const now = o.now ?? (() => new Date());
+  // EBAY-3: eBay returns to the RuName's accept URL; the others to the API's own return path.
   const callback = (provider: OAuthProvider) =>
-    `${o.oauth.appOrigin}/api/oauth/${provider}/callback`;
+    provider === 'ebay'
+      ? `${o.oauth.appOrigin}/connect/ebay/callback`
+      : `${o.oauth.appOrigin}/api/oauth/${provider}/callback`;
   const back = (query: string) => ({
     status: 303 as const,
     body: null,
     headers: { location: `${o.oauth.appOrigin}/connections?${query}` },
   });
   const fail = (code: OAuthReturnError) => back(`error=${code}`);
+
+  /** The OAuth return, shared by /api/oauth/:provider/callback and eBay's RuName URLs (EBAY-3). */
+  const finish = async (
+    provider: OAuthProvider,
+    query: { state: string; code?: string | undefined; error?: string | undefined },
+  ) => {
+    const workspaceId = oauthStateWorkspace(query.state);
+    if (workspaceId === undefined) return fail('state_invalid');
+    // Single use: the state is taken first, whatever happens next.
+    const taken = await o.oauth.tenancy.runWorkspace({ workspaceId }, (ctx) =>
+      o.oauth.states.take(ctx, query.state, provider, now()),
+    );
+    if (taken === undefined) return fail('state_invalid');
+    const code = query.code;
+    if (query.error !== undefined || code === undefined) return fail('access_denied');
+    let grant;
+    try {
+      // The one web provider call (INT-2), with no transaction open (invariant 3).
+      grant = await o.oauth.flows.exchange(provider, code, callback(provider));
+    } catch (err) {
+      o.logger.warn(
+        {
+          event: 'oauth.exchange_failed',
+          workspaceId,
+          channelAccountId: taken.channelAccountId,
+          provider,
+          err,
+        },
+        'OAuth code exchange failed',
+      );
+      return fail('exchange_failed');
+    }
+    try {
+      await o.oauth.tenancy.runMember(
+        { workspaceId, userId: taken.userId },
+        async (ctx, access) => {
+          // Only an admin who is still one may connect an account (Connections is admin-only).
+          if (access.role !== 'admin') throw new ApiError({ status: 403, code: 'forbidden' });
+          await o.oauth.credentials.replace(
+            ctx,
+            taken.channelAccountId,
+            provider,
+            grant.refreshToken,
+            grant.refreshTokenExpiresAt ?? undefined,
+          );
+          const { reauthCleared } = await o.connections.recordSuccess(
+            ctx,
+            taken.channelAccountId,
+            now(),
+            { tokenRefreshed: true },
+          );
+          if (reauthCleared) {
+            await o.oauth.notifier.resolve(ctx, 'channel.auth_lost', {
+              kind: 'channel_account',
+              id: taken.channelAccountId,
+            });
+          }
+          // CAT-5: a sales channel's first listing scan (Amazon joins with M18).
+          if (provider === 'ebay') await o.oauth.connected?.(ctx, taken.channelAccountId, now());
+          await o.oauth.audit.record(ctx, {
+            action: 'connection.reauthorised',
+            actor: { kind: 'user', userId: taken.userId },
+            entityId: taken.channelAccountId,
+            after: {
+              provider,
+              expires_at: grant.refreshTokenExpiresAt?.toISOString() ?? null,
+            },
+          });
+        },
+      );
+    } catch (err) {
+      // No longer an admin, or no longer a member at all: the token is not stored.
+      if (err instanceof ApiError || err instanceof NotAMember) return fail('forbidden');
+      throw err;
+    }
+    return back(`connected=${encodeURIComponent(taken.channelAccountId)}`);
+  };
 
   return {
     listConnections: async ({ tenant }) => {
@@ -205,78 +289,25 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
       return { status: 200, body: { redirect_url: url } };
     },
 
-    oauthCallback: async ({ params, query }) => {
-      const provider = params.provider;
-      const workspaceId = oauthStateWorkspace(query.state);
-      if (workspaceId === undefined) return fail('state_invalid');
-      // Single use: the state is taken first, whatever happens next.
-      const taken = await o.oauth.tenancy.runWorkspace({ workspaceId }, (ctx) =>
-        o.oauth.states.take(ctx, query.state, provider, now()),
-      );
-      if (taken === undefined) return fail('state_invalid');
-      const code = query.code ?? query.spapi_oauth_code;
-      if (query.error !== undefined || code === undefined) return fail('access_denied');
-      let grant;
-      try {
-        // The one web provider call (INT-2), with no transaction open (invariant 3).
-        grant = await o.oauth.flows.exchange(provider, code, callback(provider));
-      } catch (err) {
-        o.logger.warn(
-          {
-            event: 'oauth.exchange_failed',
-            workspaceId,
-            channelAccountId: taken.channelAccountId,
-            provider,
-            err,
-          },
-          'OAuth code exchange failed',
+    oauthCallback: ({ params, query }) =>
+      finish(params.provider, {
+        state: query.state,
+        code: query.code ?? query.spapi_oauth_code,
+        error: query.error,
+      }),
+
+    ebayConnectCallback: ({ query }) => finish('ebay', { state: query.state, code: query.code }),
+
+    ebayConnectDeclined: async ({ query }) => {
+      // The seller said no on eBay's page: the state is used up, and nothing is stored.
+      const workspaceId = query.state === undefined ? undefined : oauthStateWorkspace(query.state);
+      if (query.state !== undefined && workspaceId !== undefined) {
+        const state = query.state;
+        await o.oauth.tenancy.runWorkspace({ workspaceId }, (ctx) =>
+          o.oauth.states.take(ctx, state, 'ebay', now()),
         );
-        return fail('exchange_failed');
       }
-      try {
-        await o.oauth.tenancy.runMember(
-          { workspaceId, userId: taken.userId },
-          async (ctx, access) => {
-            // Only an admin who is still one may connect an account (Connections is admin-only).
-            if (access.role !== 'admin') throw new ApiError({ status: 403, code: 'forbidden' });
-            await o.oauth.credentials.replace(
-              ctx,
-              taken.channelAccountId,
-              provider,
-              grant.refreshToken,
-              grant.refreshTokenExpiresAt ?? undefined,
-            );
-            const { reauthCleared } = await o.connections.recordSuccess(
-              ctx,
-              taken.channelAccountId,
-              now(),
-              { tokenRefreshed: true },
-            );
-            if (reauthCleared) {
-              await o.oauth.notifier.resolve(ctx, 'channel.auth_lost', {
-                kind: 'channel_account',
-                id: taken.channelAccountId,
-              });
-            }
-            // CAT-5: a sales channel's first listing scan (Amazon joins with M18).
-            if (provider === 'ebay') await o.oauth.connected?.(ctx, taken.channelAccountId, now());
-            await o.oauth.audit.record(ctx, {
-              action: 'connection.reauthorised',
-              actor: { kind: 'user', userId: taken.userId },
-              entityId: taken.channelAccountId,
-              after: {
-                provider,
-                expires_at: grant.refreshTokenExpiresAt?.toISOString() ?? null,
-              },
-            });
-          },
-        );
-      } catch (err) {
-        // No longer an admin, or no longer a member at all: the token is not stored.
-        if (err instanceof ApiError || err instanceof NotAMember) return fail('forbidden');
-        throw err;
-      }
-      return back(`connected=${encodeURIComponent(taken.channelAccountId)}`);
+      return fail('access_denied');
     },
 
     previewBulkWrite: async ({ tenant, session, access, body: input }) => {

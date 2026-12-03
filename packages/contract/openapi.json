@@ -984,6 +984,16 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "channel_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -998,7 +1008,8 @@
           "inventory_api",
           "master_sku",
           "mapped_at",
-          "discovered_at"
+          "discovered_at",
+          "channel_read_at"
         ]
       },
       "ManufacturerListInput": {
@@ -1536,6 +1547,45 @@
         "type": "string",
         "enum": ["channel_total", "late_change", "refund_above"]
       },
+      "OrderShipmentInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": { "type": "string", "enum": ["requested", "created", "failed", "voided"] },
+          "tracking_number": { "type": ["string", "null"] },
+          "provider": { "$ref": "#/components/schemas/ProviderInput" },
+          "service_code": { "type": "string" },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["id", "status", "tracking_number", "provider", "service_code", "created_at"]
+      },
+      "CappedCountInput": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "capped": { "type": "boolean" }
+        },
+        "required": ["total", "capped"]
+      },
+      "OrderViewCountsInput": {
+        "type": "object",
+        "properties": {
+          "all": { "$ref": "#/components/schemas/CappedCountInput" },
+          "awaiting": { "$ref": "#/components/schemas/CappedCountInput" },
+          "today": { "$ref": "#/components/schemas/CappedCountInput" },
+          "overdue": { "$ref": "#/components/schemas/CappedCountInput" },
+          "attention": { "$ref": "#/components/schemas/CappedCountInput" }
+        },
+        "required": ["all", "awaiting", "today", "overdue", "attention"]
+      },
       "OrderDetailInput": {
         "type": "object",
         "properties": {
@@ -1704,6 +1754,10 @@
           },
           "same_buyer": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupInput" }, { "type": "null" }]
+          },
+          "shipments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrderShipmentInput" }
           }
         },
         "required": [
@@ -1741,7 +1795,8 @@
           "notes",
           "notes_updated_at",
           "customer_deleted_at",
-          "same_buyer"
+          "same_buyer",
+          "shipments"
         ]
       },
       "OrderCustomerInput": {
@@ -2145,6 +2200,48 @@
         },
         "required": ["api", "day", "calls", "cap", "non_urgent_limit", "hard_limit"]
       },
+      "EbayRateLimitInput": {
+        "type": "object",
+        "properties": {
+          "channel_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "api_context": { "type": "string" },
+          "api_name": { "type": "string" },
+          "resource": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "remaining": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "reset_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "time_window_s": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "channel_account_id",
+          "api_context",
+          "api_name",
+          "resource",
+          "limit",
+          "remaining",
+          "reset_at",
+          "time_window_s",
+          "read_at"
+        ]
+      },
       "BuyerIdentifiersInput": {
         "type": "object",
         "properties": {
@@ -2528,6 +2625,20 @@
         },
         "required": ["carrier_account_id", "service_code", "rule_id", "rule_name"]
       },
+      "DeskLineInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sku": { "type": ["string", "null"] },
+          "title": { "type": ["string", "null"] },
+          "quantity": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+        },
+        "required": ["id", "sku", "title", "quantity"]
+      },
       "DeskRowInput": {
         "type": "object",
         "properties": {
@@ -2576,7 +2687,8 @@
           "suggestion": {
             "anyOf": [{ "$ref": "#/components/schemas/ServiceSuggestionInput" }, { "type": "null" }]
           },
-          "partial_dispatch": { "type": "boolean" }
+          "partial_dispatch": { "type": "boolean" },
+          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/DeskLineInput" } }
         },
         "required": [
           "order_id",
@@ -2593,8 +2705,19 @@
           "group",
           "default_weight_g",
           "suggestion",
-          "partial_dispatch"
+          "partial_dispatch",
+          "lines"
         ]
+      },
+      "DeskCountsInput": {
+        "type": "object",
+        "properties": {
+          "all": { "$ref": "#/components/schemas/CappedCountInput" },
+          "overdue": { "$ref": "#/components/schemas/CappedCountInput" },
+          "today": { "$ref": "#/components/schemas/CappedCountInput" },
+          "tomorrow": { "$ref": "#/components/schemas/CappedCountInput" }
+        },
+        "required": ["all", "overdue", "today", "tomorrow"]
       },
       "CarrierErrorInput": {
         "type": "object",
@@ -3093,6 +3216,33 @@
               },
               { "type": "null" }
             ]
+          },
+          "revision_hold": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "revisions_today": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+                  "until": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["revisions_today", "until"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "channel_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -3113,7 +3263,9 @@
           "mode",
           "manual",
           "sync_failed",
-          "last_push"
+          "last_push",
+          "revision_hold",
+          "channel_read_at"
         ]
       },
       "StockDetailInput": {
@@ -5087,6 +5239,16 @@
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "channel_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -5101,7 +5263,8 @@
           "inventory_api",
           "master_sku",
           "mapped_at",
-          "discovered_at"
+          "discovered_at",
+          "channel_read_at"
         ],
         "additionalProperties": false
       },
@@ -5665,6 +5828,48 @@
         "type": "string",
         "enum": ["channel_total", "late_change", "refund_above"]
       },
+      "OrderShipment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "status": { "type": "string", "enum": ["requested", "created", "failed", "voided"] },
+          "tracking_number": { "type": ["string", "null"] },
+          "provider": { "$ref": "#/components/schemas/Provider" },
+          "service_code": { "type": "string" },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": ["id", "status", "tracking_number", "provider", "service_code", "created_at"],
+        "additionalProperties": false
+      },
+      "CappedCount": {
+        "type": "object",
+        "properties": {
+          "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "capped": { "type": "boolean" }
+        },
+        "required": ["total", "capped"],
+        "additionalProperties": false
+      },
+      "OrderViewCounts": {
+        "type": "object",
+        "properties": {
+          "all": { "$ref": "#/components/schemas/CappedCount" },
+          "awaiting": { "$ref": "#/components/schemas/CappedCount" },
+          "today": { "$ref": "#/components/schemas/CappedCount" },
+          "overdue": { "$ref": "#/components/schemas/CappedCount" },
+          "attention": { "$ref": "#/components/schemas/CappedCount" }
+        },
+        "required": ["all", "awaiting", "today", "overdue", "attention"],
+        "additionalProperties": false
+      },
       "OrderDetail": {
         "type": "object",
         "properties": {
@@ -5834,6 +6039,10 @@
           },
           "same_buyer": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroup" }, { "type": "null" }]
+          },
+          "shipments": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrderShipment" }
           }
         },
         "required": [
@@ -5871,7 +6080,8 @@
           "notes",
           "notes_updated_at",
           "customer_deleted_at",
-          "same_buyer"
+          "same_buyer",
+          "shipments"
         ],
         "additionalProperties": false
       },
@@ -6310,6 +6520,49 @@
         "required": ["api", "day", "calls", "cap", "non_urgent_limit", "hard_limit"],
         "additionalProperties": false
       },
+      "EbayRateLimit": {
+        "type": "object",
+        "properties": {
+          "channel_account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "api_context": { "type": "string" },
+          "api_name": { "type": "string" },
+          "resource": { "type": "string" },
+          "limit": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "remaining": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "reset_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "time_window_s": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "read_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "channel_account_id",
+          "api_context",
+          "api_name",
+          "resource",
+          "limit",
+          "remaining",
+          "reset_at",
+          "time_window_s",
+          "read_at"
+        ],
+        "additionalProperties": false
+      },
       "BuyerIdentifiers": {
         "type": "object",
         "properties": {
@@ -6699,6 +6952,21 @@
         "required": ["carrier_account_id", "service_code", "rule_id", "rule_name"],
         "additionalProperties": false
       },
+      "DeskLine": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sku": { "type": ["string", "null"] },
+          "title": { "type": ["string", "null"] },
+          "quantity": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+        },
+        "required": ["id", "sku", "title", "quantity"],
+        "additionalProperties": false
+      },
       "DeskRow": {
         "type": "object",
         "properties": {
@@ -6747,7 +7015,8 @@
           "suggestion": {
             "anyOf": [{ "$ref": "#/components/schemas/ServiceSuggestion" }, { "type": "null" }]
           },
-          "partial_dispatch": { "type": "boolean" }
+          "partial_dispatch": { "type": "boolean" },
+          "lines": { "type": "array", "items": { "$ref": "#/components/schemas/DeskLine" } }
         },
         "required": [
           "order_id",
@@ -6764,8 +7033,20 @@
           "group",
           "default_weight_g",
           "suggestion",
-          "partial_dispatch"
+          "partial_dispatch",
+          "lines"
         ],
+        "additionalProperties": false
+      },
+      "DeskCounts": {
+        "type": "object",
+        "properties": {
+          "all": { "$ref": "#/components/schemas/CappedCount" },
+          "overdue": { "$ref": "#/components/schemas/CappedCount" },
+          "today": { "$ref": "#/components/schemas/CappedCount" },
+          "tomorrow": { "$ref": "#/components/schemas/CappedCount" }
+        },
+        "required": ["all", "overdue", "today", "tomorrow"],
         "additionalProperties": false
       },
       "CarrierError": {
@@ -7272,6 +7553,34 @@
               },
               { "type": "null" }
             ]
+          },
+          "revision_hold": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "revisions_today": { "type": "integer", "minimum": 0, "maximum": 10000000 },
+                  "until": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["revisions_today", "until"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "channel_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -7292,7 +7601,9 @@
           "mode",
           "manual",
           "sync_failed",
-          "last_push"
+          "last_push",
+          "revision_hold",
+          "channel_read_at"
         ],
         "additionalProperties": false
       },
@@ -11989,6 +12300,10 @@
                       "type": "array",
                       "items": { "$ref": "#/components/schemas/EbayBudget" }
                     },
+                    "ebay_rate_limits": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/EbayRateLimit" }
+                    },
                     "items": {
                       "type": "array",
                       "items": {
@@ -12038,7 +12353,7 @@
                       }
                     }
                   },
-                  "required": ["ebay_budget", "items"],
+                  "required": ["ebay_budget", "ebay_rate_limits", "items"],
                   "additionalProperties": false
                 }
               }
@@ -12293,6 +12608,90 @@
             "required": true
           }
         ],
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "303": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/connect/ebay/callback": {
+      "get": {
+        "operationId": "ebayConnectCallback",
+        "summary": "eBay consent accepted (RuName accept URL)",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "in": "query",
+            "name": "state",
+            "required": true
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 2048 },
+            "in": "query",
+            "name": "code",
+            "required": true
+          },
+          {
+            "schema": { "type": "string", "maxLength": 16 },
+            "in": "query",
+            "name": "expires_in",
+            "required": false
+          }
+        ],
+        "servers": [{ "url": "/" }],
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "303": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/connect/ebay/declined": {
+      "get": {
+        "operationId": "ebayConnectDeclined",
+        "summary": "eBay consent declined (RuName decline URL)",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 512 },
+            "in": "query",
+            "name": "state",
+            "required": false
+          }
+        ],
+        "servers": [{ "url": "/" }],
         "x-permissions": {
           "auth": "public",
           "tab": "none",
@@ -14080,9 +14479,21 @@
             "required": false
           },
           {
+            "schema": { "type": "string", "enum": ["true"] },
+            "in": "query",
+            "name": "any_flag",
+            "required": false
+          },
+          {
             "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
             "in": "query",
             "name": "q",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "enum": ["true"] },
+            "in": "query",
+            "name": "counts",
             "required": false
           }
         ],
@@ -14111,7 +14522,8 @@
                       "maximum": 9007199254740991
                     },
                     "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-                    "totalCapped": { "type": "boolean" }
+                    "totalCapped": { "type": "boolean" },
+                    "view_counts": { "$ref": "#/components/schemas/OrderViewCounts" }
                   },
                   "required": ["items", "page", "limit", "total", "totalCapped"],
                   "additionalProperties": false
@@ -14224,6 +14636,12 @@
             "schema": { "$ref": "#/components/schemas/OrderFlagInput" },
             "in": "query",
             "name": "flag",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "enum": ["true"] },
+            "in": "query",
+            "name": "any_flag",
             "required": false
           },
           {
@@ -14342,6 +14760,12 @@
             "schema": { "$ref": "#/components/schemas/OrderFlagInput" },
             "in": "query",
             "name": "flag",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "enum": ["true"] },
+            "in": "query",
+            "name": "any_flag",
             "required": false
           },
           {
@@ -15887,9 +16311,10 @@
                       "maximum": 9007199254740991
                     },
                     "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-                    "totalCapped": { "type": "boolean" }
+                    "totalCapped": { "type": "boolean" },
+                    "counts": { "$ref": "#/components/schemas/DeskCounts" }
                   },
-                  "required": ["items", "page", "limit", "total", "totalCapped"],
+                  "required": ["items", "page", "limit", "total", "totalCapped", "counts"],
                   "additionalProperties": false
                 }
               }
