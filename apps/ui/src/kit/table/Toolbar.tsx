@@ -2,7 +2,7 @@ import { Menu } from '@base-ui/react/menu';
 import { Check, ChevronDown, Columns3, OctagonAlert, Search, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn.ts';
-import { formatInt } from '../../lib/format.ts';
+import { formatCount, formatInt } from '../../lib/format.ts';
 import type { DataColumn } from './DataTable.tsx';
 
 const popup =
@@ -20,7 +20,8 @@ export function ListToolbar({ bulk, children }: { bulk?: ReactNode; children: Re
 export interface ViewTab<V extends string> {
   id: V;
   label: string;
-  count?: number | undefined;
+  /** A plain number, or a capped count that reads "10,000+" (ADR-096 3). */
+  count?: number | { total: number; capped: boolean } | undefined;
   /** Shows the count in red with an icon when above zero (e.g. Past ship-by). */
   alarm?: boolean;
 }
@@ -45,7 +46,8 @@ export function ViewTabs<V extends string>({
     >
       {tabs.map((t) => {
         const active = value === t.id;
-        const alarm = !!t.alarm && (t.count ?? 0) > 0;
+        const n = typeof t.count === 'object' ? t.count.total : (t.count ?? 0);
+        const alarm = !!t.alarm && n > 0;
         return (
           <button
             key={t.id}
@@ -79,7 +81,11 @@ export function ViewTabs<V extends string>({
                       : 'bg-[#e2e5ea] text-ink-muted',
                 )}
               >
-                {t.count === undefined ? '-' : formatInt(t.count)}
+                {t.count === undefined
+                  ? '-'
+                  : typeof t.count === 'object'
+                    ? formatCount(t.count)
+                    : formatInt(t.count)}
               </span>
             )}
           </button>

@@ -62,7 +62,7 @@ import {
 } from './orders-rules.ts';
 
 export interface OrdersSearch {
-  view?: 'all' | 'awaiting' | 'overdue' | 'today' | undefined;
+  view?: 'all' | 'awaiting' | 'overdue' | 'today' | 'attention' | undefined;
   /** Order ref or SKU prefix (ORD-2). Buyer details never go in the URL. */
   q?: string | undefined;
   /** One channel account id. */
@@ -204,6 +204,7 @@ const VIEWS: Array<{ id: NonNullable<OrdersSearch['view']>; label: string }> = [
   { id: 'awaiting', label: 'Awaiting dispatch' },
   { id: 'today', label: 'Due today' },
   { id: 'overdue', label: 'Past ship-by' },
+  { id: 'attention', label: 'Needs attention' },
 ];
 
 export function OrdersPage() {
@@ -290,6 +291,23 @@ function Orders() {
   });
 
   const rows = useMemo(() => withRowGroups(query.data?.items ?? []), [query.data]);
+
+  // ADR-096 (3): one count per view, asked again only when the shared filters change. A buyer
+  // search has no counts: the tabs then show none.
+  const shared = {
+    company_id: filter.company_id,
+    channel_account_id: filter.channel_account_id,
+    from: filter.from,
+    to: filter.to,
+    q: filter.q,
+  };
+  const counts = useQuery({
+    queryKey: ['orders', 'counts', shared, persona],
+    queryFn: () => ordersApi.viewCounts(shared),
+    placeholderData: keepPreviousData,
+    enabled: !!session && !buyer,
+    staleTime: 60_000,
+  });
 
   // Ticks belong to the page on screen, so the bulk counts always match the rows shown.
   useEffect(() => {
@@ -393,12 +411,10 @@ function Orders() {
           onChange={(v) => {
             setSearch({ view: v === 'all' ? undefined : v, status: undefined });
           }}
-          // The list route counts only the view on screen, so only that tab shows a number.
-          tabs={VIEWS.map((v) =>
-            v.id === view && query.data && !query.data.totalCapped
-              ? { ...v, alarm: v.id === 'overdue', count: total }
-              : v,
-          )}
+          tabs={VIEWS.map((v) => {
+            const c = buyer ? undefined : counts.data?.[v.id];
+            return c ? { ...v, alarm: v.id === 'overdue' || v.id === 'attention', count: c } : v;
+          })}
         />
       </div>
 

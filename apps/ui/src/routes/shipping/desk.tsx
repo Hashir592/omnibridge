@@ -6,6 +6,7 @@ import { useAppState } from '../../app/session.tsx';
 import {
   ordersApi,
   shippingApi,
+  type CappedCount,
   type CarrierAccount,
   type DeskRow,
   type LabelBatch,
@@ -28,6 +29,7 @@ import { cn } from '../../lib/cn.ts';
 import {
   daysFromToday,
   formatDate,
+  formatCount,
   formatInt,
   formatPence,
   formatTime,
@@ -135,7 +137,7 @@ function Desk() {
     <Pill
       active={search.due === d}
       alarm={alarm}
-      count={search.due === d && query.data && !query.data.totalCapped ? total : undefined}
+      count={query.data?.counts[d ?? 'all']}
       onClick={() => {
         setSearch({ due: d });
       }}
@@ -399,7 +401,7 @@ function Pill({
   children,
 }: {
   active: boolean;
-  count: number | undefined;
+  count: CappedCount | undefined;
   alarm?: boolean | undefined;
   onClick: () => void;
   children: ReactNode;
@@ -427,7 +429,7 @@ function Pill({
             active ? 'bg-white/15 text-white' : 'bg-[#e2e5ea] text-ink-muted',
           )}
         >
-          {formatInt(count)}
+          {formatCount(count)}
         </span>
       )}
     </button>
@@ -846,14 +848,6 @@ function Single(props: {
   const { r, s } = props;
   const { session } = useAppState();
   const canSeeOrder = !!session?.tabs.includes('orders');
-  // The lines to pack come from the order page's route (Orders tab); masked buyer values only.
-  const detail = useQuery({
-    queryKey: ['order', r.order_id, 'desk'],
-    queryFn: () => ordersApi.get(r.order_id),
-    enabled: canSeeOrder,
-    gcTime: 0,
-    retry: false,
-  });
   // ORD-5: full details only on request, logged, held in this panel's state only.
   const [full, setFull] = useState<OrderCustomer | null>(null);
   const [revealError, setRevealError] = useState<string | null>(null);
@@ -895,23 +889,24 @@ function Single(props: {
         </button>
       }
     >
-      {canSeeOrder && (
+      {/* ADR-096 (2): the lines still to label come with the desk row, so Shipping alone is enough. */}
+      {r.lines.length > 0 && (
         <div className="px-5 pt-4">
           <h3 className="text-xs font-medium text-ink-muted">Pack</h3>
           <ul className="mt-2 flex flex-col gap-2">
-            {(detail.data?.lines ?? []).map((l) => (
+            {r.lines.map((l) => (
               <li key={l.id} className="flex items-center gap-3">
                 {r.partial_dispatch && (
                   <input
                     type="checkbox"
                     className="size-4"
-                    aria-label={`Send ${l.sku ?? l.external_sku ?? 'this item'} now`}
+                    aria-label={`Send ${l.sku ?? 'this item'} now`}
                     checked={!s.leaveOut.has(l.id)}
                     onChange={() => {
                       const n = new Set(s.leaveOut);
                       if (n.has(l.id)) n.delete(l.id);
                       else n.add(l.id);
-                      const all = detail.data?.lines.map((x) => x.id) ?? [];
+                      const all = r.lines.map((x) => x.id);
                       props.set({
                         leaveOut: n,
                         lineIds: n.size === 0 ? null : all.filter((id) => !n.has(id)),
@@ -924,13 +919,10 @@ function Single(props: {
                 </span>
                 <span className="min-w-0 text-13">
                   <span className="block truncate font-medium">{l.title ?? 'Untitled item'}</span>
-                  <span className="block truncate text-xs text-ink-muted">
-                    SKU {l.sku ?? l.external_sku ?? '-'}
-                  </span>
+                  <span className="block truncate text-xs text-ink-muted">SKU {l.sku ?? '-'}</span>
                 </span>
               </li>
             ))}
-            {!detail.data && !detail.isError && <li className="h-8" aria-busy />}
           </ul>
           {r.partial_dispatch && (
             <p className="mt-2 text-xs text-ink-muted">

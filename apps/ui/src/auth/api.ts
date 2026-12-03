@@ -363,8 +363,11 @@ export type AppSecretStatus = components['schemas']['AppSecretStatus'];
 export type AppSecretName = AppSecretStatus['name'];
 export type Maintenance = components['schemas']['Maintenance'];
 export type EbayBudget = components['schemas']['EbayBudget'];
+/** EBAY-8: eBay's own figures, read hourly; a null account is the app's own limit. */
+export type EbayRateLimit = components['schemas']['EbayRateLimit'];
 export interface LiveUsage {
   ebay_budget: EbayBudget[];
+  ebay_rate_limits: EbayRateLimit[];
   items: Array<ApiUsage & { updated_at: string }>;
 }
 export type SecretSlot = 'current' | 'next';
@@ -793,6 +796,10 @@ export type OrderGroup = components['schemas']['OrderGroup'];
 export type OrderStatus = components['schemas']['OrderStatus'];
 export type OrderFlag = components['schemas']['OrderFlag'];
 export type ReturnRow = components['schemas']['ReturnRow'];
+export type OrderShipment = components['schemas']['OrderShipment'];
+export type OrderViewCounts = components['schemas']['OrderViewCounts'];
+/** A count exact up to 10,000, else the cap with `capped` (ADR-096 3). */
+export type CappedCount = components['schemas']['CappedCount'];
 
 /** ORD-2 filters. Dates are London days. `q` is an order ref or SKU prefix, never buyer details. */
 export interface OrderFilter {
@@ -803,6 +810,8 @@ export interface OrderFilter {
   to?: string | undefined;
   ship_by?: 'today' | 'overdue' | undefined;
   flag?: OrderFlag | undefined;
+  /** ADR-096 (4): "Needs attention", open orders with any flag but FBA. */
+  any_flag?: 'true' | undefined;
   q?: string | undefined;
 }
 
@@ -818,6 +827,13 @@ const orderPath = (orderId: string) => ({ params: { path: { orderId } } });
 export const ordersApi = {
   list: (q: OrderFilter & PageOpts) =>
     read<Paged<OrderRow>>(api.GET('/orders', { params: { query: defined(q) } })),
+  /** ADR-096 (3): one capped count per view, with the list's other filters. Ask on filter change. */
+  viewCounts: async (q: Omit<OrderFilter, 'status' | 'ship_by' | 'flag' | 'any_flag'>) =>
+    (
+      await read<Paged<OrderRow> & { view_counts: OrderViewCounts }>(
+        api.GET('/orders', { params: { query: { ...defined(q), counts: 'true', limit: 20 } } }),
+      )
+    ).view_counts,
   search: async (q: OrderFilter & PageOpts, buyer: BuyerSearch) =>
     read<Paged<OrderRow>>(
       api.POST('/orders/search', {
@@ -873,6 +889,7 @@ export const ordersApi = {
 export type CarrierAccount = components['schemas']['CarrierAccount'];
 export type CarrierService = components['schemas']['CarrierService'];
 export type DeskRow = components['schemas']['DeskRow'];
+export type DeskCounts = components['schemas']['DeskCounts'];
 export type LabelOrderRequest = components['schemas']['LabelOrderRequest'];
 export type LabelBatch = components['schemas']['LabelBatch'];
 export type LabelBatchItem = components['schemas']['LabelBatchItem'];
@@ -900,7 +917,9 @@ const shipmentPath = (shipmentId: string) => ({ params: { path: { shipmentId } }
 /** The shipping desk's routes. Label files are streamed once and never stored in the browser. */
 export const shippingApi = {
   desk: (q: DeskFilter) =>
-    read<Paged<DeskRow>>(api.GET('/shipping/desk', { params: { query: defined(q) } })),
+    read<Paged<DeskRow> & { counts: DeskCounts }>(
+      api.GET('/shipping/desk', { params: { query: defined(q) } }),
+    ),
   carriers: async () =>
     (await read<{ items: CarrierAccount[] }>(api.GET('/shipping/carriers'))).items,
   settings: () => read<ShippingSettings>(api.GET('/shipping/settings')),

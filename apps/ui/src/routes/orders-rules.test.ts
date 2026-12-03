@@ -63,6 +63,13 @@ describe('orderFilter', () => {
     });
   });
 
+  it('[ORD-2] "Needs attention" asks for any flag and keeps the chosen status out', () => {
+    const f = orderFilter({ view: 'attention', status: 'delivered' }, 'all');
+    expect(f.any_flag).toBe('true');
+    expect(f.status).toBe('delivered');
+    expect(orderFilter({ view: 'all' }, 'all').any_flag).toBeUndefined();
+  });
+
   it('[ORD-2] "Placed: Today" is today on both ends of the date range', () => {
     const f = orderFilter({ placed: 'today', from: '2026-01-01' }, 'all');
     expect(f.from).toBe(f.to);

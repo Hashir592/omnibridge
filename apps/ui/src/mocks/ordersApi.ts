@@ -21,6 +21,7 @@ import { computeGroups, dismissGroup, removeFromGroup, type OrderGroup } from '.
 import { uid } from './ids.ts';
 import { orderPage } from './orderList.ts';
 import { channelOn, currentSession } from './session.ts';
+import { shipmentsOf } from './shippingApi.ts';
 import type { OrderRow } from './types.ts';
 
 /** Mock of the ORD-5 audit: every full PII view is recorded (user, order, time). */
@@ -163,7 +164,16 @@ function page(base: OrderRow[], p: Query) {
   const set = (k: string, v: string | null) => {
     if (v) legacy.set(k, v);
   };
-  set('view', shipBy === 'today' ? 'today' : shipBy === 'overdue' ? 'overdue' : null);
+  set(
+    'view',
+    shipBy === 'today'
+      ? 'today'
+      : shipBy === 'overdue'
+        ? 'overdue'
+        : p.get('any_flag') === 'true'
+          ? 'flagged'
+          : null,
+  );
   set('channel', p.get('channel_account_id'));
   set('status', p.get('status'));
   set('flag', p.get('flag'));
@@ -270,8 +280,8 @@ function detail(o: OrderRow): OrderDetail {
     group: g
       ? { id: g.id, size: g.memberIds.length, position: g.memberIds.indexOf(o.id) + 1, hidden: 0 }
       : null,
-    // ADR-096 (1): the mock's labels live in the shipping mock; the detail lists none.
-    shipments: [],
+    // ADR-096 (1): the labels live in the shipping mock.
+    shipments: shipmentsOf(o.id),
     paid_at: o.status === 'pending_payment' ? null : (d.history[1]?.at ?? null),
     dispatched_at: d.dispatchedAt,
     dispatch_estimated: d.dispatchEstimated && d.dispatchedAt !== null,
@@ -370,7 +380,26 @@ export const ordersHandlers = [
   http.get('*/api/orders', ({ request }) => {
     if (!hasOrdersTab()) return forbidden();
     const p = new URL(request.url).searchParams;
-    return HttpResponse.json(page(filtered(p), p));
+    const base = filtered(p);
+    if (p.get('counts') !== 'true') return HttpResponse.json(page(base, p));
+    // ADR-096 (3): each view counted with the shared filters and its own rule.
+    const count = (rule: Record<string, string>) => {
+      const q = new URLSearchParams(p);
+      for (const k of ['status', 'ship_by', 'flag', 'any_flag', 'page']) q.delete(k);
+      for (const [k, v] of Object.entries(rule)) q.set(k, v);
+      q.set('limit', '100');
+      return { total: page(base, q).total, capped: false };
+    };
+    return HttpResponse.json({
+      ...page(base, p),
+      view_counts: {
+        all: count({}),
+        awaiting: count({ status: 'awaiting_dispatch' }),
+        today: count({ status: 'awaiting_dispatch', ship_by: 'today' }),
+        overdue: count({ status: 'awaiting_dispatch', ship_by: 'overdue' }),
+        attention: count({ any_flag: 'true' }),
+      },
+    });
   }),
 
   http.post('*/api/orders/search', async ({ request }) => {

@@ -22,7 +22,7 @@ import {
   ViewTabs,
   type Chip,
 } from '../../kit/table/Toolbar.tsx';
-import { formatDate, londonDayKey } from '../../lib/format.ts';
+import { formatDate, listingDataAge, londonDayKey } from '../../lib/format.ts';
 import type { PageSize } from '../../lib/paging.ts';
 import {
   AccountCell,
@@ -95,11 +95,12 @@ export function listingColumns(
       header: 'Listing ID',
       width: 168,
       cell: (l) => {
-        const f = fulfilmentText(l);
+        // EBAY-10: an eBay listing's age shows once its data is over 6 hours old.
+        const sub = [fulfilmentText(l), listingDataAge(l)].filter(Boolean).join(', ');
         return (
           <>
             <span className="ref truncate text-13 leading-[18px]">{l.external_id}</span>
-            {f && <Sub>{f}</Sub>}
+            {sub && <Sub>{sub}</Sub>}
           </>
         );
       },

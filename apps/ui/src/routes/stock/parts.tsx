@@ -16,7 +16,13 @@ import type { Movement, StockListing } from '../../auth/api.ts';
 import { SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { StatusLabel, type StatusTone } from '../../kit/Badge.tsx';
 import { cn } from '../../lib/cn.ts';
-import { formatDate, formatDateTime, formatInt, formatTime } from '../../lib/format.ts';
+import {
+  formatDate,
+  formatDateTime,
+  formatInt,
+  formatTime,
+  listingDataAge,
+} from '../../lib/format.ts';
 import {
   KIND_LABEL,
   REASON_LABEL,
@@ -44,32 +50,78 @@ export function StockStatus({ state }: { state: StockState }) {
   );
 }
 
+/**
+ * EBAY-9: the listing hit 240 revisions today, so its stock waits for eBay's reset (midnight US
+ * Pacific, shown in London time). EBAY-10: its eBay data is over 6 hours old. Either or neither.
+ */
+export function ListingSignals({
+  l,
+}: {
+  l: Pick<StockListing, 'provider' | 'revision_hold' | 'channel_read_at'>;
+}) {
+  const hold =
+    l.revision_hold && Date.parse(l.revision_hold.until) > Date.now() ? l.revision_hold : null;
+  const age = listingDataAge(l);
+  if (!hold && !age) return null;
+  return (
+    <span className="mt-1 flex flex-col gap-0.5">
+      {hold && (
+        <span
+          title={`eBay allows 250 changes a day per listing; ${formatInt(hold.revisions_today)} made today. Stock writes resume ${formatDateTime(hold.until)}.`}
+        >
+          <StatusLabel tone="warning" icon={Clock}>
+            Stock may be stale until midnight
+          </StatusLabel>
+        </span>
+      )}
+      {age && <span className="num text-xs text-ink-muted">{age}</span>}
+    </span>
+  );
+}
+
 /** A listing's last write (INV-4, INV-8), with its time underneath. */
-export function LastPush({ l }: { l: Pick<StockListing, 'fulfilment' | 'last_push'> }) {
+export function LastPush({
+  l,
+}: {
+  l: Pick<
+    StockListing,
+    'fulfilment' | 'last_push' | 'provider' | 'revision_hold' | 'channel_read_at'
+  >;
+}) {
+  const signals = <ListingSignals l={l} />;
   if (l.fulfilment === 'fba') return <Stack value="Fulfilled by Amazon" sub="Never pushed" />;
-  if (!l.last_push) return <span className="text-ink-muted">Never pushed</span>;
+  if (!l.last_push)
+    return (
+      <>
+        <span className="text-ink-muted">Never pushed</span>
+        {signals}
+      </>
+    );
   const r = l.last_push.result;
   return (
-    <Stack
-      value={
-        r === 'sent' ? (
-          <StatusLabel tone="success">Sent</StatusLabel>
-        ) : r === 'pending' ? (
-          <StatusLabel tone="info" icon={Clock}>
-            Sending
-          </StatusLabel>
-        ) : r === 'held' ? (
-          <StatusLabel tone="warning" icon={Clock}>
-            Held, sends later
-          </StatusLabel>
-        ) : (
-          <StatusLabel tone="danger" icon={RefreshCwOff}>
-            Sync failed
-          </StatusLabel>
-        )
-      }
-      sub={<span className="num">{formatDateTime(l.last_push.at)}</span>}
-    />
+    <>
+      <Stack
+        value={
+          r === 'sent' ? (
+            <StatusLabel tone="success">Sent</StatusLabel>
+          ) : r === 'pending' ? (
+            <StatusLabel tone="info" icon={Clock}>
+              Sending
+            </StatusLabel>
+          ) : r === 'held' ? (
+            <StatusLabel tone="warning" icon={Clock}>
+              Held, sends later
+            </StatusLabel>
+          ) : (
+            <StatusLabel tone="danger" icon={RefreshCwOff}>
+              Sync failed
+            </StatusLabel>
+          )
+        }
+        sub={<span className="num">{formatDateTime(l.last_push.at)}</span>}
+      />
+      {signals}
+    </>
   );
 }
 

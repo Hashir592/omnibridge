@@ -57,6 +57,7 @@ let catalogue: CatalogueSku[] = [];
 let listings: CatalogueListing[] = [];
 
 export function resetCatalogueMock(): void {
+  let ebaySeen = 0;
   const all = new Set(companies.map((c) => c.id));
   rates = [
     { vat_type: 'standard', rate_bp: 2000, effective_from: '2011-01-04' },
@@ -106,6 +107,8 @@ export function resetCatalogueMock(): void {
       updatedAt: s.lastMovementAt,
     });
     for (const l of d.listings) {
+      // EBAY-10: every fourth eBay listing was last read 9 hours ago, so its age shows.
+      if (l.channel === 'ebay') ebaySeen += 1;
       listings.push({
         id: uid(l.id),
         channel_account_id: l.channelAccountId,
@@ -119,7 +122,8 @@ export function resetCatalogueMock(): void {
         master_sku: { id, sku: s.sku },
         mapped_at: ago(30 * DAY),
         discovered_at: ago(60 * DAY),
-        channel_read_at: ago(DAY / 8),
+        channel_read_at:
+          l.channel === 'ebay' && ebaySeen % 4 === 0 ? ago((DAY * 3) / 8) : ago(DAY / 8),
       });
     }
   }
@@ -138,7 +142,7 @@ export function resetCatalogueMock(): void {
       master_sku: null,
       mapped_at: null,
       discovered_at: u.foundAt,
-      channel_read_at: u.foundAt,
+      channel_read_at: ago(DAY / 8),
     });
   }
 }

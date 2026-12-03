@@ -13,6 +13,7 @@ import type {
   CredentialExpiry,
   DeadLetter,
   EbayBudget,
+  EbayRateLimit,
   Maintenance,
   PlatformFlags,
   QueueOverview,
@@ -192,7 +193,43 @@ function liveUsage() {
     non_urgent_limit: Math.floor(b.cap * 0.8),
     hard_limit: Math.floor(b.cap * 0.95),
   }));
-  return { ebay_budget: budget, items };
+  // EBAY-8: getRateLimits (the app, no account) and getUserRateLimits (per account), read hourly.
+  const read = new Date(Date.now() - 23 * 60_000).toISOString();
+  const reset = nextPacificMidnight();
+  const limit = (
+    account: string | null,
+    api_context: string,
+    api_name: string,
+    resource: string,
+    max: number,
+    used: number,
+  ): EbayRateLimit => ({
+    channel_account_id: account,
+    api_context,
+    api_name,
+    resource,
+    limit: max,
+    remaining: max - used,
+    reset_at: reset,
+    time_window_s: 86_400,
+    read_at: read,
+  });
+  const ebay_rate_limits = [
+    limit(null, 'sell', 'Inventory', 'sell.inventory', 5_000_000, 4_150_000),
+    limit(null, 'sell', 'Fulfillment', 'sell.fulfillment', 5_000_000, 2_490_000),
+    limit(null, 'developer', 'Analytics', 'developer.analytics', 10_000, 312),
+    limit(ACCOUNT.ebay, 'tradingapi', 'TradingAPI', 'ReviseInventoryStatus', 5_000, 1_260),
+    limit(ACCOUNT.ebay, 'sell', 'Fulfillment', 'sell.fulfillment', 100_000, 8_940),
+  ];
+  return { ebay_budget: budget, ebay_rate_limits, items };
+}
+
+/** eBay's day ends at midnight US Pacific: 08:00 UTC in winter (07:00 in summer, not modelled). */
+function nextPacificMidnight(): string {
+  const d = new Date();
+  d.setUTCHours(8, 0, 0, 0);
+  if (d.getTime() <= Date.now()) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString();
 }
 
 function expiry(withinDays: number): CredentialExpiry[] {

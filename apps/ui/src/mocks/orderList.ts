@@ -15,7 +15,9 @@ const isOverdue = (o: OrderRow, now: number) =>
   o.status === 'awaiting_dispatch' && Date.parse(o.shipBy) < now;
 const isDueToday = (o: OrderRow, now: number) =>
   o.status === 'awaiting_dispatch' && !isOverdue(o, now) && daysFromToday(o.shipBy) === 0;
-const isFlagged = (o: OrderRow) => o.flags.some((f) => f !== 'fba');
+/** ADR-096 (4): an order still in hand with a flag other than FBA. */
+const OPEN = new Set(['pending_payment', 'awaiting_dispatch', 'label_created', 'dispatched']);
+const isFlagged = (o: OrderRow) => OPEN.has(o.status) && o.flags.some((f) => f !== 'fba');
 
 export function orderCounts(rows: readonly OrderRow[], now: number): OrderCounts {
   return {

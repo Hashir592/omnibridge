@@ -30,7 +30,7 @@ import type { MovementsSearch } from './routes/stock/movements.tsx';
 import type { ListingsSearch } from './routes/catalogue/listings.tsx';
 import type { SkusSearch } from './routes/catalogue/skus.tsx';
 
-const VIEWS = new Set(['all', 'awaiting', 'overdue', 'today']);
+const VIEWS = new Set(['all', 'awaiting', 'overdue', 'today', 'attention']);
 const ORDER_STATUSES = [
   'pending_payment',
   'awaiting_dispatch',

@@ -2,18 +2,132 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MapPinOff, Printer } from 'lucide-react';
 import { useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
-import { shippingApi, type TrackingPush } from '../../auth/api.ts';
+import { saveFile, shippingApi, type OrderShipment, type TrackingPush } from '../../auth/api.ts';
 import { Button } from '../../kit/Button.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { cn } from '../../lib/cn.ts';
+import { PROVIDER_LABEL } from '../../lib/connections.ts';
 import { formatDateTime } from '../../lib/format.ts';
-import { download } from './parts.tsx';
+import { VoidDialog, download } from './parts.tsx';
 
 /*
  * The shipping pieces of the order page (T-0320): tracking pushes per channel (TRK-3), the check
  * of an address that changed after the label, and the packing slip when the setting is on.
  * Each shows only for users with the Shipping tab, because its routes are Shipping routes.
  */
+
+const LABEL_STATE: Record<OrderShipment['status'], { text: string; tone: string }> = {
+  requested: { text: 'Being bought', tone: 'bg-[#e2e5ea] text-ink-muted' },
+  created: { text: 'Created', tone: 'bg-success-bg text-success' },
+  failed: { text: 'Failed', tone: 'bg-danger-bg text-danger' },
+  voided: { text: 'Voided', tone: 'bg-[#e2e5ea] text-ink-muted' },
+};
+
+/**
+ * SHP-5 (ADR-096 1): every label on the order, newest first, voided ones included. Reprint and
+ * Void are offered on created labels only, and only to users with the Shipping tab.
+ */
+export function OrderLabels({
+  orderRef,
+  shipments,
+}: {
+  orderRef: string;
+  shipments: OrderShipment[];
+}) {
+  const { session, persona } = useAppState();
+  const toast = useToast();
+  const shipping = !!session?.tabs.includes('shipping');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [voiding, setVoiding] = useState<OrderShipment | null>(null);
+  // The service's own name when the carriers can be read (Shipping tab), else its code.
+  const carriers = useQuery({
+    queryKey: ['shipping', 'carriers', persona],
+    queryFn: shippingApi.carriers,
+    enabled: shipping && shipments.length > 0,
+  });
+  const service = (s: OrderShipment) =>
+    carriers.data
+      ?.find((c) => c.provider === s.provider)
+      ?.services.find((x) => x.code === s.service_code)?.name;
+  if (shipments.length === 0) return null;
+  const reprint = async (s: OrderShipment) => {
+    setBusy(s.id);
+    const r = await shippingApi.reprint(s.id);
+    setBusy(null);
+    if (r.status === 202) {
+      toast({
+        title: 'The label is being fetched again',
+        description: 'Try Reprint again in a minute. No new label is bought.',
+      });
+      return;
+    }
+    if (r.ok && r.body instanceof Blob) saveFile(r.body, `label-${orderRef}.pdf`);
+    else toast({ title: 'The label could not be fetched. Try again.', tone: 'error' });
+  };
+  return (
+    <>
+      <ul aria-label="Labels on this order" className="border-t border-divider px-5 py-3">
+        {shipments.map((s) => (
+          <li key={s.id} className="py-2 text-13">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate">
+                {service(s) ?? (
+                  <>
+                    {PROVIDER_LABEL[s.provider]}{' '}
+                    <span className="ref text-ink-muted">{s.service_code}</span>
+                  </>
+                )}
+              </span>
+              <span
+                className={cn(
+                  'shrink-0 rounded-full px-2 text-xs leading-5 font-medium',
+                  LABEL_STATE[s.status].tone,
+                )}
+              >
+                {LABEL_STATE[s.status].text}
+              </span>
+            </div>
+            <div className="mt-0.5">
+              <span className="num text-xs text-ink-muted">
+                {s.tracking_number ? (
+                  <span className="ref">{s.tracking_number}</span>
+                ) : (
+                  'No tracking yet'
+                )}
+                {', '}
+                {formatDateTime(s.created_at)}
+              </span>
+              {shipping && s.status === 'created' && (
+                <span className="mt-2 flex gap-2">
+                  <Button size="sm" disabled={busy === s.id} onClick={() => void reprint(s)}>
+                    Reprint
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setVoiding(s);
+                    }}
+                  >
+                    Void
+                  </Button>
+                </span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {voiding && (
+        <VoidDialog
+          shipmentId={voiding.id}
+          orderRef={orderRef}
+          onClose={() => {
+            setVoiding(null);
+          }}
+        />
+      )}
+    </>
+  );
+}
 
 const STATE: Record<TrackingPush['state'], { text: string; tone: string }> = {
   pending: { text: 'Pending', tone: 'text-ink-muted' },
