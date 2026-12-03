@@ -61,6 +61,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   /** eBay shipping fulfilments the mock received (TRK-1). */
   const fulfilments: string[] = [];
   let http: ProviderHttp;
+  let mockUrl = '';
   let ports: OutboundPorts;
   const sent: { writeId: string; startAfter: Date | undefined }[] = [];
   let outbound: OutboundQueue;
@@ -171,14 +172,13 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     tenancy = new Tenancy(db.db);
     mock.addHook('onRequest', (request, _reply, done) => {
       if (request.url.includes('bulk_update_price_quantity')) pushes.push(request.url);
-      if (request.url.includes('/shipping_fulfillment')) fulfilments.push(request.url);
-      else if (request.url.includes('/sell/fulfillment/')) reads.push(request.url);
+      if (request.url.includes('/shipping_fulfillment')) {
+        fulfilments.push(`${request.method} ${request.url}`);
+      } else if (request.url.includes('/sell/fulfillment/')) reads.push(request.url);
       done();
     });
-    http = new ProviderHttp({
-      mode: 'mock',
-      mocksUrl: await mock.listen({ host: '127.0.0.1', port: 0 }),
-    });
+    mockUrl = await mock.listen({ host: '127.0.0.1', port: 0 });
+    http = new ProviderHttp({ mode: 'mock', mocksUrl: mockUrl });
     outbound = new OutboundQueue({
       queue: {
         send: (_def, input) => {
@@ -344,7 +344,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     const first = await push();
     expect(await send(ws, first.id)).toEqual({ sent: true });
     expect(fulfilments).toEqual([
-      '/ebay/sell/fulfillment/v1/order/12-34567-89012/shipping_fulfillment',
+      'POST /ebay/sell/fulfillment/v1/order/12-34567-89012/shipping_fulfillment',
     ]);
     const { rows } = await root.query<{ api: string; calls: string }>(
       `SELECT api, calls FROM app.ebay_budget_daily ORDER BY api`,
@@ -461,5 +461,50 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     }
     expect((await revisions(listing))?.n).toBe(201);
     expect(await notices(ws.id, 'ebay.revisions_high')).toEqual(['open']);
+  });
+
+  it('[TRK-1][RL-2][EBAY-8] a fulfilment retried after a lost answer reads the order’s fulfilments first and never uploads the tracking twice (ADR-090 2)', async () => {
+    const ws = await workspace();
+    const orderId = `12-${randomUUID().slice(0, 5)}-00001`;
+    const w = await inWs(ws.id, (ctx) =>
+      outbound.enqueue(ctx, {
+        channelAccountId: ws.account,
+        provider: 'ebay',
+        operation: 'ebay.shipping_fulfilment',
+        urgent: false,
+        idempotencyKey: `tracking:${randomUUID()}`,
+        payload: {
+          orderId,
+          lineItems: [{ lineItemId: '10000000002', quantity: 1 }],
+          trackingNumber: 'H00MOCK000000777',
+          carrier: 'evri',
+          shippedAt: '2026-11-28T10:00:00.000Z',
+        },
+      }),
+    );
+    const posted = () =>
+      fulfilments.filter((u) => u.startsWith(`POST /ebay/sell/fulfillment/v1/order/${orderId}/`));
+    // eBay stores the fulfilment, but the answer is lost: the write waits for a retry.
+    await fetch(`${mockUrl}/_mock/scenarios`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: 'ebay', scenario: 'lost_answer', count: 1 }),
+    });
+    expect(await send(ws, w.id)).toEqual({ deferred: 'retry' });
+    expect(posted()).toHaveLength(1);
+    const before = await root.query<{ calls: string }>(
+      `SELECT calls FROM app.ebay_budget_daily WHERE api = 'sell.fulfillment'`,
+    );
+    // The retry reads the fulfilments (counted first), finds the tracking number and stops.
+    expect(await send(ws, w.id)).toEqual({ sent: true });
+    expect(posted()).toHaveLength(1);
+    expect(fulfilments).toContain(
+      `GET /ebay/sell/fulfillment/v1/order/${orderId}/shipping_fulfillment`,
+    );
+    const after = await root.query<{ calls: string }>(
+      `SELECT calls FROM app.ebay_budget_daily WHERE api = 'sell.fulfillment'`,
+    );
+    expect(Number(after.rows[0]?.calls) - Number(before.rows[0]?.calls)).toBe(1);
+    expect(await inWs(ws.id, (ctx) => writes().get(ctx, w.id))).toMatchObject({ state: 'sent' });
   });
 });

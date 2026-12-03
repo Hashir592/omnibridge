@@ -33,8 +33,9 @@ const EBAY_CARRIERS: readonly string[] = ['Hermes', 'DPD', 'RoyalMail', 'Yodel']
 const PAGE = 2;
 
 export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
-  /** Shipping fulfilments made (TRK-1): each gets its own id. */
+  /** Shipping fulfilments made (TRK-1): each gets its own id, kept per order. */
   let fulfilments = 0;
+  const stored = new Map<string, Record<string, unknown>[]>();
   app.post('/ebay/identity/v1/oauth2/token', (request, reply) => {
     if (!(request.headers.authorization ?? '').startsWith('Basic ')) {
       return reply.code(401).send({ error: 'invalid_client' });
@@ -211,7 +212,8 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     Params: { orderId: string };
     Body: { lineItems?: unknown[]; trackingNumber?: string; shippingCarrierCode?: string };
   }>('/ebay/sell/fulfillment/v1/order/:orderId/shipping_fulfillment', (request, reply) => {
-    if (callAccount(request.headers.authorization, reply) === undefined) return reply;
+    const account = callAccount(request.headers.authorization, reply);
+    if (account === undefined) return reply;
     const b = request.body;
     if (
       !Array.isArray(b.lineItems) ||
@@ -221,6 +223,16 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       return reply.code(400).send({ errors: [{ errorId: 32100, message: 'Invalid request' }] });
     }
     const id = `MOCK-FUL-${String((fulfilments += 1)).padStart(6, '0')}`;
+    const held = stored.get(request.params.orderId) ?? [];
+    held.push({
+      fulfillmentId: id,
+      shipmentTrackingNumber: b.trackingNumber,
+      shippingCarrierCode: b.shippingCarrierCode,
+      lineItems: b.lineItems,
+    });
+    stored.set(request.params.orderId, held);
+    // eBay stored it, but the answer never arrives (ADR-090 2).
+    if (scenarios.take('ebay', account, 'lost_answer')) return reply.code(502).send({});
     return reply
       .code(201)
       .header(
@@ -229,6 +241,16 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       )
       .send();
   });
+
+  // ADR-090 (2): getShippingFulfillments, { fulfillments[], total }, as eBay's spec.
+  app.get<{ Params: { orderId: string } }>(
+    '/ebay/sell/fulfillment/v1/order/:orderId/shipping_fulfillment',
+    (request, reply) => {
+      if (callAccount(request.headers.authorization, reply) === undefined) return reply;
+      const held = stored.get(request.params.orderId) ?? [];
+      return { fulfillments: held, total: held.length };
+    },
+  );
 
   // T-0602: the Notification API public key the account deletion endpoint fetches to check
   // X-EBAY-SIGNATURE. The key is eBay's own SDK sample, so eBay's sample signature verifies.
