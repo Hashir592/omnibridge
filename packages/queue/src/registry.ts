@@ -322,6 +322,21 @@ export const shippingWatchSweepJob = definePlatformJob({
   heavy: false,
 });
 
+/** EBAY-5: one workspace's refresh tokens against their end dates, daily. */
+export const tokenWatchJob = defineJob({
+  type: 'connections.token_watch',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 300, backoff: true, maxDelaySeconds: 3600 },
+  expireInSeconds: 300,
+});
+
+/** Daily, 08:00 London: one connections.token_watch job per workspace. */
+export const tokenWatchSweepJob = definePlatformJob({
+  type: 'connections.token-watch-sweep',
+  cron: '0 8 * * *',
+  heavy: false,
+});
+
 export const JOBS: readonly JobDefinition[] = [
   filesScanJob,
   auditRetentionJob,
@@ -351,6 +366,7 @@ export const JOBS: readonly JobDefinition[] = [
   labelsFetchJob,
   labelsDiscardJob,
   shippingWatchJob,
+  tokenWatchJob,
 ];
 
 /**
@@ -455,4 +471,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
   shippingWatchSweepJob,
+  tokenWatchSweepJob,
 ];

@@ -293,6 +293,39 @@ export class ConnectionRepository {
     );
   }
 
+  /**
+   * EBAY-5: when each active account's current refresh token expires, where the provider said.
+   * An archived account, or a token with no stated end, is left out.
+   */
+  async refreshExpiries(
+    ctx: TenantContext,
+  ): Promise<{ id: string; provider: ChannelProvider; companyId: string; expiresAt: Date }[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const rows = await trx
+        .selectFrom('app.channel_accounts as a')
+        .innerJoin('app.credentials as c', (j) =>
+          j
+            .onRef('c.workspace_id', '=', 'a.workspace_id')
+            .onRef('c.channel_account_id', '=', 'a.id'),
+        )
+        .select(['a.id', 'a.provider', 'a.company_id', 'c.expires_at'])
+        .where('a.workspace_id', '=', ctx.workspaceId)
+        .where('a.archived_at', 'is', null)
+        .where('c.slot', '=', 'current')
+        .where('c.is_active', '=', true)
+        .where('c.environment', '=', this.#environment)
+        .where('c.expires_at', 'is not', null)
+        .orderBy('a.created_at')
+        .orderBy('a.id')
+        .execute();
+      return rows.flatMap((r) =>
+        r.expires_at === null
+          ? []
+          : [{ id: r.id, provider: r.provider, companyId: r.company_id, expiresAt: r.expires_at }],
+      );
+    });
+  }
+
   async #rows(trx: Kysely<MainDb>, ctx: TenantContext, id?: string): Promise<Row[]> {
     let query = trx
       .selectFrom('app.channel_accounts as a')

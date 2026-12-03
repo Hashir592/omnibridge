@@ -79,6 +79,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'connections',
     'AMZ-12, EBAY-5, EVRI-2',
   ),
+  // EBAY-5 (T-1501): warn admins 30 days before a refresh token ends.
+  t(
+    'channel.auth_expiring',
+    'Channel authorisation ends within 30 days: reconnect',
+    ['warning'],
+    ['derived'],
+    'connections',
+    'EBAY-5',
+  ),
   t(
     'channel.deletion_scheduled',
     'Data deletion scheduled for a disconnected account',

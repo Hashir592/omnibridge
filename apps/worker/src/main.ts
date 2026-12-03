@@ -103,6 +103,7 @@ import {
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
+import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import {
   outboundOperations,
   outboundRecoverHandler,
@@ -435,6 +436,7 @@ await registerHandlers(queue, {
   }),
   'labels.create': labelsCreateHandler(labelDeps),
   'shipping.watch': shippingWatchHandler({ shipping }),
+  'connections.token_watch': tokenWatchHandler({ connections, notifier }),
   'labels.fetch': labelsFetchHandler(labelDeps),
   'labels.discard': labelsDiscardHandler(labelDeps),
   'notify.email': notifyEmailHandler({
@@ -465,6 +467,8 @@ const closePlatformJobs = await startPlatformJobs({
   recoverOutbound: (directory) => sweepOutboundRecover({ directory, queue }),
   // T-1202: the tracking alert and the 30-day warning, every ten minutes.
   watchShipping: (directory) => sweepShippingWatch({ directory, queue }),
+  // T-1501: the 30-day refresh-token warning (EBAY-5), daily.
+  watchTokens: (directory) => sweepTokenWatch({ directory, queue }),
   // T-0801: the daily listing discovery (CAT-5).
   discoverListings: (directory) => sweepListingsDiscover({ directory, queue }),
   // SEC-12: platform admins' sign-ins, once per security sweep (T-0507, ADR-076).

@@ -90,6 +90,8 @@ export {
   labelsDiscardJob,
   shippingWatchJob,
   shippingWatchSweepJob,
+  tokenWatchJob,
+  tokenWatchSweepJob,
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
   notifyEmailJob,

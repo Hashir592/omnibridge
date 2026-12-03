@@ -63,6 +63,7 @@ export async function startPlatformJobs({
   recoverOutbound,
   discoverListings,
   watchShipping,
+  watchTokens,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send'>;
@@ -84,6 +85,8 @@ export async function startPlatformJobs({
   discoverListings: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1202: one shipping.watch job per workspace (TRK-2, PRD 7.3), every ten minutes. */
   watchShipping: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1501: one connections.token_watch job per workspace (EBAY-5), daily. */
+  watchTokens: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
 }): Promise<() => Promise<void>> {
   const platformDb = createMainDb(platformDbConfig('omnibridge-worker-fanout'), onDbError);
   const directory = new WorkspaceDirectory(platformDb.db);
@@ -119,6 +122,9 @@ export async function startPlatformJobs({
       },
       'shipping.watch-sweep': async () => {
         await watchShipping(directory);
+      },
+      'connections.token-watch-sweep': async () => {
+        await watchTokens(directory);
       },
       'listings.discover-sweep': async () => {
         const workspaces = await discoverListings(directory);
