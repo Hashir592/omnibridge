@@ -25,8 +25,22 @@ export interface ListingScan {
     items: readonly ListingInfo[],
     startedAt: Date,
   ): Promise<void>;
-  /** In the scan's first transaction: records that a scan of the account started. */
-  begin?(ctx: TenantContext, channelAccountId: string, startedAt: Date): Promise<void>;
+  /**
+   * In the scan's first transaction: records that a scan of the account started. T-1503: answers
+   * the start and next page of a scan an earlier run stopped part-way, to go on from there.
+   */
+  begin?(
+    ctx: TenantContext,
+    channelAccountId: string,
+    startedAt: Date,
+  ): Promise<{ startedAt: Date; page?: string } | undefined>;
+  /** T-1503: in each page's transaction, where the scan goes on from (none after the last). */
+  progress?(
+    ctx: TenantContext,
+    channelAccountId: string,
+    startedAt: Date,
+    next: string | undefined,
+  ): Promise<void>;
   /**
    * After the last page of a complete scan, in the same transaction as the health record.
    * Answers whether it concluded (false when a newer scan of the account started meanwhile).
@@ -52,7 +66,7 @@ export async function runListingScan(
     channelAccountId: string;
     /**
      * Stop reading pages at this time, without concluding, so a scan never outlives its job and
-     * overlaps the retry (F-M08-end-01). The next scan reads everything again.
+     * overlaps the retry (F-M08-end-01). The next run goes on from the next page (T-1503).
      */
     deadline?: Date;
   },
@@ -60,17 +74,16 @@ export async function runListingScan(
   const now = ports.now ?? (() => new Date());
   const actor = { workspaceId: job.workspaceId };
   const accountId = job.channelAccountId;
-  const startedAt = now();
   const start = await ports.tenancy.runWorkspace(actor, async (ctx) => {
     const account = await ports.accounts.get(ctx, accountId, now());
     if (account === undefined || account.status === 'disconnected') return undefined;
     const credential = await ports.credentials.read(ctx, accountId, scan.provider);
     if (credential === undefined) return undefined;
-    await scan.begin?.(ctx, accountId, startedAt);
-    return { account, credential };
+    const resumed = await scan.begin?.(ctx, accountId, now());
+    return { account, credential, startedAt: resumed?.startedAt ?? now(), page: resumed?.page };
   });
   if (start === undefined) return { skipped: 'disconnected' };
-  const { account, credential } = start;
+  const { account, credential, startedAt } = start;
 
   const session = callSession(ports, {
     workspaceId: job.workspaceId,
@@ -83,7 +96,7 @@ export async function runListingScan(
   });
 
   try {
-    let page: string | undefined;
+    let page: string | undefined = start.page;
     let pages = 0;
     let listings = 0;
     do {
@@ -95,6 +108,7 @@ export async function runListingScan(
       listings += result.items.length;
       await ports.tenancy.runWorkspace(actor, async (ctx) => {
         await scan.sinkPage(ctx, accountId, result.items, startedAt);
+        await scan.progress?.(ctx, accountId, startedAt, result.next);
         await session.recordCalls(ctx, { clear: true });
       });
       page = result.next;
