@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { FileDownloadSchema } from './download.ts';
 import { contractRoutes } from './registry.ts';
 
 /**
@@ -90,6 +91,14 @@ const CONSOLE_FIELDS = new Set([
   'reset_at',
   'time_window_s',
   'read_at',
+  // T-1503: the eBay termination (EBAY-11, DEL-3): dates and counts only
+  'termination',
+  'started_at',
+  'deadline_at',
+  'completed_at',
+  'accounts_total',
+  'accounts_done',
+  'records_deleted',
 ]);
 
 /** Every property name anywhere in a JSON Schema. */
@@ -114,6 +123,8 @@ describe('platform console answers (PLAT-3)', () => {
     const unexpected: string[] = [];
     for (const route of platform) {
       for (const schema of Object.values(route.responses)) {
+        // A file body has no JSON fields; the certificate's text has its own test (T-1503).
+        if (schema === FileDownloadSchema) continue;
         for (const name of propertyNames(z.toJSONSchema(schema, { io: 'output' }))) {
           if (!CONSOLE_FIELDS.has(name)) unexpected.push(`${route.id}: ${name}`);
         }
