@@ -18,7 +18,9 @@ export interface OrderListRow extends OrderRow {
  * ORD-9 / C3.3: members of a group are adjacent rows, and a page never splits a group. The rail,
  * the chip on the first row and "2 of 3" on the rest come from the rows around each one.
  */
-export function withRowGroups(rows: readonly OrderRow[]): OrderListRow[] {
+export function withRowGroups<T extends Pick<OrderRow, 'group'>>(
+  rows: readonly T[],
+): Array<T & { rowGroup: RowGroup | null }> {
   return rows.map((r, i) => {
     const g = r.group;
     if (!g) return { ...r, rowGroup: null };

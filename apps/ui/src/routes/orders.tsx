@@ -38,6 +38,8 @@ import { EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
 import {
+  BulkAction,
+  BulkBar,
   ColumnPicker,
   FilterChips,
   FilterMenu,
@@ -48,7 +50,7 @@ import {
 } from '../kit/table/Toolbar.tsx';
 import { cn } from '../lib/cn.ts';
 import { todayLondon } from '../lib/dates.ts';
-import { daysFromToday, formatDate, formatTime, overdueText } from '../lib/format.ts';
+import { daysFromToday, formatDate, formatInt, formatTime, overdueText } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
 import type { Channel, Company } from '../mocks/types.ts';
 import {
@@ -233,6 +235,8 @@ function Orders() {
   const [buyerSeq, setBuyerSeq] = useState(0);
   const [notSame, setNotSame] = useState<RowGroup | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const canShip = !!session?.tabs.includes('shipping');
 
   // Any filter change goes back to page 1; paging itself passes `page` explicitly.
   const setSearch = (patch: Partial<OrdersSearch>) =>
@@ -286,6 +290,12 @@ function Orders() {
   });
 
   const rows = useMemo(() => withRowGroups(query.data?.items ?? []), [query.data]);
+
+  // Ticks belong to the page on screen, so the bulk counts always match the rows shown.
+  useEffect(() => {
+    setSelected(new Set());
+  }, [scrollKey]);
+  const labelable = rows.filter((r) => selected.has(r.id) && r.status === 'awaiting_dispatch');
   const total = query.data?.total ?? 0;
   const pageCount = Math.max(1, Math.ceil(total / size));
 
@@ -392,7 +402,40 @@ function Orders() {
         />
       </div>
 
-      <ListToolbar>
+      <ListToolbar
+        bulk={
+          canShip &&
+          selected.size > 0 && (
+            <BulkBar
+              count={selected.size}
+              pageRows={rows.length}
+              onSelectPage={() => {
+                setSelected(new Set(rows.map((r) => r.id)));
+              }}
+              onClear={() => {
+                setSelected(new Set());
+              }}
+              note={
+                labelable.length < selected.size &&
+                `${formatInt(selected.size - labelable.length)} not awaiting dispatch will be left out`
+              }
+            >
+              <BulkAction
+                primary
+                disabled={labelable.length === 0}
+                onClick={() => {
+                  void navigate({
+                    to: '/shipping',
+                    search: { orders: labelable.map((r) => r.id).join(',') },
+                  });
+                }}
+              >
+                Create labels{labelable.length > 0 ? ` (${formatInt(labelable.length)})` : ''}
+              </BulkAction>
+            </BulkBar>
+          )
+        }
+      >
         <SearchBox
           label="Search by order ref or SKU"
           placeholder="Order ref or SKU"
@@ -469,6 +512,13 @@ function Orders() {
         rowAccent={groupAccent}
         rowTone={groupTone}
         hidden={hidden}
+        {...(canShip
+          ? {
+              selected,
+              onSelectedChange: setSelected,
+              rowLabel: (o: OrderListRow) => `Select order ${o.order_ref}`,
+            }
+          : {})}
         rowOffset={(page - 1) * size}
         totalRows={total}
         scrollKey={scrollKey}

@@ -3,7 +3,6 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { handlers, piiViewLog } from './handlers.ts';
 import type { HomeSummary } from './home.ts';
 import { setPersona } from './session.ts';
-import { createLabels, defaultWeightGrams, ruleFor } from './shipping.ts';
 import type { OrderDetail, OrderPage, OrderRow } from './types.ts';
 
 // The mock API stands in for the server in the mock-ups, so it must already behave the way the
@@ -145,41 +144,5 @@ describe('mock home summary', () => {
   });
 });
 
-describe('mock shipping rules', () => {
-  const base = {
-    id: 'ord_x',
-    ref: 'W1',
-    channel: 'website',
-    channelAccountId: 'ca_4',
-    companyId: 'co_2',
-    placedAt: '2026-10-19T08:00:00Z',
-    status: 'awaiting_dispatch',
-    itemCount: 2,
-    totalPence: 2000,
-    shipping: null,
-    tracking: 'none',
-    flags: [],
-    shipToMasked: 'A. B***, G2',
-    delivery: 'standard',
-  } satisfies Omit<OrderRow, 'shipBy'>;
-  const later: OrderRow = { ...base, shipBy: new Date(Date.now() + 5 * 86_400_000).toISOString() };
-  const late: OrderRow = { ...base, shipBy: new Date(Date.now() - 3_600_000).toISOString() };
-
-  it('[SHP-2] weight defaults to the SKU weights plus the packaging allowance', () => {
-    expect(defaultWeightGrams(later)).toBe(2 * 340 + 150);
-  });
-
-  it('[SHP-3] the first matching rule wins', () => {
-    expect(ruleFor(late, 2500).serviceId).toBe('dpd-nd'); // weight rule comes first
-    expect(ruleFor(late, 800).serviceId).toBe('evri-nd');
-    expect(ruleFor(later, 800).serviceId).toBe('evri-48');
-  });
-
-  it('[SHP-2] creates one label per order and reports carrier rejections per order', async () => {
-    const bad: OrderRow = { ...later, id: 'ord_y', ref: 'W2', flags: ['address_shortened'] };
-    const res = await createLabels([later, bad], { ord_x: 'evri-48', ord_y: 'evri-48' });
-    expect(res.map((r) => r.ok)).toEqual([true, false]);
-    expect(res[0]?.trackingNumber).toMatch(/^H01/);
-    expect(res[1]?.error).toMatch(/rejected the address/);
-  });
-});
+// The mock-up's own shipping rules (T-0301) moved to the server with M12; the desk's rules
+// (suggestion, override, parcel split, refusals) are tested in routes/shipping/rules.test.ts.
