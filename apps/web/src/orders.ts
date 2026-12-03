@@ -68,7 +68,7 @@ type ListQuery = {
   to?: string | undefined;
   ship_by?: 'today' | 'overdue' | undefined;
   flag?: OrderFilter['flag'];
-  any_flag?: 'true' | undefined;
+  any_flag?: 'true' | 'false' | undefined;
   q?: string | undefined;
 };
 

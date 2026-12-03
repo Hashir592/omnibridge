@@ -14479,7 +14479,7 @@
             "required": false
           },
           {
-            "schema": { "type": "string", "enum": ["true"] },
+            "schema": { "type": "string", "enum": ["true", "false"] },
             "in": "query",
             "name": "any_flag",
             "required": false
@@ -14491,7 +14491,7 @@
             "required": false
           },
           {
-            "schema": { "type": "string", "enum": ["true"] },
+            "schema": { "type": "string", "enum": ["true", "false"] },
             "in": "query",
             "name": "counts",
             "required": false
@@ -14639,7 +14639,7 @@
             "required": false
           },
           {
-            "schema": { "type": "string", "enum": ["true"] },
+            "schema": { "type": "string", "enum": ["true", "false"] },
             "in": "query",
             "name": "any_flag",
             "required": false
@@ -14763,7 +14763,7 @@
             "required": false
           },
           {
-            "schema": { "type": "string", "enum": ["true"] },
+            "schema": { "type": "string", "enum": ["true", "false"] },
             "in": "query",
             "name": "any_flag",
             "required": false

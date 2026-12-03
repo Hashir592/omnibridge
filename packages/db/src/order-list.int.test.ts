@@ -283,7 +283,7 @@ describe('the order list (T-1004)', () => {
     expect(await reads.filterVisible(w.ctx, { companyId: randomUUID() })).toBe(false);
   });
 
-  it('[ORD-1][TRK-2] ADR-096: the any-flag filter, a capped count per view, and the order’s labels on its detail', async () => {
+  it('[ORD-1] ADR-096: the any-flag filter, a capped count per view, and the order’s labels on its detail', async () => {
     const w = await world();
     const set = (ref: string, sqlSet: string) =>
       root.query(
@@ -298,8 +298,19 @@ describe('the order list (T-1004)', () => {
     await set('V-TODAY', `ship_by = '2026-11-20T20:00:00Z'`);
     await set('V-FBA', `fba = true`);
     await set('V-SHIPPED', `address_changed_after_label = true`);
-    // FBA is how the order ships, not something to look at.
+    // FBA is how the order ships, not something to look at; a delivered order's old flag neither.
+    await put(w, { ref: 'V-DONE', at: '2026-11-17T10:00:00Z', status: 'delivered' });
+    await set('V-DONE', `oversold = true`);
     expect((await refs(w, { anyFlag: true })).refs.sort()).toEqual(['V-LATE', 'V-SHIPPED']);
+    await root.query(
+      `DELETE FROM app.order_lines WHERE workspace_id = $1 AND order_id =
+      (SELECT id FROM app.orders WHERE workspace_id = $1 AND external_order_id = 'V-DONE')`,
+      [w.ctx.workspaceId],
+    );
+    await root.query(
+      `DELETE FROM app.orders WHERE workspace_id = $1 AND external_order_id = 'V-DONE'`,
+      [w.ctx.workspaceId],
+    );
     expect(await reads.viewCounts(w.ctx, { flag: 'fba', status: 'dispatched' }, COUNT_CAP)).toEqual(
       { all: 4, awaiting: 3, today: 2, overdue: 1, attention: 2 },
     );

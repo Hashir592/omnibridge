@@ -130,8 +130,11 @@ const orderFilter = {
   to: Day.optional(),
   ship_by: z.enum(['today', 'overdue']).optional(),
   flag: OrderFlagSchema.optional(),
-  /** ADR-096 (4): only orders with at least one flag (the "Needs attention" view). */
-  any_flag: z.enum(['true']).optional(),
+  /**
+   * ADR-096 (4), the "Needs attention" view: orders not yet delivered or closed with at least one
+   * flag. `fba` does not count: it is how the order ships, not a problem.
+   */
+  any_flag: z.enum(['true', 'false']).optional(),
   /** How an order reference or SKU (Master or channel) starts, any case. Never buyer details. */
   q: z.string().trim().min(1).max(100).optional(),
 };
@@ -365,7 +368,7 @@ export const listOrders = defineRoute({
   method: 'GET',
   path: '/orders',
   summary: 'List orders across channels and permitted companies',
-  query: pageQuery.extend(orderFilter).extend({ counts: z.enum(['true']).optional() }),
+  query: pageQuery.extend(orderFilter).extend({ counts: z.enum(['true', 'false']).optional() }),
   responses: {
     200: pagedOf(OrderRowSchema).extend({ view_counts: OrderViewCountsSchema.optional() }),
   },

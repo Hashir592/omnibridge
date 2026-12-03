@@ -8791,10 +8791,10 @@ export interface operations {
   listOrders: {
     parameters: {
       query?: {
-        any_flag?: 'true';
+        any_flag?: 'true' | 'false';
         channel_account_id?: string;
         company_id?: string;
-        counts?: 'true';
+        counts?: 'true' | 'false';
         flag?: components['schemas']['OrderFlagInput'];
         from?: string;
         /** @description Rows per page: 20, 50, 100 (default 50) */
@@ -9065,7 +9065,7 @@ export interface operations {
   exportOrders: {
     parameters: {
       query?: {
-        any_flag?: 'true';
+        any_flag?: 'true' | 'false';
         channel_account_id?: string;
         company_id?: string;
         flag?: components['schemas']['OrderFlagInput'];
@@ -9113,7 +9113,7 @@ export interface operations {
   searchOrders: {
     parameters: {
       query?: {
-        any_flag?: 'true';
+        any_flag?: 'true' | 'false';
         channel_account_id?: string;
         company_id?: string;
         flag?: components['schemas']['OrderFlagInput'];

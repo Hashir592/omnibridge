@@ -40,7 +40,10 @@ export interface OrderFilter {
   to?: string | undefined;
   shipBy?: 'today' | 'overdue' | undefined;
   flag?: OrderFlag | undefined;
-  /** ADR-096 (4): at least one flag that needs a look (FBA is how it ships, not a problem). */
+  /**
+   * ADR-096 (4): an order still in hand with at least one flag that needs a look. FBA is how it
+   * ships, not a problem, so it does not count.
+   */
   anyFlag?: boolean | undefined;
   /** How an order reference or SKU (Master or channel) starts, case-insensitive (ADR-081 6). */
   q?: string | undefined;
@@ -251,8 +254,10 @@ function orderWhere(
   if (f.flag === 'tracking_not_confirmed') parts.push(trackingNotConfirmed(o));
   if (f.flag === 'address_changed_after_label') parts.push(sql`${o}.address_changed_after_label`);
   if (f.anyFlag === true) {
-    parts.push(sql`(${o}.oversold OR ${o}.unmapped OR ${o}.address_shortened
-                    OR ${o}.address_changed_after_label OR ${trackingNotConfirmed(o)})`);
+    // Orders still in hand only: a delivered or closed order's old flag needs no look now.
+    parts.push(sql`${o}.status IN ('pending_payment', 'awaiting_dispatch', 'label_created', 'dispatched')
+                   AND (${o}.oversold OR ${o}.unmapped OR ${o}.address_shortened
+                        OR ${o}.address_changed_after_label OR ${trackingNotConfirmed(o)})`);
   }
   if (f.piiRefs !== undefined) parts.push(sql`${o}.pii_ref = ANY (${sql.val(f.piiRefs)}::uuid[])`);
   return sql.join(parts, sql` AND `);
