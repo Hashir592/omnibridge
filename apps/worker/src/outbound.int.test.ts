@@ -639,9 +639,10 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       [ws.account],
     );
     expect(usage.rows.map((r) => r.api)).toContain('trading');
-    expect(await inWs(ws.id, (ctx) => writes().get(ctx, w.id))).toMatchObject({
-      state: 'sent',
-      result: { accepted: 1, refused: [] },
-    });
+    const stored = await root.query<{ state: string; result: unknown }>(
+      `SELECT state, result FROM app.outbound_writes WHERE id = $1`,
+      [w.id],
+    );
+    expect(stored.rows).toEqual([{ state: 'sent', result: { accepted: 1, refused: [] } }]);
   });
 });

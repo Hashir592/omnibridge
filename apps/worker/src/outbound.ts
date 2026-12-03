@@ -41,6 +41,25 @@ const Shipment = z
 
 type StockAdapter = Pick<ChannelAdapter, 'authenticate' | 'pushStock'>;
 
+/** EBAY-7: a stock write to listings Trading manages: item ID, and SKU for a variation. */
+const TradingStockPush = z
+  .object({
+    levels: z
+      .array(
+        z
+          .object({
+            sku: z.string().min(1).max(200),
+            itemId: z.string().min(1).max(200),
+            quantity: z.number().int().min(0),
+            variation: z.boolean(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(4),
+  })
+  .strict();
+
 /**
  * TRK-1, SHP-8: an eBay shipping fulfilment: the order, the line items this label carries, the
  * tracking number and when (IDs and numbers only, invariant 7a).
@@ -72,6 +91,10 @@ export type EbayWrites = StockAdapter & {
     access: AccessToken,
     orderId: string,
   ): Promise<{ fulfilmentId: string | null; trackingNumber: string | null }[]>;
+  pushTradingStock(
+    access: AccessToken,
+    levels: z.infer<typeof TradingStockPush>['levels'],
+  ): Promise<{ accepted: readonly string[]; refused: readonly { sku: string; code: string }[] }>;
 };
 
 /** A stock push to one channel: the adapter is built when a write needs it (app secrets then). */
@@ -123,6 +146,21 @@ export function outboundOperations(adapters: {
       adapters.website,
       website,
     ),
+    // EBAY-7: the same for a listing the Inventory API does not manage, through Trading's
+    // ReviseInventoryStatus: counted as a Trading call and as a revision before it is sent.
+    'ebay.trading_stock_push': {
+      operation: 'ebay.trading_stock_push',
+      provider: 'ebay',
+      api: 'trading',
+      authApi: 'identity.user_token',
+      revisionGuard: true,
+      payload: TradingStockPush,
+      authenticate: async (credential) => (await adapters.ebay()).authenticate(credential),
+      send: async (token, payload) => {
+        const result = await (await adapters.ebay()).pushTradingStock(token, payload.levels);
+        return { accepted: result.accepted.length, refused: result.refused.map((r) => r.code) };
+      },
+    } satisfies OutboundOperation<z.infer<typeof TradingStockPush>>,
     // TRK-1, RL-2: a label's tracking on eBay. The governor reserves the eBay budget before the
     // send; TRK-2's schedule, then the dead letter an admin can re-send.
     'ebay.shipping_fulfilment': {
