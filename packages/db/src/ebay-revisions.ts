@@ -39,7 +39,7 @@ export class EbayRevisionGuard {
         reset_at: Date;
       }>`
         SELECT l.id, l.channel_account_id,
-               CASE WHEN l.revision_day = ${day}::date THEN l.revisions_today ELSE 0 END
+               (CASE WHEN l.revision_day = ${day}::date THEN l.revisions_today ELSE 0 END)::int
                  AS revisions,
                l.revision_hold_until IS NOT NULL AS held,
                ((${day}::date + 1)::timestamp AT TIME ZONE ${EBAY_ZONE}) AS reset_at

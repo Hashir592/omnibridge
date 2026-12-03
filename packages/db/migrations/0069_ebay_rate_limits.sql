@@ -3,31 +3,28 @@
 -- place with the same signature, so the previous app version keeps working.
 --
 -- * app.ebay_rate_limits: what getRateLimits (the app's, no account) and getUserRateLimits (per
---   account) last said. Not tenant data in the app's rows; an account's rows carry its workspace.
---   Reached through the definers only, like app.ebay_budget_daily.
+--   account) last said: API names and counts, app-wide like app.ebay_budget_daily, reached through
+--   the definers only. An account's rows are written only by a caller of that account's workspace.
 -- * The app read is claimed once an hour app-wide, so many workspaces' jobs make one call.
 -- * A reservation can lower a day's stored cap but never raise it; only the hourly read sets it.
 
 SET LOCAL lock_timeout = '1s';
+SET LOCAL statement_timeout = '5s';
 
 CREATE TABLE app.ebay_rate_limits (
   -- 'app' for getRateLimits, else the channel account's id (getUserRateLimits).
   scope_key text NOT NULL CHECK (scope_key = 'app' OR scope_key ~ '^[0-9a-f-]{36}$'),
-  workspace_id uuid REFERENCES app.workspaces (id),
   channel_account_id uuid,
   api_context text NOT NULL CHECK (char_length(api_context) BETWEEN 1 AND 100),
   api_name text NOT NULL CHECK (char_length(api_name) BETWEEN 1 AND 100),
   resource text NOT NULL CHECK (char_length(resource) BETWEEN 1 AND 200),
-  time_window_s integer NOT NULL CHECK (time_window_s >= 0),
+  time_window_s bigint NOT NULL CHECK (time_window_s >= 0),
   "limit" bigint NOT NULL CHECK ("limit" >= 0),
   remaining bigint NOT NULL CHECK (remaining >= 0),
   reset_at timestamptz NOT NULL,
   read_at timestamptz NOT NULL,
   PRIMARY KEY (scope_key, api_context, api_name, resource, time_window_s),
-  CONSTRAINT ebay_rate_limits_scope CHECK (
-    (scope_key = 'app') = (workspace_id IS NULL AND channel_account_id IS NULL)),
-  CONSTRAINT ebay_rate_limits_account_fk FOREIGN KEY (workspace_id, channel_account_id)
-    REFERENCES app.channel_accounts (workspace_id, id) ON DELETE CASCADE
+  CONSTRAINT ebay_rate_limits_scope CHECK ((scope_key = 'app') = (channel_account_id IS NULL))
 );
 ALTER TABLE app.ebay_rate_limits ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ebay_rate_limits FORCE ROW LEVEL SECURITY;
@@ -67,17 +64,17 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
   DELETE FROM app.ebay_rate_limits WHERE scope_key = scope;
-  INSERT INTO app.ebay_rate_limits AS l (scope_key, workspace_id, channel_account_id, api_context,
-                                        api_name, resource, time_window_s, "limit", remaining,
-                                        reset_at, read_at)
+  INSERT INTO app.ebay_rate_limits AS l (scope_key, channel_account_id, api_context, api_name,
+                                        resource, time_window_s, "limit", remaining, reset_at,
+                                        read_at)
   -- eBay may report one resource under several API versions: one row each, the smallest limit.
   SELECT DISTINCT ON (r->>'api_context', r->>'api_name', r->>'resource',
-                      (r->>'time_window_s')::int)
-         scope, CASE WHEN p_account IS NULL THEN NULL ELSE ws END, p_account,
-         r->>'api_context', r->>'api_name', r->>'resource', (r->>'time_window_s')::int,
+                      (r->>'time_window_s')::bigint)
+         scope, p_account,
+         r->>'api_context', r->>'api_name', r->>'resource', (r->>'time_window_s')::bigint,
          (r->>'limit')::bigint, (r->>'remaining')::bigint, (r->>'reset_at')::timestamptz, p_now
     FROM jsonb_array_elements(p_rows) r
-   ORDER BY r->>'api_context', r->>'api_name', r->>'resource', (r->>'time_window_s')::int,
+   ORDER BY r->>'api_context', r->>'api_name', r->>'resource', (r->>'time_window_s')::bigint,
             (r->>'limit')::bigint
   ON CONFLICT (scope_key, api_context, api_name, resource, time_window_s) DO UPDATE
     SET "limit" = excluded."limit", remaining = excluded.remaining, reset_at = excluded.reset_at,
@@ -134,6 +131,8 @@ DECLARE
   after bigint;
   stored bigint;
 BEGIN
+  -- F-M05e-02 (0041): never under a console setting the caller may have preset.
+  PERFORM set_config('app.platform_console', '', true);
   IF ws IS NULL OR p_n < 1 OR p_cap < 1 OR p_percent NOT IN (80, 95) THEN
     RAISE EXCEPTION 'ebay_budget_reserve: bad arguments' USING ERRCODE = '22023';
   END IF;
@@ -161,7 +160,7 @@ $$;
 -- The console's view (EBAY-8): API names and counts only (PLAT-3).
 CREATE FUNCTION app.console_ebay_rate_limits(p_user uuid)
   RETURNS TABLE (channel_account_id uuid, api_context text, api_name text, resource text,
-                 "limit" bigint, remaining bigint, reset_at timestamptz, time_window_s integer,
+                 "limit" bigint, remaining bigint, reset_at timestamptz, time_window_s bigint,
                  read_at timestamptz)
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp

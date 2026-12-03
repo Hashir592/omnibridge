@@ -288,14 +288,39 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       ],
     },
   ];
-  const xmlText = (body: string, tag: string) =>
-    new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(body)?.[1];
-  const tradingReply = (call: string, inner: string) =>
-    `<?xml version="1.0" encoding="UTF-8"?><${call}Response xmlns="urn:ebay:apis:eBLBaseComponents"><Timestamp>${new Date().toISOString()}</Timestamp>${inner}<Version>1489</Version></${call}Response>`;
+  const xmlText = (body: string, tag: string) => {
+    const start = body.indexOf(`<${tag}>`);
+    if (start < 0) return undefined;
+    const end = body.indexOf(`</${tag}>`, start);
+    return end < 0 ? undefined : body.slice(start + tag.length + 2, end);
+  };
+  /** Escapes a value for an element's text. */
+  const esc = (v: string) =>
+    v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  /** One element: a leaf's value is escaped; children are elements already built here. */
+  const leaf = (name: string, value: string) =>
+    ['<', name, '>', esc(value), '</', name, '>'].join('');
+  const node = (name: string, ...children: string[]) =>
+    ['<', name, '>', ...children, '</', name, '>'].join('');
+  const tradingReply = (call: string, ...inner: string[]) =>
+    [
+      '<?xml version="1.0" encoding="UTF-8"?>',
+      ['<', esc(call), 'Response xmlns="urn:ebay:apis:eBLBaseComponents">'].join(''),
+      leaf('Timestamp', new Date().toISOString()),
+      ...inner,
+      leaf('Version', '1489'),
+      ['</', esc(call), 'Response>'].join(''),
+    ].join('');
   const tradingError = (call: string, code: string, message: string) =>
     tradingReply(
       call,
-      `<Ack>Failure</Ack><Errors><ShortMessage>${message}</ShortMessage><ErrorCode>${code}</ErrorCode><SeverityCode>Error</SeverityCode></Errors>`,
+      leaf('Ack', 'Failure'),
+      node(
+        'Errors',
+        leaf('ShortMessage', message),
+        leaf('ErrorCode', code),
+        leaf('SeverityCode', 'Error'),
+      ),
     );
   app.post<{ Body: string }>('/ebay/ws/api.dll', (request, reply) => {
     const call = String(request.headers['x-ebay-api-call-name'] ?? '');
@@ -312,21 +337,45 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       const per = Math.min(Number(xmlText(body, 'EntriesPerPage') ?? '200'), PAGE);
       const pageNo = Number(xmlText(body, 'PageNumber') ?? '1');
       const pages = Math.ceil(tradingItems.length / per);
-      const items = tradingItems.slice((pageNo - 1) * per, pageNo * per).map((i) => {
-        const variations =
-          i.variations.length === 0
-            ? ''
-            : `<Variations>${i.variations
-                .map(
-                  (v) =>
-                    `<Variation><SKU>${v.sku}</SKU><Quantity>${String(v.quantity)}</Quantity><SellingStatus><QuantitySold>0</QuantitySold></SellingStatus></Variation>`,
-                )
-                .join('')}</Variations>`;
-        return `<Item><ItemID>${i.itemId}</ItemID>${i.sku === '' ? '' : `<SKU>${i.sku}</SKU>`}<Title>${i.title}</Title><Quantity>${String(i.quantity)}</Quantity><QuantityAvailable>${String(i.quantity)}</QuantityAvailable><SellingStatus><QuantitySold>0</QuantitySold></SellingStatus>${variations}</Item>`;
-      });
+      const sold = node('SellingStatus', leaf('QuantitySold', '0'));
+      const items = tradingItems
+        .slice((pageNo - 1) * per, pageNo * per)
+        .map((i) =>
+          node(
+            'Item',
+            leaf('ItemID', i.itemId),
+            i.sku === '' ? '' : leaf('SKU', i.sku),
+            leaf('Title', i.title),
+            leaf('Quantity', String(i.quantity)),
+            leaf('QuantityAvailable', String(i.quantity)),
+            sold,
+            i.variations.length === 0
+              ? ''
+              : node(
+                  'Variations',
+                  ...i.variations.map((v) =>
+                    node(
+                      'Variation',
+                      leaf('SKU', v.sku),
+                      leaf('Quantity', String(v.quantity)),
+                      sold,
+                    ),
+                  ),
+                ),
+          ),
+        );
       return tradingReply(
         call,
-        `<Ack>Success</Ack><ActiveList><ItemArray>${items.join('')}</ItemArray><PaginationResult><TotalNumberOfPages>${String(pages)}</TotalNumberOfPages><TotalNumberOfEntries>${String(tradingItems.length)}</TotalNumberOfEntries></PaginationResult></ActiveList>`,
+        leaf('Ack', 'Success'),
+        node(
+          'ActiveList',
+          node('ItemArray', ...items),
+          node(
+            'PaginationResult',
+            leaf('TotalNumberOfPages', String(pages)),
+            leaf('TotalNumberOfEntries', String(tradingItems.length)),
+          ),
+        ),
       );
     }
     if (call === 'ReviseInventoryStatus') {
@@ -340,18 +389,26 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       const done = statuses.filter((x) => known.has(xmlText(x, 'ItemID') ?? ''));
       const errors = statuses
         .filter((x) => !known.has(xmlText(x, 'ItemID') ?? ''))
-        .map(
-          (x) =>
-            `<Errors><ShortMessage>Item not found</ShortMessage><ErrorCode>21916750</ErrorCode><SeverityCode>Error</SeverityCode><ErrorParameters ParamID="0"><Value>${xmlText(x, 'SKU') ?? ''}</Value></ErrorParameters></Errors>`,
+        .map(() =>
+          node(
+            'Errors',
+            leaf('ShortMessage', 'Item not found'),
+            leaf('ErrorCode', '21916750'),
+            leaf('SeverityCode', 'Error'),
+          ),
         );
       return tradingReply(
         call,
-        `<Ack>${errors.length === 0 ? 'Success' : 'Warning'}</Ack>${errors.join('')}${done
-          .map(
-            (x) =>
-              `<InventoryStatus><SKU>${xmlText(x, 'SKU') ?? ''}</SKU><ItemID>${xmlText(x, 'ItemID') ?? ''}</ItemID><Quantity>${xmlText(x, 'Quantity') ?? '0'}</Quantity></InventoryStatus>`,
-          )
-          .join('')}`,
+        leaf('Ack', errors.length === 0 ? 'Success' : 'Warning'),
+        ...errors,
+        ...done.map((x) =>
+          node(
+            'InventoryStatus',
+            leaf('SKU', xmlText(x, 'SKU') ?? ''),
+            leaf('ItemID', xmlText(x, 'ItemID') ?? ''),
+            leaf('Quantity', xmlText(x, 'Quantity') ?? '0'),
+          ),
+        ),
       );
     }
     return reply.code(400).send(tradingError(call, '2', 'Unsupported API call'));

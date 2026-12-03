@@ -463,7 +463,7 @@ export interface ListingsTable {
   updated_at: Date;
   /** EBAY-9: the eBay (US Pacific) day `revisions_today` counts. */
   revision_day: Date | null;
-  revisions_today: Generated<number>;
+  revisions_today: Generated<string>;
   revision_hold_until: Date | null;
 }
 

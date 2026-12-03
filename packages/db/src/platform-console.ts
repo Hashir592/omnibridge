@@ -336,7 +336,7 @@ export class PlatformConsole {
       limit: string;
       remaining: string;
       reset_at: Date;
-      time_window_s: number;
+      time_window_s: string;
       read_at: Date;
     }>`SELECT * FROM app.console_ebay_rate_limits(${userId}::uuid)`.execute(this.#db);
     return rows.map((r) => ({
@@ -347,7 +347,7 @@ export class PlatformConsole {
       limit: Number(r.limit),
       remaining: Number(r.remaining),
       resetAt: r.reset_at,
-      timeWindowS: r.time_window_s,
+      timeWindowS: Number(r.time_window_s),
       readAt: r.read_at,
     }));
   }

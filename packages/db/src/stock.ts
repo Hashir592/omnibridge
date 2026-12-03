@@ -1799,7 +1799,7 @@ export class StockEngine {
       channel_qty: string | null;
       sync_failed_at: Date | null;
       last_seen_at: Date;
-      revisions_today: number;
+      revisions_today: string;
       revision_hold_until: Date | null;
       push_at: Date | null;
       push_state: string | null;
@@ -1872,7 +1872,7 @@ export class StockEngine {
         revisionHold:
           r.revision_hold_until === null || r.revision_hold_until <= this.#now()
             ? null
-            : { revisionsToday: r.revisions_today, until: r.revision_hold_until },
+            : { revisionsToday: Number(r.revisions_today), until: r.revision_hold_until },
         channelReadAt: r.last_seen_at,
       };
     });

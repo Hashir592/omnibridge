@@ -30,44 +30,63 @@ export class XmlRefused extends Error {
   }
 }
 
+/** The characters that may follow an element's name: whitespace, `>` or `/`. */
+const AFTER_NAME = new Set([' ', '\t', '\r', '\n', '>', '/']);
+
+/** True when an element named `tag` opens or closes at `i` (just after `<` or `</`). */
+function nameAt(xml: string, i: number, tag: string): boolean {
+  return xml.startsWith(tag, i) && AFTER_NAME.has(xml.charAt(i + tag.length));
+}
+
 /** Refuses a document with a DOCTYPE or that is not one element of the expected name. */
 export function checkDocument(xml: string, root: string): string {
   if (/<!DOCTYPE/i.test(xml) || /<!ENTITY/i.test(xml)) throw new XmlRefused('doctype');
   const body = xml.replace(/^\uFEFF?\s*(<\?xml[^?]*\?>)?\s*/, '');
-  if (!new RegExp(`^<${root}[ \\t\\r\\n>/]`).test(body)) throw new XmlRefused('root');
+  if (!body.startsWith('<') || !nameAt(body, 1, root)) throw new XmlRefused('root');
   return body;
 }
 
-/** The inner XML of each child element named `tag` at any depth, outermost matches only. */
+/**
+ * The inner XML of each element named `tag`, outermost matches only, read by plain string search
+ * (no expression built from a name, so nothing to backtrack on).
+ */
 export function elements(xml: string, tag: string): string[] {
   const out: string[] = [];
-  const open = new RegExp(`<${tag}([ \\t\\r\\n][^>]*)?(/)?>`, 'g');
-  let m: RegExpExecArray | null;
-  while ((m = open.exec(xml)) !== null) {
-    if (m[2] === '/') {
+  let from = 0;
+  for (;;) {
+    let open = xml.indexOf(`<${tag}`, from);
+    while (open >= 0 && !nameAt(xml, open + 1, tag)) open = xml.indexOf(`<${tag}`, open + 1);
+    if (open < 0) return out;
+    const close = xml.indexOf('>', open);
+    if (close < 0) throw new XmlRefused(`unclosed ${tag}`);
+    if (xml.charAt(close - 1) === '/') {
       out.push('');
+      from = close + 1;
       continue;
     }
-    const start = open.lastIndex;
     // Same-name elements may nest (Variations/Variation do not, but stay correct anyway).
     let depth = 1;
-    const scan = new RegExp(`<(/?)${tag}([ \\t\\r\\n][^>]*)?(/?)>`, 'g');
-    scan.lastIndex = start;
+    let at = close + 1;
     let end = -1;
-    let n: RegExpExecArray | null;
-    while ((n = scan.exec(xml)) !== null) {
-      if (n[3] === '/') continue;
-      depth += n[1] === '/' ? -1 : 1;
-      if (depth === 0) {
-        end = n.index;
-        open.lastIndex = scan.lastIndex;
-        break;
+    while (depth > 0) {
+      const next = xml.indexOf('<', at);
+      if (next < 0) throw new XmlRefused(`unclosed ${tag}`);
+      const closing = xml.charAt(next + 1) === '/';
+      const nameStart = next + (closing ? 2 : 1);
+      if (nameAt(xml, nameStart, tag)) {
+        const gt = xml.indexOf('>', next);
+        if (gt < 0) throw new XmlRefused(`unclosed ${tag}`);
+        if (closing) depth -= 1;
+        else if (xml.charAt(gt - 1) !== '/') depth += 1;
+        if (depth === 0) end = next;
+        at = gt + 1;
+      } else {
+        at = next + 1;
       }
     }
-    if (end < 0) throw new XmlRefused(`unclosed ${tag}`);
-    out.push(xml.slice(start, end));
+    out.push(xml.slice(close + 1, end));
+    from = at;
   }
-  return out;
 }
 
 /** The decoded text of the first `tag` element, or undefined; markup inside is refused. */

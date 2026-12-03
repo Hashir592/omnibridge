@@ -404,7 +404,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   const revisions = async (listing: string) =>
     (
       await root.query<{ day: string | null; n: number; until: Date | null }>(
-        `SELECT revision_day::text AS day, revisions_today AS n, revision_hold_until AS until
+        `SELECT revision_day::text AS day, revisions_today::int AS n, revision_hold_until AS until
            FROM app.listings WHERE id = $1`,
         [listing],
       )
