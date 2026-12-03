@@ -43,6 +43,7 @@ export function orderFilter(s: OrdersSearch, companyId: string): OrderFilter {
         : s.status,
     ship_by: s.view === 'today' ? 'today' : s.view === 'overdue' ? 'overdue' : undefined,
     flag: s.flag,
+    any_flag: s.view === 'attention' ? 'true' : undefined,
     from: s.placed === 'today' ? today : s.from,
     to: s.placed === 'today' ? today : s.to,
     q: s.q,

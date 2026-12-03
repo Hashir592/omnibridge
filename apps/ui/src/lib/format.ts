@@ -30,6 +30,25 @@ export function formatInt(n: number): string {
   return intFmt.format(n);
 }
 
+/**
+ * EBAY-10: an eBay listing's data age once it is over 6 hours old ("Read 7 h ago", "Read 3 days
+ * ago"); null while it is fresh, for other channels, or when it was never read.
+ */
+export function listingDataAge(
+  l: { provider: string; channel_read_at: string | null },
+  now = Date.now(),
+): string | null {
+  if (l.provider !== 'ebay' || !l.channel_read_at) return null;
+  const h = Math.floor((now - Date.parse(l.channel_read_at)) / 3_600_000);
+  if (h < 6) return null;
+  return h < 48 ? `Read ${String(h)} h ago` : `Read ${String(Math.floor(h / 24))} days ago`;
+}
+
+/** A count under F-09's cap: "1,234", or "10,000+" once the server stopped counting. */
+export function formatCount(c: { total: number; capped: boolean }): string {
+  return `${intFmt.format(c.total)}${c.capped ? '+' : ''}`;
+}
+
 /** UTC ISO → "18/10/2026" in London time. */
 /** Today's London calendar day as YYYY-MM-DD, for file names. */
 export function londonDayKey(now = new Date()): string {

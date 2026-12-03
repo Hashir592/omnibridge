@@ -258,9 +258,19 @@ function toListing(s: CatalogueSku, l: ReturnType<typeof listingsOf>[number]): S
     manual: ls?.manual ?? null,
     sync_failed: ls?.lastPush?.result === 'failed',
     last_push: ls?.lastPush ?? null,
-    revision_hold: null,
-    channel_read_at: null,
+    revision_hold: heldListing() === l.id ? revisionHold() : null,
+    channel_read_at: l.channel_read_at,
   };
+}
+
+/** EBAY-9: the first eBay listing has made 240 revisions today, so it waits for eBay's reset. */
+const heldListing = () => catalogueState().listings.find((l) => l.provider === 'ebay')?.id;
+function revisionHold(): NonNullable<StockListing['revision_hold']> {
+  // eBay's day ends at midnight US Pacific: 08:00 UTC in winter (summer time not modelled).
+  const until = new Date();
+  until.setUTCHours(8, 0, 0, 0);
+  if (until.getTime() <= Date.now()) until.setUTCDate(until.getUTCDate() + 1);
+  return { revisions_today: 240, until: until.toISOString() };
 }
 
 function toRow(s: CatalogueSku): StockRow {

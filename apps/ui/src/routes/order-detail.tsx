@@ -26,7 +26,12 @@ import { formatUkDate } from '../lib/dates.ts';
 import { formatDate, formatDateTime, formatPence, overdueText } from '../lib/format.ts';
 import type { Channel } from '../mocks/types.ts';
 import { TRACKING_STATE } from './orders-rules.ts';
-import { AddressCheck, PackingSlipButton, TrackingPushes } from './shipping/orderParts.tsx';
+import {
+  AddressCheck,
+  OrderLabels,
+  PackingSlipButton,
+  TrackingPushes,
+} from './shipping/orderParts.tsx';
 
 const route = getRouteApi('/orders/$orderId');
 
@@ -803,6 +808,7 @@ function Shipping({ d }: { d: OrderDetail }) {
           </dd>
         </div>
       </dl>
+      <OrderLabels orderRef={d.order_ref} shipments={d.shipments} />
       <TrackingPushes orderId={d.id} />
     </Card>
   );

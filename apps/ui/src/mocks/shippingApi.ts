@@ -17,6 +17,7 @@ import type {
   LabelBatch,
   LabelBatchItem,
   LabelOrderRequest,
+  OrderShipment,
   ReconcileItem,
   ServiceCost,
   Shipment,
@@ -26,7 +27,7 @@ import type {
 } from '../auth/api.ts';
 import { addCarrierConnection, carrierSeeds, reauthoriseCarrier } from './connections.ts';
 import { orders } from './data.ts';
-import { orderSkus } from './detail.ts';
+import { orderDetail } from './detail.ts';
 import { computeGroups } from './groups.ts';
 import { uid } from './ids.ts';
 import { channelOn, currentSession } from './session.ts';
@@ -124,6 +125,7 @@ export function resetShippingMock(): void {
   ]);
   batches = new Map();
   shipments = new Map();
+  seedShipments();
   resent = new Map();
   reconcile = [
     {
@@ -139,6 +141,71 @@ export function resetShippingMock(): void {
   ];
 }
 resetShippingMock();
+
+/**
+ * ADR-096 (1): the labels behind the seed orders that already have one, so the order page lists
+ * them. A label made 10 minutes ago can still be voided (tracking is held 30 minutes); older ones
+ * answer `tracking_sent`. The first dispatched order also has an earlier label that was voided.
+ */
+function seedShipments(): void {
+  const labelled = orders.filter(
+    (o) => o.shipping && ['label_created', 'dispatched', 'delivered'].includes(o.status),
+  );
+  let voidedOne = false;
+  labelled.forEach((o, i) => {
+    const dpd = o.shipping?.carrier === 'DPD';
+    const code = o.shipping?.service.toLowerCase().replace(/\s+/g, '_') ?? 'standard';
+    const at =
+      o.status === 'label_created' ? Date.now() - 10 * MIN : Date.parse(o.placedAt) + 6 * 60 * MIN;
+    const add = (n: number, created: number, voidedAt: number | null) => {
+      const tracking = `H00YDA${String(900_000 + i * 10 + n).padStart(10, '0')}`;
+      const id = uid(`shipment:seed:${o.id}:${String(n)}`);
+      shipments.set(id, {
+        id,
+        carrier_account_id: dpd ? 'car_dpd' : 'car_evri',
+        provider: dpd ? 'dpd' : 'evri',
+        service_code: code,
+        status: voidedAt === null ? 'created' : 'voided',
+        tracking_number: tracking,
+        parcels: [
+          {
+            parcel_no: 1,
+            weight_g: 600,
+            state: voidedAt === null ? 'created' : 'voided',
+            barcode: tracking,
+            error: null,
+          },
+        ],
+        orders: [{ order_id: o.id, order_ref: o.ref, cost_share_pence: dpd ? 699 : 289 }],
+        cost_pence: dpd ? 699 : 289,
+        vat_rate_bp: 2000,
+        label_stored: voidedAt === null,
+        created_at: new Date(created).toISOString(),
+        voided_at: voidedAt === null ? null : new Date(voidedAt).toISOString(),
+      });
+    };
+    if (!voidedOne && o.status === 'dispatched') {
+      voidedOne = true;
+      add(0, at - 90 * MIN, at - 80 * MIN);
+    }
+    add(1, at, null);
+  });
+}
+
+/** ADR-096 (1): the labels on one order, newest first, voided ones included. */
+export function shipmentsOf(orderId: string): OrderShipment[] {
+  return [...shipments.values()]
+    .filter((s) => s.orders.some((o) => o.order_id === orderId))
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    .map((s) => ({
+      id: s.id,
+      status: s.status,
+      tracking_number: s.tracking_number,
+      provider: s.provider,
+      service_code: s.service_code,
+      created_at: s.created_at,
+    }));
+}
 
 const forbidden = () => HttpResponse.json({ code: 'forbidden' }, { status: 403 });
 const notFound = () => HttpResponse.json({ code: 'not_found' }, { status: 404 });
@@ -252,10 +319,11 @@ function deskRows(p: URLSearchParams): DeskRow[] {
         default_weight_g: weightOf(o),
         suggestion: suggestionFor(o),
         partial_dispatch: o.channel === 'ebay' && o.itemCount > 1,
-        lines: orderSkus(o).map((l, i) => ({
-          id: uid(`${o.id}-line-${String(i + 1)}`),
-          sku: l.sku,
-          title: null,
+        // ADR-096 (2): the same line ids as the order page, so a partial dispatch names them.
+        lines: orderDetail(o).lines.map((l, i) => ({
+          id: uid(`${o.id}:line:${String(i)}`),
+          sku: l.mapped ? l.sku : l.externalSku,
+          title: l.title,
           quantity: l.qty,
         })),
       };

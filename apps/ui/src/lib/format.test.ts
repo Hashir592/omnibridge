@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   daysFromToday,
   formatDate,
+  formatCount,
   formatDateTime,
   formatInt,
   formatPence,
   formatTime,
+  listingDataAge,
   overdueText,
 } from './format.ts';
 import { pageList } from './paging.ts';
@@ -58,5 +60,24 @@ describe('pagination', () => {
     expect(pageList(5, 10)).toEqual([1, 'gap', 4, 5, 6, 'gap', 10]);
     expect(pageList(10, 10)).toEqual([1, 'gap', 9, 10]);
     expect(pageList(3, 4)).toEqual([1, 2, 3, 4]);
+  });
+});
+
+describe('capped counts and listing age', () => {
+  it('[ORD-2] a count reads "10,000+" once the server stopped counting', () => {
+    expect(formatCount({ total: 1234, capped: false })).toBe('1,234');
+    expect(formatCount({ total: 10_000, capped: true })).toBe('10,000+');
+  });
+
+  it('[EBAY-10] an eBay listing shows its age only past 6 hours', () => {
+    const now = Date.parse('2026-12-04T12:00:00Z');
+    const at = (h: number) => new Date(now - h * 3_600_000).toISOString();
+    expect(listingDataAge({ provider: 'ebay', channel_read_at: at(5.9) }, now)).toBeNull();
+    expect(listingDataAge({ provider: 'ebay', channel_read_at: at(7) }, now)).toBe('Read 7 h ago');
+    expect(listingDataAge({ provider: 'ebay', channel_read_at: at(72) }, now)).toBe(
+      'Read 3 days ago',
+    );
+    expect(listingDataAge({ provider: 'ebay', channel_read_at: null }, now)).toBeNull();
+    expect(listingDataAge({ provider: 'amazon', channel_read_at: at(30) }, now)).toBeNull();
   });
 });

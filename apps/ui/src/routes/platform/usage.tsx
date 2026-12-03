@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { platformApi } from '../../auth/api.ts';
+import { platformApi, type EbayRateLimit } from '../../auth/api.ts';
 import { Card, SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { StatusLabel } from '../../kit/Badge.tsx';
 import { Select } from '../../kit/Select.tsx';
@@ -95,6 +95,9 @@ export function LiveUsageSection() {
               </ul>
             </section>
           )}
+          {live.data.ebay_rate_limits.length > 0 && (
+            <EbayRateLimits rows={live.data.ebay_rate_limits} />
+          )}
           {live.data.items.length === 0 ? (
             <EmptyState title="No API calls yet today" body="Rows appear as each call is made." />
           ) : (
@@ -138,6 +141,72 @@ export function LiveUsageSection() {
         </>
       )}
     </Card>
+  );
+}
+
+/**
+ * EBAY-8: what eBay itself reports, read hourly: the app's own limits (no account) and each
+ * account's. Used at 80% or more is marked, as the governor then holds non-urgent work.
+ */
+function EbayRateLimits({ rows }: { rows: EbayRateLimit[] }) {
+  const read = rows.reduce((a, r) => (r.read_at < a ? r.read_at : a), rows[0]?.read_at ?? '');
+  return (
+    <section aria-label="eBay's own rate limits" className="border-b border-divider">
+      <div className="flex items-baseline justify-between gap-3 px-5 pt-3">
+        <h3 className="text-sm font-semibold">eBay's own figures</h3>
+        {read && (
+          <span className="num text-xs text-ink-muted">
+            Read hourly, last {formatDateTime(read)}
+          </span>
+        )}
+      </div>
+      <SimpleTable
+        label="eBay rate limits"
+        head={[
+          { label: 'Limit for' },
+          { label: 'API and resource' },
+          { label: 'Used', align: 'right' },
+          { label: 'Resets', align: 'right' },
+        ]}
+      >
+        {rows.map((r) => {
+          const used = r.limit - r.remaining;
+          const share = capShare(used, r.limit) ?? 0;
+          return (
+            <Tr
+              key={`${r.channel_account_id ?? 'app'}-${r.api_context}-${r.api_name}-${r.resource}`}
+            >
+              <Td>
+                {r.channel_account_id === null
+                  ? 'The app'
+                  : `Account ${r.channel_account_id.slice(0, 8)}`}
+              </Td>
+              <Td>
+                <Stack
+                  value={`${r.api_context} / ${r.api_name}`}
+                  sub={<span className="font-mono">{r.resource}</span>}
+                />
+              </Td>
+              <Td align="right">
+                <Stack
+                  value={
+                    <span className="num">
+                      {formatInt(used)} of {formatInt(r.limit)} ({String(share)}%)
+                    </span>
+                  }
+                  sub={
+                    share >= 80 ? <StatusLabel tone="warning">Above 80%</StatusLabel> : undefined
+                  }
+                />
+              </Td>
+              <Td align="right">
+                <span className="num">{formatDateTime(r.reset_at)}</span>
+              </Td>
+            </Tr>
+          );
+        })}
+      </SimpleTable>
+    </section>
   );
 }
 
