@@ -87,18 +87,32 @@ export function ebayHourlyHandler(deps: {
               deps.limits.claimAppRead(ctx, now()),
             ));
           if (claimed) {
-            const app = await session.call(EBAY_APIS.appToken, () => adapter.appToken());
-            const rates = await session.call(EBAY_APIS.analytics, () => adapter.rateLimits(app));
-            await ports.tenancy.runWorkspace(actor, async (ctx) => {
-              await deps.limits.store(ctx, null, rates, now());
-              await deps.limits.setCaps(
-                ctx,
-                providerDay('ebay', now()),
-                capsFromRates(rates),
-                now(),
+            // The app's own keyset, not this seller's: a failure here is logged and never
+            // counted against the account (INT-4). The claim is spent; the next hour tries again.
+            try {
+              const app = await session.call(EBAY_APIS.appToken, () => adapter.appToken());
+              const rates = await session.call(EBAY_APIS.analytics, () => adapter.rateLimits(app));
+              await ports.tenancy.runWorkspace(actor, async (ctx) => {
+                await deps.limits.store(ctx, null, rates, now());
+                await deps.limits.setCaps(
+                  ctx,
+                  providerDay('ebay', now()),
+                  capsFromRates(rates),
+                  now(),
+                );
+              });
+              result.app = true;
+            } catch (err) {
+              await session.reportParser(err);
+              deps.logger.error(
+                {
+                  event: 'ebay.app_limits_failed',
+                  workspaceId,
+                  err: err instanceof Error ? err.name : 'unknown',
+                },
+                "eBay's app-wide limits not read this hour",
               );
-            });
-            result.app = true;
+            }
           }
           // S5's needs-validation 2: eBay's getOrders has no ship date, so an order first seen
           // shipped got a stand-in; its fulfilments say when it really left (PS-036 a).
