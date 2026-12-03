@@ -251,6 +251,46 @@ describe('connections, cursors and OAuth states (T-0701)', () => {
     expect(await asTenant(B, () => connections.get(B, active, now))).toBeUndefined();
   });
 
+  it('[EBAY-5] the refresh tokens that expire, per active account: the current one only, its own workspace only', async () => {
+    const ws = tenant();
+    const soon = await newAccount(ws);
+    const never = await newAccount(ws);
+    const gone = await newAccount(ws);
+    const expires = at('2027-01-01T00:00:00.000Z');
+    await asTenant(ws, (trx) =>
+      credentials.store(
+        trx,
+        ws,
+        { kind: 'ebay.refresh_token', channelAccountId: soon },
+        'current',
+        new Secret(`TOKENMARK-${randomUUID()}`),
+        { expiresAt: expires },
+      ),
+    );
+    await connect(ws, never);
+    await asTenant(ws, (trx) =>
+      credentials.store(
+        trx,
+        ws,
+        { kind: 'ebay.refresh_token', channelAccountId: gone },
+        'current',
+        new Secret(`TOKENMARK-${randomUUID()}`),
+        { expiresAt: expires },
+      ),
+    );
+    await asTenant(ws, (trx) =>
+      trx
+        .updateTable('app.channel_accounts')
+        .set({ archived_at: new Date() })
+        .where('id', '=', gone)
+        .execute(),
+    );
+    expect(await connections.refreshExpiries(ws)).toEqual([
+      { id: soon, provider: 'ebay', companyId: ws.companyIds[0], expiresAt: expires },
+    ]);
+    expect(await connections.refreshExpiries(tenant())).toEqual([]);
+  });
+
   it('[INT-8] a cursor is stored per account and stream, and only its own workspace reads it', async () => {
     const cursors = new SyncCursorRepository(db);
     const id = await newAccount(A);
