@@ -18,6 +18,7 @@ import type {
   QueueOverview,
 } from '../auth/api.ts';
 import type { Incident } from '../auth/shapes.ts';
+import { inConsoleMock, mockIncident, resetConsoleState, setMockIncident } from './consoleState.ts';
 
 const DAY = 86_400_000;
 const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
@@ -35,9 +36,6 @@ const ACCOUNT = {
   ads: '5a1e9d3c-7f20-4e8a-b1c4-000000000013',
 } as const;
 
-/** True once POST /auth/platform succeeded: GET /auth/session then says platform: true. */
-let consoleMode = false;
-let incident: Incident | null = null;
 let workspaces: ConsoleWorkspace[] = [];
 let flags: PlatformFlags = { public_signup: false, updated_at: null };
 let maintenance: Maintenance = { maintenance: false, updated_at: null };
@@ -50,17 +48,12 @@ export const maintenanceMock = () => ({
 let deadLetters: DeadLetter[] = [];
 let secrets: AppSecretStatus[] = [];
 
-export const inConsoleMock = () => consoleMode;
-export const enterConsoleMock = () => {
-  consoleMode = true;
-};
-/** The incident GET /auth/session carries (PS-032). */
-export const mockIncident = () => incident;
+// The console state the app's session code reads lives in consoleState.ts (no msw there).
+export { enterConsoleMock, inConsoleMock, mockIncident } from './consoleState.ts';
 
 /** Back to the seed (tests, and each page load in the mock-ups). */
 export function resetPlatformMock(): void {
-  consoleMode = false;
-  incident = null;
+  resetConsoleState();
   flags = { public_signup: false, updated_at: null };
   maintenance = { maintenance: false, updated_at: null };
   workspaces = [
@@ -143,7 +136,7 @@ const problem = (status: number, code: string, detail: string) =>
   );
 
 /** The console's own gate (PLAT-1): no console session is 403 here. */
-const gate = () => (consoleMode ? undefined : problem(403, 'forbidden', 'not_in_console'));
+const gate = () => (inConsoleMock() ? undefined : problem(403, 'forbidden', 'not_in_console'));
 
 const jobs = (): QueueOverview[] => [
   { type: 'notify.email', queued: 3, active: 1, failed: 0, dead_letter: count('notify.email') },
@@ -335,7 +328,10 @@ export const platformHandlers = [
       }),
   ),
 
-  http.get('*/api/platform/incident-banner', () => gate() ?? HttpResponse.json({ incident })),
+  http.get(
+    '*/api/platform/incident-banner',
+    () => gate() ?? HttpResponse.json({ incident: mockIncident() }),
+  ),
   http.put('*/api/platform/incident-banner', async ({ request }) => {
     const denied = gate();
     if (denied) return denied;
@@ -353,13 +349,18 @@ export const platformHandlers = [
         { status: 422 },
       );
     }
-    incident = { message, severity: body.severity, set_at: new Date().toISOString() };
+    const incident: Incident = {
+      message,
+      severity: body.severity,
+      set_at: new Date().toISOString(),
+    };
+    setMockIncident(incident);
     return HttpResponse.json({ incident });
   }),
   http.delete('*/api/platform/incident-banner', () => {
     const denied = gate();
     if (denied) return denied;
-    incident = null;
+    setMockIncident(null);
     return new HttpResponse(null, { status: 204 });
   }),
 

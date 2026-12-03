@@ -7,7 +7,7 @@
  */
 import { channelAccounts, companies } from './data.ts';
 import type { SessionInfo } from '../auth/shapes.ts';
-import { inConsoleMock, mockIncident } from './platform.ts';
+import { inConsoleMock, mockIncident } from './consoleState.ts';
 import type { Channel, Session, Tab } from './types.ts';
 
 export type Persona = 'admin' | 'packer' | 'starter';

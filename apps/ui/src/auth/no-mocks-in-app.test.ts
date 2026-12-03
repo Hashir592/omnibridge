@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, normalize, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 // T-0304: msw must never reach a production build (ADR-046). App code may use the mock data
@@ -18,6 +18,47 @@ function files(dir: string): string[] {
   });
 }
 
+/** Runtime imports (not `import type`) of a module, as paths relative to SRC or package names. */
+const IMPORT = /^import\s+([^;]*?)\s*from\s+['"]([^'"]+)['"]/gms;
+
+/** The chain from `start` to a module that imports msw, following runtime imports; null if none. */
+function mswChain(start: string): string[] | null {
+  const seen = new Map<string, string | null>([[start, null]]);
+  const queue = [start];
+  while (queue.length > 0) {
+    const file = queue.shift() as string;
+    let text = '';
+    try {
+      text = readFileSync(join(SRC, file), 'utf8');
+    } catch {
+      continue;
+    }
+    for (const m of text.matchAll(IMPORT)) {
+      // `import type` disappears at build time, so it never pulls a module in.
+      if (/^type\b/.test(m[1] ?? '')) continue;
+      const target = m[2] ?? '';
+      if (/^msw(\/|$)/.test(target)) {
+        const chain = [file];
+        let p = seen.get(file) ?? null;
+        while (p) {
+          chain.push(p);
+          p = seen.get(p) ?? null;
+        }
+        return chain;
+      }
+      if (!target.startsWith('.')) continue;
+      const next = normalize(join(dirname(file), target))
+        .split(sep)
+        .join('/');
+      if (!seen.has(next)) {
+        seen.set(next, file);
+        queue.push(next);
+      }
+    }
+  }
+  return null;
+}
+
 describe('production code and the mocks', () => {
   it('[NFR-8] no app module imports msw or an MSW handler module', () => {
     const offenders = files(SRC)
@@ -32,5 +73,16 @@ describe('production code and the mocks', () => {
     expect(MSW_MODULES.test("import { http } from 'msw/http';")).toBe(true);
     expect(MSW_MODULES.test("import type { MfaResult } from '../../auth/shapes.ts';")).toBe(false);
     expect(MSW_MODULES.test("import { mockApi } from '../mocks/api.ts';")).toBe(false);
+  });
+
+  it('[NFR-8] nothing the app imports at runtime reaches msw, even through a mock module', () => {
+    const offenders = files(SRC)
+      .map((f) => relative(SRC, f).split(sep).join('/'))
+      .filter((f) => f !== 'main.tsx')
+      .flatMap((f) => {
+        const chain = mswChain(f);
+        return chain ? [chain.reverse().join(' -> ')] : [];
+      });
+    expect(offenders).toEqual([]);
   });
 });
