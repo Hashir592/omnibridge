@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 /**
  * Evri as a ShippingProvider (SHIP-3, EVRI-1 to EVRI-6), from the Evri Business Accounts API
  * (myHermes) specification v1.4, which Hashir holds privately (it is copyright and never in git).
@@ -380,9 +381,9 @@ export function createEvriAdapter(options: {
       ]);
       const [first = order.address.name, ...rest] = clean(order.address.name).split(' ');
       const barcodes: string[] = [];
-      for (const [i, p] of parcels.entries()) {
+      for (const p of parcels) {
         const result = await createParcel(token, {
-          clientUid: `${order.reference}-${String(i + 1)}`,
+          clientUid: randomUUID(),
           deliveryReference: order.reference,
           itemDescription: 'Goods',
           weightGrams: p.weightGrams,

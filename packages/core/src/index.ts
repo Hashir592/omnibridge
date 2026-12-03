@@ -32,7 +32,6 @@ export {
   CARRIER_ERROR_WORDS,
   CARRIER_SERVICES,
   carrierErrorWords,
-  clientUid,
   isCarrierService,
   labelCostShares,
   matchShippingRule,
