@@ -456,7 +456,13 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
           apiContext: 'tradingapi',
           apiName: 'tradingapi',
           apiVersion: 'v1',
-          resources: [{ name: 'ReviseInventoryStatus', rates: [rate(5_000, 3)] }],
+          // eBay lists every Trading call as a resource; OmniBridge calls two of them, and a
+          // call it never makes may have a low limit (F-M15-end-03).
+          resources: [
+            { name: 'ReviseInventoryStatus', rates: [rate(5_000, 3)] },
+            { name: 'GetMyeBaySelling', rates: [rate(5_000, 1)] },
+            { name: 'AddFixedPriceItem', rates: [rate(100, 0)] },
+          ],
         },
       ],
     };

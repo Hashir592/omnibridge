@@ -1,6 +1,12 @@
 import type { TenantContext } from '@omnibridge/core';
 import { describe, expect, it } from 'vitest';
-import { EBAY_DAILY_CAPS, EBAY_THRESHOLDS, EbayGovernor, type EbayBudgetStore } from './budget.ts';
+import {
+  capsFromRates,
+  EBAY_DAILY_CAPS,
+  EBAY_THRESHOLDS,
+  EbayGovernor,
+  type EbayBudgetStore,
+} from './budget.ts';
 
 const ctx: TenantContext = { workspaceId: '00000000-0000-4000-8000-000000000001', companyIds: [] };
 const ACCOUNT = '00000000-0000-4000-8000-0000000000aa';
@@ -75,5 +81,28 @@ describe('eBay governor (RL-2, EBAY-8)', () => {
     await expect(
       governor.reserve(ctx, { channelAccountId: ACCOUNT, api: 'trading.revise', urgent: false }),
     ).rejects.toThrow(/no daily cap/);
+  });
+
+  it('[EBAY-8][RL-2] F-M15-end-03: a cap is the smallest daily limit of the resources OmniBridge calls; a call it never makes cannot lower it', () => {
+    const day = (apiContext: string, apiName: string, resource: string, limit: number) => ({
+      apiContext,
+      apiName,
+      resource,
+      limit,
+      timeWindowS: 86_400,
+    });
+    expect(
+      capsFromRates([
+        day('tradingapi', 'tradingapi', 'ReviseInventoryStatus', 5_000),
+        day('tradingapi', 'tradingapi', 'GetMyeBaySelling', 4_000),
+        day('tradingapi', 'tradingapi', 'AddFixedPriceItem', 100),
+        day('sell', 'fulfillment', 'sell.fulfillment', 100_000),
+        day('sell', 'fulfillment', 'sell.fulfillment.order', 80_000),
+      ]),
+    ).toEqual({ trading: 4_000, 'sell.fulfillment': 80_000 });
+    // Names eBay reports that match none OmniBridge knows: every resource counts (the safe side).
+    expect(capsFromRates([day('sell', 'inventory', 'sell.inventory.renamed', 900_000)])).toEqual({
+      'sell.inventory': 900_000,
+    });
   });
 });
