@@ -210,7 +210,12 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
   // T-1202 (TRK-1): createShippingFulfillment. 201 with the new fulfilment's Location.
   app.post<{
     Params: { orderId: string };
-    Body: { lineItems?: unknown[]; trackingNumber?: string; shippingCarrierCode?: string };
+    Body: {
+      lineItems?: unknown[];
+      trackingNumber?: string;
+      shippingCarrierCode?: string;
+      shippedDate?: string;
+    };
   }>('/ebay/sell/fulfillment/v1/order/:orderId/shipping_fulfillment', (request, reply) => {
     const account = callAccount(request.headers.authorization, reply);
     if (account === undefined) return reply;
@@ -228,6 +233,7 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
       fulfillmentId: id,
       shipmentTrackingNumber: b.trackingNumber,
       shippingCarrierCode: b.shippingCarrierCode,
+      shippedDate: b.shippedDate,
       lineItems: b.lineItems,
     });
     stored.set(request.params.orderId, held);

@@ -39,7 +39,7 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createProviderGovernor } from './governor.ts';
-import { ebayLimitsHandler } from './ebay-limits.ts';
+import { ebayHourlyHandler } from './ebay-hourly.ts';
 import { outboundOperations, outboundSendHandler } from './outbound.ts';
 
 const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
@@ -89,7 +89,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     );
 
   /** A workspace with one eBay account, connected. */
-  async function workspace(): Promise<{ id: string; account: string }> {
+  async function workspace(): Promise<{ id: string; account: string; key: string }> {
     const id = randomUUID();
     await tenancy.run({ workspaceId: id, companyIds: [] }, (c) =>
       new WorkspaceRepository(db.db).create(c, { name: 'Outbound test' }),
@@ -112,10 +112,11 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       db.db,
       new CredentialRepository({ keyring, logger }),
     );
+    const key = `TOKENMARK-${randomUUID()}`;
     await tenancy.runWorkspace({ workspaceId: id }, (c) =>
-      credentials.replace(c, account, 'ebay', new Secret(`TOKENMARK-${randomUUID()}`)),
+      credentials.replace(c, account, 'ebay', new Secret(key)),
     );
-    return { id, account };
+    return { id, account, key };
   }
 
   const inWs = <T>(id: string, fn: (ctx: TenantContext) => Promise<T>) =>
@@ -524,7 +525,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   it('[EBAY-8][EBAY-5][RL-2] the hourly read stores eBay’s limits, sets the day’s caps from them, reads the app’s once an hour, and marks a revoked account', async () => {
     const at = new Date();
     const run = (ws: { id: string; account: string }) =>
-      ebayLimitsHandler({
+      ebayHourlyHandler({
         ports,
         connections: connections(),
         limits: new EbayRateLimitRepository(db.db),
@@ -536,7 +537,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
           workspace_id: ws.id,
           idempotency_key: randomUUID(),
           attempt: 1,
-          type: 'ebay.limits',
+          type: 'ebay.hourly',
           payload: {},
         },
         payload: {},
@@ -547,7 +548,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     await root.query(`DELETE FROM app.ebay_budget_daily`);
     const a = await workspace();
     limitReads.length = 0;
-    expect(await run(a)).toEqual({ accounts: 1, read: 1, app: true });
+    expect(await run(a)).toEqual({ accounts: 1, read: 1, app: true, shipDates: 0 });
     // The account's own limits, under its workspace, and the app's.
     const stored = await root.query<{ scope_key: string; resource: string; limit: string }>(
       `SELECT scope_key, resource, "limit" FROM app.ebay_rate_limits ORDER BY scope_key, resource`,
@@ -584,7 +585,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     // Another workspace inside the hour reads its own limits only.
     const b = await workspace();
     limitReads.length = 0;
-    expect(await run(b)).toEqual({ accounts: 1, read: 1, app: false });
+    expect(await run(b)).toEqual({ accounts: 1, read: 1, app: false, shipDates: 0 });
     expect(
       limitReads.filter((u) => u.includes('/rate_limit/') && !u.includes('/user_rate_limit/')),
     ).toEqual([]);
@@ -596,7 +597,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     });
     const c = await workspace();
     try {
-      expect(await run(c)).toEqual({ accounts: 1, read: 0, app: false });
+      expect(await run(c)).toEqual({ accounts: 1, read: 0, app: false, shipDates: 0 });
     } finally {
       await fetch(`${mockUrl}/_mock/scenarios`, { method: 'DELETE' });
     }
@@ -644,5 +645,49 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       [w.id],
     );
     expect(stored.rows).toEqual([{ state: 'sent', result: { accepted: 1, refused: [] } }]);
+  });
+
+  it('[DEL-1][EBAY-6] S5 needs-validation 2: the hourly job reads eBay’s real ship date for an order stored with a stand-in', async () => {
+    const ws = await workspace();
+    const orderId = `12-${randomUUID().slice(0, 5)}-00002`;
+    const adapter = await ebay();
+    const token = await adapter.authenticate(new Secret(ws.key));
+    await adapter.createShippingFulfilment(token, {
+      orderId,
+      lineItems: [{ lineItemId: '10000000003', quantity: 1 }],
+      trackingNumber: 'H00MOCK000000888',
+      carrier: 'evri',
+      shippedAt: '2026-11-27T15:30:00.000Z',
+    });
+    const applied: { orderId: string; at: string }[] = [];
+    const result = await ebayHourlyHandler({
+      ports,
+      connections: connections(),
+      limits: new EbayRateLimitRepository(db.db),
+      orders: {
+        estimatedDispatches: () =>
+          Promise.resolve([{ orderId: 'order-1', externalOrderId: orderId }]),
+        realDispatch: (_ctx, id, at) => {
+          applied.push({ orderId: id, at: at.toISOString() });
+          return Promise.resolve(true);
+        },
+      },
+      adapter: ebay,
+      logger,
+    }).prepare({
+      jobId: randomUUID(),
+      envelope: {
+        workspace_id: ws.id,
+        idempotency_key: randomUUID(),
+        attempt: 1,
+        type: 'ebay.hourly',
+        payload: {},
+      },
+      payload: {},
+      attempt: 1,
+      progress: () => Promise.resolve(),
+    } satisfies PreparingJob<Record<string, never>>);
+    expect(result).toMatchObject({ read: 1, shipDates: 1 });
+    expect(applied).toEqual([{ orderId: 'order-1', at: '2026-11-27T15:30:00.000Z' }]);
   });
 });

@@ -1383,6 +1383,33 @@ describe('order ingest (T-1001)', () => {
     expect([await level(w, w.std), await level(w, w.zero)]).toEqual(levels);
   });
 
+  it('[DEL-1][EBAY-6] S5 needs-validation 2: eBay’s real ship date, read later, replaces the stand-in once and moves the expiry', async () => {
+    const w = await world();
+    const o = order();
+    await ingest.apply(w.ctx, w.account, [o]);
+    const at = (day: number) => new Date(Date.UTC(2026, 10, day, 9));
+    await ingest.apply(w.ctx, w.account, [
+      { ...o, pii: { kind: 'unchanged' }, state: 'dispatched', updatedAt: at(14) },
+    ]);
+    const row = await orderRow(w, o.externalId);
+    const id = String(row?.id);
+    expect(await ingest.estimatedDispatches(w.ctx, w.account, 10)).toEqual([
+      { orderId: id, externalOrderId: o.externalId },
+    ]);
+    calls.length = 0;
+    expect(await ingest.realDispatch(w.ctx, id, at(12))).toBe(true);
+    const after = await orderRow(w, o.externalId);
+    expect({ at: after?.dispatched_at, estimated: after?.dispatch_estimated }).toEqual({
+      at: at(12),
+      estimated: false,
+    });
+    expect(calls.filter((c) => c.op === 'shorten').map((c) => c.detail)).toEqual(['dispatch real']);
+    // Once real, a later read changes nothing, and the order is no longer asked about.
+    expect(await ingest.realDispatch(w.ctx, id, at(11))).toBe(false);
+    expect((await orderRow(w, o.externalId))?.dispatched_at).toEqual(at(12));
+    expect(await ingest.estimatedDispatches(w.ctx, w.account, 10)).toEqual([]);
+  });
+
   it('[DEL-1][ORD-6] a stand-in is marked as one, however it was found; a real date never is', async () => {
     const w = await world();
     const day = new Date('2026-11-12T09:00:00Z');

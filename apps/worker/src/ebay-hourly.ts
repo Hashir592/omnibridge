@@ -1,5 +1,5 @@
 import { providerDay, type TenantContext } from '@omnibridge/core';
-import type { EbayRateLimitRepository, EbayRateRow } from '@omnibridge/db';
+import type { EbayRateLimitRepository, EbayRateRow, OrderIngest } from '@omnibridge/db';
 import { capsFromRates } from '@omnibridge/governor-ebay';
 import type { Logger } from '@omnibridge/logger';
 import { EBAY_APIS } from '@omnibridge/provider-ebay';
@@ -9,25 +9,29 @@ import {
   type ChannelAdapter,
   type SyncPorts,
 } from '@omnibridge/provider-kit';
-import { ebayLimitsJob, type JobQueue, type PhasedHandler } from '@omnibridge/queue';
+import { ebayHourlyJob, type JobQueue, type PhasedHandler } from '@omnibridge/queue';
 
 /** The eBay calls the hourly read makes (EBAY-8). */
-export interface EbayLimitsAdapter extends Pick<ChannelAdapter, 'authenticate'> {
+export interface EbayHourlyAdapter extends Pick<ChannelAdapter, 'authenticate'> {
   appToken(): Promise<AccessToken>;
   rateLimits(app: AccessToken): Promise<EbayRateRow[]>;
   userRateLimits(access: AccessToken): Promise<EbayRateRow[]>;
+  shippingFulfilments(access: AccessToken, orderId: string): Promise<{ shippedAt: Date | null }[]>;
 }
 
-type Result = { accounts: number; read: number; app: boolean };
+/** S5's needs-validation 2: real ship dates read per account and hour, at most. */
+export const SHIP_DATES_PER_HOUR = 20;
+
+type Result = { accounts: number; read: number; app: boolean; shipDates: number };
 
 /**
- * ebay.limits (EBAY-8, EBAY-5, F-M07-T0702-02): one workspace's hourly read of eBay's figures.
+ * ebay.hourly (EBAY-8, EBAY-5, F-M07-T0702-02): one workspace's hourly read of eBay's figures.
  * Each eBay account's getUserRateLimits is stored under the workspace; it also proves the token
  * still works, so a revoked one is marked Needs re-authorisation within the hour. One job an
  * hour, app-wide, also reads getRateLimits with an application token and sets the day's caps.
  * Every call goes through the governor first (RL-2); no transaction is open across a call.
  */
-export function ebayLimitsHandler(deps: {
+export function ebayHourlyHandler(deps: {
   ports: Omit<SyncPorts, 'cursors'>;
   connections: {
     list(
@@ -36,7 +40,9 @@ export function ebayLimitsHandler(deps: {
     ): Promise<readonly { id: string; provider: string; status: string }[]>;
   };
   limits: Pick<EbayRateLimitRepository, 'claimAppRead' | 'store' | 'setCaps'>;
-  adapter: () => Promise<EbayLimitsAdapter>;
+  /** PS-036 (a): orders shipped on eBay whose dispatch date is still a stand-in. */
+  orders?: Pick<OrderIngest, 'estimatedDispatches' | 'realDispatch'>;
+  adapter: () => Promise<EbayHourlyAdapter>;
   logger: Logger;
 }): PhasedHandler<Record<string, never>, Result> {
   const { ports } = deps;
@@ -51,7 +57,7 @@ export function ebayLimitsHandler(deps: {
         ),
       );
       const adapter = await deps.adapter();
-      const result: Result = { accounts: ids.length, read: 0, app: false };
+      const result: Result = { accounts: ids.length, read: 0, app: false, shipDates: 0 };
       for (const { id } of ids) {
         const start = await ports.tenancy.runWorkspace(actor, async (ctx) => {
           const account = await ports.accounts.get(ctx, id, now());
@@ -94,13 +100,36 @@ export function ebayLimitsHandler(deps: {
             });
             result.app = true;
           }
+          // S5's needs-validation 2: eBay's getOrders has no ship date, so an order first seen
+          // shipped got a stand-in; its fulfilments say when it really left (PS-036 a).
+          const orders = deps.orders;
+          if (orders !== undefined) {
+            const due = await ports.tenancy.runWorkspace(actor, (ctx) =>
+              orders.estimatedDispatches(ctx, id, SHIP_DATES_PER_HOUR),
+            );
+            for (const o of due) {
+              const held = await session.call(EBAY_APIS.orders, (access) =>
+                adapter.shippingFulfilments(access, o.externalOrderId),
+              );
+              const dates = held.flatMap((f) => (f.shippedAt === null ? [] : [f.shippedAt]));
+              if (dates.length === 0) continue;
+              const first = new Date(Math.min(...dates.map((d) => d.getTime())));
+              if (
+                await ports.tenancy.runWorkspace(actor, (ctx) =>
+                  orders.realDispatch(ctx, o.orderId, first),
+                )
+              ) {
+                result.shipDates += 1;
+              }
+            }
+          }
           await ports.tenancy.runWorkspace(actor, (ctx) => session.succeeded(ctx));
         } catch (err) {
           await ports.tenancy.runWorkspace(actor, (ctx) => session.failed(ctx, err));
           await session.reportParser(err);
           deps.logger.warn(
             {
-              event: 'ebay.limits_failed',
+              event: 'ebay.hourly_failed',
               workspaceId,
               channelAccountId: id,
               err: err instanceof Error ? err.name : 'unknown',
@@ -115,8 +144,8 @@ export function ebayLimitsHandler(deps: {
   };
 }
 
-/** Hourly: one ebay.limits job per workspace. */
-export async function sweepEbayLimits({
+/** Hourly: one ebay.hourly job per workspace. */
+export async function sweepEbayHourly({
   directory,
   queue,
   now = new Date(),
@@ -128,9 +157,9 @@ export async function sweepEbayLimits({
   const hour = now.toISOString().slice(0, 13);
   const ids = await directory.listIds();
   for (const workspaceId of ids) {
-    await queue.send(ebayLimitsJob, {
+    await queue.send(ebayHourlyJob, {
       ctx: { workspaceId, companyIds: [] },
-      idempotencyKey: `ebay.limits:${hour}`,
+      idempotencyKey: `ebay.hourly:${hour}`,
       payload: {},
     });
   }

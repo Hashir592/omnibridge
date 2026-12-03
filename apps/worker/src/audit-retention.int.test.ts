@@ -193,7 +193,7 @@ describe('audit retention job (AUD-3)', () => {
         'orders.orphan-sweep': () => Promise.resolve(),
         'shipping.watch-sweep': () => Promise.resolve(),
         'connections.token-watch-sweep': () => Promise.resolve(),
-        'ebay.limits-sweep': () => Promise.resolve(),
+        'ebay.hourly-sweep': () => Promise.resolve(),
       },
       logger,
     );

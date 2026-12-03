@@ -415,6 +415,7 @@ const FulfilmentsV1 = defineParser(
         z.object({
           fulfillmentId: z.string().optional(),
           shipmentTrackingNumber: z.string().optional(),
+          shippedDate: z.iso.datetime({ offset: true }).optional(),
         }),
       )
       .default([]),
@@ -559,7 +560,9 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
     shippingFulfilments(
       access: AccessToken,
       orderId: string,
-    ): Promise<{ fulfilmentId: string | null; trackingNumber: string | null }[]>;
+    ): Promise<
+      { fulfilmentId: string | null; trackingNumber: string | null; shippedAt: Date | null }[]
+    >;
   } {
   const now = options.now ?? (() => new Date());
   const base = options.http.base('ebay', 'api');
@@ -850,6 +853,7 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
       return FulfilmentsV1.parse(await ebayJson(res)).fulfillments.map((f) => ({
         fulfilmentId: f.fulfillmentId ?? null,
         trackingNumber: f.shipmentTrackingNumber ?? null,
+        shippedAt: f.shippedDate === undefined ? null : new Date(f.shippedDate),
       }));
     },
 

@@ -323,16 +323,16 @@ export const shippingWatchSweepJob = definePlatformJob({
 });
 
 /** EBAY-8, EBAY-5: one workspace's hourly read of eBay's own limits (and the app's, once). */
-export const ebayLimitsJob = defineJob({
-  type: 'ebay.limits',
+export const ebayHourlyJob = defineJob({
+  type: 'ebay.hourly',
   payload: z.object({}).strict(),
   retry: { limit: 2, delaySeconds: 300, backoff: true, maxDelaySeconds: 1_200 },
   expireInSeconds: 600,
 });
 
-/** Hourly: one ebay.limits job per workspace. */
-export const ebayLimitsSweepJob = definePlatformJob({
-  type: 'ebay.limits-sweep',
+/** Hourly: one ebay.hourly job per workspace. */
+export const ebayHourlySweepJob = definePlatformJob({
+  type: 'ebay.hourly-sweep',
   cron: '7 * * * *',
   heavy: false,
 });
@@ -382,7 +382,7 @@ export const JOBS: readonly JobDefinition[] = [
   labelsDiscardJob,
   shippingWatchJob,
   tokenWatchJob,
-  ebayLimitsJob,
+  ebayHourlyJob,
 ];
 
 /**
@@ -488,5 +488,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ordersOrphanSweepPlatformJob,
   shippingWatchSweepJob,
   tokenWatchSweepJob,
-  ebayLimitsSweepJob,
+  ebayHourlySweepJob,
 ];

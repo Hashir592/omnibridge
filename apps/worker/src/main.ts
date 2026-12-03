@@ -105,7 +105,7 @@ import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
-import { ebayLimitsHandler, sweepEbayLimits } from './ebay-limits.ts';
+import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
 import {
   outboundOperations,
   outboundRecoverHandler,
@@ -439,10 +439,11 @@ await registerHandlers(queue, {
   'labels.create': labelsCreateHandler(labelDeps),
   'shipping.watch': shippingWatchHandler({ shipping }),
   'connections.token_watch': tokenWatchHandler({ connections, notifier }),
-  'ebay.limits': ebayLimitsHandler({
+  'ebay.hourly': ebayHourlyHandler({
     ports: syncPorts,
     connections,
     limits: new EbayRateLimitRepository(handlerDb.db),
+    orders: orderIngest,
     adapter: ebayAdapter,
     logger: log,
   }),
@@ -479,7 +480,7 @@ const closePlatformJobs = await startPlatformJobs({
   // T-1501: the 30-day refresh-token warning (EBAY-5), daily.
   watchTokens: (directory) => sweepTokenWatch({ directory, queue }),
   // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
-  readEbayLimits: (directory) => sweepEbayLimits({ directory, queue }),
+  runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-0801: the daily listing discovery (CAT-5).
   discoverListings: (directory) => sweepListingsDiscover({ directory, queue }),
   // SEC-12: platform admins' sign-ins, once per security sweep (T-0507, ADR-076).

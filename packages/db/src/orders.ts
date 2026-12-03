@@ -365,6 +365,54 @@ export class OrderIngest implements UnmappedDemand {
   }
 
   /**
+   * EBAY-6, S5's needs-validation 2 (PS-036 a): an account's orders whose dispatch date is still a
+   * stand-in (eBay's getOrders carries no ship date), oldest first, for a read of the real one.
+   */
+  async estimatedDispatches(
+    ctx: TenantContext,
+    channelAccountId: string,
+    limit: number,
+  ): Promise<{ orderId: string; externalOrderId: string }[]> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ id: string; external_order_id: string }>`
+        SELECT id, external_order_id FROM app.orders
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid
+           AND dispatch_estimated AND status <> 'cancelled'
+         ORDER BY dispatched_at, id
+         LIMIT ${limit}`.execute(trx),
+    );
+    return rows.map((r) => ({ orderId: r.id, externalOrderId: r.external_order_id }));
+  }
+
+  /**
+   * PS-036 (a): the channel's real dispatch date, read after the order was stored with a stand-in,
+   * replaces it once; the buyer's deletion date moves as it does when ingest meets a real date.
+   * False when the date is real already.
+   */
+  async realDispatch(ctx: TenantContext, orderId: string, at: Date): Promise<boolean> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{
+        pii_ref: string | null;
+        pii_deleted_at: Date | null;
+        delivered_at: Date | null;
+      }>`
+        UPDATE app.orders SET dispatched_at = ${at}, dispatch_estimated = false,
+                              updated_at = ${this.#now()}
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${orderId}::uuid
+           AND dispatch_estimated
+        RETURNING pii_ref, pii_deleted_at, delivered_at`.execute(trx);
+      const row = rows[0];
+      if (row === undefined) return false;
+      // As ingest: a record that is gone, or a delivery already known, moves nothing.
+      if (row.pii_ref !== null && row.pii_deleted_at === null && row.delivered_at === null) {
+        await this.#ports.shortenPii(ctx, { orderId, reason: 'dispatch', real: true });
+      }
+      return true;
+    });
+  }
+
+  /**
    * For the vault-first step, before any transaction holds a lock: what db-main already knows of
    * these orders, so the vault is asked only what it must be. An order stored without details (a
    * pending order with no address yet) is not settled: its buyer is stored once the channel sends
