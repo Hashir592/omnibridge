@@ -301,6 +301,8 @@ const labelDeps = {
   notifier,
   vault: workerVault,
   evri: () => Promise.resolve(createEvriAdapter({ http: providerHttp })),
+  gate: (ctx: TenantContext, carrierAccountId: string) =>
+    outboundWrites.gate(ctx, carrierAccountId),
   slot: <T>(workspaceId: string, carrierAccountId: string, fn: () => Promise<T>) =>
     withCarrierSlot(carrierSlots, { workspaceId, companyIds: [] }, carrierAccountId, fn, {
       provider: 'evri',

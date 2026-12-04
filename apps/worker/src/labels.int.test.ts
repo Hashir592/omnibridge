@@ -7,6 +7,7 @@ import type { Notifier } from '@omnibridge/core';
 import {
   createMainDb,
   migrateMain,
+  OutboundWriteRepository,
   ShippingRepository,
   Tenancy,
   type MainDbHandle,
@@ -93,6 +94,7 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     vault: workerVault,
     evri: () =>
       Promise.resolve(createEvriAdapter({ http: new ProviderHttp({ mode: 'mock', mocksUrl }) })),
+    gate: (c, account) => new OutboundWriteRepository(db.db).gate(c, account),
     slot: (_ws, _account, fn) => {
       if (slotFull) return Promise.reject(new SlotsFull('evri', new Date(Date.now() + 15_000)));
       return fn();
