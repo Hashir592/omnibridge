@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Readable } from 'node:stream';
+import { getDefaultHighWaterMark, Readable } from 'node:stream';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   AccountCredentials,
@@ -357,8 +357,9 @@ describe('website calls, signed and idempotent (T-1101)', () => {
     });
     expect(declared.taken).toBeLessThanOrEqual(2 * CHUNK);
     // No declared length: reading stops at the first chunk past 512 KB. The source is also drawn on
-    // by the two 16 KB buffers between it and the hook (its own and the request's), never further.
-    const BUFFERS = 2 * CHUNK;
+    // by the two stream buffers between it and the hook, at Node's default size (16 KB before
+    // Node 22, 64 KB since), never further.
+    const BUFFERS = 2 * Math.max(CHUNK, getDefaultHighWaterMark(false));
     const streamed = await big({ length: false });
     expect(streamed).toMatchObject({ status: 413, code: 'payload_too_large' });
     expect(streamed.taken).toBeLessThanOrEqual(LIMIT + CHUNK + BUFFERS);
