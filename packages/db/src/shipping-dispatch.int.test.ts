@@ -39,6 +39,7 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
   let ingest: OrderIngest;
   const notices: Notice[] = [];
   const expiries: { orderId: string; reason: string }[] = [];
+  const cancellations: { orderId: string; piiSubject: string }[] = [];
   const ports: LabelPorts = {
     validService: (_p, code) => ['standard', 'signature', 'next_day'].includes(code),
     queue: () => Promise.resolve(),
@@ -304,6 +305,10 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
         tracking: { enqueue: (ctx, input) => writes.insert(ctx, input, clock) },
         piiExpiry: (_ctx, input) => {
           expiries.push(input);
+          return Promise.resolve();
+        },
+        cancelPii: (_ctx, input) => {
+          cancellations.push(input);
           return Promise.resolve();
         },
         notifier,
@@ -706,6 +711,46 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
       type: 'shipping.cancelled_after_dispatch',
       id: o.id,
     });
+  });
+
+  it('[SHP-5][INV-3][DEL-1] voiding the label of an order the channel cancelled after dispatch moves it on to Cancelled: the stock comes back, the reservation is released and the buyer record is deleted (ADR-097 4)', async () => {
+    clock = T0;
+    const w = await world();
+    const { o, cancelledOnChannel } = await ingested(w);
+    const line = o.lines[0]?.id ?? '';
+    const { shipmentId } = await buy(w, o);
+    await answer(w, shipmentId);
+    expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
+    const cancelledAt = new Date(T0.getTime() + 10 * 60_000);
+    clock = cancelledAt;
+    await cancelledOnChannel();
+    expect((await orderRow(o.id))?.status).toBe('dispatched');
+    cancellations.length = 0;
+    expiries.length = 0;
+
+    clock = new Date(T0.getTime() + 20 * 60_000);
+    expect((await repo.voidShipment(w.all, shipmentId)).status).toBe('voided');
+    expect(await orderRow(o.id)).toEqual({ status: 'cancelled', dispatched_at: null });
+    const { rows } = await root.query<{ cancelled_at: Date | null; pii_subject: string }>(
+      `SELECT cancelled_at, pii_subject FROM app.orders WHERE id = $1`,
+      [o.id],
+    );
+    expect(rows[0]?.cancelled_at).toEqual(cancelledAt);
+    // The two units come back on hand and none stays reserved for a cancelled order.
+    expect(await levels(w)).toEqual({ onHand: 50, reserved: 0 });
+    const kinds = await movements(line);
+    expect(kinds.slice(0, 2)).toEqual(['reserve', 'dispatch']);
+    expect(kinds.slice(2).sort()).toEqual(['dispatch_reversal', 'release']);
+    // Deleted as for any cancellation; no new deletion date is worked out for it.
+    expect(cancellations).toEqual([{ orderId: o.id, piiSubject: rows[0]?.pii_subject }]);
+    expect(expiries).toEqual([]);
+
+    // A later poll of the same cancellation moves nothing more.
+    clock = new Date(T0.getTime() + 30 * 60_000);
+    await cancelledOnChannel();
+    expect((await orderRow(o.id))?.status).toBe('cancelled');
+    expect(await levels(w)).toEqual({ onHand: 50, reserved: 0 });
+    expect(await movements(line)).toHaveLength(4);
   });
 
   it('[INV-3] the stock movement kind rule is validated against every row', async () => {

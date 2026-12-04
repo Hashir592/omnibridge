@@ -1,5 +1,6 @@
 import type { TenantContext } from '@omnibridge/core';
 import type { OutboundQueue } from './outbound.ts';
+import { requestDeletion } from './deletion.ts';
 import { ordersPiiExpiryJob } from './registry.ts';
 import type { JobQueue } from './runtime.ts';
 
@@ -35,6 +36,20 @@ export function shippingDispatchPorts<Stock, Notices>(deps: {
         ctx,
         idempotencyKey: `orders.pii_expiry:${input.orderId}:${input.reason}:${String(now().getTime())}`,
         payload: { order_id: input.orderId, reason: input.reason },
+      });
+    },
+    /**
+     * DEL-1 (ADR-097 4): the label void that ends an order the channel cancelled deletes the buyer
+     * record as ingest's cancellation does, under the same key, so the two never delete twice.
+     */
+    cancelPii: async (
+      ctx: TenantContext,
+      input: { orderId: string; piiSubject: string },
+    ): Promise<void> => {
+      await requestDeletion(deps.queue, ctx, {
+        trigger: 'cancellation',
+        scope: { type: 'subjects', subject_type: 'order', subject_ids: [input.piiSubject] },
+        idempotencyKey: `cancel:${input.orderId}`,
       });
     },
     notifier: deps.notifier,

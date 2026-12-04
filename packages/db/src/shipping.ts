@@ -187,6 +187,8 @@ export interface DispatchPorts {
     ctx: TenantContext,
     input: { orderId: string; reason: 'dispatch' | 'void' },
   ): Promise<void>;
+  /** DEL-1: a void that ends an order the channel cancelled deletes its buyer record (ADR-097 4). */
+  cancelPii(ctx: TenantContext, input: { orderId: string; piiSubject: string }): Promise<void>;
   notifier: Pick<Notifier, 'raise' | 'resolve'>;
 }
 
