@@ -161,21 +161,38 @@ describe('website calls, signed and idempotent (T-1101)', () => {
       idempotency?: string;
       tamper?: boolean;
       to?: string;
+      /** Signed for this path, sent to `path` (a replay on another route or order). */
+      signedPath?: string;
+      /** Signed with this Idempotency-Key, sent with another. */
+      signedKey?: string;
     } = {},
   ) => {
     const raw = JSON.stringify(body);
     const at = Math.floor(Date.now() / 1000) + (options.skew ?? 0);
+    const url = `/api/v1/website/${options.to ?? connection}${path}`;
+    const key = options.idempotency ?? randomUUID();
+    // WEB-2 (ADR-098): METHOD, path, timestamp, Idempotency-Key and the raw body, one per line.
     const signature = createHmac('sha256', options.secret ?? keys.signing_secret)
-      .update(`${String(at)}.${raw}`)
+      .update(
+        [
+          'POST',
+          options.signedPath === undefined
+            ? url
+            : `/api/v1/website/${options.to ?? connection}${options.signedPath}`,
+          String(at),
+          options.signedKey ?? key,
+          raw,
+        ].join('\n'),
+      )
       .digest('hex');
     const res = await app().inject({
       method: 'POST',
-      url: `/api/v1/website/${options.to ?? connection}${path}`,
+      url,
       headers: {
         authorization: `Bearer ${options.key ?? keys.inbound_api_key}`,
         'x-ob-timestamp': String(at),
         'x-ob-signature': signature,
-        'idempotency-key': options.idempotency ?? randomUUID(),
+        'idempotency-key': key,
         'content-type': 'application/json',
       },
       payload: options.tamper === true ? raw.replace('Mug', 'Jug') : raw,
@@ -348,6 +365,37 @@ describe('website calls, signed and idempotent (T-1101)', () => {
     const unknown = await big({ length: false, to: randomUUID(), key: false });
     expect(unknown).toMatchObject({ status: 413, code: 'payload_too_large' });
     expect(unknown.taken).toBeLessThanOrEqual(LIMIT + 4 * CHUNK);
+  });
+
+  it("[WEB-2] a signed call sent to another order's path is refused (401)", async () => {
+    const tag = randomUUID().slice(0, 8);
+    for (const ref of [`W-P1-${tag}`, `W-P2-${tag}`]) {
+      expect((await push(order(ref))).status).toBe(201);
+    }
+    const cancel = { cancelledAt: '2026-11-20T10:00:00Z' };
+    // Signed to cancel the first order, sent to cancel the second: refused, nothing changes.
+    const moved = await send(`/orders/W-P2-${tag}/cancel`, cancel, {
+      signedPath: `/orders/W-P1-${tag}/cancel`,
+    });
+    expect(moved.status).toBe(401);
+    // Signed for a cancel, sent as a refund of the same order: refused too.
+    const route = await send(`/orders/W-P1-${tag}/refunds`, cancel, {
+      signedPath: `/orders/W-P1-${tag}/cancel`,
+    });
+    expect(route.status).toBe(401);
+    expect(cancelled).not.toContain((await stored(`W-P2-${tag}`))[0]?.id);
+    // Signed for the path it is sent to, it goes through.
+    expect((await send(`/orders/W-P2-${tag}/cancel`, cancel)).status).toBe(200);
+  });
+
+  it('[WEB-2] a signed call with another Idempotency-Key is refused (401)', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const refused = await push(order(`W-K-${tag}`), {
+      idempotency: randomUUID(),
+      signedKey: randomUUID(),
+    });
+    expect(refused.status).toBe(401);
+    expect(await stored(`W-K-${tag}`)).toEqual([]);
   });
 
   it('[AT-14][WEB-2] the same idempotency key gives the same answer and stores nothing twice; with another body it is 409', async () => {
