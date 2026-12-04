@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   AccountCredentials,
@@ -281,6 +282,67 @@ describe('website calls, signed and idempotent (T-1101)', () => {
     expect((await push(order(`W-NONE-${tag}`), { to: randomUUID() })).status).toBe(404);
     // Four minutes off is inside the window.
     expect((await push(order(`W-EDGE-${tag}`), { skew: -240 })).status).toBe(201);
+  });
+
+  it('[WEB-2][OPS-10] a website call over 512 KB is refused with 413 before more than 512 KB is read (S5-20261204-01)', async () => {
+    const LIMIT = 512 * 1024;
+    const CHUNK = 16 * 1024;
+    /** About 2 MB, handed out one 16 KB chunk at a time, counting what was taken. */
+    const counting = () => {
+      const stream = Object.assign(
+        new Readable({
+          highWaterMark: CHUNK,
+          read() {
+            if (stream.taken >= 2 * 1024 * 1024) {
+              this.push(null);
+              return;
+            }
+            stream.taken += CHUNK;
+            this.push(Buffer.alloc(CHUNK, 0x61));
+          },
+        }),
+        { taken: 0 },
+      );
+      return stream;
+    };
+    const big = async (options: { length: boolean; to?: string; key?: boolean }) => {
+      const payload = counting();
+      const res = await app().inject({
+        method: 'POST',
+        url: `/api/v1/website/${options.to ?? connection}/orders`,
+        headers: {
+          ...(options.key === false
+            ? {}
+            : {
+                authorization: `Bearer ${keys.inbound_api_key}`,
+                'x-ob-timestamp': String(Math.floor(Date.now() / 1000)),
+                'x-ob-signature': 'f'.repeat(64),
+                'idempotency-key': randomUUID(),
+              }),
+          'content-type': 'application/json',
+          ...(options.length ? { 'content-length': String(2 * 1024 * 1024) } : {}),
+        },
+        payload,
+      });
+      return {
+        status: res.statusCode,
+        code: res.json<{ code?: string }>().code,
+        taken: payload.taken,
+      };
+    };
+    // A declared length over the limit is refused at once: next to nothing is read.
+    const declared = await big({ length: true });
+    expect(declared).toMatchObject({ status: 413, code: 'payload_too_large' });
+    expect(declared.taken).toBeLessThanOrEqual(4 * CHUNK);
+    // No declared length: reading stops as soon as the count passes 512 KB. What is taken from the
+    // source can run ahead of the hook by the stream buffers in between, never to the 2 MB.
+    const streamed = await big({ length: false });
+    expect(streamed).toMatchObject({ status: 413, code: 'payload_too_large' });
+    expect(streamed.taken).toBeLessThanOrEqual(LIMIT + 4 * CHUNK);
+    // The same for a connection that is not there, called with no key.
+    const unknown = await big({ length: false, to: randomUUID(), key: false });
+    expect(unknown).toMatchObject({ status: 413, code: 'payload_too_large' });
+    expect(unknown.taken).toBeLessThanOrEqual(LIMIT + 4 * CHUNK);
   });
 
   it('[AT-14][WEB-2] the same idempotency key gives the same answer and stores nothing twice; with another body it is 409', async () => {
