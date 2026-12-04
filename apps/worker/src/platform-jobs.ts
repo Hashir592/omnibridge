@@ -65,6 +65,7 @@ export async function startPlatformJobs({
   watchShipping,
   watchTokens,
   runEbayHourly,
+  watchEbayTermination,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send'>;
@@ -90,6 +91,10 @@ export async function startPlatformJobs({
   watchTokens: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one ebay.hourly job per workspace (EBAY-8), hourly. */
   runEbayHourly: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1503: the eBay termination's 10 days (EBAY-11), hourly. */
+  watchEbayTermination: (directory: {
+    listIds(): Promise<string[]>;
+  }) => Promise<{ overdue: boolean }>;
 }): Promise<() => Promise<void>> {
   const platformDb = createMainDb(platformDbConfig('omnibridge-worker-fanout'), onDbError);
   const directory = new WorkspaceDirectory(platformDb.db);
@@ -131,6 +136,11 @@ export async function startPlatformJobs({
       },
       'ebay.hourly-sweep': async () => {
         await runEbayHourly(directory);
+      },
+      'ebay.termination-watch': async () => {
+        const { overdue } = await watchEbayTermination(directory);
+        if (overdue)
+          logger.error({ event: 'ebay.termination_overdue' }, 'eBay termination overdue');
       },
       'listings.discover-sweep': async () => {
         const workspaces = await discoverListings(directory);

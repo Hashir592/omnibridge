@@ -98,4 +98,39 @@ describe('eBay termination (EBAY-11, DEL-1, DEL-3)', () => {
     expect(await watchEbayTermination(deps(day9))).toEqual({ overdue: false });
     expect(raised).toHaveLength(1);
   });
+
+  it('[EBAY-11][DEL-1] T-1503: while it is not complete, the watch queues each workspace’s job again under the same key, so a workspace the start missed is caught up', async () => {
+    const sent: { type: string; key: string; ws: string }[] = [];
+    const deps = (completedAt: Date | null) => ({
+      terminations: {
+        progress: () =>
+          Promise.resolve({
+            id: 't-1',
+            deadlineAt: new Date('2026-12-14T10:00:00Z'),
+            completedAt,
+            overdueAt: null,
+            accountsTotal: 2,
+            accountsDone: 1,
+          }),
+        markOverdue: () => Promise.resolve(false),
+      },
+      notifier: { raisePlatform: () => Promise.resolve({ id: 'n', created: true }) } as never,
+      directory: { listIds: () => Promise.resolve(['ws-1', 'ws-2']) },
+      queue: {
+        send: (def: { type: string }, input: { idempotencyKey: string; ctx: TenantContext }) => {
+          sent.push({ type: def.type, key: input.idempotencyKey, ws: input.ctx.workspaceId });
+          return Promise.resolve({ id: 'job', created: false });
+        },
+      } as never,
+      now: new Date('2026-12-05T10:00:00Z'),
+    });
+    await watchEbayTermination(deps(null));
+    expect(sent).toEqual([
+      { type: 'ebay.terminate', key: 'ebay.terminate:t-1:ws-1', ws: 'ws-1' },
+      { type: 'ebay.terminate', key: 'ebay.terminate:t-1:ws-2', ws: 'ws-2' },
+    ]);
+    sent.length = 0;
+    await watchEbayTermination(deps(new Date('2026-12-05T09:00:00Z')));
+    expect(sent).toEqual([]);
+  });
 });

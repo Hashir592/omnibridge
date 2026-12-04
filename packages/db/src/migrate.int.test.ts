@@ -131,6 +131,7 @@ describe('db-main roles and migrations', () => {
       '0071_ebay_batching',
       '0072_listing_writes_index',
       '0073_listing_writes_key',
+      '0074_ebay_termination',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

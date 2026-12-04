@@ -94,6 +94,8 @@ export {
   tokenWatchSweepJob,
   ebayHourlyJob,
   ebayHourlySweepJob,
+  ebayTerminateJob,
+  ebayTerminationWatchJob,
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,
   notifyEmailJob,

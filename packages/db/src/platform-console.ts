@@ -314,6 +314,49 @@ export class PlatformConsole {
     return rows.map((r) => ({ api: r.api, day: r.day, calls: num(r.calls), cap: Number(r.cap) }));
   }
 
+  /** T-1503 (EBAY-11, DEL-3): the eBay termination, if one was started, with its progress. */
+  async ebayTermination(userId: string): Promise<EbayTermination | undefined> {
+    const { rows } = await sql<TerminationRow>`
+      SELECT * FROM app.console_ebay_termination(${userId}::uuid)`.execute(this.#db);
+    const row = rows[0];
+    return row === undefined ? undefined : toTermination(row);
+  }
+
+  /** T-1503: starts the eBay termination, once; false when one was started before. Audited. */
+  async startEbayTermination(
+    userId: string,
+    id: string,
+    now: Date,
+    audit: ConsoleAudit,
+  ): Promise<boolean> {
+    return this.#db.transaction().execute(async (trx) => {
+      const { rows } = await sql<{ started: boolean }>`
+        SELECT app.console_ebay_termination_start(${userId}::uuid, ${id}::uuid, ${now})
+          AS started`.execute(trx);
+      if (rows[0]?.started !== true) return false;
+      await this.#audit(trx, userId, audit, now);
+      return true;
+    });
+  }
+
+  /** T-1503 (DEL-3): the certificate's lines, one per eBay account: IDs and counts only. */
+  async ebayTerminationLines(userId: string): Promise<EbayTerminationLine[]> {
+    const { rows } = await sql<{
+      workspace_id: string;
+      channel_account_id: string;
+      run_id: string | null;
+      finished_at: Date | null;
+      records_deleted: string | null;
+    }>`SELECT * FROM app.console_ebay_termination_lines(${userId}::uuid)`.execute(this.#db);
+    return rows.map((r) => ({
+      workspaceId: r.workspace_id,
+      channelAccountId: r.channel_account_id,
+      runId: r.run_id,
+      finishedAt: r.finished_at,
+      recordsDeleted: r.records_deleted === null ? 0 : Number(r.records_deleted),
+    }));
+  }
+
   /** EBAY-8: eBay's own limits as last read, the app's first. API names and counts only. */
   async ebayRateLimits(userId: string): Promise<
     {
@@ -485,5 +528,74 @@ export class PlatformHousekeeping {
         SELECT user_id FROM app.workspace_close_members() AS user_id`.execute(trx);
       return rows.map((r) => r.user_id);
     });
+  }
+}
+
+/** T-1503 (EBAY-11, DEL-1 6): the eBay termination and its progress. */
+export interface EbayTermination {
+  id: string;
+  startedAt: Date;
+  deadlineAt: Date;
+  /** The last account's run finish, once every eBay account has one. */
+  completedAt: Date | null;
+  overdueAt: Date | null;
+  accountsTotal: number;
+  accountsDone: number;
+  recordsDeleted: number;
+}
+
+/** One eBay account on the termination's certificate (DEL-3). */
+export interface EbayTerminationLine {
+  workspaceId: string;
+  channelAccountId: string;
+  runId: string | null;
+  finishedAt: Date | null;
+  recordsDeleted: number;
+}
+
+interface TerminationRow {
+  id: string;
+  started_at: Date;
+  deadline_at: Date;
+  completed_at: Date | null;
+  overdue_at: Date | null;
+  accounts_total: string;
+  accounts_done: string;
+  records_deleted: string;
+}
+
+function toTermination(r: TerminationRow): EbayTermination {
+  return {
+    id: r.id,
+    startedAt: r.started_at,
+    deadlineAt: r.deadline_at,
+    completedAt: r.completed_at,
+    overdueAt: r.overdue_at,
+    accountsTotal: Number(r.accounts_total),
+    accountsDone: Number(r.accounts_done),
+    recordsDeleted: Number(r.records_deleted),
+  };
+}
+
+/** T-1503: the worker's hourly watch of the eBay termination (as ob_worker). */
+export class EbayTerminationWatch {
+  readonly #db: Kysely<MainDb>;
+
+  constructor(db: Kysely<MainDb>) {
+    this.#db = db;
+  }
+
+  async progress(): Promise<EbayTermination | undefined> {
+    const { rows } = await sql<TerminationRow>`
+      SELECT * FROM app.ebay_termination_progress()`.execute(this.#db);
+    const row = rows[0];
+    return row === undefined ? undefined : toTermination(row);
+  }
+
+  /** Marks the critical notice raised; false if it was already. */
+  async markOverdue(id: string, at: Date): Promise<boolean> {
+    const { rows } = await sql<{ marked: boolean }>`
+      SELECT app.ebay_termination_mark_overdue(${id}::uuid, ${at}) AS marked`.execute(this.#db);
+    return rows[0]?.marked === true;
   }
 }

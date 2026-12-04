@@ -551,7 +551,7 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
                                         channel_account_id, records_deleted, result, started_at,
                                         finished_at)
          VALUES ($1, $2, 'ebay_termination', 'channel_account',
-                 jsonb_build_object('channel_account_id', $3::text), $3, $4, 'done', $5, $5)`,
+                 jsonb_build_object('channel_account_id', $3::text), $3::uuid, $4, 'done', $5, $5)`,
         [ws, id, account, n, finished],
       );
     }

@@ -12,7 +12,9 @@ import {
   AmazonBucketRepository,
   EbayBudgetRepository,
   EbayRateLimitRepository,
+  ChannelAccountRepository,
   EbayRevisionGuard,
+  EbayTerminationWatch,
   OutboundWriteRepository,
   AppSecretStore,
   ConnectionRepository,
@@ -105,6 +107,7 @@ import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
+import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
 import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
 import {
   outboundOperations,
@@ -439,6 +442,11 @@ await registerHandlers(queue, {
   'labels.create': labelsCreateHandler(labelDeps),
   'shipping.watch': shippingWatchHandler({ shipping }),
   'connections.token_watch': tokenWatchHandler({ connections, notifier }),
+  // T-1503 (EBAY-11, DEL-1 6): each eBay account's ebay_termination deletion, per workspace.
+  'ebay.terminate': ebayTerminateHandler({
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    queue,
+  }),
   'ebay.hourly': ebayHourlyHandler({
     ports: syncPorts,
     connections,
@@ -481,6 +489,15 @@ const closePlatformJobs = await startPlatformJobs({
   watchTokens: (directory) => sweepTokenWatch({ directory, queue }),
   // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
+  // T-1503: the eBay termination's 10 days, hourly (EBAY-11).
+  watchEbayTermination: (directory) =>
+    watchEbayTermination({
+      terminations: new EbayTerminationWatch(handlerDb.db),
+      notifier,
+      directory,
+      queue,
+      now: new Date(),
+    }),
   // T-0801: the daily listing discovery (CAT-5).
   discoverListings: (directory) => sweepListingsDiscover({ directory, queue }),
   // SEC-12: platform admins' sign-ins, once per security sweep (T-0507, ADR-076).

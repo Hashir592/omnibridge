@@ -352,6 +352,24 @@ export const tokenWatchSweepJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * T-1503 (EBAY-11, DEL-1 6): the eBay termination in one workspace: the ebay_termination deletion
+ * of each eBay account is queued. Keyed by termination and workspace, so a repeat queues nothing.
+ */
+export const ebayTerminateJob = defineJob({
+  type: 'ebay.terminate',
+  payload: z.object({ termination_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/** T-1503: hourly, the eBay termination's 10 days: a day left with accounts not done alerts. */
+export const ebayTerminationWatchJob = definePlatformJob({
+  type: 'ebay.termination-watch',
+  cron: '23 * * * *',
+  heavy: false,
+});
+
 export const JOBS: readonly JobDefinition[] = [
   filesScanJob,
   auditRetentionJob,
@@ -383,6 +401,7 @@ export const JOBS: readonly JobDefinition[] = [
   shippingWatchJob,
   tokenWatchJob,
   ebayHourlyJob,
+  ebayTerminateJob,
 ];
 
 /**
@@ -489,4 +508,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   shippingWatchSweepJob,
   tokenWatchSweepJob,
   ebayHourlySweepJob,
+  ebayTerminationWatchJob,
 ];

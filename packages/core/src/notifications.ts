@@ -372,6 +372,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'platform',
     'EBAY-2, DEL-1',
   ),
+  // T-1503 (ADR-097 2): the eBay termination has a day of its 10 left with accounts not done.
+  t(
+    'ebay.termination_overdue',
+    'eBay termination: a day left and accounts not done',
+    ['critical'],
+    ['derived'],
+    'platform',
+    'EBAY-11, DEL-1',
+  ),
   t(
     'ebay.public_key_throttled',
     'eBay notification key fetches throttled',
