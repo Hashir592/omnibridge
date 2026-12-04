@@ -891,6 +891,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getMaintenance: {},
         setMaintenance: { body: { maintenance: false } },
         getLiveApiUsage: {},
+        // T-1503 (EBAY-11): the eBay termination is platform-wide, no workspace in its call.
+        getEbayTermination: {},
+        startEbayTermination: { body: { confirm: 'TERMINATE EBAY' } },
+        getEbayTerminationCertificate: {},
         // Connections (M07): B's account cannot be read, paused or authorised from A.
         listConnections: {},
         getConnection: { params: { accountId: b.account } },
@@ -1253,12 +1257,20 @@ ${MARKER}-SKU,99`,
         getMaintenance: {},
         setMaintenance: { body: { maintenance: false } },
         getLiveApiUsage: {},
+        // T-1503 (EBAY-11): the eBay termination is platform-wide, no workspace in its call.
+        getEbayTermination: {},
+        startEbayTermination: { body: { confirm: 'TERMINATE EBAY' } },
+        getEbayTerminationCertificate: {},
         suspendWorkspace: { params: { workspaceId: B } },
         reactivateWorkspace: { params: { workspaceId: B } },
         archiveWorkspace: { params: { workspaceId: B } },
       },
       // The calls meant to be refused (ADR-076); every other platform route must answer a 2xx.
       expected: {
+        // T-1503: built with its task; until then the console answers 503 (no tenant data).
+        getEbayTermination: [503],
+        startEbayTermination: [503],
+        getEbayTerminationCertificate: [503],
         // B already has an admin: an operator cannot make themselves a member of a live tenant.
         inviteFirstAdmin: [409],
         // The id is B's own workspace notification, not a platform notice.
