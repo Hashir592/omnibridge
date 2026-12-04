@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FileDownloadSchema } from '../download.ts';
 import { defineRoute } from '../route.ts';
 import { IncidentSchema, WorkspaceModulesSchema } from './auth.ts';
 
@@ -447,6 +448,69 @@ export const getLiveApiUsage = defineRoute({
   ...platformConsole,
 });
 
+/**
+ * EBAY-11, DEL-1 (6), DEL-3 (T-1503, ADR-097 2): eBay terminated the operator's keyset, so every
+ * eBay account of every workspace has its eBay buyer data destroyed within eBay's 10 days. IDs,
+ * dates and counts only (PLAT-3).
+ */
+export const EbayTerminationSchema = z
+  .object({
+    id: z.uuid(),
+    started_at: z.iso.datetime(),
+    /** eBay's 10 days from the start: every deletion must have finished by then. */
+    deadline_at: z.iso.datetime(),
+    /** Set once every eBay account's ebay_termination deletion run has finished. */
+    completed_at: z.iso.datetime().nullable(),
+    /** eBay accounts (of every workspace) that existed when it started. */
+    accounts_total: z.number().int().min(0),
+    /** Those whose ebay_termination deletion run has finished. */
+    accounts_done: z.number().int().min(0),
+    /** Buyer records deleted by those runs. */
+    records_deleted: z.number().int().min(0),
+  })
+  .meta({ id: 'EbayTermination' });
+
+/** The eBay termination, if one was started (there is at most one). */
+export const getEbayTermination = defineRoute({
+  id: 'getEbayTermination',
+  method: 'GET',
+  path: '/platform/ebay-termination',
+  summary: 'The eBay termination run and its progress',
+  responses: { 200: z.object({ termination: EbayTerminationSchema.nullable() }) },
+  ...platformConsole,
+});
+
+/**
+ * Starts the eBay termination: for every eBay account of every workspace, the ebay_termination
+ * deletion is queued at once (DEL-1 6); the console then shows its progress against the 10-day
+ * deadline, and a critical platform notice is raised if a day is left with accounts not done.
+ * The body must say `TERMINATE EBAY` exactly. Once only: 409 if one was started. Audited.
+ */
+export const startEbayTermination = defineRoute({
+  id: 'startEbayTermination',
+  method: 'POST',
+  path: '/platform/ebay-termination',
+  summary: 'Start the eBay termination (destroy all eBay buyer data within 10 days)',
+  body: z.object({ confirm: z.literal('TERMINATE EBAY') }).strict(),
+  responses: { 202: z.object({ termination: EbayTerminationSchema }) },
+  ...platformConsole,
+});
+
+/**
+ * DEL-3: the certificate of the eBay termination, a text file: when it started and finished,
+ * and for every eBay account its workspace and account IDs, its deletion run, the run's finish
+ * time and the records deleted. IDs and counts only. 404 when none was started; 409 until it
+ * has completed.
+ */
+export const getEbayTerminationCertificate = defineRoute({
+  id: 'getEbayTerminationCertificate',
+  method: 'GET',
+  path: '/platform/ebay-termination/certificate',
+  summary: 'Download the certificate of the eBay termination',
+  responses: { 200: FileDownloadSchema },
+  ...platformConsole,
+});
+
 export const platformRoutes = [
   listConsoleWorkspaces,
   suspendWorkspace,
@@ -470,4 +534,7 @@ export const platformRoutes = [
   getMaintenance,
   setMaintenance,
   getLiveApiUsage,
+  getEbayTermination,
+  startEbayTermination,
+  getEbayTerminationCertificate,
 ] as const;
