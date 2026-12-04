@@ -177,7 +177,7 @@ export interface ReconcileRow {
  * (bound), so the stock, the pushes, the expiry job and the notices commit with the status.
  */
 export interface DispatchPorts {
-  stock: Pick<StockEngine, 'lockFor' | 'dispatch' | 'reverseDispatch'>;
+  stock: Pick<StockEngine, 'lockFor' | 'dispatch' | 'reverseDispatch' | 'release'>;
   /** The outbound path (OutboundQueue.enqueue): the push and its job, held until `notBefore`. */
   tracking: {
     enqueue(ctx: TenantContext, input: NewOutboundWrite): Promise<{ id: string; created: boolean }>;
@@ -344,6 +344,10 @@ interface Member {
   orderDispatchedAt: Date | null;
   /** F-M12-end-01: the channel itself reported it shipped. */
   channelShippedAt: Date | null;
+  /** ADR-097 4: the channel cancelled it after OmniBridge dispatched it. */
+  channelCancelledAt: Date | null;
+  /** DEL-1: the buyer record to delete when it ends Cancelled; null once deleted or never held. */
+  piiSubject: string | null;
   trackingWriteId: string | null;
   alerted: boolean;
 }
@@ -1920,13 +1924,18 @@ export class ShippingRepository {
       dispatched_at: Date | null;
       order_dispatched_at: Date | null;
       channel_shipped_at: Date | null;
+      channel_cancelled_at: Date | null;
+      pii_subject: string | null;
       tracking_write_id: string | null;
       alerted_at: Date | null;
     }>`
       SELECT so.order_id, o.company_id, o.channel_account_id, o.provider, o.external_order_id,
              o.status, o.stock_moves, o.address_changed_after_label, o.overdue_noticed_at,
              so.line_ids, so.dispatched_at, o.dispatched_at AS order_dispatched_at,
-             o.channel_shipped_at, so.tracking_write_id, so.alerted_at
+             o.channel_shipped_at, o.channel_cancelled_at,
+             CASE WHEN o.pii_ref IS NOT NULL AND o.pii_deleted_at IS NULL THEN o.pii_subject END
+               AS pii_subject,
+             so.tracking_write_id, so.alerted_at
         FROM app.shipment_orders so
         JOIN app.orders o ON o.workspace_id = so.workspace_id AND o.id = so.order_id
        WHERE so.workspace_id = ${ctx.workspaceId}::uuid AND so.shipment_id = ${shipmentId}::uuid
@@ -1946,6 +1955,8 @@ export class ShippingRepository {
       dispatchedAt: r.dispatched_at,
       orderDispatchedAt: r.order_dispatched_at,
       channelShippedAt: r.channel_shipped_at,
+      channelCancelledAt: r.channel_cancelled_at,
+      piiSubject: r.pii_subject,
       trackingWriteId: r.tracking_write_id,
       alerted: r.alerted_at !== null,
     }));
@@ -2108,6 +2119,8 @@ export class ShippingRepository {
    * ADR-089 3: the void of a dispatched label before any push was sent. Each line this label
    * dispatched gets one reversal (keyed by the shipment); a fully dispatched order returns to
    * Awaiting dispatch with no dispatch date, and its deletion date is worked out again.
+   * ADR-097 4: an order the channel cancelled meanwhile goes on to Cancelled instead, as any
+   * cancellation does: its lines' reservations are released and its buyer record is deleted.
    */
   async #undispatchMember(
     trx: Transaction<MainDb>,
@@ -2132,13 +2145,33 @@ export class ShippingRepository {
         });
       }
     }
+    const cancelled = m.status === 'dispatched' && m.channelCancelledAt !== null;
+    if (cancelled && m.stockMoves) {
+      for (const l of lines) {
+        await ports.stock.release(ctx, {
+          orderLineId: l.id,
+          listingId: l.listingId ?? '',
+          quantity: l.quantity,
+          companyId: m.companyId,
+        });
+      }
+    }
     if (m.status === 'dispatched') {
       await this.#moveOrder(trx, ctx, m.orderId, 'awaiting_dispatch', true);
-      await sql`UPDATE app.orders SET dispatched_at = NULL, updated_at = ${this.#now()}
+      if (cancelled) await this.#moveOrder(trx, ctx, m.orderId, 'cancelled', false);
+      await sql`UPDATE app.orders SET dispatched_at = NULL,
+                       cancelled_at = CASE WHEN ${cancelled}::boolean
+                                           THEN coalesce(cancelled_at, channel_cancelled_at)
+                                           ELSE cancelled_at END,
+                       updated_at = ${this.#now()}
                  WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${m.orderId}::uuid`.execute(
         trx,
       );
-      await ports.piiExpiry(ctx, { orderId: m.orderId, reason: 'void' });
+      if (!cancelled) {
+        await ports.piiExpiry(ctx, { orderId: m.orderId, reason: 'void' });
+      } else if (m.piiSubject !== null) {
+        await ports.cancelPii(ctx, { orderId: m.orderId, piiSubject: m.piiSubject });
+      }
     }
   }
 

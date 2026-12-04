@@ -1030,6 +1030,11 @@ export class OrderIngest implements UnmappedDemand {
       next === 'dispatched' &&
       existing.status === 'dispatched'
     ) {
+      // ADR-097 4: kept, so the label's void moves the order on to Cancelled.
+      await sql`UPDATE app.orders SET channel_cancelled_at = coalesce(channel_cancelled_at, ${o.cancelledAt ?? now})
+                 WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${existing.id}::uuid`.execute(
+        trx,
+      );
       const { rows: live } = await sql<{ shipment_id: string }>`
         SELECT shipment_id FROM app.shipment_orders
          WHERE workspace_id = ${ctx.workspaceId}::uuid AND order_id = ${existing.id}::uuid
