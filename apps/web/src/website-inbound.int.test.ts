@@ -327,12 +327,17 @@ describe('website calls, signed and idempotent (T-1101)', () => {
       return {
         status: res.statusCode,
         code: res.json<{ code?: string }>().code,
+        connection: res.headers.connection,
         taken: payload.taken,
       };
     };
     // A declared length over the limit is refused at once: next to nothing is read.
     const declared = await big({ length: true });
-    expect(declared).toMatchObject({ status: 413, code: 'payload_too_large' });
+    expect(declared).toMatchObject({
+      status: 413,
+      code: 'payload_too_large',
+      connection: 'close',
+    });
     expect(declared.taken).toBeLessThanOrEqual(4 * CHUNK);
     // No declared length: reading stops as soon as the count passes 512 KB. What is taken from the
     // source can run ahead of the hook by the stream buffers in between, never to the 2 MB.
