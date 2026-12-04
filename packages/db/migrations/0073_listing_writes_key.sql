@@ -6,7 +6,7 @@
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '5s';
 
--- waiver: replaced at once by the wider key on listing_writes_write_listing; T-1503
+-- waiver: replaced by listing_writes_write_listing; T-1503
 -- squawk-ignore ban-drop-constraint
 ALTER TABLE app.listing_writes DROP CONSTRAINT listing_writes_pkey;
 ALTER TABLE app.listing_writes
