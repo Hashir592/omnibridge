@@ -36,7 +36,7 @@ Required fix:
 2. Inventory-API rows keep their SKU as `external_id` until a Trading page has given the item ID. Their counter must follow the same key once the item ID is known, so it moves with the first discovery that sets it.
 3. Test first, citing `[AT-7][EBAY-9]`: two variations of one listing, 240 revisions between them; the next write to either is held until the reset, with one notice.
 
-Resolution: (S3 fills in)
+Resolution: fixed in T-1503 (`task/T-1503-ebay-hardening`). Red `004a299`, fix `cb83278`: `packages/db/src/ebay-revisions.ts` counts per (account, `external_id`), the count is the highest across the rows, every row is locked in id order and every row gets the hold. An Inventory-API row's counter follows the item ID once discovery sets it. Test `[AT-7][EBAY-9]` in `apps/worker/src/outbound.int.test.ts`: two variations, 240 between them, the next write to either is held until the reset, one notice.
 
 ## F-M15-end-02 — Major — A held write spends one eBay call from the budget every time it comes round
 
@@ -46,7 +46,7 @@ Evidence: `packages/providers/kit/src/outbound.ts:342` reserves the call (`admit
 
 Required fix: check the hold before the governor. If any of the write's listings has `revision_hold_until > now`, defer the write to that time without reserving. Keep the count after the admit, as now, for writes that do go. Alternatively, the stock engine can give a write to a held listing `notBefore = revision_hold_until`; the fix in the kit runner is still needed for writes already queued. Test: a held listing's write that comes round three times before the reset reserves nothing (the `ebay_budget_daily` count is unchanged).
 
-Resolution: (S3 fills in)
+Resolution: fixed in T-1503. Red `5e15099`, fix `7beb8f1`: the kit runner asks `revisions.heldUntil` before the token call and the governor, and defers a held write to its hold without reserving. The count after the admit is unchanged for writes that go. Test: a held write that comes round three times before the reset leaves `ebay_budget_daily` unchanged.
 
 ## F-M15-end-03 — Minor — A day's cap is the smallest limit of every resource eBay lists, including calls OmniBridge never makes
 
@@ -56,7 +56,7 @@ Evidence: `packages/governors/ebay/src/budget.ts:45` takes the minimum over ever
 
 Required fix: take the minimum only over the resources OmniBridge calls (for Trading: `ReviseInventoryStatus`, `GetMyeBaySelling`; and the same for the other APIs). Add a mock case with several resources, one of them unused and low. Check the real answer at the M22 live check.
 
-Resolution: (S3 fills in)
+Resolution: fixed in T-1503. Red `fd15b62`, fix `5de2655`: `capsFromRates` takes the minimum over the resources OmniBridge calls (`CALLED_RESOURCES`), else over all; the mock lists several Trading resources, one unused and low. The real answer is checked at the M22 live check.
 
 ## F-M15-end-04 — Minor — "Variation" is guessed from sibling rows, not kept from discovery
 
@@ -66,7 +66,7 @@ Evidence: `packages/db/src/stock.ts:1633` marks a row as a variation only when a
 
 Required fix: keep the fact from discovery (the item had `<Variations>`) on the listing, and use it in place of the sibling check.
 
-Resolution: (S3 fills in)
+Resolution: fixed in T-1503. Red `1ba7d3c`, fix `4921707`: migration 0070 adds `listings.ebay_variation`, kept from discovery (`<Variations>`); the Trading stock write uses it, with the sibling check only while it is NULL.
 
 ## Fault runs (ADR-085)
 
