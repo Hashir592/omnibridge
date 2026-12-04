@@ -1267,10 +1267,8 @@ ${MARKER}-SKU,99`,
       },
       // The calls meant to be refused (ADR-076); every other platform route must answer a 2xx.
       expected: {
-        // T-1503: built with its task; until then the console answers 503 (no tenant data).
-        getEbayTermination: [503],
-        startEbayTermination: [503],
-        getEbayTerminationCertificate: [503],
+        // T-1503: the walk starts the termination; it has not completed, so no certificate yet.
+        getEbayTerminationCertificate: [409],
         // B already has an admin: an operator cannot make themselves a member of a live tenant.
         inviteFirstAdmin: [409],
         // The id is B's own workspace notification, not a platform notice.

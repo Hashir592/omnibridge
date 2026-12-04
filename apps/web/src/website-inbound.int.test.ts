@@ -355,16 +355,17 @@ describe('website calls, signed and idempotent (T-1101)', () => {
       code: 'payload_too_large',
       connection: 'close',
     });
-    expect(declared.taken).toBeLessThanOrEqual(4 * CHUNK);
-    // No declared length: reading stops as soon as the count passes 512 KB. What is taken from the
-    // source can run ahead of the hook by the stream buffers in between, never to the 2 MB.
+    expect(declared.taken).toBeLessThanOrEqual(2 * CHUNK);
+    // No declared length: reading stops at the first chunk past 512 KB. The source is also drawn on
+    // by the two 16 KB buffers between it and the hook (its own and the request's), never further.
+    const BUFFERS = 2 * CHUNK;
     const streamed = await big({ length: false });
     expect(streamed).toMatchObject({ status: 413, code: 'payload_too_large' });
-    expect(streamed.taken).toBeLessThanOrEqual(LIMIT + 4 * CHUNK);
+    expect(streamed.taken).toBeLessThanOrEqual(LIMIT + CHUNK + BUFFERS);
     // The same for a connection that is not there, called with no key.
     const unknown = await big({ length: false, to: randomUUID(), key: false });
     expect(unknown).toMatchObject({ status: 413, code: 'payload_too_large' });
-    expect(unknown.taken).toBeLessThanOrEqual(LIMIT + 4 * CHUNK);
+    expect(unknown.taken).toBeLessThanOrEqual(LIMIT + CHUNK + BUFFERS);
   });
 
   it("[WEB-2] a signed call sent to another order's path is refused (401)", async () => {
