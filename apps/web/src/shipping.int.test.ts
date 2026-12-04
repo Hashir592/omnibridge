@@ -314,6 +314,72 @@ describe('shipping routes (T-1201)', () => {
     });
   });
 
+  it('[SAFE-3] a label request answers 409 while maintenance is on, and nothing is queued (S5-20261204-02)', async () => {
+    const server = app();
+    const [evri] = (
+      await server.inject({ method: 'GET', url: '/api/shipping/carriers', headers: asAdmin })
+    ).json<{ items: { id: string }[] }>().items;
+    const evriId = evri?.id ?? '';
+    const [o1, o2] = [await order(), await order()];
+    const labels = () =>
+      server.inject({
+        method: 'POST',
+        url: '/api/shipping/labels',
+        headers: asAdmin,
+        payload: {
+          orders: [
+            {
+              order_id: o1,
+              carrier_account_id: evriId,
+              service_code: 'standard',
+              parcels: [{ weight_g: 500 }],
+            },
+          ],
+        },
+      });
+    const shipmentRows = async () =>
+      (
+        await root.query<{ n: string }>(
+          `SELECT count(*)::text AS n FROM app.shipment_orders WHERE order_id = ANY ($1::uuid[])`,
+          [[o1, o2]],
+        )
+      ).rows[0]?.n;
+    await root.query(
+      `INSERT INTO app.platform_settings (key, value, updated_at, updated_by)
+       VALUES ('maintenance', 'true', now(), $1)
+       ON CONFLICT (key) DO UPDATE SET value = 'true'`,
+      [admin],
+    );
+    sent.length = 0;
+    try {
+      const res = await labels();
+      expect(res.statusCode, res.body).toBe(409);
+      expect(res.json()).toMatchObject({
+        detail: 'OmniBridge is in maintenance; labels can be bought again when it ends',
+      });
+      const together = await server.inject({
+        method: 'POST',
+        url: '/api/shipping/ship-together',
+        headers: asAdmin,
+        payload: {
+          group_id: randomUUID(),
+          order_ids: [o1, o2],
+          carrier_account_id: evriId,
+          service_code: 'standard',
+          parcels: [{ weight_g: 500 }],
+        },
+      });
+      expect(together.statusCode, together.body).toBe(409);
+      expect(sent).toEqual([]);
+      expect(await shipmentRows()).toBe('0');
+    } finally {
+      await root.query(`DELETE FROM app.platform_settings WHERE key = 'maintenance'`);
+    }
+    // Maintenance off: the same request buys again.
+    expect((await labels()).statusCode).toBe(202);
+    expect(sent.map((s) => s.type)).toEqual(['labels.create']);
+  });
+
   it('[SHP-6][AT-9] packing slips are rendered on demand from a logged full read and never stored', async () => {
     const server = app();
     const o = await order();
