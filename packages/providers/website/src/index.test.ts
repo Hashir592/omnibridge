@@ -53,10 +53,24 @@ function site(answer: unknown = {}) {
   return { calls, adapter: createWebsiteAdapter({ http, toChannelOrder, now: () => NOW }) };
 }
 
-const signedRight = (c: { headers: Record<string, string>; body: string }) =>
+/** WEB-2 (ADR-098): METHOD, path, timestamp, Idempotency-Key and the raw body, one per line. */
+const signedRight = (c: {
+  method: string;
+  url: URL;
+  headers: Record<string, string>;
+  body: string;
+}) =>
   c.headers['x-ob-signature'] ===
   createHmac('sha256', SECRET)
-    .update(`${c.headers['x-ob-timestamp'] ?? ''}.${c.body}`)
+    .update(
+      [
+        c.method,
+        c.url.pathname,
+        c.headers['x-ob-timestamp'] ?? '',
+        c.headers['idempotency-key'] ?? '',
+        c.body,
+      ].join('\n'),
+    )
     .digest('hex');
 
 describe('the website protocol, OmniBridge side (T-1101)', () => {

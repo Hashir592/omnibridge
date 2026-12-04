@@ -13,7 +13,9 @@ import { ConnectionSchema } from './connections.ts';
  * - `Authorization: Bearer <api key>`: the receiver's key for the caller;
  * - `X-OB-Timestamp`: Unix seconds; refused when more than 5 minutes off;
  * - `X-OB-Signature`: hex HMAC-SHA256, under the connection's signing secret, of
- *   `<timestamp> + "." + <raw body>`;
+ *   `METHOD + "\n" + path + "\n" + timestamp + "\n" + Idempotency-Key + "\n" + raw body`, the path as
+ *   sent with no query string (it names the connection and the order), so a signed call cannot be
+ *   replayed on another order, route or key (ADR-098);
  * - `Idempotency-Key`: the same key and body give the same answer; the same key with another
  *   body is 409.
  *
@@ -26,6 +28,19 @@ export const WEBSITE_HEADERS = {
   signature: 'x-ob-signature',
   idempotencyKey: 'idempotency-key',
 } as const;
+/**
+ * WEB-2 (ADR-098): what is signed before the raw body, in both directions. The signature is the
+ * hex HMAC-SHA256 of this text followed by the body's bytes as sent.
+ */
+export function websiteSignedPrefix(call: {
+  method: string;
+  path: string;
+  timestamp: string;
+  idempotencyKey: string;
+}): string {
+  return `${call.method.toUpperCase()}\n${call.path}\n${call.timestamp}\n${call.idempotencyKey}\n`;
+}
+
 /** WEB-2: a timestamp more than this far from the receiver's clock is refused. */
 export const WEBSITE_TIMESTAMP_WINDOW_S = 300;
 /** WEB-4: stock is sent in batches of at most this many SKUs. */

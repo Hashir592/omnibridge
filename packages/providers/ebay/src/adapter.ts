@@ -662,7 +662,7 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
         };
       }),
     });
-    const items: ListingInfo[] = body.items.flatMap((i) => {
+    const items: ListingInfo[] = body.items.flatMap((i): ListingInfo[] => {
       const base = {
         externalId: i.itemId,
         title: i.title ?? null,
@@ -674,13 +674,20 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
         return i.variations.flatMap((v) =>
           v.sku === undefined || v.sku === ''
             ? []
-            : [{ ...base, externalSku: v.sku, quantity: Math.max(0, v.quantity - (v.sold ?? 0)) }],
+            : [
+                {
+                  ...base,
+                  externalSku: v.sku,
+                  quantity: Math.max(0, v.quantity - (v.sold ?? 0)),
+                  variation: true,
+                },
+              ],
         );
       }
       const quantity =
         i.available ?? (i.quantity === undefined ? null : Math.max(0, i.quantity - (i.sold ?? 0)));
       // A listing with no SKU is known by its item ID until the seller gives it one.
-      return [{ ...base, externalSku: i.sku ?? i.itemId, quantity }];
+      return [{ ...base, externalSku: i.sku ?? i.itemId, quantity, variation: false }];
     });
     return { items, next: pageNo < body.pages ? `trd:${String(pageNo + 1)}` : undefined };
   }

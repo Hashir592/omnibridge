@@ -146,6 +146,8 @@ export interface OutboundPorts {
       writeId: string,
       at: Date,
     ): Promise<{ ok: true } | { ok: false; until: Date }>;
+    /** F-M15-end-02: when a hold on the write's listings ends, read before the governor. */
+    heldUntil(ctx: TenantContext, writeId: string, at: Date): Promise<Date | undefined>;
   };
   now?: () => Date;
 }
@@ -332,6 +334,15 @@ export async function runOutboundSend(
   // before it goes: a delivery the budget defers spends none.
   let revisionTaken = false;
   const send = async () => {
+    // F-M15-end-02: a write to a listing already on hold waits for eBay's reset before the
+    // governor, so it reserves nothing from the budget each time it comes round.
+    const revisions = ports.revisions;
+    if (op.revisionGuard === true && revisions !== undefined && !revisionTaken) {
+      const until = await ports.tenancy.runWorkspace(actor, (ctx) =>
+        revisions.heldUntil(ctx, write.id, now()),
+      );
+      if (until !== undefined) throw new RevisionHeld(until);
+    }
     const access = await token();
     const retry = op.beforeRetry;
     if (retry !== undefined && write.attempts > 0) {
@@ -340,7 +351,6 @@ export async function runOutboundSend(
       if (done !== undefined) return done;
     }
     await admit(op.api);
-    const revisions = ports.revisions;
     if (op.revisionGuard === true && revisions !== undefined && !revisionTaken) {
       const revision = await ports.tenancy.runWorkspace(actor, (ctx) =>
         revisions.admit(ctx, write.id, now()),

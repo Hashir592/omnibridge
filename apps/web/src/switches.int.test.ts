@@ -52,6 +52,7 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
   let tenancy: Tenancy;
   let clock = new Date('2026-11-21T12:00:00.000Z');
   const jobs: { type: string; writeId: string }[] = [];
+  const platformJobs: { type: string; key: string; payload: unknown }[] = [];
   const operator = randomUUID();
   const A = {
     id: randomUUID(),
@@ -138,7 +139,16 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
           maintenanceWorkspaces: () => new OutboundWriteRepository(db.db).maintenanceWorkspaces(),
           resume: (ctx) => queue.resumeMaintenance(ctx),
         },
-        queue: { send: () => Promise.resolve({ id: randomUUID(), created: true }) },
+        queue: {
+          send: (def, input) => {
+            platformJobs.push({
+              type: def.type,
+              key: input.idempotencyKey,
+              payload: input.payload,
+            });
+            return Promise.resolve({ id: randomUUID(), created: true });
+          },
+        },
         audit: new AuditLog(db.db),
         tenancy,
         checks,
@@ -456,6 +466,115 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
         },
       ],
     });
+    await server.close();
+  });
+
+  it('[EBAY-11][DEL-1][DEL-3] T-1503: the operator starts the eBay termination once, with its typed confirmation; it covers every eBay account of every workspace, completes when each has its ebay_termination run, and its certificate names each', async () => {
+    const server = app();
+    const headers = { ...platformHeaders(operator), origin: APP };
+    const status = async () =>
+      (
+        await server.inject({ method: 'GET', url: '/api/platform/ebay-termination', headers })
+      ).json<{
+        termination: {
+          id: string;
+          started_at: string;
+          deadline_at: string;
+          completed_at: string | null;
+          accounts_total: number;
+          accounts_done: number;
+          records_deleted: number;
+        } | null;
+      }>();
+    expect(await status()).toEqual({ termination: null });
+    const wrong = await server.inject({
+      method: 'POST',
+      url: '/api/platform/ebay-termination',
+      headers,
+      payload: { confirm: 'yes' },
+    });
+    expect(wrong.statusCode).toBe(400);
+    platformJobs.length = 0;
+    const started = await server.inject({
+      method: 'POST',
+      url: '/api/platform/ebay-termination',
+      headers,
+      payload: { confirm: 'TERMINATE EBAY' },
+    });
+    expect(started.statusCode).toBe(202);
+    const run = (await status()).termination;
+    // Every eBay account of both workspaces, with eBay's 10 days from the start.
+    expect(run).toMatchObject({
+      started_at: clock.toISOString(),
+      deadline_at: new Date(clock.getTime() + 10 * 86_400_000).toISOString(),
+      completed_at: null,
+      accounts_total: 3,
+      accounts_done: 0,
+      records_deleted: 0,
+    });
+    // One job per workspace: the worker queues each eBay account's deletion there (DEL-1 6).
+    expect(platformJobs.map((j) => [j.type, j.key, j.payload]).sort()).toEqual(
+      [A.id, B.id]
+        .map((ws) => [
+          'ebay.terminate',
+          `ebay.terminate:${run?.id ?? ''}:${ws}`,
+          { termination_id: run?.id },
+        ])
+        .sort(),
+    );
+    // Once only.
+    const again = await server.inject({
+      method: 'POST',
+      url: '/api/platform/ebay-termination',
+      headers,
+      payload: { confirm: 'TERMINATE EBAY' },
+    });
+    expect(again.statusCode).toBe(409);
+    const early = await server.inject({
+      method: 'GET',
+      url: '/api/platform/ebay-termination/certificate',
+      headers,
+    });
+    expect(early.statusCode).toBe(409);
+    // Each account's ebay_termination run finishes, as the deletion job logs it.
+    const finished = new Date(clock.getTime() + 3_600_000);
+    const runs: string[] = [];
+    for (const [ws, account, n] of [
+      [A.id, A.a1, 2],
+      [A.id, A.a2, 0],
+      [B.id, B.account, 5],
+    ] as const) {
+      const id = randomUUID();
+      runs.push(id);
+      await root.query(
+        `INSERT INTO app.deletion_runs (workspace_id, id, trigger, scope_type, scope,
+                                        channel_account_id, records_deleted, result, started_at,
+                                        finished_at)
+         VALUES ($1, $2, 'ebay_termination', 'channel_account',
+                 jsonb_build_object('channel_account_id', $3::text), $3::uuid, $4, 'done', $5, $5)`,
+        [ws, id, account, n, finished],
+      );
+    }
+    expect((await status()).termination).toMatchObject({
+      completed_at: finished.toISOString(),
+      accounts_total: 3,
+      accounts_done: 3,
+      records_deleted: 7,
+    });
+    const cert = await server.inject({
+      method: 'GET',
+      url: '/api/platform/ebay-termination/certificate',
+      headers,
+    });
+    expect(cert.statusCode).toBe(200);
+    for (const id of [A.id, B.id, A.a1, A.a2, B.account, ...runs]) expect(cert.body).toContain(id);
+    expect(cert.body).toContain('Records deleted: 7');
+    const audit = await root.query<{ action: string }>(
+      `SELECT action FROM app.platform_audit_events
+        WHERE user_id = $1 AND action = 'platform.ebay_termination_started'`,
+      [operator],
+    );
+    expect(audit.rows).toHaveLength(1);
     await server.close();
   });
 });

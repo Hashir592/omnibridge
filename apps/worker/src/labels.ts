@@ -50,6 +50,14 @@ export interface LabelJobDeps {
   notifier: Pick<Notifier, 'raise' | 'resolve'>;
   vault: Pick<VaultClient, 'readFull' | 'storeLabel' | 'storedLabels' | 'discardLabels'>;
   evri: () => Promise<EvriAdapter>;
+  /**
+   * SAFE-2, SAFE-3 (invariant 20): the maintenance switch and the carrier account's kill switch,
+   * read just before each parcel is posted (OutboundWriteRepository.gate).
+   */
+  gate: (
+    ctx: TenantContext,
+    carrierAccountId: string,
+  ) => Promise<{ maintenance: boolean; paused: boolean }>;
   /** RL-4: one of the carrier account's 4 slots around each call; throws SlotsFull when full. */
   slot: <T>(workspaceId: string, carrierAccountId: string, fn: () => Promise<T>) => Promise<T>;
   now?: () => Date;
@@ -106,6 +114,9 @@ const tokenOf = (token: AccessToken['token']): AccessToken => ({
   token,
   expiresAt: new Date('9999-12-31T00:00:00Z'),
 });
+
+/** A switch that holds a label purchase is read again after this long (no attempt spent). */
+const SWITCH_WAIT_MS = 60_000;
 
 function factory(deps: LabelJobDeps) {
   const now = deps.now ?? (() => new Date());
@@ -241,6 +252,12 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
         try {
           // Inside the slot: a full cap waits before the parcel is even marked sent (RL-4).
           result = await f.slotted(ws, work.carrierAccountId, async () => {
+            // S5-20261204-02, ADR-098: maintenance or the account's kill switch posts nothing;
+            // the parcel stays pending and the same job comes back (a governor wait).
+            const gate = await f.run(ws, (ctx) => deps.gate(ctx, work.carrierAccountId));
+            if (gate.maintenance || gate.paused) {
+              throw new GovernorWait(new Date(now().getTime() + SWITCH_WAIT_MS));
+            }
             const before = await f.run(ws, (ctx) => deps.shipping.parcelSending(ctx, parcel.id));
             if (before === 'busy') return 'busy' as const;
             if (before !== 'pending' && before !== 'requesting') return 'skip' as const;

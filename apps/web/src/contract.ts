@@ -464,16 +464,29 @@ export function registerRoutes<const R extends readonly AnyRoute[], L extends Fa
               ? {
                   preParsing: async (
                     request: FastifyRequest,
-                    _reply: FastifyReply,
+                    reply: FastifyReply,
                     payload: Readable,
                   ) => {
+                    // OPS-10: the limit holds here, before anything is kept. A declared length
+                    // over it is refused unread; otherwise reading stops as the count passes it.
+                    // The connection closes after the answer, so the rest is never read.
+                    const tooLarge = () => {
+                      void reply.header('connection', 'close');
+                      return new ApiError({ status: 413, code: 'payload_too_large' });
+                    };
+                    const declared = Number(request.headers['content-length'] ?? 0);
+                    if (declared > WEBSITE_BODY_LIMIT) throw tooLarge();
                     const chunks: Buffer[] = [];
-                    for await (const chunk of payload) {
-                      chunks.push(
-                        typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer),
-                      );
+                    let size = 0;
+                    // Not destroyed on the way out, so the 413 still reaches the caller.
+                    for await (const chunk of payload.iterator({ destroyOnReturn: false })) {
+                      const buf =
+                        typeof chunk === 'string' ? Buffer.from(chunk) : (chunk as Buffer);
+                      size += buf.length;
+                      if (size > WEBSITE_BODY_LIMIT) throw tooLarge();
+                      chunks.push(buf);
                     }
-                    const raw = Buffer.concat(chunks);
+                    const raw = Buffer.concat(chunks, size);
                     rawBodies.set(request, raw);
                     return Readable.from([raw]);
                   },

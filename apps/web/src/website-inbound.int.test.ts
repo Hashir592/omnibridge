@@ -2,6 +2,7 @@ import { createHmac, randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getDefaultHighWaterMark, Readable } from 'node:stream';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   AccountCredentials,
@@ -160,21 +161,38 @@ describe('website calls, signed and idempotent (T-1101)', () => {
       idempotency?: string;
       tamper?: boolean;
       to?: string;
+      /** Signed for this path, sent to `path` (a replay on another route or order). */
+      signedPath?: string;
+      /** Signed with this Idempotency-Key, sent with another. */
+      signedKey?: string;
     } = {},
   ) => {
     const raw = JSON.stringify(body);
     const at = Math.floor(Date.now() / 1000) + (options.skew ?? 0);
+    const url = `/api/v1/website/${options.to ?? connection}${path}`;
+    const key = options.idempotency ?? randomUUID();
+    // WEB-2 (ADR-098): METHOD, path, timestamp, Idempotency-Key and the raw body, one per line.
     const signature = createHmac('sha256', options.secret ?? keys.signing_secret)
-      .update(`${String(at)}.${raw}`)
+      .update(
+        [
+          'POST',
+          options.signedPath === undefined
+            ? url
+            : `/api/v1/website/${options.to ?? connection}${options.signedPath}`,
+          String(at),
+          options.signedKey ?? key,
+          raw,
+        ].join('\n'),
+      )
       .digest('hex');
     const res = await app().inject({
       method: 'POST',
-      url: `/api/v1/website/${options.to ?? connection}${path}`,
+      url,
       headers: {
         authorization: `Bearer ${options.key ?? keys.inbound_api_key}`,
         'x-ob-timestamp': String(at),
         'x-ob-signature': signature,
-        'idempotency-key': options.idempotency ?? randomUUID(),
+        'idempotency-key': key,
         'content-type': 'application/json',
       },
       payload: options.tamper === true ? raw.replace('Mug', 'Jug') : raw,
@@ -281,6 +299,105 @@ describe('website calls, signed and idempotent (T-1101)', () => {
     expect((await push(order(`W-NONE-${tag}`), { to: randomUUID() })).status).toBe(404);
     // Four minutes off is inside the window.
     expect((await push(order(`W-EDGE-${tag}`), { skew: -240 })).status).toBe(201);
+  });
+
+  it('[WEB-2][OPS-10] a website call over 512 KB is refused with 413 before more than 512 KB is read (S5-20261204-01)', async () => {
+    const LIMIT = 512 * 1024;
+    const CHUNK = 16 * 1024;
+    /** About 2 MB, handed out one 16 KB chunk at a time, counting what was taken. */
+    const counting = () => {
+      const stream = Object.assign(
+        new Readable({
+          highWaterMark: CHUNK,
+          read() {
+            if (stream.taken >= 2 * 1024 * 1024) {
+              this.push(null);
+              return;
+            }
+            stream.taken += CHUNK;
+            this.push(Buffer.alloc(CHUNK, 0x61));
+          },
+        }),
+        { taken: 0 },
+      );
+      return stream;
+    };
+    const big = async (options: { length: boolean; to?: string; key?: boolean }) => {
+      const payload = counting();
+      const res = await app().inject({
+        method: 'POST',
+        url: `/api/v1/website/${options.to ?? connection}/orders`,
+        headers: {
+          ...(options.key === false
+            ? {}
+            : {
+                authorization: `Bearer ${keys.inbound_api_key}`,
+                'x-ob-timestamp': String(Math.floor(Date.now() / 1000)),
+                'x-ob-signature': 'f'.repeat(64),
+                'idempotency-key': randomUUID(),
+              }),
+          'content-type': 'application/json',
+          ...(options.length ? { 'content-length': String(2 * 1024 * 1024) } : {}),
+        },
+        payload,
+      });
+      return {
+        status: res.statusCode,
+        code: res.json<{ code?: string }>().code,
+        connection: res.headers.connection,
+        taken: payload.taken,
+      };
+    };
+    // A declared length over the limit is refused at once: next to nothing is read.
+    const declared = await big({ length: true });
+    expect(declared).toMatchObject({
+      status: 413,
+      code: 'payload_too_large',
+      connection: 'close',
+    });
+    expect(declared.taken).toBeLessThanOrEqual(2 * CHUNK);
+    // No declared length: reading stops at the first chunk past 512 KB. The source is also drawn on
+    // by the two stream buffers between it and the hook, at Node's default size (16 KB before
+    // Node 22, 64 KB since), never further.
+    const BUFFERS = 2 * Math.max(CHUNK, getDefaultHighWaterMark(false));
+    const streamed = await big({ length: false });
+    expect(streamed).toMatchObject({ status: 413, code: 'payload_too_large' });
+    expect(streamed.taken).toBeLessThanOrEqual(LIMIT + CHUNK + BUFFERS);
+    // The same for a connection that is not there, called with no key.
+    const unknown = await big({ length: false, to: randomUUID(), key: false });
+    expect(unknown).toMatchObject({ status: 413, code: 'payload_too_large' });
+    expect(unknown.taken).toBeLessThanOrEqual(LIMIT + CHUNK + BUFFERS);
+  });
+
+  it("[WEB-2] a signed call sent to another order's path is refused (401)", async () => {
+    const tag = randomUUID().slice(0, 8);
+    for (const ref of [`W-P1-${tag}`, `W-P2-${tag}`]) {
+      expect((await push(order(ref))).status).toBe(201);
+    }
+    const cancel = { cancelledAt: '2026-11-20T10:00:00Z' };
+    // Signed to cancel the first order, sent to cancel the second: refused, nothing changes.
+    const moved = await send(`/orders/W-P2-${tag}/cancel`, cancel, {
+      signedPath: `/orders/W-P1-${tag}/cancel`,
+    });
+    expect(moved.status).toBe(401);
+    // Signed for a cancel, sent as a refund of the same order: refused too.
+    const route = await send(`/orders/W-P1-${tag}/refunds`, cancel, {
+      signedPath: `/orders/W-P1-${tag}/cancel`,
+    });
+    expect(route.status).toBe(401);
+    expect(cancelled).not.toContain((await stored(`W-P2-${tag}`))[0]?.id);
+    // Signed for the path it is sent to, it goes through.
+    expect((await send(`/orders/W-P2-${tag}/cancel`, cancel)).status).toBe(200);
+  });
+
+  it('[WEB-2] a signed call with another Idempotency-Key is refused (401)', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const refused = await push(order(`W-K-${tag}`), {
+      idempotency: randomUUID(),
+      signedKey: randomUUID(),
+    });
+    expect(refused.status).toBe(401);
+    expect(await stored(`W-K-${tag}`)).toEqual([]);
   });
 
   it('[AT-14][WEB-2] the same idempotency key gives the same answer and stores nothing twice; with another body it is 409', async () => {

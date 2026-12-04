@@ -95,7 +95,10 @@ const SCAN_APIS: Record<'ebay', { api: string; authApi?: string }> = {
 export function listingsDiscoverHandler(deps: {
   ports: Omit<SyncPorts, 'cursors'>;
   adapters: DiscoveryAdapters;
-  catalogue: Pick<CatalogueRepository, 'upsertDiscovered' | 'beginScan' | 'concludeScan'>;
+  catalogue: Pick<
+    CatalogueRepository,
+    'upsertDiscovered' | 'beginScan' | 'scanProgress' | 'concludeScan'
+  >;
   queue: Pick<JobQueue, 'send'>;
   ended?: ListingsEndedListener;
   /** CAT-6: after a complete scan, order lines that missed a mapping event get it again. */
@@ -149,6 +152,8 @@ export function listingsDiscoverHandler(deps: {
             },
             begin: (ctx, accountId, startedAt) =>
               deps.catalogue.beginScan(ctx, accountId, startedAt),
+            progress: (ctx, accountId, startedAt, next) =>
+              deps.catalogue.scanProgress(ctx, accountId, startedAt, next, now()),
             complete: async (ctx, accountId, startedAt) => {
               // Only the newest scan of the account concludes (F-M08-end-01): an older one that a
               // retry overlapped ends nothing and reconciles nothing.
@@ -166,6 +171,18 @@ export function listingsDiscoverHandler(deps: {
             deadline: new Date(now().getTime() + (deps.maxRunMs ?? DISCOVERY_MAX_RUN_MS)),
           },
         );
+        // T-1503: stopped part-way (its deadline or page cap): the next run goes on from where
+        // this one stopped, queued now rather than at tomorrow's scan.
+        if ('pages' in result && !result.complete) {
+          await deps.ports.tenancy.runWorkspace({ workspaceId }, (ctx) =>
+            deps.queue.send(listingsDiscoverJob, {
+              ctx,
+              channelAccountId,
+              idempotencyKey: `listings.discover:${channelAccountId}:more:${now().toISOString()}`,
+              payload: {},
+            }),
+          );
+        }
         if (concludedAt !== undefined) {
           // The scan itself concluded: a reconcile failure is logged, never a reason to read
           // every page from the provider again. The next nightly run reconciles.

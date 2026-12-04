@@ -88,7 +88,8 @@ export interface ShippingOptions {
   evri: EvriFlow;
   accounts: Pick<ChannelAccountRepository, 'create'>;
   credentials: Pick<AccountCredentials, 'replaceKind'>;
-  connections: Pick<ConnectionRepository, 'get' | 'recordSuccess'>;
+  /** SAFE-3: `maintenance` holds label purchases (S5-20261204-02). */
+  connections: Pick<ConnectionRepository, 'get' | 'recordSuccess' | 'maintenance'>;
   notifier: Pick<Notifier, 'resolve'>;
   now?: () => Date;
 }
@@ -239,6 +240,21 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
         payload: { shipment_id: s.id },
       });
     },
+  };
+
+  /**
+   * SAFE-3 (S5-20261204-02): no label is bought while maintenance is on; nothing is stored or
+   * queued. Reprints (labels.fetch) stay allowed. The worker reads the switch again before each
+   * parcel, so a request that raced the switch still posts nothing.
+   */
+  const notInMaintenance = async (tenant: TenantContext) => {
+    if ((await o.connections.maintenance(tenant)).on) {
+      throw new ApiError({
+        status: 409,
+        code: 'conflict',
+        detail: 'OmniBridge is in maintenance; labels can be bought again when it ends',
+      });
+    }
   };
 
   /** A carrier account the user may use (SHIP-1: any company's). */
@@ -721,6 +737,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
     // ---- Labels (SHP-2, SHP-5, SHP-9, EVRI-5, EVRI-6) --------------------------------------
 
     createLabels: async ({ body, tenant, session }) => {
+      await notInMaintenance(tenant);
       try {
         const { batchId } = await o.shipping.requestLabels(
           tenant,
@@ -746,6 +763,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
     },
 
     shipTogether: async ({ body, tenant, session }) => {
+      await notInMaintenance(tenant);
       try {
         const { batchId } = await o.shipping.requestShipTogether(
           tenant,

@@ -476,6 +476,68 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     expect(await notices(ws.id, 'ebay.revisions_high')).toEqual(['open']);
   });
 
+  it('[AT-7][EBAY-9] F-M15-end-01: two variations of one eBay listing share its 240 revisions; the next write to either is held until the reset, with one notice', async () => {
+    const ws = await workspace();
+    const itemId = `1100${randomUUID().replace(/\D/g, '').slice(0, 8)}`;
+    const red = await ebayListing(ws, `VAR-${randomUUID().slice(0, 8)}-RED`);
+    const blue = await ebayListing(ws, `VAR-${randomUUID().slice(0, 8)}-BLUE`);
+    await root.query(
+      `UPDATE app.listings SET inventory_api = false, external_id = $2 WHERE id = ANY($1::uuid[])`,
+      [[red, blue], itemId],
+    );
+    const at = new Date('2026-12-03T12:00:00Z');
+    const today = providerDay('ebay', at);
+    // The listing took 239 revisions today, all through its red variation.
+    await root.query(
+      `UPDATE app.listings SET revision_day = $2::date, revisions_today = 239 WHERE id = $1`,
+      [red, today],
+    );
+    // The 240th, to blue, goes: one revision of the listing, shown on both variations.
+    const ok = await listingWrite(ws, blue, 'blue');
+    expect(await send(ws, ok.id, at)).toEqual({ sent: true });
+    expect(await revisions(red)).toMatchObject({ day: today, n: 240, until: null });
+    expect(await revisions(blue)).toMatchObject({ day: today, n: 240, until: null });
+    // The next write to either variation is held until midnight US Pacific.
+    const reset = new Date('2026-12-04T08:00:00Z');
+    for (const [listing, sku] of [
+      [blue, 'blue'],
+      [red, 'red'],
+    ] as const) {
+      const held = await listingWrite(ws, listing, sku);
+      expect(await send(ws, held.id, at)).toEqual({ deferred: 'revision_hold' });
+    }
+    expect(await revisions(red)).toMatchObject({ n: 240, until: reset });
+    expect(await revisions(blue)).toMatchObject({ n: 240, until: reset });
+    expect(await notices(ws.id, 'ebay.revision_hold')).toEqual(['open']);
+  });
+
+  it('[RL-2][EBAY-8][EBAY-9] F-M15-end-02: a held listing’s write that comes round three times before the reset reserves nothing from the eBay budget', async () => {
+    const ws = await workspace();
+    const sku = `REV-${randomUUID().slice(0, 8)}`;
+    const listing = await ebayListing(ws, sku);
+    const at = new Date('2026-12-03T12:00:00Z');
+    await root.query(
+      `UPDATE app.listings SET revision_day = $2::date, revisions_today = 240 WHERE id = $1`,
+      [listing, providerDay('ebay', at)],
+    );
+    const held = await listingWrite(ws, listing, sku);
+    expect(await send(ws, held.id, at)).toEqual({ deferred: 'revision_hold' });
+    const reserved = async () =>
+      (
+        await root.query<{ calls: string }>(
+          `SELECT coalesce(sum(calls), 0)::text AS calls FROM app.ebay_budget_daily`,
+        )
+      ).rows[0]?.calls;
+    const before = await reserved();
+    for (const minutes of [1, 2, 3]) {
+      const w = await listingWrite(ws, listing, sku);
+      expect(await send(ws, w.id, new Date(at.getTime() + minutes * 60_000))).toEqual({
+        deferred: 'revision_hold',
+      });
+    }
+    expect(await reserved()).toBe(before);
+  });
+
   it('[TRK-1][RL-2][EBAY-8] a fulfilment retried after a lost answer reads the order’s fulfilments first and never uploads the tracking twice (ADR-090 2)', async () => {
     const ws = await workspace();
     // A cap an earlier test lowered stays lowered for the day (F-M07-T0702-02): start afresh.
@@ -649,7 +711,9 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
       `SELECT state, result FROM app.outbound_writes WHERE id = $1`,
       [w.id],
     );
-    expect(stored.rows).toEqual([{ state: 'sent', result: { accepted: 1, refused: [] } }]);
+    expect(stored.rows).toEqual([
+      { state: 'sent', result: { accepted: ['MOCK-LEGACY-1'], refused: [] } },
+    ]);
   });
 
   it('[DEL-1][EBAY-6] S5 needs-validation 2: the hourly job reads eBay’s real ship date for an order stored with a stand-in', async () => {

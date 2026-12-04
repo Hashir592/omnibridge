@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   listingTarget,
+  providerDay,
   remainingAllocation,
   type Notifier,
   type StockMode,
@@ -228,6 +229,30 @@ function units(value: number): number {
 
 /** EBAY-9: how long an eBay stock write waits for a newer target before it is sent. */
 export const EBAY_DEBOUNCE_MS = 60_000;
+
+/**
+ * T-1503 (PS-040 6, EBAY-8): past this share of the day's cap of an API, an account's eBay stock
+ * changes join one waiting write, up to the most one call takes, instead of one write each.
+ */
+export const EBAY_BATCH_PERCENT = 50;
+
+/** The most listings one eBay stock call carries (bulkUpdatePriceQuantity; ReviseInventoryStatus). */
+const EBAY_BATCH_MAX = { 'ebay.stock_push': 25, 'ebay.trading_stock_push': 4 } as const;
+
+/** A stock write's payload: one level per listing it carries. */
+interface LevelsPayload {
+  levels: { sku: string; quantity: number }[];
+}
+
+/**
+ * INV-8, T-1503: true for a listing whose SKU the channel refused in a sent write's result. A
+ * result names each refused SKU; an older result that lists codes only refuses every listing.
+ */
+const refusedFor = (write: string, sku: string) =>
+  sql.raw(`EXISTS (SELECT 1 FROM jsonb_array_elements(
+             CASE WHEN jsonb_typeof(${write}.result -> 'refused') = 'array'
+                  THEN ${write}.result -> 'refused' ELSE '[]'::jsonb END) e
+           WHERE jsonb_typeof(e) <> 'object' OR e ->> 'sku' = ${sku})`);
 
 export class StockEngine {
   readonly #db: Kysely<MainDb>;
@@ -717,60 +742,69 @@ export class StockEngine {
    */
   async recordPushResult(ctx: TenantContext, writeId: string): Promise<void> {
     await this.#tx(ctx, async (trx, ctx) => {
+      // T-1503: a batched write carries several listings, each with its own result (INV-8).
       const { rows } = await sql<{
         listing_id: string;
         quantity: string;
         state: string;
-        refused: number;
+        refused: boolean;
         company_id: string | null;
         channel_account_id: string;
       }>`
         SELECT lw.listing_id, lw.quantity, w.state, w.channel_account_id,
-               coalesce(jsonb_array_length(w.result -> 'refused'), 0) AS refused,
+               ${refusedFor('w', 'l.external_sku')} AS refused,
                a.company_id
           FROM app.listing_writes lw
           JOIN app.outbound_writes w
             ON w.workspace_id = lw.workspace_id AND w.id = lw.outbound_write_id
+          JOIN app.listings l ON l.workspace_id = lw.workspace_id AND l.id = lw.listing_id
           LEFT JOIN app.channel_accounts a
             ON a.workspace_id = w.workspace_id AND a.id = w.channel_account_id
          WHERE lw.workspace_id = ${ctx.workspaceId}::uuid
-           AND lw.outbound_write_id = ${writeId}::uuid`.execute(trx);
-      const row = rows[0];
-      if (row === undefined) return;
+           AND lw.outbound_write_id = ${writeId}::uuid
+         ORDER BY lw.listing_id`.execute(trx);
+      if (rows.length === 0) return;
       const now = this.#now();
-      // The stock row before the listing row: the order every movement takes (F-M09-T0901-02).
-      const sku = await this.#listingSku(trx, ctx, row.listing_id);
-      if (sku !== undefined) await this.#lock(trx, ctx, sku.component, now);
-      const record = { kind: 'listing', id: row.listing_id };
-      if (row.state === 'sent' && n(row.refused) === 0) {
-        const { numAffectedRows } = await sql`
-          UPDATE app.listings SET last_sent_qty = ${n(row.quantity)}, sync_failed_at = NULL,
-                 updated_at = ${now}
-           WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${row.listing_id}::uuid
-             AND sync_failed_at IS NOT NULL`.execute(trx);
-        if (numAffectedRows === 0n) {
-          await sql`
-            UPDATE app.listings SET last_sent_qty = ${n(row.quantity)}, updated_at = ${now}
-             WHERE workspace_id = ${ctx.workspaceId}::uuid
-               AND id = ${row.listing_id}::uuid`.execute(trx);
-        } else {
-          await this.#notifier.resolve(ctx, 'inventory.sync_failed', record);
-        }
-        await this.#reorderGuard(trx, ctx, writeId, row.listing_id, now);
-        return;
+      // The stock rows before the listing rows: the order every movement takes
+      // (F-M09-T0901-02), each component once, in a fixed order.
+      const components = new Set<string>();
+      for (const row of rows) {
+        const sku = await this.#listingSku(trx, ctx, row.listing_id);
+        if (sku !== undefined) components.add(sku.component);
       }
-      if (row.state === 'failed' || row.state === 'sent') {
-        await sql`
-          UPDATE app.listings SET sync_failed_at = ${now}, updated_at = ${now}
-           WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${row.listing_id}::uuid`.execute(
-          trx,
-        );
-        await this.#notifier.raise(ctx, {
-          type: 'inventory.sync_failed',
-          record,
-          ...(row.company_id === null ? {} : { companyId: row.company_id }),
-          channelAccountId: row.channel_account_id,
-        });
+      for (const component of [...components].sort()) await this.#lock(trx, ctx, component, now);
+      for (const row of rows) {
+        const record = { kind: 'listing', id: row.listing_id };
+        if (row.state === 'sent' && !row.refused) {
+          const { numAffectedRows } = await sql`
+            UPDATE app.listings SET last_sent_qty = ${n(row.quantity)}, sync_failed_at = NULL,
+                   updated_at = ${now}
+             WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${row.listing_id}::uuid
+               AND sync_failed_at IS NOT NULL`.execute(trx);
+          if (numAffectedRows === 0n) {
+            await sql`
+              UPDATE app.listings SET last_sent_qty = ${n(row.quantity)}, updated_at = ${now}
+               WHERE workspace_id = ${ctx.workspaceId}::uuid
+                 AND id = ${row.listing_id}::uuid`.execute(trx);
+          } else {
+            await this.#notifier.resolve(ctx, 'inventory.sync_failed', record);
+          }
+          await this.#reorderGuard(trx, ctx, writeId, row.listing_id, now);
+          continue;
+        }
+        if (row.state === 'failed' || row.state === 'sent') {
+          await sql`
+            UPDATE app.listings SET sync_failed_at = ${now}, updated_at = ${now}
+             WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${row.listing_id}::uuid`.execute(
+            trx,
+          );
+          await this.#notifier.raise(ctx, {
+            type: 'inventory.sync_failed',
+            record,
+            ...(row.company_id === null ? {} : { companyId: row.company_id }),
+            channelAccountId: row.channel_account_id,
+          });
+        }
       }
     });
   }
@@ -1595,7 +1629,9 @@ export class StockEngine {
              manual_set_by = NULL, last_queued_qty = NULL, pending_write_id = NULL,
              updated_at = ${now}
        WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${listingId}::uuid`.execute(trx);
-    if (row.pending_write_id !== null) await cancelPending(trx, ctx, row.pending_write_id, now);
+    if (row.pending_write_id !== null) {
+      await leaveWrite(trx, ctx, row.pending_write_id, listingId, now);
+    }
     return row.was_manual;
   }
 
@@ -1629,12 +1665,14 @@ export class StockEngine {
     const { rows } = await sql<TargetRow>`
       SELECT l.id, l.channel_account_id, l.provider, l.external_sku, l.external_id,
              l.inventory_api,
-             -- EBAY-7: a variation shares its item ID with the other variations of its listing.
-             EXISTS (SELECT 1 FROM app.listings v
-                      WHERE v.workspace_id = l.workspace_id
-                        AND v.channel_account_id = l.channel_account_id
-                        AND v.external_id = l.external_id AND v.id <> l.id
-                        AND v.ended_at IS NULL) AS variation,
+             -- EBAY-7, F-M15-end-04: kept from Trading discovery; a row no Trading page has
+             -- listed yet falls back to sharing its item ID with another live row.
+             coalesce(l.ebay_variation,
+                      EXISTS (SELECT 1 FROM app.listings v
+                               WHERE v.workspace_id = l.workspace_id
+                                 AND v.channel_account_id = l.channel_account_id
+                                 AND v.external_id = l.external_id AND v.id <> l.id
+                                 AND v.ended_at IS NULL)) AS variation,
              l.fulfilment, l.stock_mode,
              l.manual_qty, l.manual_sold, l.last_queued_qty, l.pending_write_id, l.push_seq,
              s.pack_size AS pack, coalesce(l.buffer_override, cs.buffer, 0) AS buffer,
@@ -1698,29 +1736,43 @@ export class StockEngine {
         pushes.push({ listingId: t.id, result: 'held' });
         continue;
       }
-      const replaced =
-        t.pending_write_id === null ? null : await cancelPending(trx, ctx, t.pending_write_id, now);
       const seq = n(t.push_seq) + 1;
       // EBAY-7: an eBay listing the Inventory API does not manage is written through Trading.
       const trading = t.provider === 'ebay' && t.inventory_api === false;
+      const operation = trading ? 'ebay.trading_stock_push' : `${t.provider}.stock_push`;
+      const level = trading
+        ? { sku: t.external_sku, itemId: t.external_id, quantity: t.target, variation: t.variation }
+        : { sku: t.external_sku, quantity: t.target };
+      // T-1503: a listing waiting in a write it shares with others gets its new level there.
+      if (
+        t.pending_write_id !== null &&
+        (await setLevel(trx, ctx, t.pending_write_id, t.id, level, now))
+      ) {
+        await this.#queued(trx, ctx, t, t.pending_write_id, seq, movementId, now);
+        pushes.push({ listingId: t.id, result: t.paused === true ? 'held' : 'queued' });
+        continue;
+      }
+      const replaced =
+        t.pending_write_id === null ? null : await cancelPending(trx, ctx, t.pending_write_id, now);
+      // T-1503 (PS-040 6): with the day's budget past half, join a waiting write of the account.
+      if (
+        t.provider === 'ebay' &&
+        (await this.#tight(trx, trading ? 'trading' : 'sell.inventory', now))
+      ) {
+        const joined = await joinWaiting(trx, ctx, t, operation, level, now);
+        if (joined !== undefined) {
+          await this.#queued(trx, ctx, t, joined, seq, movementId, now);
+          pushes.push({ listingId: t.id, result: t.paused === true ? 'held' : 'queued' });
+          continue;
+        }
+      }
       const write = await this.#pushes.enqueue(ctx, {
         channelAccountId: t.channel_account_id,
         provider: t.provider,
-        operation: trading ? 'ebay.trading_stock_push' : `${t.provider}.stock_push`,
+        operation,
         urgent: false,
         idempotencyKey: `stock:${t.id}:${String(seq)}`,
-        payload: {
-          levels: [
-            trading
-              ? {
-                  sku: t.external_sku,
-                  itemId: t.external_id,
-                  quantity: t.target,
-                  variation: t.variation,
-                }
-              : { sku: t.external_sku, quantity: t.target },
-          ],
-        },
+        payload: { levels: [level] },
         // EBAY-9: an eBay write waits a minute, so the changes inside it make one revision (a
         // newer target cancels the write still waiting, above).
         // A replaced write keeps its own time, so a busy listing is never pushed back for ever.
@@ -1735,25 +1787,49 @@ export class StockEngine {
             }
           : {}),
       });
-      await sql`
-        INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity,
-                                        created_at)
-        VALUES (${ctx.workspaceId}::uuid, ${write.id}::uuid, ${t.id}::uuid, ${t.target}, ${now})
-        ON CONFLICT DO NOTHING`.execute(trx);
-      if (movementId !== undefined) {
-        await sql`
-          INSERT INTO app.movement_pushes (workspace_id, movement_id, outbound_write_id)
-          VALUES (${ctx.workspaceId}::uuid, ${movementId}::uuid, ${write.id}::uuid)
-          ON CONFLICT DO NOTHING`.execute(trx);
-      }
-      await sql`
-        UPDATE app.listings
-           SET last_queued_qty = ${t.target}, pending_write_id = ${write.id}::uuid,
-               push_seq = ${seq}, updated_at = ${now}
-         WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${t.id}::uuid`.execute(trx);
+      await this.#queued(trx, ctx, t, write.id, seq, movementId, now);
       pushes.push({ listingId: t.id, result: t.paused === true ? 'held' : 'queued' });
     }
     return pushes;
+  }
+
+  /** The listing's level is in write `writeId`: record it (INV-4, INV-5) and mark it queued. */
+  async #queued(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    t: TargetRow & { target: number },
+    writeId: string,
+    seq: number,
+    movementId: string | undefined,
+    now: Date,
+  ): Promise<void> {
+    await sql`
+      INSERT INTO app.listing_writes (workspace_id, outbound_write_id, listing_id, quantity,
+                                      created_at)
+      VALUES (${ctx.workspaceId}::uuid, ${writeId}::uuid, ${t.id}::uuid, ${t.target}, ${now})
+      ON CONFLICT (workspace_id, outbound_write_id, listing_id)
+        DO UPDATE SET quantity = excluded.quantity`.execute(trx);
+    if (movementId !== undefined) {
+      await sql`
+        INSERT INTO app.movement_pushes (workspace_id, movement_id, outbound_write_id)
+        VALUES (${ctx.workspaceId}::uuid, ${movementId}::uuid, ${writeId}::uuid)
+        ON CONFLICT DO NOTHING`.execute(trx);
+    }
+    await sql`
+      UPDATE app.listings
+         SET last_queued_qty = ${t.target}, pending_write_id = ${writeId}::uuid,
+             push_seq = ${seq}, updated_at = ${now}
+       WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${t.id}::uuid`.execute(trx);
+  }
+
+  /** T-1503: today's eBay budget of `api` is past EBAY_BATCH_PERCENT of its cap. */
+  async #tight(trx: Transaction<MainDb>, api: string, now: Date): Promise<boolean> {
+    const { rows } = await sql<{ calls: string; cap: string }>`
+      SELECT calls, cap FROM app.ebay_budget_used(${api}, ${providerDay('ebay', now)}::date)`.execute(
+      trx,
+    );
+    const row = rows[0];
+    return row !== undefined && n(row.calls) * 100 >= n(row.cap) * EBAY_BATCH_PERCENT;
   }
 
   /** Recomputes every component with a listing matching `where` (a buffer change). */
@@ -1820,7 +1896,7 @@ export class StockEngine {
           ON acc.workspace_id = l.workspace_id AND acc.id = l.channel_account_id
         LEFT JOIN LATERAL (
           SELECT lw.created_at, w.state, w.paused_reason,
-                 coalesce(jsonb_array_length(w.result -> 'refused'), 0) AS refused
+                 CASE WHEN ${refusedFor('w', 'l.external_sku')} THEN 1 ELSE 0 END AS refused
             FROM app.listing_writes lw
             JOIN app.outbound_writes w
               ON w.workspace_id = lw.workspace_id AND w.id = lw.outbound_write_id
@@ -1894,6 +1970,112 @@ function pushResult(r: {
 
 /** A newer quantity replaces a write still waiting to be sent (one write per listing). */
 /** Cancels a write still waiting; answers when it was due (null when it was not waiting). */
+/**
+ * T-1503: sets a listing's level in a waiting write it shares with other listings. False when
+ * the write is no longer waiting, or carries this listing alone (the caller replaces it then).
+ */
+async function setLevel(
+  trx: Transaction<MainDb>,
+  ctx: TenantContext,
+  writeId: string,
+  listingId: string,
+  level: { sku: string; quantity: number },
+  now: Date,
+): Promise<boolean> {
+  const { rows } = await sql<{ payload: LevelsPayload; shared: boolean; carries: boolean }>`
+    SELECT w.payload,
+           (SELECT count(*) FROM app.listing_writes lw
+             WHERE lw.workspace_id = w.workspace_id AND lw.outbound_write_id = w.id) > 1 AS shared,
+           EXISTS (SELECT 1 FROM app.listing_writes lw
+                    WHERE lw.workspace_id = w.workspace_id AND lw.outbound_write_id = w.id
+                      AND lw.listing_id = ${listingId}::uuid) AS carries
+      FROM app.outbound_writes w
+     WHERE w.workspace_id = ${ctx.workspaceId}::uuid AND w.id = ${writeId}::uuid
+       AND w.state = 'pending'
+     FOR UPDATE OF w`.execute(trx);
+  const row = rows[0];
+  if (row === undefined || !row.shared || !row.carries) return false;
+  const levels = row.payload.levels.map((l) => (l.sku === level.sku ? level : l));
+  await sql`
+    UPDATE app.outbound_writes SET payload = ${JSON.stringify({ levels })}::jsonb,
+           updated_at = ${now}
+     WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${writeId}::uuid`.execute(trx);
+  return true;
+}
+
+/**
+ * T-1503 (PS-040 6): adds a listing's level to a waiting write of the same account and kind,
+ * one not yet tried and with room for it, so one call carries both. Undefined when none waits.
+ */
+async function joinWaiting(
+  trx: Transaction<MainDb>,
+  ctx: TenantContext,
+  t: TargetRow,
+  operation: string,
+  level: { sku: string; quantity: number },
+  now: Date,
+): Promise<string | undefined> {
+  const max =
+    operation === 'ebay.trading_stock_push'
+      ? EBAY_BATCH_MAX['ebay.trading_stock_push']
+      : EBAY_BATCH_MAX['ebay.stock_push'];
+  const { rows } = await sql<{ id: string; payload: LevelsPayload }>`
+    SELECT w.id, w.payload FROM app.outbound_writes w
+     WHERE w.workspace_id = ${ctx.workspaceId}::uuid
+       AND w.channel_account_id = ${t.channel_account_id}::uuid
+       AND w.operation = ${operation} AND w.state = 'pending' AND w.paused_reason IS NULL
+       AND w.attempts = 0 AND w.next_attempt_at > ${now}
+       AND jsonb_array_length(w.payload -> 'levels') < ${max}
+     ORDER BY w.next_attempt_at, w.id
+     LIMIT 1
+     FOR UPDATE OF w SKIP LOCKED`.execute(trx);
+  const row = rows[0];
+  if (row === undefined) return undefined;
+  const levels = [...row.payload.levels.filter((l) => l.sku !== level.sku), level];
+  await sql`
+    UPDATE app.outbound_writes SET payload = ${JSON.stringify({ levels })}::jsonb,
+           updated_at = ${now}
+     WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${row.id}::uuid`.execute(trx);
+  return row.id;
+}
+
+/**
+ * C7.3, T-1503: a listing leaves its waiting write: its level is taken out of a write it shares,
+ * or the write is cancelled when it carries this listing alone.
+ */
+async function leaveWrite(
+  trx: Transaction<MainDb>,
+  ctx: TenantContext,
+  writeId: string,
+  listingId: string,
+  now: Date,
+): Promise<void> {
+  const { rows } = await sql<{ payload: LevelsPayload; shared: boolean; sku: string }>`
+    SELECT w.payload, l.external_sku AS sku,
+           (SELECT count(*) FROM app.listing_writes lw
+             WHERE lw.workspace_id = w.workspace_id AND lw.outbound_write_id = w.id) > 1 AS shared
+      FROM app.outbound_writes w
+      JOIN app.listings l ON l.workspace_id = w.workspace_id AND l.id = ${listingId}::uuid
+     WHERE w.workspace_id = ${ctx.workspaceId}::uuid AND w.id = ${writeId}::uuid
+       AND w.state = 'pending'
+     FOR UPDATE OF w`.execute(trx);
+  const row = rows[0];
+  if (row === undefined) return;
+  if (!row.shared) {
+    await cancelPending(trx, ctx, writeId, now);
+    return;
+  }
+  const levels = row.payload.levels.filter((l) => l.sku !== row.sku);
+  await sql`
+    UPDATE app.outbound_writes SET payload = ${JSON.stringify({ levels })}::jsonb,
+           updated_at = ${now}
+     WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${writeId}::uuid`.execute(trx);
+  await sql`
+    DELETE FROM app.listing_writes
+     WHERE workspace_id = ${ctx.workspaceId}::uuid AND outbound_write_id = ${writeId}::uuid
+       AND listing_id = ${listingId}::uuid`.execute(trx);
+}
+
 async function cancelPending(
   trx: Transaction<MainDb>,
   ctx: TenantContext,

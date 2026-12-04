@@ -4,6 +4,8 @@
  * request (AuthService.resolvePlatform). Every database call checks the admin once more, and every
  * answer holds IDs, workspace names, statuses, dates and counts only (PLAT-3).
  */
+import { randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
 import { ApiError, providerDay, PROVIDERS, type TenantRunner } from '@omnibridge/core';
 import type { platformRoutes } from '@omnibridge/contract';
 import { Secret } from '@omnibridge/crypto';
@@ -11,11 +13,17 @@ import {
   LWA_SECRET_LIFETIME_DAYS,
   type AppSecretStore,
   type AuditLog,
+  type EbayTermination,
   type PlatformConsole,
   type WorkspaceStatus,
 } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
-import { workspaceCloseJob, type JobAdmin, type JobQueue } from '@omnibridge/queue';
+import {
+  ebayTerminateJob,
+  workspaceCloseJob,
+  type JobAdmin,
+  type JobQueue,
+} from '@omnibridge/queue';
 import type { Handlers } from './contract.ts';
 
 export interface PlatformOptions {
@@ -37,6 +45,9 @@ export interface PlatformOptions {
     | 'liveUsage'
     | 'ebayBudget'
     | 'ebayRateLimits'
+    | 'ebayTermination'
+    | 'startEbayTermination'
+    | 'ebayTerminationLines'
   >;
   /**
    * SAFE-3: turning maintenance off sends every workspace's held writes at once (T-0702); the
@@ -599,9 +610,94 @@ export function platformHandlers(
         },
       };
     },
-    // T-1503: the eBay termination is built with its task; until then the console says so.
-    getEbayTermination: unavailable,
-    startEbayTermination: unavailable,
-    getEbayTerminationCertificate: unavailable,
+    // T-1503 (EBAY-11, DEL-1 6, DEL-3, ADR-097 2): the eBay termination.
+    getEbayTermination: async ({ platform }) => {
+      const t = await p.console.ebayTermination(platform.userId);
+      return { status: 200, body: { termination: t === undefined ? null : terminationBody(t) } };
+    },
+
+    startEbayTermination: async ({ platform, request }) => {
+      const id = randomUUID();
+      const started = await p.console.startEbayTermination(platform.userId, id, now(), {
+        action: 'platform.ebay_termination_started',
+        params: { termination_id: id },
+        ip: request.ip,
+      });
+      if (!started) throw conflict('The eBay termination was already started');
+      // One job per workspace: each queues its eBay accounts' deletions (the worker's hourly
+      // watch queues any the start missed again, under the same key).
+      for (const w of await p.console.workspaces(platform.userId)) {
+        await p.tenancy.runWorkspace({ workspaceId: w.id }, (ctx) =>
+          p.queue.send(ebayTerminateJob, {
+            ctx,
+            idempotencyKey: `ebay.terminate:${id}:${w.id}`,
+            payload: { termination_id: id },
+          }),
+        );
+      }
+      p.logger.info(
+        { event: 'ebay.termination_started', userId: platform.userId, terminationId: id },
+        'eBay termination started',
+      );
+      const t = await p.console.ebayTermination(platform.userId);
+      if (t === undefined) throw new ApiError({ status: 500, code: 'internal_error' });
+      return { status: 202, body: { termination: terminationBody(t) } };
+    },
+
+    getEbayTerminationCertificate: async ({ platform }) => {
+      const t = await p.console.ebayTermination(platform.userId);
+      if (t === undefined) throw notFound();
+      if (t.completedAt === null) throw conflict('The eBay termination has not completed yet');
+      const lines = await p.console.ebayTerminationLines(platform.userId);
+      const text = Buffer.from(terminationCertificate(t, lines), 'utf8');
+      return {
+        status: 200,
+        body: {
+          stream: Readable.from([text]),
+          contentType: 'text/plain; charset=utf-8',
+          sizeBytes: text.length,
+        },
+      };
+    },
   };
+}
+
+function terminationBody(t: EbayTermination) {
+  return {
+    id: t.id,
+    started_at: t.startedAt.toISOString(),
+    deadline_at: t.deadlineAt.toISOString(),
+    completed_at: iso(t.completedAt),
+    accounts_total: t.accountsTotal,
+    accounts_done: t.accountsDone,
+    records_deleted: t.recordsDeleted,
+  };
+}
+
+/** DEL-3: the termination's certificate. IDs, times and counts only, never a deleted value. */
+function terminationCertificate(
+  t: EbayTermination,
+  lines: Awaited<ReturnType<PlatformConsole['ebayTerminationLines']>>,
+): string {
+  const out = [
+    'OmniBridge: eBay termination deletion certificate (EBAY-11, DEL-1, DEL-3)',
+    `Termination: ${t.id}`,
+    `Started: ${t.startedAt.toISOString()}`,
+    `Deadline: ${t.deadlineAt.toISOString()}`,
+    `Completed: ${iso(t.completedAt) ?? 'not yet'}`,
+    `eBay accounts: ${String(t.accountsTotal)}`,
+    `Records deleted: ${String(t.recordsDeleted)}`,
+    '',
+    'Workspace, channel account, deletion run, finished (UTC), records deleted',
+    ...lines.map((l) =>
+      [
+        l.workspaceId,
+        l.channelAccountId,
+        l.runId ?? 'none',
+        iso(l.finishedAt) ?? 'not yet',
+        String(l.recordsDeleted),
+      ].join(', '),
+    ),
+  ];
+  return `${out.join('\n')}\n`;
 }

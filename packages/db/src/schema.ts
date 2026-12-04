@@ -465,6 +465,8 @@ export interface ListingsTable {
   revision_day: Date | null;
   revisions_today: Generated<string>;
   revision_hold_until: Date | null;
+  /** F-M15-end-04: eBay listed the item with <Variations> (Trading discovery). */
+  ebay_variation: boolean | null;
 }
 
 export interface MainDb {

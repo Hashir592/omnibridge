@@ -7,6 +7,7 @@ import type { Notifier } from '@omnibridge/core';
 import {
   createMainDb,
   migrateMain,
+  OutboundWriteRepository,
   ShippingRepository,
   Tenancy,
   type MainDbHandle,
@@ -93,6 +94,7 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     vault: workerVault,
     evri: () =>
       Promise.resolve(createEvriAdapter({ http: new ProviderHttp({ mode: 'mock', mocksUrl }) })),
+    gate: (c, account) => new OutboundWriteRepository(db.db).gate(c, account),
     slot: (_ws, _account, fn) => {
       if (slotFull) return Promise.reject(new SlotsFull('evri', new Date(Date.now() + 15_000)));
       return fn();
@@ -113,6 +115,26 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     progress: () => Promise.resolve(),
   });
   const run = (shipmentId: string) => labelsCreateHandler(deps()).prepare(preparing(shipmentId));
+  const operator = randomUUID();
+  /** SAFE-3: the platform's maintenance switch, as the console sets it. */
+  const setMaintenance = async (on: boolean) => {
+    if (on) {
+      await root.query(
+        `INSERT INTO app.platform_settings (key, value, updated_at, updated_by)
+         VALUES ('maintenance', 'true', now(), $1)
+         ON CONFLICT (key) DO UPDATE SET value = 'true'`,
+        [operator],
+      );
+    } else {
+      await root.query(`DELETE FROM app.platform_settings WHERE key = 'maintenance'`);
+    }
+  };
+  /** SAFE-2: the carrier account's kill switch. */
+  const setPaused = (on: boolean) =>
+    root.query(
+      `UPDATE app.channel_accounts SET paused_at = CASE WHEN $2 THEN now() END WHERE id = $1`,
+      [evriAccount, on],
+    );
   const posts = async () =>
     (
       (await (
@@ -204,6 +226,10 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
                                   address_city, address_postcode)
        VALUES ($1, $2, 'Labels Ltd', 'Labels', '1 Test Street', 'Testville', 'TE1 1ST')`,
       [company, ws],
+    );
+    await root.query(
+      `INSERT INTO app.users (id, email, name) VALUES ($1, 'op@example.test', 'Operator')`,
+      [operator],
     );
     for (const [id, provider] of [
       [ebay, 'ebay'],
@@ -353,6 +379,50 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     // The next run sends it once.
     await run(shipments[0] ?? '');
     expect((await shipping.shipment(ctx, shipments[0] ?? ''))?.status).toBe('created');
+  });
+
+  it('[SAFE-3][SHIP-4] no parcel is posted to Evri while maintenance is on; the same job posts it once maintenance is off, and only once (S5-20261204-02)', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const id = shipments[0] ?? '';
+    const before = await posts();
+    await setMaintenance(true);
+    try {
+      // A governor wait: tried again in about a minute, no attempt spent.
+      const err = await run(id).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(GovernorWait);
+      const wait = (err as GovernorWait).until.getTime() - Date.now();
+      expect(wait).toBeGreaterThan(30_000);
+      expect(wait).toBeLessThanOrEqual(60_000);
+    } finally {
+      await setMaintenance(false);
+    }
+    expect(await posts()).toBe(before);
+    expect((await shipping.shipment(ctx, id))?.parcels[0]?.state).toBe('pending');
+    await run(id);
+    expect((await shipping.shipment(ctx, id))?.status).toBe('created');
+    expect((await posts()) - before).toBe(1);
+    // Once: the job delivered again buys nothing more.
+    await run(id);
+    expect((await posts()) - before).toBe(1);
+  });
+
+  it('[SAFE-2][SHIP-4] a carrier account’s kill switch stops its label purchases the same way (ADR-098)', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const id = shipments[0] ?? '';
+    const before = await posts();
+    await setPaused(true);
+    try {
+      await expect(run(id)).rejects.toBeInstanceOf(GovernorWait);
+    } finally {
+      await setPaused(false);
+    }
+    expect(await posts()).toBe(before);
+    expect((await shipping.shipment(ctx, id))?.parcels[0]?.state).toBe('pending');
+    await run(id);
+    expect((await shipping.shipment(ctx, id))?.status).toBe('created');
+    expect((await posts()) - before).toBe(1);
   });
 
   it('[EVRI-3] F-M12-T1203-01: a delivery that meets a full cap leaves another delivery’s lease alone and posts nothing', async () => {

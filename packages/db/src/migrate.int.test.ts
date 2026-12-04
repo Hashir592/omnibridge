@@ -127,6 +127,12 @@ describe('db-main roles and migrations', () => {
       '0067_validate_stock_kind',
       '0068_ebay_revisions',
       '0069_ebay_rate_limits',
+      '0070_ebay_variation',
+      '0071_ebay_batching',
+      '0072_listing_writes_index',
+      '0073_listing_writes_key',
+      '0074_ebay_termination',
+      '0075_channel_cancelled',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

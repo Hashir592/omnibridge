@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypt
 import {
   WEBSITE_HEADERS,
   WEBSITE_TIMESTAMP_WINDOW_S,
+  websiteSignedPrefix,
   type AnyRoute,
   type websiteRoutes,
 } from '@omnibridge/contract';
@@ -155,7 +156,8 @@ const callers = new WeakMap<FastifyRequest, WebsiteCaller>();
 /**
  * WEB-2, ADR-059, AT-14: the check of a website call, before its body is validated. An unknown
  * connection, or one whose workspace has the module off, is not there (404); a wrong key, a
- * timestamp more than 5 minutes off or a wrong signature of `<timestamp>.<raw body>` is 401.
+ * timestamp more than 5 minutes off or a wrong signature is 401. The signature covers the method,
+ * the path as sent, the timestamp, the Idempotency-Key and the raw body (ADR-098).
  * Logs say which check failed, never a value.
  */
 export function websiteVerifier(o: WebsiteOptions) {
@@ -187,8 +189,17 @@ export function websiteVerifier(o: WebsiteOptions) {
     if (secret === undefined || typeof sent !== 'string' || !/^[0-9a-f]{64}$/i.test(sent)) {
       throw refuse('signature');
     }
+    const idempotency = request.headers[WEBSITE_HEADERS.idempotencyKey];
     const expected = createHmac('sha256', secret.reveal())
-      .update(`${String(at)}.`)
+      .update(
+        websiteSignedPrefix({
+          method: request.method,
+          // The path as sent, with the connection and order in it; the query is not signed.
+          path: request.url.split('?')[0] ?? '',
+          timestamp: stamp as string,
+          idempotencyKey: typeof idempotency === 'string' ? idempotency : '',
+        }),
+      )
       .update(rawBodyOf(request) ?? Buffer.alloc(0))
       .digest();
     if (!same(Buffer.from(sent, 'hex'), expected)) throw refuse('signature');

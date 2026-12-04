@@ -182,6 +182,8 @@ export interface DiscoveredListing {
    * pages found the same SKU, otherwise managed through Trading.
    */
   listedByTrading?: true;
+  /** F-M15-end-04: Trading listed the item with <Variations> (set only by a Trading page). */
+  variation?: boolean;
 }
 
 /** A map, remap or unmap: what M09 (stock back-fill) and M10 (snapshots) react to (CAT-6). */
@@ -208,6 +210,8 @@ const numOrNull = (value: string | number | null): number | null =>
 
 /** The cursor stream that records each account's latest listing scan (CAT-5). */
 const SCAN_STREAM = 'listings.discover';
+/** T-1503: a stopped scan older than this starts again from page one. */
+const SCAN_RESUME_MS = 3 * 86_400_000;
 
 const isUniqueViolation = (err: unknown): boolean => pgCode(err) === '23505';
 const constraintOf = (err: unknown): string | undefined =>
@@ -827,6 +831,7 @@ export class CatalogueRepository {
             title: item.title,
             fulfilment: item.fulfilment,
             inventory_api: item.listedByTrading === true ? false : item.inventoryApi,
+            ebay_variation: item.variation ?? null,
             channel_qty: item.quantity,
             master_sku_id: match,
             mapping_source: match === null ? null : 'auto',
@@ -849,6 +854,11 @@ export class CatalogueRepository {
                                         THEN coalesce(app.listings.inventory_api, false)
                                         ELSE false END`
                     : item.inventoryApi,
+                // Only a Trading page knows about variations; an Inventory API page keeps it.
+                ebay_variation:
+                  item.variation === undefined
+                    ? sql<boolean | null>`app.listings.ebay_variation`
+                    : item.variation,
                 channel_qty: item.quantity,
                 last_seen_at: seenAt,
                 ended_at: null,
@@ -885,18 +895,75 @@ export class CatalogueRepository {
   /**
    * Records that a listing scan of the account started (CAT-5). Kept as the account's
    * `listings.discover` cursor, which only moves forward, so a scan can tell whether a newer one
-   * started after it (F-M08-end-01).
+   * started after it (F-M08-end-01). T-1503: a scan an earlier run stopped part-way (its deadline
+   * or page cap) and that no newer scan replaced is resumed instead: its start and next page come
+   * back, so the pages it already read count as seen by the same scan. One older than three days
+   * starts again from page one.
    */
-  async beginScan(ctx: TenantContext, channelAccountId: string, startedAt: Date): Promise<void> {
-    await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql`
+  async beginScan(
+    ctx: TenantContext,
+    channelAccountId: string,
+    startedAt: Date,
+  ): Promise<{ startedAt: Date; page?: string }> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{
+        cursor_at: Date | null;
+        resume: { since: string; page: string } | null;
+      }>`
+        SELECT cursor_at, resume FROM app.sync_cursors
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid AND stream = ${SCAN_STREAM}
+         FOR UPDATE`.execute(trx);
+      const row = rows[0];
+      const since = row?.resume == null ? undefined : new Date(row.resume.since);
+      if (
+        row?.resume != null &&
+        since !== undefined &&
+        row.cursor_at?.getTime() === since.getTime() &&
+        startedAt.getTime() - since.getTime() < SCAN_RESUME_MS
+      ) {
+        await sql`
+          UPDATE app.sync_cursors SET last_run_at = ${startedAt}, updated_at = ${startedAt}
+           WHERE workspace_id = ${ctx.workspaceId}::uuid
+             AND channel_account_id = ${channelAccountId}::uuid AND stream = ${SCAN_STREAM}`.execute(
+          trx,
+        );
+        return { startedAt: since, page: row.resume.page };
+      }
+      await sql`
         INSERT INTO app.sync_cursors (workspace_id, channel_account_id, stream, cursor_at,
-                                      last_run_at, updated_at)
+                                      resume, last_run_at, updated_at)
         VALUES (${ctx.workspaceId}::uuid, ${channelAccountId}::uuid, ${SCAN_STREAM}, ${startedAt},
-                ${startedAt}, ${startedAt})
+                NULL, ${startedAt}, ${startedAt})
         ON CONFLICT (workspace_id, channel_account_id, stream) DO UPDATE
           SET cursor_at = greatest(app.sync_cursors.cursor_at, excluded.cursor_at),
-              last_run_at = excluded.last_run_at, updated_at = excluded.updated_at`.execute(trx),
+              resume = NULL,
+              last_run_at = excluded.last_run_at, updated_at = excluded.updated_at`.execute(trx);
+      return { startedAt };
+    });
+  }
+
+  /**
+   * T-1503: after each stored page, where the scan goes on from (none once it read the last
+   * page). Only the scan the cursor names records it, so an older overlapping one never does.
+   */
+  async scanProgress(
+    ctx: TenantContext,
+    channelAccountId: string,
+    startedAt: Date,
+    next: string | undefined,
+    at: Date,
+  ): Promise<void> {
+    const resume =
+      next === undefined
+        ? null
+        : JSON.stringify({ since: startedAt.toISOString(), page: next, maxAt: null });
+    await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql`
+        UPDATE app.sync_cursors SET resume = ${resume}::jsonb, updated_at = ${at}
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid AND stream = ${SCAN_STREAM}
+           AND cursor_at = ${startedAt}`.execute(trx),
     );
   }
 
