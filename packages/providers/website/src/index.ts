@@ -1,8 +1,9 @@
 /**
  * The seller's own website (WEB-2, WEB-4, OPS-12): OmniBridge's side of the signed website
  * contract (`@omnibridge/contract` routes/website.ts). Every call carries the website's key, a
- * timestamp, an HMAC-SHA256 signature of `<timestamp>.<raw body>` under the shared secret, and an
- * Idempotency-Key that is the same on every attempt of one write. Buyer fields leave the parser
+ * timestamp, an Idempotency-Key that is the same on every attempt of one write, and an
+ * HMAC-SHA256 signature under the shared secret of the method, path, timestamp, key and raw body
+ * (WEB-2, ADR-098). Buyer fields leave the parser
  * only in an order's `buyer` block, which ingest gives to pii-vault.
  */
 import { createHmac, randomUUID } from 'node:crypto';
@@ -10,6 +11,7 @@ import {
   WEBSITE_HEADERS,
   WEBSITE_ORDER_ID_MAX,
   WEBSITE_STOCK_BATCH_MAX,
+  websiteSignedPrefix,
   WebsiteOrderSchema,
   type WebsiteShipmentSchema,
 } from '@omnibridge/contract';
@@ -133,7 +135,13 @@ export function createWebsiteAdapter(options: {
     for (const [k, v] of Object.entries(input.query ?? {})) url.searchParams.set(k, v);
     const raw = input.body === undefined ? '' : JSON.stringify(input.body);
     const at = String(Math.floor(now().getTime() / 1000));
-    const signature = createHmac('sha256', c.signingSecret).update(`${at}.${raw}`).digest('hex');
+    const key = input.key ?? randomUUID();
+    const signature = createHmac('sha256', c.signingSecret)
+      .update(
+        websiteSignedPrefix({ method, path: url.pathname, timestamp: at, idempotencyKey: key }),
+      )
+      .update(raw)
+      .digest('hex');
     const res = await options.http.request('website', {
       url,
       method,
@@ -141,7 +149,7 @@ export function createWebsiteAdapter(options: {
         authorization: `Bearer ${c.apiKey}`,
         [WEBSITE_HEADERS.timestamp]: at,
         [WEBSITE_HEADERS.signature]: signature,
-        [WEBSITE_HEADERS.idempotencyKey]: input.key ?? randomUUID(),
+        [WEBSITE_HEADERS.idempotencyKey]: key,
         ...(raw === '' ? {} : { 'content-type': 'application/json' }),
       },
       ...(raw === '' ? {} : { body: raw }),
