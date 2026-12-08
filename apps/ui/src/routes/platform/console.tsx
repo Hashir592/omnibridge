@@ -15,6 +15,7 @@ import { AuthFrame, Notice } from '../auth/layout.tsx';
 import { HealthSection, JobsSection } from './operations.tsx';
 import { IncidentSection, FlagsSection, MaintenanceSection } from './settings.tsx';
 import { SecretsSection } from './secrets.tsx';
+import { EbayTerminationSection } from './termination.tsx';
 import type { Section } from './rules.ts';
 import { CredentialsSection, LiveUsageSection, UsageSection } from './usage.tsx';
 import { WorkspacesSection } from './workspaces.tsx';
@@ -169,6 +170,11 @@ function Console({ info }: { info: SessionInfo }) {
               { value: 'secrets', label: 'App secrets', content: <SecretsSection /> },
               { value: 'maintenance', label: 'Maintenance', content: <MaintenanceSection /> },
               { value: 'flags', label: 'Flags', content: <FlagsSection /> },
+              {
+                value: 'ebay-termination',
+                label: 'eBay termination',
+                content: <EbayTerminationSection />,
+              },
             ]}
           />
         </div>

@@ -9,7 +9,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **Review:** S4 checks T-1503's PR alone; M15 closes on its CONTINUE. S3 then takes the next module on S1's paste, not before. S5's two Majors get their public text in `docs/reviews/security/20261204-release1.md` once merged.
 - **Left:** cross-spawn 7.1.0 out of `minimumReleaseAgeExclude` only after 5 Dec 18:49 UTC (earlier, CI's frozen install fails; ADR-093): a trivial PR of its own, as T-1503 merges before then.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. eBay specs (OpenAPI, Trading XSD v1489) are in `docs/private/specs/ebay/` (git-ignored).
-- **S2:** the eBay termination button on the platform console (handoff 20261204-1354-S3-to-S2); ADR-096's gaps and the eBay screens.
+- **S2:** the eBay termination section of the platform console is built (`apps/ui/src/routes/platform/termination.tsx`, PR from `task/T-1503-ui-ebay-termination`, auto-merge). Left: ADR-096's gaps and the eBay screens.
 
 ## T-1503 in short (what later modules use)
 

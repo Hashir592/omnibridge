@@ -14,6 +14,7 @@ import type {
   DeadLetter,
   EbayBudget,
   EbayRateLimit,
+  EbayTermination,
   Maintenance,
   PlatformFlags,
   QueueOverview,
@@ -40,6 +41,8 @@ const ACCOUNT = {
 let workspaces: ConsoleWorkspace[] = [];
 let flags: PlatformFlags = { public_signup: false, updated_at: null };
 let maintenance: Maintenance = { maintenance: false, updated_at: null };
+/** EBAY-11 (T-1503): at most one run. Each read after the start moves it on one account. */
+let termination: EbayTermination | null = null;
 
 /** SAFE-3, as GET /connections shows it to workspace users. */
 export const maintenanceMock = () => ({
@@ -57,6 +60,7 @@ export function resetPlatformMock(): void {
   resetConsoleState();
   flags = { public_signup: false, updated_at: null };
   maintenance = { maintenance: false, updated_at: null };
+  termination = null;
   workspaces = [
     {
       id: MOCK_WS.demo,
@@ -321,6 +325,55 @@ export const platformHandlers = [
     const body = (await request.json()) as { maintenance: boolean };
     maintenance = { maintenance: body.maintenance, updated_at: new Date().toISOString() };
     return HttpResponse.json(maintenance);
+  }),
+  http.get('*/api/platform/ebay-termination', () => {
+    const denied = gate();
+    if (denied) return denied;
+    if (termination && termination.completed_at === null) {
+      const done = termination.accounts_done + 1;
+      termination = {
+        ...termination,
+        accounts_done: done,
+        records_deleted: termination.records_deleted + 412,
+        completed_at: done === termination.accounts_total ? new Date().toISOString() : null,
+      };
+    }
+    return HttpResponse.json({ termination });
+  }),
+  http.post('*/api/platform/ebay-termination', async ({ request }) => {
+    const denied = gate();
+    if (denied) return denied;
+    const body = (await request.json()) as { confirm?: unknown };
+    if (body.confirm !== 'TERMINATE EBAY') return problem(400, 'validation', 'confirm');
+    if (termination) return problem(409, 'conflict', 'The eBay termination was already started');
+    const now = Date.now();
+    termination = {
+      id: '3f6b1c2a-0000-4000-8000-000000000901',
+      started_at: new Date(now).toISOString(),
+      deadline_at: new Date(now + 10 * DAY).toISOString(),
+      completed_at: null,
+      accounts_total: 3,
+      accounts_done: 0,
+      records_deleted: 0,
+    };
+    return HttpResponse.json({ termination }, { status: 202 });
+  }),
+  http.get('*/api/platform/ebay-termination/certificate', () => {
+    const denied = gate();
+    if (denied) return denied;
+    if (!termination) return problem(404, 'not_found', 'No eBay termination was started');
+    if (termination.completed_at === null) {
+      return problem(409, 'conflict', 'The eBay termination has not completed yet');
+    }
+    const text = [
+      'OmniBridge eBay termination certificate (synthetic mock)',
+      `Run: ${termination.id}`,
+      `Started: ${termination.started_at}`,
+      `Completed: ${termination.completed_at}`,
+      `Accounts: ${String(termination.accounts_total)}`,
+      `Records deleted: ${String(termination.records_deleted)}`,
+    ].join('\n');
+    return new HttpResponse(text, { headers: { 'content-type': 'text/plain; charset=utf-8' } });
   }),
   http.get('*/api/platform/api-usage/live', () => gate() ?? HttpResponse.json(liveUsage())),
 
