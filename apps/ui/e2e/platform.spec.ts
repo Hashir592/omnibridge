@@ -42,7 +42,7 @@ test('[PLAT-1] [NFR-8] every console section has no serious accessibility issues
     await expect(page.getByRole('table', { name: s.table })).toBeVisible();
     await expectNoSeriousA11yIssues(page);
   }
-  for (const tab of ['Health', 'Incident banner', 'Maintenance', 'Flags']) {
+  for (const tab of ['Health', 'Incident banner', 'Maintenance', 'Flags', 'eBay termination']) {
     await page.getByRole('tab', { name: tab }).click();
     // By name: while a tab changes, the panel leaving is still in the page for a moment.
     await expect(page.getByRole('tabpanel', { name: tab })).not.toContainText('Loading');
@@ -179,4 +179,24 @@ test('[PLAT-2] [PLAT-4] the credential calendar lists app secrets as the platfor
   await expect(table.getByRole('row', { name: /eBay refresh token/ })).toContainText(
     'Demo workspace',
   );
+});
+
+test('[EBAY-11] [DEL-1] the eBay termination starts only after the typed phrase', async ({
+  page,
+}) => {
+  await openConsole(page, 'ebay-termination');
+  const panel = page.getByRole('tabpanel', { name: 'eBay termination' });
+  await expect(panel).toContainText('It cannot be undone.');
+  await panel.getByRole('button', { name: 'Start eBay termination' }).click();
+  const dialog = page.getByRole('dialog');
+  const confirm = dialog.getByRole('button', { name: 'Terminate eBay data' });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Type TERMINATE EBAY to confirm').fill('terminate ebay');
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel('Type TERMINATE EBAY to confirm').fill('TERMINATE EBAY');
+  await expectNoSeriousA11yIssues(page);
+  await confirm.click();
+  await expect(panel).toContainText('of 3 accounts');
+  await expect(panel.getByRole('button', { name: 'Start eBay termination' })).toHaveCount(0);
+  await expectNoSeriousA11yIssues(page);
 });

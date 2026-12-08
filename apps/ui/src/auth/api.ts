@@ -362,6 +362,8 @@ export type PlatformHealth = components['schemas']['PlatformHealth'];
 export type AppSecretStatus = components['schemas']['AppSecretStatus'];
 export type AppSecretName = AppSecretStatus['name'];
 export type Maintenance = components['schemas']['Maintenance'];
+/** EBAY-11, DEL-3 (T-1503): the one eBay termination run and its progress. */
+export type EbayTermination = components['schemas']['EbayTermination'];
 export type EbayBudget = components['schemas']['EbayBudget'];
 /** EBAY-8: eBay's own figures, read hourly; a null account is the app's own limit. */
 export type EbayRateLimit = components['schemas']['EbayRateLimit'];
@@ -471,6 +473,18 @@ export const platformApi = {
     ),
   clearIncident: async () =>
     reply<never>(api.DELETE('/platform/incident-banner', { headers: await csrfHeaders() })),
+  /** EBAY-11: the eBay termination, or null if none was started (there is at most one). */
+  ebayTermination: async () =>
+    (await read<{ termination: EbayTermination | null }>(api.GET('/platform/ebay-termination')))
+      .termination,
+  /** 202 with the run; 400 unless confirm is the exact phrase; 409 once one was started. */
+  startEbayTermination: async (confirm: 'TERMINATE EBAY') =>
+    reply<{ termination: EbayTermination }>(
+      api.POST('/platform/ebay-termination', { body: { confirm }, headers: await csrfHeaders() }),
+    ),
+  /** DEL-3: a text file; 404 when none was started, 409 until it has completed. */
+  ebayTerminationCertificate: () =>
+    reply<Blob>(api.GET('/platform/ebay-termination/certificate', { parseAs: 'blob' })),
   appSecrets: async () =>
     (await read<{ items: AppSecretStatus[] }>(api.GET('/platform/app-secrets'))).items,
   /** Write-only (PLAT-4): 204 and nothing comes back. */

@@ -14,6 +14,7 @@ export const SECTIONS = [
   'secrets',
   'maintenance',
   'flags',
+  'ebay-termination',
 ] as const;
 export type Section = (typeof SECTIONS)[number];
 
@@ -66,3 +67,15 @@ export const SECRET_LABEL: Record<string, string> = {
 
 /** RL-5: every call writes its usage row as it is made, so polling this often is real time. */
 export const LIVE_POLL_MS = 15_000;
+
+/**
+ * EBAY-11: the phrase the operator types before the eBay termination starts. Exact, as the server
+ * checks it (anything else is 400), so no trimming or case folding here either.
+ */
+export const TERMINATION_PHRASE = 'TERMINATE EBAY';
+
+export const confirmsTermination = (typed: string): typed is typeof TERMINATION_PHRASE =>
+  typed === TERMINATION_PHRASE;
+
+/** While a termination runs, its progress is read again this often. */
+export const TERMINATION_POLL_MS = 60_000;
