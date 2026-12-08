@@ -134,6 +134,26 @@ describe('typed confirmation', () => {
     expect(alert.querySelector('svg')).not.toBeNull();
     expect(alert.className).not.toMatch(/bg-/);
   });
+  it('[EBAY-11] any other refusal still says so inline', async () => {
+    api.ebayTermination.mockResolvedValue(null);
+    api.startEbayTermination.mockResolvedValue({
+      ok: false,
+      status: 500,
+      body: undefined,
+      retryAfter: undefined,
+    });
+    render(<EbayTerminationSection />);
+    await openDialog();
+    fireEvent.change(screen.getByLabelText('Type TERMINATE EBAY to confirm'), {
+      target: { value: 'TERMINATE EBAY' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Terminate eBay data' }));
+      await Promise.resolve();
+    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('The eBay termination could not be started. Try again.');
+  });
 });
 
 describe('the three states', () => {

@@ -41,7 +41,7 @@ const ACCOUNT = {
 let workspaces: ConsoleWorkspace[] = [];
 let flags: PlatformFlags = { public_signup: false, updated_at: null };
 let maintenance: Maintenance = { maintenance: false, updated_at: null };
-/** EBAY-11 (T-1503): at most one run. Each read after the start moves it on one account. */
+/** EBAY-11 (T-1503): at most one run. */
 let termination: EbayTermination | null = null;
 
 /** SAFE-3, as GET /connections shows it to workspace users. */
@@ -329,12 +329,14 @@ export const platformHandlers = [
   http.get('*/api/platform/ebay-termination', () => {
     const denied = gate();
     if (denied) return denied;
+    // One account every 20 seconds after the start, so each state can be seen in the mock-ups.
     if (termination && termination.completed_at === null) {
-      const done = termination.accounts_done + 1;
+      const elapsed = Date.now() - Date.parse(termination.started_at);
+      const done = Math.min(termination.accounts_total, Math.floor(elapsed / 20_000));
       termination = {
         ...termination,
         accounts_done: done,
-        records_deleted: termination.records_deleted + 412,
+        records_deleted: done * 412,
         completed_at: done === termination.accounts_total ? new Date().toISOString() : null,
       };
     }

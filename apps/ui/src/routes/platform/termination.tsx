@@ -17,11 +17,11 @@ const TERMINATION_KEY = [CONSOLE, 'ebay-termination'] as const;
 
 /** The server's own words for a refused call, else the caller's fallback. */
 function problemText(r: ApiReply<unknown>, fallback: string): string {
-  return (
-    refusal(r.status) ??
-    ((r.status === 404 || r.status === 409) && (r.body as ApiProblem | undefined)?.detail) ??
-    fallback
-  );
+  const detail =
+    r.status === 404 || r.status === 409
+      ? (r.body as ApiProblem | undefined)?.detail || undefined
+      : undefined;
+  return refusal(r.status) ?? detail ?? fallback;
 }
 
 /** A plain inline error: icon and text, no tinted box (house rule). */
@@ -50,7 +50,10 @@ export function EbayTerminationSection() {
   });
   const [asking, setAsking] = useState(false);
   const [typed, setTyped] = useState('');
-  const [error, setError] = useState<string>();
+  // Kept apart: a start error belongs to the not-started and started views, a download error to
+  // the completed one, so neither outlives the state it was about.
+  const [startError, setStartError] = useState<string>();
+  const [downloadError, setDownloadError] = useState<string>();
 
   const close = (open: boolean) => {
     setAsking(open);
@@ -62,7 +65,7 @@ export function EbayTerminationSection() {
     onSuccess: (r) => {
       close(false);
       if (r.ok) {
-        setError(undefined);
+        setStartError(undefined);
         toast({
           title: 'eBay termination started',
           description: 'Every eBay account’s buyer data is being deleted.',
@@ -70,11 +73,11 @@ export function EbayTerminationSection() {
         });
         return;
       }
-      setError(problemText(r, 'The eBay termination could not be started. Try again.'));
+      setStartError(problemText(r, 'The eBay termination could not be started. Try again.'));
     },
     onError: () => {
       close(false);
-      setError('The eBay termination could not be started. Try again.');
+      setStartError('The eBay termination could not be started. Try again.');
     },
     onSettled: () => qc.invalidateQueries({ queryKey: TERMINATION_KEY }),
   });
@@ -83,12 +86,13 @@ export function EbayTerminationSection() {
     mutationFn: platformApi.ebayTerminationCertificate,
     onSuccess: (r) => {
       if (r.ok) {
-        setError(undefined);
+        setDownloadError(undefined);
         saveFile(r.body as Blob, `ebay-termination-certificate-${londonDayKey()}.txt`);
-      } else setError(problemText(r, 'The certificate could not be downloaded. Try again.'));
+      } else
+        setDownloadError(problemText(r, 'The certificate could not be downloaded. Try again.'));
     },
     onError: () => {
-      setError('The certificate could not be downloaded. Try again.');
+      setDownloadError('The certificate could not be downloaded. Try again.');
     },
   });
 
@@ -135,7 +139,7 @@ export function EbayTerminationSection() {
                 variant="danger"
                 disabled={start.isPending}
                 onClick={() => {
-                  setError(undefined);
+                  setStartError(undefined);
                   setAsking(true);
                 }}
               >
@@ -157,11 +161,17 @@ export function EbayTerminationSection() {
               </Button>
             </div>
           )}
-          {error && (
-            <div className="py-2">
-              <InlineError>{error}</InlineError>
-            </div>
-          )}
+          {run?.completed_at
+            ? downloadError && (
+                <div className="py-2">
+                  <InlineError>{downloadError}</InlineError>
+                </div>
+              )
+            : startError && (
+                <div className="py-2">
+                  <InlineError>{startError}</InlineError>
+                </div>
+              )}
         </div>
       )}
       <Dialog
