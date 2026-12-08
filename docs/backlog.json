@@ -2758,6 +2758,37 @@
       "status": "review"
     },
     {
+      "id": "T-1504",
+      "module": "M15",
+      "session": "S3",
+      "title": "T-1503 leftovers (ADR-099)",
+      "goal": "One held eBay listing never delays the others' stock, and the open housekeeping is done.",
+      "prd_ids": [],
+      "supports": [
+        "EBAY-9",
+        "INV-4",
+        "INV-8",
+        "RL-2"
+      ],
+      "scope": [
+        "A batched eBay write leaves out listings on revision hold; the held one goes alone after the reset (test first)",
+        "Remove cross-spawn 7.1.0 from minimumReleaseAgeExclude (ADR-093)",
+        "Copy S5's two private Release 1 sections into the public report with Resolution lines"
+      ],
+      "out_of_scope": [
+        "New features"
+      ],
+      "depends_on": [
+        "T-1503"
+      ],
+      "acceptance": [
+        "Red test first: a batch with one held listing sends the others at once",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
       "id": "T-1502",
       "module": "M15",
       "session": "S3",
