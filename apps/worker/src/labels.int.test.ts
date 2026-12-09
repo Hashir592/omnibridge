@@ -72,6 +72,8 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
   const authFailures: { revoked: boolean }[] = [];
   const raised: string[] = [];
   let slotFull = false;
+  /** Full reads of a buyer record the label job made (each one logged by the vault). */
+  let fullReads = 0;
 
   const deps = (): LabelJobDeps => ({
     tenancy: new Tenancy(db.db),
@@ -91,7 +93,15 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
       },
       resolve: () => Promise.resolve(),
     } as unknown as Pick<Notifier, 'raise' | 'resolve'>,
-    vault: workerVault,
+    vault: {
+      readFull: (req) => {
+        fullReads += 1;
+        return workerVault.readFull(req);
+      },
+      storeLabel: (...a) => workerVault.storeLabel(...a),
+      storedLabels: (...a) => workerVault.storedLabels(...a),
+      discardLabels: (...a) => workerVault.discardLabels(...a),
+    },
     evri: () =>
       Promise.resolve(createEvriAdapter({ http: new ProviderHttp({ mode: 'mock', mocksUrl }) })),
     gate: (c, account) => new OutboundWriteRepository(db.db).gate(c, account),
@@ -405,6 +415,29 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     // Once: the job delivered again buys nothing more.
     await run(id);
     expect((await posts()) - before).toBe(1);
+  });
+
+  it('[SAFE-2][SAFE-3][DP-7] F-M15-T1503-02: a label job held by maintenance or the kill switch reads no buyer record', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const id = shipments[0] ?? '';
+    for (const [why, on] of [
+      ['maintenance', setMaintenance],
+      ['kill switch', setPaused],
+    ] as const) {
+      fullReads = 0;
+      await on(true);
+      try {
+        await expect(run(id), why).rejects.toBeInstanceOf(GovernorWait);
+        await expect(run(id), why).rejects.toBeInstanceOf(GovernorWait);
+      } finally {
+        await on(false);
+      }
+      expect(fullReads, why).toBe(0);
+    }
+    await run(id);
+    expect(fullReads).toBe(1);
+    expect((await shipping.shipment(ctx, id))?.status).toBe('created');
   });
 
   it('[SAFE-2][SHIP-4] a carrier account’s kill switch stops its label purchases the same way (ADR-098)', async () => {
