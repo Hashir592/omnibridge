@@ -579,6 +579,13 @@ describe('stock engine (T-0901)', () => {
       clientRef: randomUUID(),
       userId: null,
     });
+  /** The account's waiting writes as their SKUs, in a fixed order (same-instant writes). */
+  const batches = async (w: World) =>
+    (await pendingOf(w, w.accounts.ebay1))
+      .map((p) => p.payload.levels.map((l) => l.sku))
+      .sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''));
+  const writeOf = async (w: World, sku: string) =>
+    (await pendingOf(w, w.accounts.ebay1)).find((p) => p.payload.levels.some((l) => l.sku === sku));
   const dueOf = async (writeId: string) =>
     (
       await owner.query<{ next_attempt_at: Date }>(
@@ -604,20 +611,16 @@ describe('stock engine (T-0901)', () => {
       ]);
       await revisionState(w, 'BB-BAM-M100', { holdUntil: reset, revisionsToday: 240 });
       await adjustBy(w, two.sku, -2);
-      const pending = await pendingOf(w, w.accounts.ebay1);
-      expect(pending.map((p) => p.payload.levels.map((l) => l.sku))).toEqual([
-        ['BB-BAM-M100'],
-        [twoCode],
-      ]);
-      const due = await dueOf(pending[1]?.id ?? '');
-      expect(due?.getTime()).toBeLessThanOrEqual(clock.getTime() + 60_000);
+      expect(await batches(w)).toEqual([['BB-BAM-M100'], [twoCode]]);
+      const own = await writeOf(w, twoCode);
+      expect((await dueOf(own?.id ?? ''))?.getTime()).toBeLessThanOrEqual(clock.getTime() + 60_000);
       // The held listing's own newer level stays in its own held write.
       await adjustBy(w, w.sku, -1);
-      const after = await pendingOf(w, w.accounts.ebay1);
-      expect(after.map((p) => p.payload.levels)).toEqual([
-        [{ sku: 'BB-BAM-M100', quantity: 8 }],
-        [{ sku: twoCode, quantity: 8 }],
+      expect((await writeOf(w, 'BB-BAM-M100'))?.payload.levels).toEqual([
+        { sku: 'BB-BAM-M100', quantity: 8 },
       ]);
+      expect((await writeOf(w, twoCode))?.payload.levels).toEqual([{ sku: twoCode, quantity: 8 }]);
+      expect(await batches(w)).toHaveLength(2);
     } finally {
       await budget(0);
       await revisionState(w, 'BB-BAM-M100', {});
@@ -635,9 +638,7 @@ describe('stock engine (T-0901)', () => {
       // A healthy listing's write waits; the busy one does not join it.
       await adjustBy(w, w.sku, -1);
       await adjustBy(w, two.sku, -2);
-      expect(
-        (await pendingOf(w, w.accounts.ebay1)).map((p) => p.payload.levels.map((l) => l.sku)),
-      ).toEqual([['BB-BAM-M100'], [twoCode]]);
+      expect(await batches(w)).toEqual([['BB-BAM-M100'], [twoCode]]);
     } finally {
       await budget(0);
       await revisionState(w, twoCode, {});
@@ -652,9 +653,7 @@ describe('stock engine (T-0901)', () => {
       await revisionState(v, threeCode, { revisionsToday: 200 });
       await adjustBy(v, three.sku, -2);
       await adjustBy(v, v.sku, -1);
-      expect(
-        (await pendingOf(v, v.accounts.ebay1)).map((p) => p.payload.levels.map((l) => l.sku)),
-      ).toEqual([[threeCode], ['BB-BAM-M100']]);
+      expect(await batches(v)).toEqual([['BB-BAM-M100'], [threeCode]]);
     } finally {
       await budget(0);
       await revisionState(v, threeCode, {});

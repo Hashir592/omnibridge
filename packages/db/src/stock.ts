@@ -7,7 +7,8 @@ import {
   type StockMode,
   type TenantContext,
 } from '@omnibridge/core';
-import { type Kysely, sql, type Transaction } from 'kysely';
+import { type Kysely, type RawBuilder, sql, type Transaction } from 'kysely';
+import { EBAY_REVISIONS } from './ebay-revisions.ts';
 import type { ChannelProvider, MainDb } from './schema.ts';
 import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 
@@ -2004,8 +2005,28 @@ async function setLevel(
 }
 
 /**
+ * EBAY-9 (F-M15-T1503-01): the eBay listing (every row of the account with this external ID) is
+ * on hold, or has reached the alert at 200 revisions today. Such a listing is never batched, so
+ * a batch never carries a listing that can hold it.
+ */
+const busyListing = (
+  workspaceId: string,
+  listing: RawBuilder<unknown>,
+  now: Date,
+): RawBuilder<unknown> => sql`EXISTS (
+  SELECT 1 FROM app.listings g
+   WHERE g.workspace_id = ${workspaceId}::uuid AND g.provider = 'ebay'
+     AND g.channel_account_id = ${listing}.channel_account_id
+     AND g.external_id = ${listing}.external_id
+     AND (g.revision_hold_until > ${now}
+          OR (g.revision_day = ${providerDay('ebay', now)}::date
+              AND g.revisions_today >= ${EBAY_REVISIONS.alert})))`;
+
+/**
  * T-1503 (PS-040 6): adds a listing's level to a waiting write of the same account and kind,
  * one not yet tried and with room for it, so one call carries both. Undefined when none waits.
+ * F-M15-T1503-01: only a write still inside its debounce minute, none of whose listings is on
+ * hold or at 200 revisions today, is joined; such a listing itself is never joined to one.
  */
 async function joinWaiting(
   trx: Transaction<MainDb>,
@@ -2019,13 +2040,23 @@ async function joinWaiting(
     operation === 'ebay.trading_stock_push'
       ? EBAY_BATCH_MAX['ebay.trading_stock_push']
       : EBAY_BATCH_MAX['ebay.stock_push'];
+  const { rows: own } = await sql<{ busy: boolean }>`
+    SELECT ${busyListing(ctx.workspaceId, sql.raw('l'), now)} AS busy FROM app.listings l
+     WHERE l.workspace_id = ${ctx.workspaceId}::uuid AND l.id = ${t.id}::uuid`.execute(trx);
+  if (own[0]?.busy !== false) return undefined;
   const { rows } = await sql<{ id: string; payload: LevelsPayload }>`
     SELECT w.id, w.payload FROM app.outbound_writes w
      WHERE w.workspace_id = ${ctx.workspaceId}::uuid
        AND w.channel_account_id = ${t.channel_account_id}::uuid
        AND w.operation = ${operation} AND w.state = 'pending' AND w.paused_reason IS NULL
        AND w.attempts = 0 AND w.next_attempt_at > ${now}
+       AND w.next_attempt_at <= ${new Date(now.getTime() + EBAY_DEBOUNCE_MS)}
        AND jsonb_array_length(w.payload -> 'levels') < ${max}
+       AND NOT EXISTS (
+             SELECT 1 FROM app.listing_writes lw
+               JOIN app.listings m ON m.workspace_id = lw.workspace_id AND m.id = lw.listing_id
+              WHERE lw.workspace_id = w.workspace_id AND lw.outbound_write_id = w.id
+                AND ${busyListing(ctx.workspaceId, sql.raw('m'), now)})
      ORDER BY w.next_attempt_at, w.id
      LIMIT 1
      FOR UPDATE OF w SKIP LOCKED`.execute(trx);
