@@ -6,7 +6,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12 (M06 waits on the client's legal details).
 - **T-1503** merged (#211). **T-1504 (normal, ADR-099)** in its PR with auto-merge (`task/T-1504-ebay-batch-holds`): F-M15-T1503-01 (a held listing, or one at 200 revisions today, is never batched; a batch joins only a write inside its debounce minute), F-M15-T1503-02 (label switches read before the buyer record), cross-spawn's release-age exclusion removed, and S5's -01 and -02 public in `docs/reviews/security/20261204-release1.md`.
-- **Review:** S4 checks T-1504 with its T-1503 review (no separate S4 block, S1's paste). S5-01 to -03 and F-M15-end-01 to -04 are verified resolved.
+- **Review:** S4 checked T-1503 (#211) and T-1504 (#215): **CONTINUE**. F-M15-T1503-01 and -02, F-M15-end-01 to -04 and S5-01 to -03 are all verified resolved (`docs/reviews/M15-T1503-findings.md`, round 2). M15 can close. Still for S1: record PS-041 (cross-spawn 7.1.2) as ADR-100.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. eBay specs (OpenAPI, Trading XSD v1489) are in `docs/private/specs/ebay/` (git-ignored).
 - **S2:** the eBay termination section of the platform console is built (`apps/ui/src/routes/platform/termination.tsx`, PR from `task/T-1503-ui-ebay-termination`, auto-merge). Left: ADR-096's gaps and the eBay screens.
 
