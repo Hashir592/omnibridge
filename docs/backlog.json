@@ -2706,7 +2706,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1503",
@@ -2755,7 +2755,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1504",
@@ -2786,7 +2786,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1502",
@@ -2810,7 +2810,8 @@
       "scope": [
         "Messages inbox per account (CS-1) with content in the vault, deleted 30 days after the conversation's last activity (CS-2)",
         "Seller feedback (CS-3); health card per account (HLT-2), never side by side with Amazon (HLT-3), band and status alerts (HLT-4), data age on every card (HLT-5); finances reads",
-        "S5's T-1001 hardening 4 for the inbox record kinds"
+        "S5's T-1001 hardening 4 for the inbox record kinds",
+        "S4's note on T-1504: a test that a write deferred for hours by the budget is never joined to a batch (ADR-101)"
       ],
       "out_of_scope": [
         "Amazon health (M18)"
