@@ -1,4 +1,4 @@
-# M15 T-1503 findings — round 1
+# M15 T-1503 findings — round 1 (round 2 check of T-1504 at the end)
 
 Reviewed: T-1503 alone, PR #211 (merged at `a75b860`, head `e6dbad1`, base `a75b860^1`), against `docs/handoffs/20261204-1435-S3-to-S4.md`, ADR-097, ADR-098, `docs/reviews/M15-end-findings.md` and `docs/private/20261204-S5-release1-majors.md`. verify.sh: PASS (CI full gate green on `e6dbad1`: static checks, Semgrep, unit/integration/contract, ui, build/stack/e2e, verify). Locally: targeted integration suites, one probe and three fault runs below.
 Acceptance re-run: 3/3 PASS.
@@ -72,3 +72,26 @@ One fault at a time, the named tests run, the file restored (`git status` clean 
 | 1 | Website `preParsing` no longer counts bytes past 512 KB | web `website-inbound` "[WEB-2][OPS-10] … over 512 KB … (S5-20261204-01)" | caught |
 | 2 | `labels.create` ignores maintenance and `paused_at` | worker `labels` "[SAFE-3][SHIP-4] …" and "[SAFE-2][SHIP-4] …" | both caught |
 | 3 | Void of a channel-cancelled order skips the reservation release | db `shipping-dispatch` "[SHP-5][INV-3][DEL-1] …" | caught |
+
+## Round 2: T-1504 checked (9 Dec 2026)
+
+Reviewed: T-1504, PR #215 (merged at `6cb0712`, head `118fc6d`), together with this review (S1's paste of 9 Dec). CI full gate green on `118fc6d` (Semgrep included). Verdict: **CONTINUE**. Both findings are resolved and verified; 0 Blockers and 0 Majors are open.
+
+| Item | Result | Evidence |
+|---|---|---|
+| F-M15-T1503-01 | Resolved, verified | Round 1's probe re-run on `main`: B now gets its own write, due in 60 s (`10:01`), and A's held write carries A alone (`20:00`). `busyListing` covers every row with the same account and `external_id` (on hold, or at 200 or more revisions today), both for the joining listing and for every listing of the write it would join. The fix commit also changed the red test's assertions, but only to compare writes in a fixed order (same-instant writes). The due-time check is kept, so the test is not weakened. |
+| F-M15-T1503-02 | Resolved, verified | `labels.create` calls `f.held` before `vault.readFull`, and again inside the slot just before the send. |
+| Acceptance: red test first; a batch with one held listing sends the others at once | PASS | Red commits `e682561` and `9dcb86a` hold tests only; fixes `c02bbf0` and `e41d264` follow. |
+| Acceptance: CI full gate green at merge | PASS | PR #215 checks, all green. |
+| cross-spawn (ADR-093, PS-041) | PASS | `e1dba7d` removes 7.1.0 from `minimumReleaseAgeExclude`. `4db9d07` moves ADR-092's override to `cross-spawn@7: 7.1.2` (MIT); the lockfile holds 7.1.2 only. `pnpm audit --audit-level high` finds no high or critical advisory. On `main`, PS-041 still reads "Proposed" and there is no ADR-100 line yet: S1 to record it. |
+| S5-20261204-01 and -02 public text | PASS | Both sections of `docs/reviews/security/20261204-release1.md` match the private text word for word, each with a Resolution line. |
+
+Fault runs (one at a time, file restored, `git status` clean after each):
+
+| # | Fault | Test | Result |
+|---|---|---|---|
+| 4 | `joinWaiting` lets an on-hold or busy listing join | db `stock` "[EBAY-9][INV-8] F-M15-T1503-01 …" (both) | caught |
+| 5 | `labels.create` skips the switch check before `readFull` | worker `labels` "[SAFE-2][SAFE-3][DP-7] F-M15-T1503-02 …" | caught |
+| 6 | `joinWaiting` loses its debounce-minute bound | db `stock` "F-M15-T1503-01 …" | not caught (note) |
+
+Note (no finding): fault 6 is not caught because the busy-listing check already refuses a held write, so in the case the finding covers, the one-minute bound is a second guard. It still stops a change from joining a write deferred for hours for another reason (the budget's own wait), and no test names that case. Worth one test line in a later eBay task; nothing is wrong today.
