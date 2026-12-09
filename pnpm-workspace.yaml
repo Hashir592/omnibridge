@@ -17,6 +17,7 @@ blockExoticSubdeps: true # sub-dependencies may come only from the registry, nev
 minimumReleaseAge: 10080 # minutes (7 days)
 trustPolicy: no-downgrade # refuse an update whose publish provenance is weaker than before
 
-# Security fixes for transitive packages (ADR-092): cross-spawn GHSA-ghv9-86vm-4v8m is fixed in 7.1.0.
+# Security fixes for transitive packages (ADR-092): cross-spawn GHSA-ghv9-86vm-4v8m is fixed in 7.1.0,
+# GHSA-w3gc-668g-rf8f (Windows command injection, 4 Dec 2026) in 7.1.1; 7.1.2 is its latest patch.
 overrides:
-  cross-spawn@7: 7.1.0
+  cross-spawn@7: 7.1.2
