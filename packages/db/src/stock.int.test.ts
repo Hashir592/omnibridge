@@ -554,6 +554,112 @@ describe('stock engine (T-0901)', () => {
     }
   });
 
+  /** The account's eBay listing of `code` (each of its rows), as EBAY-9's guard leaves it. */
+  const revisionState = (
+    w: World,
+    code: string,
+    state: { holdUntil?: Date | null; revisionsToday?: number },
+  ) =>
+    owner.query(
+      `UPDATE app.listings
+          SET revision_hold_until = $3, revision_day = $4::date, revisions_today = $5
+        WHERE channel_account_id = $1 AND external_sku = $2`,
+      [
+        w.accounts.ebay1,
+        code,
+        state.holdUntil ?? null,
+        providerDay('ebay', clock),
+        state.revisionsToday ?? 0,
+      ],
+    );
+  const adjustBy = (w: World, sku: string, delta: number) =>
+    engine().adjust(w.ctx, sku, {
+      delta,
+      reason: 'damaged',
+      clientRef: randomUUID(),
+      userId: null,
+    });
+  /** The account's waiting writes as their SKUs, in a fixed order (same-instant writes). */
+  const batches = async (w: World) =>
+    (await pendingOf(w, w.accounts.ebay1))
+      .map((p) => p.payload.levels.map((l) => l.sku))
+      .sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''));
+  const writeOf = async (w: World, sku: string) =>
+    (await pendingOf(w, w.accounts.ebay1)).find((p) => p.payload.levels.some((l) => l.sku === sku));
+  const dueOf = async (writeId: string) =>
+    (
+      await owner.query<{ next_attempt_at: Date }>(
+        `SELECT next_attempt_at FROM app.outbound_writes WHERE id = $1`,
+        [writeId],
+      )
+    ).rows[0]?.next_attempt_at;
+
+  it('[EBAY-9][INV-8] F-M15-T1503-01: with the budget past half, a change never joins a write held until eBay’s reset; it goes in its own write, due inside the debounce', async () => {
+    const w = await world(10);
+    const twoCode = `BB-TWO-${randomUUID().slice(0, 6)}`;
+    const two = await secondSku(w, twoCode);
+    await sendAll(w);
+    try {
+      await budget(600);
+      await adjustBy(w, w.sku, -1);
+      const [held] = await pendingOf(w, w.accounts.ebay1);
+      // EBAY-9's guard held the first listing's write until the reset, 10 hours away.
+      const reset = new Date(clock.getTime() + 10 * 3_600_000);
+      await owner.query(`UPDATE app.outbound_writes SET next_attempt_at = $2 WHERE id = $1`, [
+        held?.id,
+        reset,
+      ]);
+      await revisionState(w, 'BB-BAM-M100', { holdUntil: reset, revisionsToday: 240 });
+      await adjustBy(w, two.sku, -2);
+      expect(await batches(w)).toEqual([['BB-BAM-M100'], [twoCode]]);
+      const own = await writeOf(w, twoCode);
+      expect((await dueOf(own?.id ?? ''))?.getTime()).toBeLessThanOrEqual(clock.getTime() + 60_000);
+      // The held listing's own newer level stays in its own held write.
+      await adjustBy(w, w.sku, -1);
+      expect((await writeOf(w, 'BB-BAM-M100'))?.payload.levels).toEqual([
+        { sku: 'BB-BAM-M100', quantity: 8 },
+      ]);
+      expect((await writeOf(w, twoCode))?.payload.levels).toEqual([{ sku: twoCode, quantity: 8 }]);
+      expect(await batches(w)).toHaveLength(2);
+    } finally {
+      await budget(0);
+      await revisionState(w, 'BB-BAM-M100', {});
+    }
+  });
+
+  it('[EBAY-9][INV-8] F-M15-T1503-01: a listing at 200 revisions today is never batched, either way round', async () => {
+    const w = await world(10);
+    const twoCode = `BB-TWO-${randomUUID().slice(0, 6)}`;
+    const two = await secondSku(w, twoCode);
+    await sendAll(w);
+    try {
+      await budget(600);
+      await revisionState(w, twoCode, { revisionsToday: 200 });
+      // A healthy listing's write waits; the busy one does not join it.
+      await adjustBy(w, w.sku, -1);
+      await adjustBy(w, two.sku, -2);
+      expect(await batches(w)).toEqual([['BB-BAM-M100'], [twoCode]]);
+    } finally {
+      await budget(0);
+      await revisionState(w, twoCode, {});
+    }
+    // The other way round: the busy listing's write waits; the healthy one does not join it.
+    const v = await world(10);
+    const threeCode = `BB-TRE-${randomUUID().slice(0, 6)}`;
+    const three = await secondSku(v, threeCode);
+    await sendAll(v);
+    try {
+      await budget(600);
+      await revisionState(v, threeCode, { revisionsToday: 200 });
+      await adjustBy(v, three.sku, -2);
+      await adjustBy(v, v.sku, -1);
+      expect(await batches(v)).toEqual([['BB-BAM-M100'], [threeCode]]);
+    } finally {
+      await budget(0);
+      await revisionState(v, threeCode, {});
+    }
+  });
+
   it('[INV-8][EBAY-8] T-1503: a write for two listings that eBay half refused marks only the refused one Sync failed', async () => {
     const w = await world(10);
     const two = await secondSku(w, `BB-TWO-${randomUUID().slice(0, 6)}`);
