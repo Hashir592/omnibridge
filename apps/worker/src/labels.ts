@@ -192,7 +192,18 @@ function factory(deps: LabelJobDeps) {
     return { stored: true };
   };
 
-  return { run, slotted, lostAuth, credential, storeLabels };
+  /**
+   * SAFE-2, SAFE-3 (invariant 20): maintenance or the carrier account's kill switch is a governor
+   * wait: the job comes back in a minute, no attempt spent.
+   */
+  const held = async (ws: string, carrierAccountId: string): Promise<void> => {
+    const gate = await run(ws, (ctx) => deps.gate(ctx, carrierAccountId));
+    if (gate.maintenance || gate.paused) {
+      throw new GovernorWait(new Date(now().getTime() + SWITCH_WAIT_MS));
+    }
+  };
+
+  return { run, slotted, lostAuth, credential, storeLabels, held };
 }
 
 /**
@@ -225,6 +236,9 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
         await f.run(ws, (ctx) => deps.shipping.refuse(ctx, id, 'no_buyer_details'));
         return { status: 'refused' };
       }
+      // F-M15-T1503-02: a switch that holds the purchase holds it before the buyer's record is
+      // read, so a held job decrypts nothing each minute; the check in the slot stays the guard.
+      await f.held(ws, work.carrierAccountId);
       const record = await deps.vault.readFull({
         workspaceId: ws,
         piiRef: lead.piiRef,
@@ -254,10 +268,7 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
           result = await f.slotted(ws, work.carrierAccountId, async () => {
             // S5-20261204-02, ADR-098: maintenance or the account's kill switch posts nothing;
             // the parcel stays pending and the same job comes back (a governor wait).
-            const gate = await f.run(ws, (ctx) => deps.gate(ctx, work.carrierAccountId));
-            if (gate.maintenance || gate.paused) {
-              throw new GovernorWait(new Date(now().getTime() + SWITCH_WAIT_MS));
-            }
+            await f.held(ws, work.carrierAccountId);
             const before = await f.run(ws, (ctx) => deps.shipping.parcelSending(ctx, parcel.id));
             if (before === 'busy') return 'busy' as const;
             if (before !== 'pending' && before !== 'requesting') return 'skip' as const;
