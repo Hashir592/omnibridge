@@ -45,6 +45,7 @@ import { ordersHandlers, type OrdersOptions } from './orders.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
+import { financeHandlers } from './finance.ts';
 import type { AuthService } from './auth/service.ts';
 import { contractRoutesPlugin, installContract, type Handlers } from './contract.ts';
 import type { SpaFiles } from './spa.ts';
@@ -270,6 +271,7 @@ export function buildWebApp({
     ...ordersHandlers(orders),
     ...websiteHandlers(website),
     ...shippingHandlers(shipping),
+    ...financeHandlers(),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

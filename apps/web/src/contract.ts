@@ -499,6 +499,10 @@ export function registerRoutes<const R extends readonly AnyRoute[], L extends Fa
             },
           }
         : {}),
+      // A route that declares a larger body (an attachment upload, EXP-6) gets exactly that.
+      ...(route.auth !== 'signed-webhook' && route.bodyLimitBytes !== undefined
+        ? { bodyLimit: route.bodyLimitBytes }
+        : {}),
       handler: async (request, reply) => {
         const input = {
           params: route.params ? request.params : undefined,

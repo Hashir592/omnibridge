@@ -5,6 +5,7 @@ import { connectionRoutes } from './routes/connections.ts';
 import { getDeletionCertificate } from './routes/deletion.ts';
 import { getHealth } from './routes/health.ts';
 import { getFile } from './routes/files.ts';
+import { financeRoutes } from './routes/finance.ts';
 import { getJob } from './routes/jobs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { ordersRoutes } from './routes/orders.ts';
@@ -43,6 +44,7 @@ export const contractRoutes = [
   ...ordersRoutes,
   ...websiteRoutes,
   ...shippingRoutes,
+  ...financeRoutes,
 ] as const;
 
 export type ContractRoutes = typeof contractRoutes;
