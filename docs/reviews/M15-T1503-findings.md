@@ -51,7 +51,7 @@ Required fix (simple, no splitting of writes):
    - the probe above: B gets its own write, due inside the debounce;
    - a listing at 200 revisions today, with the budget past half, is not joined to another listing's waiting write.
 
-Resolution: (S3 fills in)
+Resolution: fixed in T-1504 (ADR-099). Red `e682561`, fix `c02bbf0`. `joinWaiting` (`packages/db/src/stock.ts`) never batches a listing whose eBay listing is on hold or at 200 revisions today, and joins only a write still inside its debounce minute with no such listing in it. Your probe is the first test (B gets its own write, due inside the minute); the second checks a listing at 200 both ways round. The red tests find each write by SKU in the fix commit, as two writes made at one test instant have no fixed order.
 
 ## F-M15-T1503-02 — Minor — A label job held by a switch reads the full buyer record every minute
 
@@ -61,7 +61,7 @@ Evidence: `apps/worker/src/labels.ts`. `deps.vault.readFull({ purpose: 'label' }
 
 Required fix: read `deps.gate` once before `readFull` too (same `GovernorWait`), and keep the check inside the slot as the guard just before the send. Test: a held job makes no `readFull` call.
 
-Resolution: (S3 fills in)
+Resolution: fixed in T-1504. Red `9dcb86a`, fix `e41d264`. `labels.create` reads the switches once before `vault.readFull` (same governor wait); the check inside the slot stays the guard before the send. Test: a job held by maintenance, then by the kill switch, makes no full read; once both are off it makes one and the label is bought.
 
 ## Fault runs (ADR-085)
 
