@@ -2789,6 +2789,107 @@
       "status": "done"
     },
     {
+      "id": "T-1601",
+      "module": "M16",
+      "session": "S3",
+      "title": "Finance I: expenses, suppliers, attachments, import, recurring, payroll",
+      "goal": "Every cost of each company is recorded once, with its VAT, documents and history, and nothing holds buyer data.",
+      "prd_ids": [
+        "EXP-1",
+        "EXP-2",
+        "EXP-3",
+        "EXP-4",
+        "EXP-5",
+        "EXP-6",
+        "EXP-7",
+        "REC-1",
+        "REC-2",
+        "REC-3",
+        "IMP-1",
+        "IMP-2",
+        "IMP-3",
+        "IMP-4",
+        "PAY-1",
+        "PAY-2",
+        "PAY-3",
+        "PAY-4",
+        "PAY-5",
+        "PAY-6",
+        "USR-10",
+        "FIN-3",
+        "FIN-4",
+        "AT-19",
+        "AT-20"
+      ],
+      "supports": [
+        "FIN-1",
+        "FIN-2",
+        "TEN-5",
+        "PERM-3",
+        "NTF-1",
+        "NTF-5",
+        "OPS-9",
+        "EBAY-11"
+      ],
+      "scope": [
+        "Contract PR first: expenses (list, detail, create, edit, move company with reason, mark paid), suppliers, categories, attachments, import preview and commit, recurring templates, employees, payroll records; then the PASTE INTO SESSION 2 block for T-0322",
+        "Money as ADR-102 (2): net, VAT, gross in pence and the rate in basis points; inclusive and exclusive sums; editable VAT; gross = net + VAT exactly",
+        "Expenses (EXP-1, EXP-4, EXP-7): company-scoped; booked to the purchasing company by default; moving needs a typed reason kept in the audit history; stock purchases never touch stock",
+        "Suppliers and categories (EXP-2, EXP-3): typed once, then offered; seed categories; Payroll and Intercompany are system categories; supplier bank details encrypted, admins only, never exported or logged",
+        "Attachments (EXP-6): content-checked type, 10 MB, clamd scan before keeping, packages/files, 6-year purge",
+        "Reminders (EXP-5) and recurring entries (REC-1 to REC-3): daily jobs, idempotent, one notice per record",
+        "Import (IMP-1 to IMP-4): CSV and paste through one preview with IMP-3's checks; saves only valid rows; the prompt text and the no-customer-details rule on the page",
+        "Payroll (PAY-1 to PAY-6, USR-10): no field for NI number, bank details, home address, date of birth or phone; employees never log in; Finance tab and company only; 6-year purge; totals feed the P&L in M17",
+        "Audit (FIN-3): every create, edit and delete with before and after values; FIN-4: no buyer PII in any finance record (marker scan)"
+      ],
+      "out_of_scope": [
+        "Fees, payouts, VAT periods, P&L and exports (M17)"
+      ],
+      "depends_on": [
+        "T-1504"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: [FIN-1] property tests for the VAT sums; [AT-19] a monthly template creates its entry on the due date once and notifies; [AT-20] import refuses gross ≠ net + VAT beyond £0.01 and flags a duplicate supplier + invoice number; [PAY-5][PERM-3] a child without Finance or the company sees no payroll; [EXP-6] an infected file is refused; purges at 6 years",
+        "Route walker and RLS coverage pass with the new tables against ARCHITECTURE 6.1",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-0322",
+      "module": "M03",
+      "session": "S2",
+      "title": "Finance I screens",
+      "goal": "Finance users record costs, import invoices, run recurring entries and keep payroll records on plain, fast screens.",
+      "prd_ids": [],
+      "supports": [
+        "EXP-1",
+        "EXP-4",
+        "IMP-3",
+        "IMP-4",
+        "REC-1",
+        "PAY-1",
+        "PAY-3"
+      ],
+      "scope": [
+        "From the M16 contract PR: expenses list and form (VAT inclusive/exclusive toggle, editable VAT), move-company with reason, suppliers, attachments, the import page with its preview grid and the ready-to-copy prompt, recurring templates, employees and payroll",
+        "No field for the data PAY-3 forbids"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-1601"
+      ],
+      "acceptance": [
+        "Tests cite EXP-1 and IMP-3",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
       "id": "T-1502",
       "module": "M15",
       "session": "S3",
