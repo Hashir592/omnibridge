@@ -1,16 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { ProviderMode, TenantContext } from '@omnibridge/core';
-import {
-  generateDataKey,
-  rewrapDataKey,
-  Secret,
-  unwrapDataKey,
-  type DataKey,
-  type FieldAad,
-  type Keyring,
-} from '@omnibridge/crypto';
+import { rewrapDataKey, Secret, type FieldAad, type Keyring } from '@omnibridge/crypto';
 import type { Logger } from '@omnibridge/logger';
 import { sql, type ExpressionBuilder, type Kysely } from 'kysely';
+import { WorkspaceDataKeys } from './data-keys.ts';
 import type { CredentialsTable, MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -66,6 +59,7 @@ const COLUMN = 'encrypted_value';
  */
 export class CredentialRepository {
   readonly #keyring: Keyring;
+  readonly #dataKeys: WorkspaceDataKeys;
   readonly #log: Logger;
   readonly #environment: ProviderMode;
 
@@ -74,6 +68,7 @@ export class CredentialRepository {
       throw new Error('The credential store uses the secrets master key only');
     }
     this.#keyring = options.keyring;
+    this.#dataKeys = new WorkspaceDataKeys(options.keyring);
     this.#log = options.logger.child({ component: 'credentials' });
     this.#environment = options.environment ?? 'mock';
   }
@@ -129,7 +124,7 @@ export class CredentialRepository {
       ])
       .executeTakeFirst();
     if (row === undefined) return undefined;
-    const dataKey = this.#unwrap(ctx, row);
+    const dataKey = this.#dataKeys.unwrap(ctx, row);
     const plaintext = dataKey.decrypt(row.encrypted_value, this.#aad(ctx, row.id));
     return new Secret(plaintext.toString('utf8'));
   }
@@ -278,7 +273,7 @@ export class CredentialRepository {
     value: Secret,
     expiresAt: Date | null,
   ): Promise<string> {
-    const dataKey = await this.#activeDataKey(db, ctx);
+    const dataKey = await this.#dataKeys.active(db, ctx);
     const id = randomUUID();
     await db
       .insertInto(TABLE)
@@ -364,49 +359,6 @@ export class CredentialRepository {
         eb(`${TABLE}.is_active`, '=', true),
         eb(`${TABLE}.environment`, '=', this.#environment),
       ]);
-  }
-
-  /** The newest data key of the workspace, created on first use. */
-  async #activeDataKey(db: Kysely<MainDb>, ctx: TenantContext): Promise<DataKey> {
-    const newest = () =>
-      db
-        .selectFrom('app.data_keys')
-        .select(['version', 'kek_version', 'wrapped_key'])
-        .where('workspace_id', '=', ctx.workspaceId)
-        .orderBy('version', 'desc')
-        .limit(1)
-        .executeTakeFirst();
-    const existing = await newest();
-    if (existing !== undefined) return this.#unwrap(ctx, existing);
-
-    const { dataKey, wrapped } = generateDataKey(this.#keyring, ctx.workspaceId, 1);
-    const inserted = await db
-      .insertInto('app.data_keys')
-      .values({
-        workspace_id: ctx.workspaceId,
-        version: wrapped.version,
-        kek_version: wrapped.kekVersion,
-        wrapped_key: wrapped.wrapped,
-      })
-      .onConflict((oc) => oc.columns(['workspace_id', 'version']).doNothing())
-      .executeTakeFirst();
-    if (Number(inserted.numInsertedOrUpdatedRows ?? 0n) === 1) return dataKey;
-    // A concurrent transaction created the key first: use theirs.
-    const theirs = await newest();
-    if (theirs === undefined) throw new Error('Data key vanished while it was being created');
-    return this.#unwrap(ctx, theirs);
-  }
-
-  #unwrap(
-    ctx: TenantContext,
-    row: { version: string; kek_version: string; wrapped_key: Buffer },
-  ): DataKey {
-    return unwrapDataKey(this.#keyring, {
-      workspaceId: ctx.workspaceId,
-      version: Number(row.version),
-      kekVersion: Number(row.kek_version),
-      wrapped: row.wrapped_key,
-    });
   }
 
   #aad(ctx: TenantContext, rowId: string): FieldAad {
