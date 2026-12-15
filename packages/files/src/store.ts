@@ -29,6 +29,8 @@ export interface FileMetadataStore {
   delete(ctx: TenantContext, id: string): Promise<void>;
   /** Ids of files whose delete_after has passed. */
   listExpired(ctx: TenantContext, now: Date): Promise<string[]>;
+  /** Those of `ids` that have a row. */
+  listed(ctx: TenantContext, ids: readonly string[]): Promise<string[]>;
 }
 
 export interface StoredFile {
@@ -68,6 +70,12 @@ export interface FileStore {
   delete(ctx: TenantContext, id: string): Promise<void>;
   /** Hard-deletes every file of the workspace whose delete_after has passed. Returns how many. */
   purgeExpired(ctx: TenantContext, now?: Date): Promise<number>;
+  /**
+   * Deletes stored files older than a day that have no metadata row, and abandoned part-files: what
+   * a crash, a failed delete or a rolled-back upload leaves behind (ADR-103 6). A younger one may
+   * be an upload whose row is still being written. Returns how many.
+   */
+  purgeUnlisted(ctx: TenantContext, now?: Date): Promise<number>;
   /**
    * A 5-minute link bound to the file and the session, issued only when `allowed` says yes
    * (NFR-5). Returns undefined when it does not.
@@ -199,6 +207,10 @@ export class EncryptedLocalFileStore implements FileStore {
     const ids = await this.#meta.listExpired(ctx, now);
     for (const id of ids) await this.delete(ctx, id);
     return ids.length;
+  }
+
+  purgeUnlisted(ctx: TenantContext, now = new Date()): Promise<number> {
+    return Promise.reject(new Error(`not built: ${ctx.workspaceId} ${now.toISOString()}`));
   }
 
   async signedUrl(

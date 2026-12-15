@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Notifier, pence, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
@@ -223,6 +223,9 @@ describe('finance jobs (T-1601)', () => {
       `${fileId}.bin`,
     );
     expect(existsSync(path)).toBe(true);
+    // Bytes whose row never came (ADR-103 6): gone at the next run, and the listed file stays.
+    const stray = join(dirname(path), `${randomUUID()}.bin`);
+    writeFileSync(stray, 'synthetic');
     const purges = async () =>
       (
         await inWs((c) => new AuditLog(db.db).list(c, { action: 'finance.purged' }, { limit: 10 }))
@@ -230,6 +233,7 @@ describe('finance jobs (T-1601)', () => {
 
     day('2032-11-30');
     await run(retention);
+    expect(existsSync(stray)).toBe(false);
     expect(existsSync(path)).toBe(true);
     expect(await purges()).toEqual([]);
 

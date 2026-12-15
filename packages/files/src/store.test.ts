@@ -1,7 +1,7 @@
 import type { EventEmitter } from 'node:events';
 import type * as FsPromises from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buffer } from 'node:stream/consumers';
@@ -55,6 +55,7 @@ function memoryMetadata(): FileMetadataStore {
       return Promise.resolve();
     },
     listExpired: () => Promise.resolve([]),
+    listed: (_ctx, ids) => Promise.resolve(ids.filter((id) => rows.has(id))),
   };
 }
 
@@ -149,6 +150,39 @@ describe('file store reads (NFR-5)', () => {
 });
 
 describe('file key rotation (SEC-6, NFR-5)', () => {
+  // ADR-103 (6)
+  it('[NFR-5][EXP-6] the daily sweep deletes day-old files with no row, and keeps listed, fresh and key files', async () => {
+    const store = storeWith(v1);
+    const now = new Date();
+    const aged = async (name: string, hours: number) => {
+      const at = new Date(now.getTime() - hours * 3_600_000);
+      await utimes(join(workspaceDir(root, WS), name), at, at);
+    };
+    const listed = await putClean(store);
+    await aged(`${listed}.bin`, 24 * 400);
+    const stray = async (id: string, hours: number, ending = '.bin') => {
+      await writeFile(join(workspaceDir(root, WS), id + ending), 'synthetic');
+      await aged(id + ending, hours);
+      return id + ending;
+    };
+    const old = await stray('11111111-1111-4111-8111-111111111111', 25);
+    const partial = await stray('22222222-2222-4222-8222-222222222222', 25, '.bin.tmp');
+    // Its row may still be on its way: the upload writes the bytes first.
+    const fresh = await stray('33333333-3333-4333-8333-333333333333', 23);
+    const unknown = await stray('note', 999, '.txt');
+
+    expect(await store.purgeUnlisted(ctx, now)).toBe(2);
+    const left = await readdir(workspaceDir(root, WS));
+    expect(left.sort()).toEqual([`${listed}.bin`, fresh, unknown, 'keys'].sort());
+    expect(left).not.toContain(old);
+    expect(left).not.toContain(partial);
+    expect((await buffer((await store.get(ctx, listed)).stream)).equals(PDF)).toBe(true);
+    // Again: nothing more. A workspace that never stored a file has no folder.
+    expect(await store.purgeUnlisted(ctx, now)).toBe(0);
+    const empty = { workspaceId: '0b0b0b0b-0000-4000-8000-00000000000b', companyIds: [] };
+    expect(await store.purgeUnlisted(empty, now)).toBe(0);
+  });
+
   it('[SEC-6] files written under KEK v1 still decrypt after rewrapAll and removing v1', async () => {
     const id = await putClean(storeWith(v1));
 
