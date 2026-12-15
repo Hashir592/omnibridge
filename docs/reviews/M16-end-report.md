@@ -33,6 +33,10 @@ Module: M16 (ADR-102). One task, T-1601 (high), plus the contract PRs. S2 built 
 - Route walker and RLS coverage with the new tables: PASS (`apps/web/src/isolation.int.test.ts`, `packages/db/src/tenancy.int.test.ts`).
 - Full gate, Semgrep included: CI on the PR.
 
+## Checked on the local stack
+
+The finance screens ran against the real web app, worker and database, with the seeded data: the five lists, an import with two bad cells and a reason, a template due today (the worker made its entry within a second) and the two notice types. An upload was stored and waited for its scan; clamd was not running, so the scan itself was not seen here. One answer was filled in by hand, the shell's `/api/mock/session` (F-M03-r2-01, still open): without it every signed-in page is empty on the real stack.
+
 ## Review
 
 One `/code-review` at high effort: six findings, all fixed, each with a test that failed first (`20dbe5d`, `a1726c4`).
