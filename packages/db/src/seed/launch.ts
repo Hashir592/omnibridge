@@ -163,3 +163,5 @@ export async function seedConsoleRows(
     });
   });
 }
+
+export { seedFinance } from './finance.ts';

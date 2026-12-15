@@ -1,10 +1,21 @@
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
-import { AuthStore, createMainDb, migrateMain, type MainDbHandle } from '@omnibridge/db';
+import {
+  AuthStore,
+  createMainDb,
+  FinanceRepository,
+  migrateMain,
+  PayrollRepository,
+  RecurringRepository,
+  Tenancy,
+  WorkspaceDataKeys,
+  type MainDbHandle,
+} from '@omnibridge/db';
 import {
   LAUNCH_WORKSPACE_ID,
   seedConsoleRows,
+  seedFinance,
   seedLaunch,
   seedLaunchModules,
 } from '@omnibridge/db/seed';
@@ -119,5 +130,31 @@ describe('DEV ONLY seed [USR-4]', () => {
     } finally {
       await root.end();
     }
+  });
+
+  it('[EXP-1][PAY-1] the seed gives the launch workspace bills, a recurring rent and payroll, once', async () => {
+    await seedLaunch(main.db);
+    const now = () => new Date('2027-01-31T12:00:00Z');
+    const finance = new FinanceRepository(main.db, {
+      dataKeys: new WorkspaceDataKeys(parseKeyring('secrets', generateKekLine(1))),
+      now,
+    });
+    const deps = { workspaceId: LAUNCH_WORKSPACE_ID, finance, now };
+    expect(await seedFinance(main.db, deps)).toEqual({ expenses: 3 });
+    expect(await seedFinance(main.db, deps)).toEqual({ expenses: 0 });
+    const page = { offset: 0, limit: 10 };
+    const seen = await new Tenancy(main.db).runWorkspace(
+      { workspaceId: LAUNCH_WORKSPACE_ID },
+      async (ctx) => ({
+        overdue: await finance.listExpenses(ctx, { overdue: true }, page),
+        recurring: await new RecurringRepository(main.db).list(ctx, {}, page),
+        payroll: await new PayrollRepository(main.db).listPayroll(ctx, {}, page),
+      }),
+    );
+    expect(seen.overdue.items.map((e) => [e.supplier.name, e.gross])).toEqual([
+      ['Example Wholesale', 288_000n],
+    ]);
+    expect(seen.recurring.items[0]?.nextDate).toBe('2027-02-07');
+    expect(seen.payroll.items.map((p) => p.month)).toEqual(['2026-12', '2026-11']);
   });
 });
