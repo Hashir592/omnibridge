@@ -277,9 +277,9 @@ services:
         vault_token_worker,
         vault_token_deletion,
       ]
-    # The worker only reads files (to scan them); it never writes the volume.
+    # Writable: the daily purge deletes files past their 6 years from disk (EXP-6, T-1601).
     volumes:
-      - files_data:/data/files:ro
+      - files_data:/data/files
     networks: [ob_app, ob_db, ob_vault, scan_ob]
     depends_on:
       migrate-main: { condition: service_completed_successfully }
@@ -297,9 +297,9 @@ services:
 
   # KEK rotation for every workspace (SEC-6, runbook "Rotate a master key"). One-off and opt-in:
   #   docker compose -f infra/compose/compose.yaml --profile ops run --rm rewrap-keys
-  # The only container with ob_platform (to list the workspaces), ob_ops, the secrets KEK and a
-  # writable files volume, so web itself never holds ob_platform (T-0201). The worker holds
-  # ob_platform too, for the scheduled fan-out, but mounts the files volume read-only (T-0202).
+  # The only container with ob_platform (to list the workspaces), ob_ops and the secrets KEK
+  # together, so web itself never holds ob_platform (T-0201). The worker holds ob_platform too,
+  # for the scheduled fan-out, but never ob_ops (T-0202).
   rewrap-keys:
     <<: *job-hardening
     image: omnibridge/web:dev

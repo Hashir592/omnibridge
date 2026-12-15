@@ -596,7 +596,12 @@ describe('finance routes (T-1601)', () => {
       text: res.body,
       format: 'csv',
     });
-    expect(preview.body).toMatchObject({ header_errors: [], rows: [], can_commit: false });
+    // Every column is known and none is missing: all it lacks is rows.
+    expect(preview.body).toMatchObject({
+      header_errors: [{ code: 'no_rows', column: null }],
+      rows: [],
+      can_commit: false,
+    });
   });
 
   it('[AT-20][IMP-3] the preview names each bad row; nothing is saved until they are dropped', async () => {

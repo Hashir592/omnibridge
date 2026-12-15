@@ -55,6 +55,8 @@ export interface NotificationType {
   readonly tab?: NotificationTab;
   /** Where it comes from in the PRD. */
   readonly source: string;
+  /** Emailed unless the user turns it off, although it is never critical: the PRD asks for it. */
+  readonly emailed?: true;
 }
 
 const t = (
@@ -244,14 +246,18 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'connections',
     'WEB-5',
   ),
-  t(
-    'finance.bill_due',
-    'Unpaid bill due or overdue',
-    ['info', 'warning'],
-    ['derived'],
-    'finance',
-    'EXP-5',
-  ),
+  // EXP-5 asks for the email as well as the notice.
+  {
+    ...t(
+      'finance.bill_due',
+      'Unpaid bill due or overdue',
+      ['info', 'warning'],
+      ['derived'],
+      'finance',
+      'EXP-5',
+    ),
+    emailed: true,
+  },
   t(
     'finance.recurring_created',
     'Recurring expense created',
@@ -398,12 +404,14 @@ export function notificationType(code: string): NotificationType | undefined {
   return BY_CODE.get(code);
 }
 
+const canBeCritical = (type: NotificationType) => type.severities.includes('critical');
+
 /**
- * NTF-4: a type that can be critical is emailed by default; any other type is not until the user
- * turns it on.
+ * NTF-4: a type that can be critical is emailed by default, and so is one the PRD wants emailed
+ * (EXP-5); any other type is not until the user turns it on.
  */
 export function emailDefaultOn(type: NotificationType): boolean {
-  return type.severities.includes('critical');
+  return canBeCritical(type) || type.emailed === true;
 }
 
 /** The codes of the types emailed by default (NTF-4). */
@@ -413,7 +421,7 @@ export function emailDefaultOnTypes(): string[] {
 
 /** NTF-4: critical alerts cannot be switched off for admins. */
 export function emailLockedOn(type: NotificationType, role: 'admin' | 'member'): boolean {
-  return role === 'admin' && emailDefaultOn(type);
+  return role === 'admin' && canBeCritical(type);
 }
 
 /** The record a notification is about (NTF-1 "linked record"), by kind and ID. */

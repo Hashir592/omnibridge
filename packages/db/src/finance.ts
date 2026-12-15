@@ -435,9 +435,10 @@ export class FinanceRepository {
            SET supplier_id = ${supplierId}::uuid, category_id = ${categoryId}::uuid,
                invoice_date = ${invoiceDate}::date,
                due_date = ${dueDate}::date,
-               -- EXP-5: a new due date starts its reminders again.
+               -- EXP-5: a paid bill has no reminder, and a new due date starts them again.
                last_reminder_on =
-                 CASE WHEN due_date IS NOT DISTINCT FROM ${dueDate}::date THEN last_reminder_on END,
+                 CASE WHEN ${status} = 'unpaid' AND due_date IS NOT DISTINCT FROM ${dueDate}::date
+                      THEN last_reminder_on END,
                basis = ${money.basis}, net_pence = ${money.net}, vat_pence = ${money.vat},
                gross_pence = ${money.gross}, vat_rate_bp = ${money.rateBp},
                vat_edited = ${money.vatEdited},

@@ -1,12 +1,23 @@
+import { Readable } from 'node:stream';
 import type { financeRoutes } from '@omnibridge/contract';
 import { pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridge/contract';
-import { ApiError, pence, type Notifier, type TenantContext } from '@omnibridge/core';
+import {
+  ApiError,
+  EXPENSE_IMPORT_COLUMNS,
+  londonDate,
+  pence,
+  toCsv,
+  type Notifier,
+  type TenantContext,
+} from '@omnibridge/core';
 import {
   FinanceRefused,
   type AttachmentRow,
   type BankDetails,
+  type EmployeeRow,
   type ExpenseDetail,
   type ExpenseImporter,
+  type ExpenseImportPreview,
   type ExpensePatch,
   type ExpenseRow,
   type FinanceActor,
@@ -14,11 +25,13 @@ import {
   type FinanceRepository,
   type MoneyInput,
   type PayrollRepository,
+  type PayrollRow,
   type RecurringRepository,
+  type RecurringRow,
   type SupplierRow,
 } from '@omnibridge/db';
 import { acceptUpload, sniffType, UploadRejected, type FileStore } from '@omnibridge/files';
-import type { JobQueue } from '@omnibridge/queue';
+import { financeDailyJob, type JobQueue } from '@omnibridge/queue';
 import type { Handlers } from './contract.ts';
 
 /*
@@ -52,6 +65,27 @@ const FIELD_ERRORS: Partial<Record<FinanceRefusal, { path: string; message: stri
   paid_date_unpaid: { path: 'paid_date', message: 'An unpaid expense has no paid date.' },
   vat_above_gross: { path: 'money.vat_pence', message: 'The VAT is more than the total.' },
   amount_too_large: { path: 'money.amount_pence', message: 'The amount is too large.' },
+  end_before_start: { path: 'end_date', message: 'The end date is before the start date.' },
+  no_entry_before_end: {
+    path: 'end_date',
+    message: 'No entry would be made: the next one is after the end date.',
+  },
+  net_above_total: {
+    path: 'net_paid_pence',
+    message: 'The net pay is more than the total cost.',
+  },
+};
+
+/** A refusal because of what is already saved. */
+const CONFLICTS: Partial<Record<FinanceRefusal, string>> = {
+  same_company: 'The expense is already booked to that company.',
+  duplicate_name: 'A supplier with that name already exists.',
+  recurring_ended: 'This recurring expense has ended. Add a new one instead.',
+  duplicate_reference: 'That company already has an employee with this reference.',
+  duplicate_month: 'This employee already has a payroll record for that month.',
+  employee_has_payroll:
+    'This employee has payroll records, which stay with the company that paid them. End them ' +
+    'here and add them to the other company.',
 };
 
 function refused(err: unknown): never {
@@ -65,28 +99,25 @@ function refused(err: unknown): never {
       errors: [{ location: 'body', ...field }],
     });
   }
-  switch (err.code) {
-    case 'reason_required':
-      throw new ApiError({
-        status: 422,
-        code: 'reason_required',
-        detail: 'Say why this is booked to a company other than the purchasing company.',
-      });
-    case 'same_company':
-      throw new ApiError({
-        status: 409,
-        code: 'conflict',
-        detail: 'The expense is already booked to that company.',
-      });
-    case 'duplicate_name':
-      throw new ApiError({
-        status: 409,
-        code: 'conflict',
-        detail: 'A supplier with that name already exists.',
-      });
-    default:
-      throw new ApiError({ status: 404, code: 'not_found' });
+  const conflict = CONFLICTS[err.code];
+  if (conflict !== undefined) {
+    throw new ApiError({ status: 409, code: 'conflict', detail: conflict });
   }
+  if (err.code === 'reason_required') {
+    throw new ApiError({
+      status: 422,
+      code: 'reason_required',
+      detail: 'Say why this is booked to a company other than the purchasing company.',
+    });
+  }
+  if (err.code === 'import_has_errors') {
+    throw new ApiError({
+      status: 422,
+      code: 'import_has_errors',
+      detail: 'Nothing was saved. Fix or drop the rows with errors first.',
+    });
+  }
+  throw new ApiError({ status: 404, code: 'not_found' });
 }
 
 /** EXP-6: what the upload checks say, in the API's words. */
@@ -152,6 +183,98 @@ function expense(e: ExpenseRow) {
   };
 }
 
+function recurringExpense(r: RecurringRow) {
+  return {
+    id: r.id,
+    company_id: r.companyId,
+    supplier: r.supplier,
+    category: r.category,
+    basis: r.basis,
+    net_pence: Number(r.net),
+    vat_pence: Number(r.vat),
+    gross_pence: Number(r.gross),
+    vat_rate_bp: r.vatRateBp,
+    vat_edited: r.vatEdited,
+    invoice_number: r.invoiceNumber,
+    supplier_vat_number: r.supplierVatNumber,
+    notes: r.notes,
+    frequency: r.frequency,
+    start_date: r.startDate,
+    end_date: r.endDate,
+    due_after_days: r.dueAfterDays,
+    auto_paid: r.autoPaid,
+    state: r.state,
+    next_date: r.nextDate,
+    created_at: r.createdAt.toISOString(),
+    updated_at: r.updatedAt.toISOString(),
+  };
+}
+
+function employee(e: EmployeeRow) {
+  return {
+    id: e.id,
+    company_id: e.companyId,
+    name: e.name,
+    reference: e.reference,
+    role: e.role,
+    work_mode: e.workMode,
+    start_date: e.startDate,
+    end_date: e.endDate,
+    active: e.active,
+    created_at: e.createdAt.toISOString(),
+    updated_at: e.updatedAt.toISOString(),
+  };
+}
+
+function payrollRecord(p: PayrollRow) {
+  return {
+    id: p.id,
+    company_id: p.companyId,
+    employee: p.employee,
+    month: p.month,
+    payment_date: p.paymentDate,
+    total_cost_pence: Number(p.totalCost),
+    net_paid_pence: Number(p.netPaid),
+    provider_reference: p.providerReference,
+    created_at: p.createdAt.toISOString(),
+    updated_at: p.updatedAt.toISOString(),
+  };
+}
+
+const orNull = (value: bigint | null) => (value === null ? null : Number(value));
+
+function importPreview(p: ExpenseImportPreview) {
+  return {
+    header_errors: p.headerErrors,
+    rows: p.rows.map((r) => ({
+      line: r.line,
+      kept: r.kept,
+      company: r.company,
+      company_id: r.companyId,
+      supplier: r.supplier,
+      supplier_vat_number: r.supplierVatNumber,
+      invoice_number: r.invoiceNumber,
+      invoice_date: r.invoiceDate,
+      due_date: r.dueDate,
+      category: r.category,
+      description: r.description,
+      basis: r.basis,
+      vat_rate_bp: r.rateBp,
+      net_pence: orNull(r.net),
+      vat_pence: orNull(r.vat),
+      gross_pence: orNull(r.gross),
+      status: r.status,
+      paid_date: r.paidDate,
+      errors: r.errors,
+      warnings: r.warnings,
+    })),
+    kept_rows: p.keptRows,
+    error_rows: p.errorRows,
+    can_commit: p.canCommit,
+    needs_reason: p.needsReason,
+  };
+}
+
 function attachment(a: AttachmentRow) {
   return {
     id: a.id,
@@ -193,6 +316,18 @@ function money(m: MoneyBody): MoneyInput {
   };
 }
 
+interface ImportBody {
+  text: string;
+  format: 'csv' | 'tsv';
+  drop_lines: number[];
+}
+
+const importInput = (b: ImportBody) => ({
+  text: b.text,
+  format: b.format,
+  dropLines: b.drop_lines,
+});
+
 /** Leaves out what the request left out, so a patch changes only what it names. */
 function given<T extends object>(values: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as {
@@ -201,7 +336,7 @@ function given<T extends object>(values: T): { [K in keyof T]?: Exclude<T[K], un
 }
 
 export function financeHandlers(options?: FinanceOptions): Handlers<typeof financeRoutes> {
-  /** The import, recurring and payroll routes answer 404 until the second half builds them. */
+  /** Without its options every route answers 404. */
   const unbuilt: Handlers<typeof financeRoutes> = {
     listExpenseCategories: notFound,
     listSuppliers: notFound,
@@ -237,22 +372,38 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
     deletePayrollRecord: notFound,
   };
   if (options === undefined) return unbuilt;
-  const { repo, files, queue } = options;
+  const { repo, recurring, payroll, importer, files, queue, notifier } = options;
 
   const by = (session: { userId: string }, request: { ip: string }): FinanceActor => ({
     actor: { kind: 'user', userId: session.userId },
     ip: request.ip,
   });
+  /** EXP-5: the reminder goes with its reason: paid, or due on another day or at another company. */
+  const clearReminder = (tenant: TenantContext, expenseId: string) =>
+    notifier.resolve(tenant, 'finance.bill_due', { kind: 'expense', id: expenseId });
+  const changed = async (tenant: TenantContext, e: ExpenseRow) => {
+    if (!e.reminded) await clearReminder(tenant, e.id);
+    return expense(e);
+  };
   const patchExpense = async (
     tenant: TenantContext,
     who: FinanceActor,
     id: string,
     patch: ExpensePatch,
-  ) => expense(await repo.updateExpense(tenant, who, id, patch).catch(refused));
+  ) => changed(tenant, await repo.updateExpense(tenant, who, id, patch).catch(refused));
+  /** REC-2: an entry due today is made now, not by tomorrow's daily job. */
+  const scheduled = async (tenant: TenantContext, r: RecurringRow) => {
+    if (r.state === 'active' && r.nextDate !== null && r.nextDate <= londonDate(new Date())) {
+      await queue.send(financeDailyJob, {
+        ctx: tenant,
+        idempotencyKey: `finance.daily:${r.id}:${String(r.updatedAt.getTime())}`,
+        payload: {},
+      });
+    }
+    return recurringExpense(r);
+  };
 
   return {
-    ...unbuilt,
-
     listExpenseCategories: async ({ tenant }) => ({
       status: 200,
       body: { items: await repo.listCategories(tenant) },
@@ -407,7 +558,7 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
       const moved = await repo
         .moveExpense(tenant, by(session, request), params.expenseId, body.company_id, body.reason)
         .catch(refused);
-      return { status: 200, body: expense(moved) };
+      return { status: 200, body: await changed(tenant, moved) };
     },
 
     markExpensePaid: async ({ tenant, session, request, params, body }) => ({
@@ -420,6 +571,7 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
 
     deleteExpense: async ({ tenant, session, request, params }) => {
       await repo.deleteExpense(tenant, by(session, request), params.expenseId).catch(refused);
+      await clearReminder(tenant, params.expenseId);
       return { status: 204, body: null };
     },
 
@@ -470,6 +622,240 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
       await repo
         .deleteAttachment(tenant, by(session, request), params.expenseId, params.attachmentId)
         .catch(refused);
+      return { status: 204, body: null };
+    },
+
+    previewExpenseImport: async ({ tenant, body }) => ({
+      status: 200,
+      body: importPreview(await importer.preview(tenant, importInput(body))),
+    }),
+
+    commitExpenseImport: async ({ tenant, session, request, body }) => {
+      const ids = await importer
+        .commit(tenant, by(session, request), {
+          ...importInput(body),
+          ...given({ reason: body.reason }),
+        })
+        .catch(refused);
+      return { status: 201, body: { created: ids.length, expense_ids: ids } };
+    },
+
+    getExpenseImportTemplate: () => {
+      const header = Buffer.from(toCsv(EXPENSE_IMPORT_COLUMNS, []), 'utf8');
+      return Promise.resolve({
+        status: 200,
+        body: {
+          stream: Readable.from([header]),
+          contentType: 'text/csv; charset=utf-8',
+          sizeBytes: header.length,
+        },
+      });
+    },
+
+    listRecurringExpenses: async ({ tenant, query }) => {
+      const found = await recurring
+        .list(tenant, given({ companyId: query.company_id, state: query.state }), {
+          offset: pageOffset(query),
+          limit: query.limit,
+        })
+        .catch(refused);
+      const body = await pageResult({
+        items: found.items.map(recurringExpense),
+        page: query.page,
+        limit: query.limit,
+        countUpTo: () => Promise.resolve(found.total),
+      });
+      return { status: 200, body };
+    },
+
+    createRecurringExpense: async ({ tenant, session, request, body }) => {
+      const made = await recurring
+        .create(tenant, by(session, request), {
+          ...given({ companyId: body.company_id, reason: body.reason }),
+          supplier: body.supplier,
+          category: body.category,
+          money: money(body.money),
+          invoiceNumber: body.invoice_number ?? null,
+          supplierVatNumber: body.supplier_vat_number ?? null,
+          notes: body.notes ?? null,
+          frequency: body.frequency,
+          startDate: body.start_date,
+          endDate: body.end_date ?? null,
+          dueAfterDays: body.due_after_days ?? null,
+          autoPaid: body.auto_paid,
+        })
+        .catch(refused);
+      return { status: 201, body: await scheduled(tenant, made) };
+    },
+
+    updateRecurringExpense: async ({ tenant, session, request, params, body }) => {
+      const saved = await recurring
+        .update(
+          tenant,
+          by(session, request),
+          params.recurringId,
+          given({
+            supplier: body.supplier,
+            category: body.category,
+            money: body.money === undefined ? undefined : money(body.money),
+            invoiceNumber: body.invoice_number,
+            supplierVatNumber: body.supplier_vat_number,
+            notes: body.notes,
+            frequency: body.frequency,
+            endDate: body.end_date,
+            dueAfterDays: body.due_after_days,
+            autoPaid: body.auto_paid,
+          }),
+        )
+        .catch(refused);
+      return { status: 200, body: await scheduled(tenant, saved) };
+    },
+
+    pauseRecurringExpense: async ({ tenant, session, request, params }) => ({
+      status: 200,
+      body: recurringExpense(
+        await recurring.pause(tenant, by(session, request), params.recurringId).catch(refused),
+      ),
+    }),
+
+    resumeRecurringExpense: async ({ tenant, session, request, params }) => {
+      const resumed = await recurring
+        .resume(tenant, by(session, request), params.recurringId)
+        .catch(refused);
+      return { status: 200, body: await scheduled(tenant, resumed) };
+    },
+
+    endRecurringExpense: async ({ tenant, session, request, params }) => ({
+      status: 200,
+      body: recurringExpense(
+        await recurring.end(tenant, by(session, request), params.recurringId).catch(refused),
+      ),
+    }),
+
+    listEmployees: async ({ tenant, query }) => {
+      const found = await payroll
+        .listEmployees(
+          tenant,
+          given({
+            companyId: query.company_id,
+            active: query.active === undefined ? undefined : query.active === 'true',
+            q: query.q,
+          }),
+          { offset: pageOffset(query), limit: query.limit },
+        )
+        .catch(refused);
+      const body = await pageResult({
+        items: found.items.map(employee),
+        page: query.page,
+        limit: query.limit,
+        countUpTo: () => Promise.resolve(found.total),
+      });
+      return { status: 200, body };
+    },
+
+    createEmployee: async ({ tenant, session, request, body }) => {
+      const made = await payroll
+        .createEmployee(tenant, by(session, request), {
+          ...given({ companyId: body.company_id }),
+          name: body.name,
+          reference: body.reference,
+          role: body.role,
+          workMode: body.work_mode,
+          startDate: body.start_date,
+          endDate: body.end_date ?? null,
+          active: body.active,
+        })
+        .catch(refused);
+      return { status: 201, body: employee(made) };
+    },
+
+    updateEmployee: async ({ tenant, session, request, params, body }) => {
+      const saved = await payroll
+        .updateEmployee(
+          tenant,
+          by(session, request),
+          params.employeeId,
+          given({
+            companyId: body.company_id,
+            name: body.name,
+            reference: body.reference,
+            role: body.role,
+            workMode: body.work_mode,
+            startDate: body.start_date,
+            endDate: body.end_date,
+            active: body.active,
+          }),
+        )
+        .catch(refused);
+      return { status: 200, body: employee(saved) };
+    },
+
+    listPayroll: async ({ tenant, query }) => {
+      const found = await payroll
+        .listPayroll(
+          tenant,
+          given({
+            companyId: query.company_id,
+            employeeId: query.employee_id,
+            fromMonth: query.from_month,
+            toMonth: query.to_month,
+          }),
+          { offset: pageOffset(query), limit: query.limit },
+        )
+        .catch(refused);
+      const page = await pageResult({
+        items: found.items.map(payrollRecord),
+        page: query.page,
+        limit: query.limit,
+        countUpTo: () => Promise.resolve(found.total),
+      });
+      return {
+        status: 200,
+        body: {
+          ...page,
+          totals: {
+            total_cost_pence: Number(found.totals.totalCost),
+            net_paid_pence: Number(found.totals.netPaid),
+          },
+        },
+      };
+    },
+
+    createPayrollRecord: async ({ tenant, session, request, body }) => {
+      const made = await payroll
+        .createPayroll(tenant, by(session, request), {
+          employeeId: body.employee_id,
+          month: body.month,
+          paymentDate: body.payment_date,
+          totalCost: BigInt(body.total_cost_pence),
+          netPaid: BigInt(body.net_paid_pence),
+          providerReference: body.provider_reference ?? null,
+        })
+        .catch(refused);
+      return { status: 201, body: payrollRecord(made) };
+    },
+
+    updatePayrollRecord: async ({ tenant, session, request, params, body }) => {
+      const saved = await payroll
+        .updatePayroll(
+          tenant,
+          by(session, request),
+          params.payrollId,
+          given({
+            month: body.month,
+            paymentDate: body.payment_date,
+            totalCost:
+              body.total_cost_pence === undefined ? undefined : BigInt(body.total_cost_pence),
+            netPaid: body.net_paid_pence === undefined ? undefined : BigInt(body.net_paid_pence),
+            providerReference: body.provider_reference,
+          }),
+        )
+        .catch(refused);
+      return { status: 200, body: payrollRecord(saved) };
+    },
+
+    deletePayrollRecord: async ({ tenant, session, request, params }) => {
+      await payroll.deletePayroll(tenant, by(session, request), params.payrollId).catch(refused);
       return { status: 204, body: null };
     },
   };
