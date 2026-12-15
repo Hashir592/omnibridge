@@ -5,7 +5,7 @@ Module: M16 (ADR-102). One task, T-1601 (high), plus the contract PRs. S2 built 
 ## PRs
 
 - **#222 and #223, the contract** (merged 9 Dec): every finance route, the import columns and the prompt text.
-- **T-1601** (`task/T-1601-finance-i`, PR with auto-merge): everything below. It also wires S2's import page to the typed reason S2 asked for (`docs/handoffs/20261215-1740-S2-to-S1.md`).
+- **#225, T-1601** (merged 15 Dec, full gate green in CI): everything below. It also wires S2's import page to the typed reason S2 asked for (`docs/handoffs/20261215-1740-S2-to-S1.md`).
 
 ## What is built
 
@@ -31,7 +31,7 @@ Module: M16 (ADR-102). One task, T-1601 (high), plus the contract PRs. S2 built 
 - `[PAY-5][PERM-3]` a child without Finance, or without the company, sees no payroll: PASS (`apps/web/src/finance.int.test.ts`).
 - `[EXP-6]` an infected file cannot be opened, and purges run at 6 years: PASS (`apps/web/src/finance.int.test.ts`, `packages/db/src/finance-daily.int.test.ts`).
 - Route walker and RLS coverage with the new tables: PASS (`apps/web/src/isolation.int.test.ts`, `packages/db/src/tenancy.int.test.ts`).
-- Full gate, Semgrep included: CI on the PR.
+- Full gate, Semgrep included: PASS (CI on #225).
 
 ## Checked on the local stack
 
