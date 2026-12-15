@@ -28,14 +28,65 @@ function spec(
   };
 }
 
+/** A finance record's fields (FIN-3). `date` is the invoice date; `attachment` a file's name. */
 const FINANCE_FIELDS = [
   'company_id',
+  'supplier',
   'category',
   'date',
+  'due_date',
   'net_pence',
   'vat_pence',
   'gross_pence',
   'vat_rate_bp',
+  'vat_edited',
+  'invoice_number',
+  'supplier_vat_number',
+  'status',
+  'paid_date',
+  'notes',
+  'attachment',
+] as const;
+
+const RECURRING_FIELDS = [
+  'company_id',
+  'supplier',
+  'category',
+  'net_pence',
+  'vat_pence',
+  'gross_pence',
+  'vat_rate_bp',
+  'vat_edited',
+  'invoice_number',
+  'supplier_vat_number',
+  'notes',
+  'frequency',
+  'start_date',
+  'end_date',
+  'due_after_days',
+  'auto_paid',
+  'state',
+] as const;
+
+const EMPLOYEE_FIELDS = [
+  'company_id',
+  'name',
+  'reference',
+  'role',
+  'work_mode',
+  'start_date',
+  'end_date',
+  'active',
+] as const;
+
+const PAYROLL_FIELDS = [
+  'company_id',
+  'employee_id',
+  'month',
+  'payment_date',
+  'total_cost_pence',
+  'net_paid_pence',
+  'provider_reference',
 ] as const;
 
 export const AUDIT_EVENTS = {
@@ -121,9 +172,29 @@ export const AUDIT_EVENTS = {
   'finance.created': spec('finance_record', FINANCE_FIELDS, { finance: true }),
   'finance.edited': spec('finance_record', FINANCE_FIELDS, { finance: true }),
   'finance.deleted': spec('finance_record', FINANCE_FIELDS, { finance: true }),
+  'finance.paid': spec('finance_record', FINANCE_FIELDS, { finance: true }),
   'finance.company_moved': spec('finance_record', ['company_id'], {
     finance: true,
     reasonRequired: true,
+  }),
+  // T-1601 (EXP-2, EXP-3): suppliers and categories. Bank details are never a value here, only
+  // whether a supplier has them.
+  'finance.category_created': spec('expense_category', ['name'], { finance: true }),
+  'supplier.created': spec('supplier', ['name', 'vat_number'], { finance: true }),
+  'supplier.edited': spec('supplier', ['name', 'vat_number'], { finance: true }),
+  'supplier.bank_details_changed': spec('supplier', ['has_bank_details'], { finance: true }),
+  // T-1601 (REC-1 to REC-3): recurring templates; the entries they make are finance.created.
+  'recurring.created': spec('recurring_expense', RECURRING_FIELDS, { finance: true }),
+  'recurring.edited': spec('recurring_expense', RECURRING_FIELDS, { finance: true }),
+  // T-1601 (PAY-1, PAY-2): staff records. Only what PAY-1 and PAY-2 list; PAY-3 data has no field.
+  'employee.created': spec('employee', EMPLOYEE_FIELDS, { finance: true }),
+  'employee.edited': spec('employee', EMPLOYEE_FIELDS, { finance: true }),
+  'payroll.created': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
+  'payroll.edited': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
+  'payroll.deleted': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
+  // T-1601 (EXP-6, PAY-6): what the daily purge deleted after 6 years, in counts only.
+  'finance.purged': spec('workspace', ['expenses', 'payroll_records', 'employees', 'files'], {
+    finance: true,
   }),
   // Intercompany transfers (ICT-4): edit and delete need a typed reason.
   'intercompany.edited': spec(

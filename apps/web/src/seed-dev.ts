@@ -1,9 +1,10 @@
 import { readSecretFile } from '@omnibridge/core';
 import { loadKeyring } from '@omnibridge/crypto';
-import { createMainDb, mainDbConfig } from '@omnibridge/db';
+import { createMainDb, FinanceRepository, mainDbConfig, WorkspaceDataKeys } from '@omnibridge/db';
 import {
   LAUNCH_WORKSPACE_ID,
   seedConsoleRows,
+  seedFinance,
   seedLaunch,
   seedLaunchModules,
 } from '@omnibridge/db/seed';
@@ -26,6 +27,11 @@ try {
   const keyring = loadKeyring('secrets');
   // PLAT-2: API usage for the console, until M07 feeds it.
   await seedConsoleRows(main.db);
+  // T-1601: a few bills, a recurring rent and an employee to look at.
+  const finance = await seedFinance(main.db, {
+    workspaceId: LAUNCH_WORKSPACE_ID,
+    finance: new FinanceRepository(main.db, { dataKeys: new WorkspaceDataKeys(keyring) }),
+  });
   const demo = await seedDemoUser({
     db: main.db,
     workspaceId: LAUNCH_WORKSPACE_ID,
@@ -33,7 +39,9 @@ try {
     hmacKey: Buffer.from(readSecretFile('AUTH_HMAC_KEY'), 'base64url'),
     passwords: new Passwords(),
   });
-  process.stdout.write(`seed: ${JSON.stringify({ ...launch.created, demoUser: demo.created })}\n`);
+  process.stdout.write(
+    `seed: ${JSON.stringify({ ...launch.created, ...finance, demoUser: demo.created })}\n`,
+  );
 } finally {
   await main.destroy();
 }

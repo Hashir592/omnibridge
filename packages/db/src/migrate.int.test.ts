@@ -133,6 +133,8 @@ describe('db-main roles and migrations', () => {
       '0073_listing_writes_key',
       '0074_ebay_termination',
       '0075_channel_cancelled',
+      '0076_finance',
+      '0077_payroll',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

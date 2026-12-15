@@ -353,6 +353,35 @@ export const tokenWatchSweepJob = definePlatformJob({
 });
 
 /**
+ * T-1601 (REC-2, EXP-5): one workspace's recurring entries due up to today, then its unpaid-bill
+ * reminders. Daily, and once more when a template due today is added; a repeat finds nothing to do.
+ */
+export const financeDailyJob = defineJob({
+  type: 'finance.daily',
+  payload: z.object({}).strict(),
+  retry: { limit: 5, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 900,
+});
+
+/**
+ * T-1601 (EXP-6, PAY-6, PRD 7.3): one workspace's expenses, payroll records and files past their
+ * retention are deleted. A repeat deletes nothing more.
+ */
+export const financeRetentionJob = defineJob({
+  type: 'finance.retention',
+  payload: z.object({}).strict(),
+  retry: { limit: 5, delaySeconds: 300, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 900,
+});
+
+/** Daily, 06:15 London: one finance.daily and one finance.retention job per workspace. */
+export const financeDailySweepJob = definePlatformJob({
+  type: 'finance.daily-sweep',
+  cron: '15 6 * * *',
+  heavy: false,
+});
+
+/**
  * T-1503 (EBAY-11, DEL-1 6): the eBay termination in one workspace: the ebay_termination deletion
  * of each eBay account is queued. Keyed by termination and workspace, so a repeat queues nothing.
  */
@@ -402,6 +431,8 @@ export const JOBS: readonly JobDefinition[] = [
   tokenWatchJob,
   ebayHourlyJob,
   ebayTerminateJob,
+  financeDailyJob,
+  financeRetentionJob,
 ];
 
 /**
@@ -509,4 +540,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   tokenWatchSweepJob,
   ebayHourlySweepJob,
   ebayTerminationWatchJob,
+  financeDailySweepJob,
 ];

@@ -183,6 +183,12 @@ describe('compose stack: isolation (NFR-1, NFR-2, OPS-7, OPS-8, OPS-9)', () => {
     expect(Object.values(model.volumes ?? {}).filter((v) => v.external)).toEqual([]);
   });
 
+  it('[EXP-6] the worker can delete files past their 6 years: its files volume is writable', () => {
+    const mount = service('worker').volumes?.find((v) => v.target === '/data/files');
+    expect(mount?.source).toBe('files_data');
+    expect(mount?.read_only ?? false).toBe(false);
+  });
+
   it('[OPS-8] published ports bind to localhost only', () => {
     for (const [name, svc] of Object.entries(composeModel().services)) {
       for (const port of svc.ports ?? []) {

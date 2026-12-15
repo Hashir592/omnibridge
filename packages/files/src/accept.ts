@@ -8,7 +8,7 @@ import { checkUpload } from './uploads.ts';
  * `files.scan` job. The file becomes readable only when the scan marks it clean.
  */
 export async function acceptUpload(
-  deps: { store: FileStore; queue: JobQueue },
+  deps: { store: FileStore; queue: Pick<JobQueue, 'send'> },
   ctx: TenantContext,
   input: {
     bytes: Uint8Array;

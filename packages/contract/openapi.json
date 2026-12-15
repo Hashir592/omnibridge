@@ -1733,9 +1733,33 @@
           },
           "kept_rows": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "error_rows": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-          "can_commit": { "type": "boolean" }
+          "can_commit": { "type": "boolean" },
+          "needs_reason": { "type": "boolean" }
         },
-        "required": ["header_errors", "rows", "kept_rows", "error_rows", "can_commit"]
+        "required": [
+          "header_errors",
+          "rows",
+          "kept_rows",
+          "error_rows",
+          "can_commit",
+          "needs_reason"
+        ]
+      },
+      "ExpenseImportCommitInput": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "format": { "type": "string", "enum": ["csv", "tsv"] },
+          "drop_lines": {
+            "default": [],
+            "maxItems": 2000,
+            "type": "array",
+            "items": { "type": "integer", "minimum": 2, "maximum": 9007199254740991 }
+          },
+          "reason": { "type": "string", "minLength": 10, "maxLength": 500 }
+        },
+        "required": ["text", "format"],
+        "additionalProperties": false
       },
       "ExpenseImportResultInput": {
         "type": "object",
@@ -7148,9 +7172,33 @@
           "rows": { "type": "array", "items": { "$ref": "#/components/schemas/ExpenseImportRow" } },
           "kept_rows": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "error_rows": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-          "can_commit": { "type": "boolean" }
+          "can_commit": { "type": "boolean" },
+          "needs_reason": { "type": "boolean" }
         },
-        "required": ["header_errors", "rows", "kept_rows", "error_rows", "can_commit"],
+        "required": [
+          "header_errors",
+          "rows",
+          "kept_rows",
+          "error_rows",
+          "can_commit",
+          "needs_reason"
+        ],
+        "additionalProperties": false
+      },
+      "ExpenseImportCommit": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "format": { "type": "string", "enum": ["csv", "tsv"] },
+          "drop_lines": {
+            "default": [],
+            "maxItems": 2000,
+            "type": "array",
+            "items": { "type": "integer", "minimum": 2, "maximum": 9007199254740991 }
+          },
+          "reason": { "type": "string", "minLength": 10, "maxLength": 500 }
+        },
+        "required": ["text", "format", "drop_lines"],
         "additionalProperties": false
       },
       "ExpenseImportResult": {
@@ -11336,7 +11384,20 @@
                 "finance.created",
                 "finance.edited",
                 "finance.deleted",
+                "finance.paid",
                 "finance.company_moved",
+                "finance.category_created",
+                "supplier.created",
+                "supplier.edited",
+                "supplier.bank_details_changed",
+                "recurring.created",
+                "recurring.edited",
+                "employee.created",
+                "employee.edited",
+                "payroll.created",
+                "payroll.edited",
+                "payroll.deleted",
+                "finance.purged",
                 "intercompany.edited",
                 "intercompany.deleted",
                 "vat_quarter.locked",
@@ -11371,6 +11432,11 @@
                 "order",
                 "order_group",
                 "finance_record",
+                "expense_category",
+                "supplier",
+                "recurring_expense",
+                "employee",
+                "payroll_record",
                 "intercompany_transfer",
                 "vat_quarter",
                 "export",
@@ -11514,7 +11580,20 @@
                 "finance.created",
                 "finance.edited",
                 "finance.deleted",
+                "finance.paid",
                 "finance.company_moved",
+                "finance.category_created",
+                "supplier.created",
+                "supplier.edited",
+                "supplier.bank_details_changed",
+                "recurring.created",
+                "recurring.edited",
+                "employee.created",
+                "employee.edited",
+                "payroll.created",
+                "payroll.edited",
+                "payroll.deleted",
+                "finance.purged",
                 "intercompany.edited",
                 "intercompany.deleted",
                 "vat_quarter.locked",
@@ -11549,6 +11628,11 @@
                 "order",
                 "order_group",
                 "finance_record",
+                "expense_category",
+                "supplier",
+                "recurring_expense",
+                "employee",
+                "payroll_record",
                 "intercompany_transfer",
                 "vat_quarter",
                 "export",
@@ -20409,7 +20493,7 @@
           "required": true,
           "content": {
             "application/json": {
-              "schema": { "$ref": "#/components/schemas/ExpenseImportInputInput" }
+              "schema": { "$ref": "#/components/schemas/ExpenseImportCommitInput" }
             }
           }
         },

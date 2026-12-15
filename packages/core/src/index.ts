@@ -29,6 +29,33 @@ export {
 export { parseCsv, toCsv, type CsvRow } from './csv.ts';
 export { allocateLargestRemainder } from './allocate.ts';
 export {
+  calculatedVat,
+  expenseAmounts,
+  type ExpenseAmounts,
+  type VatBasis,
+} from './expense-vat.ts';
+export {
+  checkExpenseImport,
+  EXPENSE_IMPORT_COLUMNS,
+  EXPENSE_IMPORT_MAX_ROWS,
+  importAmountKey,
+  importInvoiceKey,
+  importNameKey,
+  type ExpenseImportColumn,
+  type ImportIssue,
+  type ImportLookups,
+  type ImportPreview,
+  type ImportRow,
+} from './expense-import.ts';
+export {
+  addDays,
+  firstOccurrenceOnOrAfter,
+  occurrenceDate,
+  pastRetention,
+  RECURRING_FREQUENCIES,
+  type RecurringFrequency,
+} from './recurrence.ts';
+export {
   CARRIER_ERROR_WORDS,
   CARRIER_SERVICES,
   carrierErrorWords,
@@ -124,6 +151,7 @@ export {
   formatLondonDateTime,
   LONDON_TIME_ZONE,
   londonDate,
+  parseDay,
   parseUtc,
   providerDay,
   toUtcIso,

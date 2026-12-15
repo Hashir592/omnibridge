@@ -608,6 +608,7 @@ export function previewImport(input: ExpenseImportInput): ExpenseImportPreview {
     kept_rows: 0,
     error_rows: 0,
     can_commit: false,
+    needs_reason: false,
   });
   const rows = table(input.text.replace(/^﻿/, ''), input.format === 'tsv' ? '\t' : ',');
   if (!rows) return refused([{ code: 'bad_csv', column: null }]);
@@ -666,6 +667,7 @@ export function previewImport(input: ExpenseImportInput): ExpenseImportPreview {
     kept_rows: kept.length,
     error_rows,
     can_commit: kept.length > 0 && error_rows === 0,
+    needs_reason: kept.some((r) => r.company_id !== null && r.company_id !== PURCHASING),
   };
 }
 
@@ -927,9 +929,16 @@ export const financeHandlers = [
     HttpResponse.json(previewImport((await request.json()) as ExpenseImportInput)),
   ),
   http.post('*/api/finance/imports/commit', async ({ request }) => {
-    const p = previewImport((await request.json()) as ExpenseImportInput);
+    const body = (await request.json()) as ExpenseImportInput & { reason?: string };
+    const p = previewImport(body);
     if (!p.can_commit)
       return problem(422, 'import_has_errors', 'Fix or remove the rows with errors first.');
+    if (p.needs_reason && (body.reason ?? '').trim().length < 10)
+      return problem(
+        422,
+        'reason_required',
+        'Say why this is booked to a company other than the purchasing company.',
+      );
     const made = p.rows
       .filter((r) => r.kept)
       .map((r): StoredExpense => {
@@ -956,7 +965,9 @@ export const financeHandlers = [
           created_at: now(),
           updated_at: now(),
           attachments: [],
-          history: [entry('created')],
+          history: [
+            entry('created', { reason: r.company_id === PURCHASING ? null : orNull(body.reason) }),
+          ],
         };
       });
     expenses.push(...made);

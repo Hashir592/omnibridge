@@ -64,6 +64,7 @@ export async function startPlatformJobs({
   discoverListings,
   watchShipping,
   watchTokens,
+  runFinance,
   runEbayHourly,
   watchEbayTermination,
 }: {
@@ -89,6 +90,8 @@ export async function startPlatformJobs({
   watchShipping: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one connections.token_watch job per workspace (EBAY-5), daily. */
   watchTokens: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1601: one finance.daily and one finance.retention job per workspace, daily. */
+  runFinance: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one ebay.hourly job per workspace (EBAY-8), hourly. */
   runEbayHourly: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1503: the eBay termination's 10 days (EBAY-11), hourly. */
@@ -133,6 +136,10 @@ export async function startPlatformJobs({
       },
       'connections.token-watch-sweep': async () => {
         await watchTokens(directory);
+      },
+      'finance.daily-sweep': async () => {
+        const workspaces = await runFinance(directory);
+        logger.info({ event: 'finance.daily_sweep', count: workspaces }, 'finance jobs sent');
       },
       'ebay.hourly-sweep': async () => {
         await runEbayHourly(directory);

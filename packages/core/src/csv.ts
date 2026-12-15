@@ -10,7 +10,11 @@ export interface CsvRow {
   cells: string[];
 }
 
-export function parseCsv(text: string): { header: string[]; rows: CsvRow[] } {
+/** `delimiter` is a tab for a table pasted from a spreadsheet (IMP-1). */
+export function parseCsv(
+  text: string,
+  delimiter: ',' | '\t' = ',',
+): { header: string[]; rows: CsvRow[] } {
   const records: CsvRow[] = [];
   let cells: string[] = [];
   let cell = '';
@@ -38,7 +42,7 @@ export function parseCsv(text: string): { header: string[]; rows: CsvRow[] } {
       }
     } else if (c === '"' && cell === '') {
       quoted = true;
-    } else if (c === ',') {
+    } else if (c === delimiter) {
       cells.push(cell);
       cell = '';
     } else if (c === '\n' || c === '\r') {

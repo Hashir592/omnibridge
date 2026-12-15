@@ -19,6 +19,13 @@ describe('CSV (CAT-4, CAT-5 imports and exports)', () => {
     expect(parseCsv(text).rows).toEqual([{ line: 2, cells: ['say "hi"', 'line\nbreak'] }]);
   });
 
+  it('[IMP-1] reads a table pasted from a spreadsheet (tab-separated)', () => {
+    expect(parseCsv('a\tb\n"x\ty"\t2\n', '\t')).toEqual({
+      header: ['a', 'b'],
+      rows: [{ line: 2, cells: ['x\ty', '2'] }],
+    });
+  });
+
   it('[CAT-5] an unclosed quote is an error, not a guess', () => {
     expect(() => parseCsv('a\n"open')).toThrow(/quote/);
   });

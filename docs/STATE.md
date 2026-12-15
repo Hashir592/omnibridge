@@ -1,21 +1,22 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 15 Dec 2026 by S2 (T-0322).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 15 Dec 2026 by S3 (T-1601).
 
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12 (M06 waits on the client's legal details).
-- **T-1503** merged (#211). **T-1504 (normal, ADR-099)** in its PR with auto-merge (`task/T-1504-ebay-batch-holds`): F-M15-T1503-01 (a held listing, or one at 200 revisions today, is never batched; a batch joins only a write inside its debounce minute), F-M15-T1503-02 (label switches read before the buyer record), cross-spawn's release-age exclusion removed, and S5's -01 and -02 public in `docs/reviews/security/20261204-release1.md`.
-- **Review:** S4 checked T-1503 (#211) and T-1504 (#215): **CONTINUE**. F-M15-T1503-01 and -02, F-M15-end-01 to -04 and S5-01 to -03 are all verified resolved (`docs/reviews/M15-T1503-findings.md`, round 2). M15 can close. Still for S1: record PS-041 (cross-spawn 7.1.2) as ADR-100.
+- **M15 eBay core** is built and checked by S4 (T-1501, T-1503, T-1504). Its Release 1 deploy (M22) is prepared apart, from Release 1's tagged commit (ADR-102).
+- **M16 Finance I:** S2's screens (T-0322) are merged (#224). **T-1601 (high)** is in its PR with auto-merge (`task/T-1601-finance-i`); report in `docs/reviews/M16-end-report.md`. S4 reviews M13 and M16 together later.
+- **For S1:** PS-042 (bill reminders emailed by default; the worker's files volume is writable) and the next module: M17 waits on FA-17, M13 on DPD's official spec, M18 may start against the mock.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. eBay specs (OpenAPI, Trading XSD v1489) are in `docs/private/specs/ebay/` (git-ignored).
-- **T-0322 (S2, M16 Finance I screens):** built on the finance contract with mocks, PR from `task/T-0322-finance-i-screens` with auto-merge. The routes answer 404 until T-1601 merges. Open for S1 and S3: the import takes no reason for a row booked to a company other than the purchasing one (EXP-4).
-- **S2:** the eBay termination section of the platform console is built (`apps/ui/src/routes/platform/termination.tsx`, PR from `task/T-1503-ui-ebay-termination`, auto-merge). Left: ADR-096's gaps and the eBay screens.
+- **S2:** left are ADR-096's gaps and the eBay screens.
 
-## T-1503 in short (what later modules use)
+## M16 in short (what later modules use)
 
-- **eBay termination:** `app.ebay_terminations` (0074, one row ever); console `getEbayTermination` / `startEbayTermination` (typed `TERMINATE EBAY`) / certificate. `ebay.terminate` per workspace queues `ebay_termination` per eBay account; `ebay.termination-watch` hourly re-queues and raises `ebay.termination_overdue` at day 9. Done is read from `deletion_runs`.
-- **Labels:** `labels.create` reads `OutboundWriteRepository.gate` before the buyer read and before each parcel; maintenance or the carrier's `paused_at` is a 1-minute governor wait. Web answers 409 to label requests in maintenance; reprints stay allowed.
-- **Void after channel cancel:** `orders.channel_cancelled_at` (0075); the void reverses, releases and moves on to Cancelled, deleting the buyer under ingest's key. **Website signing:** `websiteSignedPrefix` (contract) in both directions; inbound bodies are read to 512 KB at most.
+- **Money:** `expenseAmounts` and `calculatedVat` (`packages/core/src/expense-vat.ts`); gross = net + VAT exactly, the rate in basis points. `paid_date`, `invoice_date` and `status` are what M17's P&L and VAT periods read, with `payroll_records.total_cost_pence` per company and month (PAY-2).
+- **Repositories (db):** `FinanceRepository`, `RecurringRepository`, `PayrollRepository`, `ExpenseImporter`; shared rules in `finance-shared.ts` (`FinanceRefused` codes, `insertExpense`). Tables 0076 and 0077. System categories `payroll` and `intercompany` are found by `system_kind`.
+- **Data keys:** `WorkspaceDataKeys` seals anything under the workspace key in db-main (credentials, supplier bank details). Uploads are base64 in JSON with `bodyLimitBytes` on the route, then `acceptUpload`.
+- **Jobs:** `finance.daily-sweep` (06:15 London) queues `finance.daily` (entries, then reminders) and `finance.retention` per workspace. `pastRetention` (core) is the 6-year rule on entry. Notices: `finance.bill_due` (emailed by default, `emailed` mark) and `finance.recurring_created`.
 
 ## M15 in short (what later modules use)
 
@@ -24,6 +25,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **Stock writes:** `ebay.stock_push` (Inventory API, max 25) or `ebay.trading_stock_push` (legacy listing, `inventory_api = false`, 1 to 4).
 - **Hourly `ebay.hourly`:** user and app rate limits (0069, caps only lowered by reservations), revocation within the hour, real ship dates for stand-ins.
 - **Daily `connections.token_watch`:** `channel.auth_expiring` 30 days ahead. **Kit:** `beforeRetry` (read before a retry), `runToken` (refresh race).
+- **Termination and voids (T-1503):** `app.ebay_terminations` (0074), `ebay.terminate` per workspace, `ebay.termination-watch` hourly. `labels.create` reads `OutboundWriteRepository.gate` before the buyer read and each parcel. `orders.channel_cancelled_at` (0075): a void moves such an order on to Cancelled. Website signing is `websiteSignedPrefix` both ways.
 
 ## M12 in short (what later modules use)
 
@@ -53,13 +55,10 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
   - expiry: dispatch or delivery + 25 days, never past placement + 90 (`piiExpiryDate`, at ingest and in `orders.pii_expiry`, journalled); `effectiveDispatch()` is the one dispatch date;
   - an address the channel corrects before dispatch replaces the record in place (`/v1/replace`, worker only), and so does a newer block met by a repeat ingest; masks never overwrite;
   - a stand-in dispatch date is marked `dispatch_estimated`; the first real date replaces it once and the deletion date is worked out again;
-  - cancellation calls `requestDeletion`;
-  - the nightly `orders.orphan-sweep` expires orphan records older than a day;
-  - eBay deletion entries are in `vault.ebay_deleted_buyers` (vault-wide, 180 days).
+  - cancellation calls `requestDeletion`; the nightly `orders.orphan-sweep` expires orphan records older than a day; eBay deletion entries are in `vault.ebay_deleted_buyers` (vault-wide, 180 days).
 - **Status:** the FA-10 table is in `packages/core/src/order-status.ts`. M12's label and dispatch moves (label_created, the void back to awaiting_dispatch) go through `nextOrderStatus`.
 - **VAT:**
-  - `computeOrderVat` / `computeRefundVat` (`packages/core/src/vat.ts`);
-  - append-only `app.vat_ledger` rows (sale, refund, adjustment) with `group_key`, `tax_point_date` and `period_date` (`vatPeriodDate()`, the hook for filed periods in the VAT quarters module).
+  - `computeOrderVat` / `computeRefundVat` (`packages/core/src/vat.ts`); append-only `app.vat_ledger` rows (sale, refund, adjustment) with `group_key`, `tax_point_date` and `period_date` (`vatPeriodDate()`, the hook for filed periods in the VAT quarters module).
 - **Snapshots:** `order_lines` vat_type, vat_rate_bp, cogs_pence and master_sku_id are write-once (trigger). A provisional line counts at `provisional_rate_bp`.
 - **Amounts (ADR-081 1 to 3):** until payment, a newer update replaces amounts and line prices, and a changed line is closed (`removed_at`) and a new one added; after payment nothing changes (0056 triggers) and `orders.amounts_differ` marks a late change, a channel total that differs or a refund above the order. Every read leaves closed lines out.
 - **Sync:** `runIncrementalSync` stores 25 orders a transaction. Lock order everywhere: orders by id, then stock rows by component id (`StockEngine.lockFor`), then the rest; listings `FOR NO KEY UPDATE`.
