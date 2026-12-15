@@ -1,19 +1,42 @@
 import { randomUUID } from 'node:crypto';
 import {
-  expenseAmounts,
   importNameKey,
   londonDate,
   type AuditValue,
-  type ExpenseAmounts,
-  type Pence,
   type TenantContext,
   type VatBasis,
 } from '@omnibridge/core';
 import type { FieldAad } from '@omnibridge/crypto';
-import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
-import { AuditLog, type AuditActor, type AuditEvent } from './audit.ts';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
+import { AuditLog, type AuditEvent } from './audit.ts';
 import type { WorkspaceDataKeys } from './data-keys.ts';
 import { pgCode } from './errors.ts';
+import {
+  addSupplier,
+  amounts,
+  bookedCompany,
+  cleanName,
+  expenseAudit,
+  FinanceRefused,
+  insertExpense,
+  keep,
+  one,
+  requireCompany,
+  resolveCategory,
+  resolveSupplier,
+  seedCategories,
+  startsWith,
+  text,
+  visibleCompany,
+  type ExpenseStatus,
+  type ExpenseValues,
+  type FinanceActor,
+  type MoneyInput,
+  type NamedChoice,
+  type NamedRow,
+  type PageSlice,
+  type Trx,
+} from './finance-shared.ts';
 import type { MainDb } from './schema.ts';
 import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 
@@ -25,42 +48,6 @@ import { withBoundTenant, withTenantTransaction } from './tenant.ts';
  * (ARCHITECTURE 6.1). Every change writes its audit event in the same transaction (FIN-3). An
  * expense never touches stock (EXP-7) and holds no buyer details (FIN-4).
  */
-
-/** Who makes a change, for the audit log. */
-export interface FinanceActor {
-  actor: AuditActor;
-  ip?: string;
-}
-
-export type FinanceRefusal =
-  | 'not_found'
-  | 'reason_required'
-  | 'no_purchasing_company'
-  | 'same_company'
-  | 'system_category'
-  | 'duplicate_name'
-  | 'paid_date_required'
-  | 'paid_date_unpaid'
-  | 'vat_above_gross'
-  | 'amount_too_large';
-
-/** A finance change that breaks a rule; nothing is saved. */
-export class FinanceRefused extends Error {
-  readonly code: FinanceRefusal;
-  constructor(code: FinanceRefusal) {
-    super(`Finance change refused: ${code}`);
-    this.name = 'FinanceRefused';
-    this.code = code;
-  }
-}
-
-export interface NamedRow {
-  id: string;
-  name: string;
-}
-
-/** Picked from the list, or typed (EXP-2). */
-export type NamedChoice = { id: string } | { name: string };
 
 export interface CategoryRow extends NamedRow {
   system: boolean;
@@ -80,15 +67,6 @@ export interface BankDetails {
   iban: string | null;
 }
 
-export interface MoneyInput {
-  basis: VatBasis;
-  amount: Pence;
-  rateBp: number;
-  vat?: Pence | null;
-}
-
-export type ExpenseStatus = 'unpaid' | 'paid';
-
 export interface ExpenseInput {
   /** The purchasing company when left out (EXP-4). */
   companyId?: string;
@@ -107,24 +85,8 @@ export interface ExpenseInput {
 
 export type ExpensePatch = Partial<Omit<ExpenseInput, 'companyId' | 'reason'>>;
 
-export interface ExpenseRow {
+export interface ExpenseRow extends ExpenseValues {
   id: string;
-  companyId: string;
-  supplier: NamedRow;
-  category: NamedRow;
-  invoiceDate: string;
-  dueDate: string | null;
-  basis: VatBasis;
-  net: bigint;
-  vat: bigint;
-  gross: bigint;
-  vatRateBp: number;
-  vatEdited: boolean;
-  invoiceNumber: string | null;
-  supplierVatNumber: string | null;
-  status: ExpenseStatus;
-  paidDate: string | null;
-  notes: string | null;
   attachmentCount: number;
   recurringId: string | null;
   overdue: boolean;
@@ -166,11 +128,6 @@ export interface HistoryEntry {
 export interface ExpenseDetail extends ExpenseRow {
   attachments: AttachmentRow[];
   history: HistoryEntry[];
-}
-
-export interface PageSlice {
-  offset: number;
-  limit: number;
 }
 
 export interface FinanceOptions {
@@ -233,7 +190,14 @@ export class FinanceRepository {
     input: { name: string; vatNumber: string | null },
   ): Promise<SupplierRow> {
     return withBoundTenant(this.#db, ctx, async (trx, bound) => {
-      const { id, created } = await this.#addSupplier(trx, bound, by, input.name, input.vatNumber);
+      const { id, created } = await addSupplier(
+        trx,
+        bound,
+        this.#audit,
+        by,
+        input.name,
+        input.vatNumber,
+      );
       if (!created) throw new FinanceRefused('duplicate_name');
       return readSupplier(trx, bound, id);
     });
@@ -335,13 +299,7 @@ export class FinanceRepository {
   }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const today = londonDate(this.#now());
-      // Another workspace's company, or one the user may not see, is not there at all.
-      if (
-        filter.companyId !== undefined &&
-        (await visibleCompany(trx, ctx, filter.companyId)) === undefined
-      ) {
-        throw new FinanceRefused('not_found');
-      }
+      await requireCompany(trx, ctx, filter.companyId);
       const where = expenseWhere(ctx, filter, today);
       const { rows } = await sql<ExpenseDbRow>`
         SELECT ${EXPENSE_COLUMNS} FROM ${EXPENSE_FROM} WHERE ${where}
@@ -386,28 +344,42 @@ export class FinanceRepository {
       const money = amounts(input.money);
       const paidDate = checkPaid(input.status, input.paidDate ?? null);
       const vatNumber = text(input.supplierVatNumber);
-      const supplierId = await this.#supplier(trx, bound, by, input.supplier, vatNumber);
-      const categoryId = await this.#category(trx, bound, by, input.category);
-      const id = randomUUID();
-      const now = this.#now();
-      await sql`
-        INSERT INTO app.expenses (workspace_id, id, company_id, supplier_id, category_id,
-          invoice_date, due_date, basis, net_pence, vat_pence, gross_pence, vat_rate_bp, vat_edited,
-          invoice_number, supplier_vat_number, status, paid_date, notes, created_at, updated_at)
-        VALUES (${bound.workspaceId}::uuid, ${id}::uuid, ${companyId}::uuid, ${supplierId}::uuid,
-          ${categoryId}::uuid, ${input.invoiceDate}::date, ${input.dueDate ?? null}::date,
-          ${input.money.basis}, ${money.net}, ${money.vat}, ${money.gross}, ${money.rateBp},
-          ${money.vatEdited}, ${text(input.invoiceNumber)}, ${vatNumber}, ${input.status},
-          ${paidDate}::date, ${text(input.notes)}, ${now}, ${now})`.execute(trx);
-      const row = await this.#read(trx, bound, id);
-      await this.#audit.record(bound, {
-        action: 'finance.created',
-        ...by,
-        entityId: id,
-        after: auditValues(row),
-        ...(input.reason === undefined ? {} : { reason: input.reason }),
-      });
-      return row;
+      const supplier = await resolveSupplier(
+        trx,
+        bound,
+        this.#audit,
+        by,
+        input.supplier,
+        vatNumber,
+      );
+      const category = await resolveCategory(trx, bound, this.#audit, by, input.category);
+      const id = await insertExpense(
+        trx,
+        bound,
+        this.#audit,
+        by,
+        {
+          companyId,
+          supplier,
+          category,
+          invoiceDate: input.invoiceDate,
+          dueDate: input.dueDate ?? null,
+          basis: input.money.basis,
+          net: money.net,
+          vat: money.vat,
+          gross: money.gross,
+          vatRateBp: money.rateBp,
+          vatEdited: money.vatEdited,
+          invoiceNumber: text(input.invoiceNumber),
+          supplierVatNumber: vatNumber,
+          status: input.status,
+          paidDate,
+          notes: text(input.notes),
+        },
+        this.#now(),
+        input.reason === undefined ? {} : { reason: input.reason },
+      );
+      return this.#read(trx, bound, one([id]));
     });
   }
 
@@ -433,14 +405,21 @@ export class FinanceRepository {
       const supplierId =
         patch.supplier === undefined
           ? before.supplier.id
-          : await this.#supplier(trx, bound, by, patch.supplier, text(patch.supplierVatNumber));
+          : (
+              await resolveSupplier(
+                trx,
+                bound,
+                this.#audit,
+                by,
+                patch.supplier,
+                text(patch.supplierVatNumber),
+              )
+            ).id;
       const categoryId =
         patch.category === undefined
           ? before.category.id
-          : await this.#category(trx, bound, by, patch.category);
+          : (await resolveCategory(trx, bound, this.#audit, by, patch.category)).id;
       const invoiceDate = patch.invoiceDate ?? before.invoiceDate;
-      const keep = (next: string | null | undefined, old: string | null) =>
-        next === undefined ? old : text(next);
       await sql`
         UPDATE app.expenses
            SET supplier_id = ${supplierId}::uuid, category_id = ${categoryId}::uuid,
@@ -462,8 +441,8 @@ export class FinanceRepository {
             before.status === 'unpaid' && row.status === 'paid' ? 'finance.paid' : 'finance.edited',
           ...by,
           entityId: id,
-          before: auditValues(before),
-          after: auditValues(row),
+          before: expenseAudit(before),
+          after: expenseAudit(row),
         });
       }
       return row;
@@ -519,7 +498,7 @@ export class FinanceRepository {
         action: 'finance.deleted',
         ...by,
         entityId: id,
-        before: auditValues(before),
+        before: expenseAudit(before),
       });
     });
   }
@@ -599,126 +578,10 @@ export class FinanceRepository {
     if (row === undefined) throw new FinanceRefused('not_found');
     return toExpense(row, londonDate(this.#now()));
   }
-
-  /** EXP-2: the picked supplier, the one of that name, or a new one. */
-  async #supplier(
-    trx: Trx,
-    ctx: TenantContext,
-    by: FinanceActor,
-    choice: NamedChoice,
-    vatNumber: string | null,
-  ): Promise<string> {
-    if ('id' in choice) return (await readSupplier(trx, ctx, choice.id)).id;
-    return (await this.#addSupplier(trx, ctx, by, choice.name, vatNumber)).id;
-  }
-
-  async #addSupplier(
-    trx: Trx,
-    ctx: TenantContext,
-    by: FinanceActor,
-    typed: string,
-    vatNumber: string | null,
-  ): Promise<{ id: string; created: boolean }> {
-    const name = cleanName(typed);
-    const { rows } = await sql<{ id: string }>`
-      INSERT INTO app.suppliers (workspace_id, id, name, name_key, vat_number)
-      VALUES (${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${name}, ${importNameKey(name)},
-              ${vatNumber})
-      ON CONFLICT (workspace_id, name_key) DO NOTHING RETURNING id`.execute(trx);
-    const added = rows[0];
-    if (added === undefined) {
-      const { rows: found } = await sql<{ id: string }>`
-        SELECT id FROM app.suppliers WHERE workspace_id = ${ctx.workspaceId}::uuid
-           AND name_key = ${importNameKey(name)}`.execute(trx);
-      return { id: one(found).id, created: false };
-    }
-    await this.#audit.record(ctx, {
-      action: 'supplier.created',
-      ...by,
-      entityId: added.id,
-      after: { name, vat_number: vatNumber },
-    });
-    return { id: added.id, created: true };
-  }
-
-  /** EXP-2: as for suppliers. Payroll and Intercompany are never chosen. */
-  async #category(
-    trx: Trx,
-    ctx: TenantContext,
-    by: FinanceActor,
-    choice: NamedChoice,
-  ): Promise<string> {
-    await seedCategories(trx, ctx);
-    const match =
-      'id' in choice ? sql`id = ${choice.id}::uuid` : sql`name_key = ${importNameKey(choice.name)}`;
-    const find = async () => {
-      const { rows } = await sql<{ id: string; system_kind: string | null }>`
-        SELECT id, system_kind FROM app.expense_categories
-         WHERE workspace_id = ${ctx.workspaceId}::uuid AND ${match}`.execute(trx);
-      return rows[0];
-    };
-    const found = await find();
-    if (found !== undefined) {
-      if (found.system_kind !== null) throw new FinanceRefused('system_category');
-      return found.id;
-    }
-    if ('id' in choice) throw new FinanceRefused('not_found');
-    const name = cleanName(choice.name);
-    const { rows } = await sql<{ id: string }>`
-      INSERT INTO app.expense_categories (workspace_id, id, name, name_key)
-      VALUES (${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${name}, ${importNameKey(name)})
-      ON CONFLICT (workspace_id, name_key) DO NOTHING RETURNING id`.execute(trx);
-    const added = rows[0];
-    // Someone else typed the same name at the same moment: theirs is the one.
-    if (added === undefined) return one([await find()]).id;
-    await this.#audit.record(ctx, {
-      action: 'finance.category_created',
-      ...by,
-      entityId: added.id,
-      after: { name },
-    });
-    return added.id;
-  }
 }
-
-type Trx = Transaction<MainDb>;
 
 /** The last changes shown with an expense; the audit log itself keeps every one. */
 const HISTORY_LIMIT = 200;
-/** As the contract's money fields: £10,000,000.00. */
-const MAX_PENCE = 1_000_000_000n;
-/** The longest audit value (AUD-3). */
-const AUDIT_TEXT = 500;
-
-/** EXP-2. "Stock purchases" is by manufacturer: the manufacturer is the supplier. */
-const SEED_CATEGORIES: readonly { name: string; system: 'payroll' | 'intercompany' | null }[] = [
-  { name: 'Stock purchases', system: null },
-  { name: 'Rent', system: null },
-  { name: 'Utilities', system: null },
-  { name: 'Packaging & consumables', system: null },
-  { name: 'Postage & carriage', system: null },
-  { name: 'Software & subscriptions', system: null },
-  { name: 'Professional fees', system: null },
-  { name: 'Other', system: null },
-  { name: 'Payroll', system: 'payroll' },
-  { name: 'Intercompany', system: 'intercompany' },
-];
-
-/** Adds the seed categories the first time a workspace needs them; after that it only looks. */
-async function seedCategories(trx: Trx, ctx: TenantContext): Promise<void> {
-  const { rows } = await sql`
-    SELECT 1 FROM app.expense_categories
-     WHERE workspace_id = ${ctx.workspaceId}::uuid AND system_kind = 'payroll'`.execute(trx);
-  if (rows.length > 0) return;
-  const values = SEED_CATEGORIES.map(
-    (c) => sql`(${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${c.name},
-                ${importNameKey(c.name)}, ${c.system})`,
-  );
-  await sql`
-    INSERT INTO app.expense_categories (workspace_id, id, name, name_key, system_kind)
-    VALUES ${sql.join(values)} ON CONFLICT DO NOTHING`.execute(trx);
-}
-
 interface SupplierDbRow {
   id: string;
   name: string;
@@ -762,42 +625,6 @@ function bankAad(ctx: TenantContext, supplierId: string): FieldAad {
     column: 'bank_details',
     rowId: supplierId,
   };
-}
-
-/** A company the caller may see, or undefined (row-level security, PERM-3). */
-async function visibleCompany(
-  trx: Trx,
-  ctx: TenantContext,
-  id: string,
-): Promise<{ purchasing: boolean } | undefined> {
-  const { rows } = await sql<{ purchasing: boolean }>`
-    SELECT is_purchasing_company AS purchasing FROM app.companies
-     WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
-  return rows[0];
-}
-
-/** EXP-4: the purchasing company unless another is named, which needs a reason. */
-async function bookedCompany(
-  trx: Trx,
-  ctx: TenantContext,
-  companyId: string | undefined,
-  reason: string | undefined,
-): Promise<string> {
-  if (companyId !== undefined) {
-    const company = await visibleCompany(trx, ctx, companyId);
-    if (company === undefined) throw new FinanceRefused('not_found');
-    if (!company.purchasing && (reason ?? '').trim() === '') {
-      throw new FinanceRefused('reason_required');
-    }
-    return companyId;
-  }
-  const { rows } = await sql<{ id: string }>`
-    SELECT id FROM app.companies
-     WHERE workspace_id = ${ctx.workspaceId}::uuid AND is_purchasing_company
-     ORDER BY created_at, id LIMIT 1`.execute(trx);
-  const purchasing = rows[0];
-  if (purchasing === undefined) throw new FinanceRefused('no_purchasing_company');
-  return purchasing.id;
 }
 
 interface ExpenseDbRow {
@@ -885,11 +712,6 @@ function expenseWhere(ctx: TenantContext, filter: ExpenseFilter, today: string) 
   return sql.join(all, sql` AND `);
 }
 
-/** A LIKE pattern for "starts with"; a typed % or _ is an ordinary character. */
-function startsWith(typed: string): string {
-  return `${typed.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-}
-
 interface AttachmentDbRow {
   id: string;
   file_id: string;
@@ -947,16 +769,6 @@ async function keepFilesSixYears(trx: Trx, ctx: TenantContext, expenseId: string
        AND f.state <> 'infected'`.execute(trx);
 }
 
-function amounts(money: MoneyInput): ExpenseAmounts {
-  const typedVat = money.vat ?? null;
-  if (money.basis === 'inclusive' && typedVat !== null && typedVat > money.amount) {
-    throw new FinanceRefused('vat_above_gross');
-  }
-  const result = expenseAmounts(money);
-  if (result.gross > MAX_PENCE) throw new FinanceRefused('amount_too_large');
-  return result;
-}
-
 /** EXP-1: a paid expense has its paid date, an unpaid one has none. */
 function checkPaid(status: ExpenseStatus, paidDate: string | null): string | null {
   if (status === 'paid' && paidDate === null) throw new FinanceRefused('paid_date_required');
@@ -964,47 +776,8 @@ function checkPaid(status: ExpenseStatus, paidDate: string | null): string | nul
   return paidDate;
 }
 
-function cleanName(name: string): string {
-  return name.trim().replace(/\s+/g, ' ');
-}
-
-/** Empty text is no text. */
-function text(value: string | null | undefined): string | null {
-  const trimmed = value?.trim() ?? '';
-  return trimmed === '' ? null : trimmed;
-}
-
-function one<T>(rows: readonly (T | undefined)[]): T {
-  const row = rows[0];
-  if (row === undefined) throw new Error('Expected one finance row');
-  return row;
-}
-
-/** The FIN-3 before/after values. A long note is cut to what an audit value may hold. */
-function auditValues(row: ExpenseRow): Record<string, unknown> {
-  const notes = row.notes;
-  return {
-    company_id: row.companyId,
-    supplier: row.supplier.name,
-    category: row.category.name,
-    date: row.invoiceDate,
-    due_date: row.dueDate,
-    net_pence: Number(row.net),
-    vat_pence: Number(row.vat),
-    gross_pence: Number(row.gross),
-    vat_rate_bp: row.vatRateBp,
-    vat_edited: row.vatEdited,
-    invoice_number: row.invoiceNumber,
-    supplier_vat_number: row.supplierVatNumber,
-    status: row.status,
-    paid_date: row.paidDate,
-    notes:
-      notes !== null && notes.length > AUDIT_TEXT ? `${notes.slice(0, AUDIT_TEXT - 1)}…` : notes,
-  };
-}
-
 function changed(before: ExpenseRow, after: ExpenseRow): boolean {
-  const key = (r: ExpenseRow) => JSON.stringify([auditValues(r), r.notes, r.basis]);
+  const key = (r: ExpenseRow) => JSON.stringify([expenseAudit(r), r.notes, r.basis]);
   return key(before) !== key(after);
 }
 

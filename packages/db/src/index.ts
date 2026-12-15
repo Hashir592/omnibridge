@@ -268,7 +268,6 @@ export {
 } from './shipping.ts';
 export { WorkspaceDataKeys } from './data-keys.ts';
 export {
-  FinanceRefused,
   FinanceRepository,
   type AttachmentRow,
   type BankDetails,
@@ -278,10 +277,13 @@ export {
   type ExpenseInput,
   type ExpensePatch,
   type ExpenseRow,
-  type FinanceActor,
-  type FinanceRefusal,
   type HistoryEntry,
-  type MoneyInput,
-  type NamedChoice,
   type SupplierRow,
 } from './finance.ts';
+export {
+  FinanceRefused,
+  type FinanceActor,
+  type FinanceRefusal,
+  type MoneyInput,
+  type NamedChoice,
+} from './finance-shared.ts';
