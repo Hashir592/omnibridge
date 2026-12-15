@@ -67,6 +67,24 @@ describe('schema rules: definer scope (F-M05e-02) and money columns (FIN-1)', ()
     expect(offenders).toEqual([]);
   });
 
+  it('[TEN-1][PERM-3] every company policy binds the worker too, not only the web app (ADR-051, ADR-103)', async () => {
+    const { rows } = await owner.query<{ table: string; policy: string; roles: string[] }>(
+      `SELECT tablename AS table, policyname AS policy, roles::text[] AS roles FROM pg_policies
+        WHERE schemaname = 'app' AND permissive = 'RESTRICTIVE'
+          AND concat(qual, with_check) LIKE '%app.company_ids%'
+        ORDER BY 1, 2`,
+    );
+    expect(rows.length).toBeGreaterThan(20);
+    // The queue updates a job's own record before it knows the job's companies, and shows it to
+    // nobody; only the web app, which does show it, is bound there (0021, F-M02e-03).
+    const webOnly = new Set(['job_records.job_records_company_scope']);
+    expect(
+      rows.filter(
+        (r) => !webOnly.has(`${r.table}.${r.policy}`) && !r.roles.includes('ob_tenant_rw'),
+      ),
+    ).toEqual([]);
+  });
+
   it('[FIN-1] no money column is a float: every *_pence column is bigint, and no float or numeric column exists outside the allowlist', async () => {
     const { rows } = await owner.query<{ table: string; column: string; type: string }>(
       `SELECT table_name AS table, column_name AS column, data_type AS type
