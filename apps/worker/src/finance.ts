@@ -58,11 +58,12 @@ export function financeDailyHandler(deps: {
 /**
  * finance.retention (T-1601, PRD 7.3): what is past its 6 years goes: expenses, payroll records,
  * the employees who left and have none, and files (EXP-6, PAY-6). The audit entry holds counts.
+ * Stored files that have no row, left by a crash or a failed delete, go with them (ADR-103 6).
  */
 export function financeRetentionHandler(deps: {
   finance: Pick<FinanceRepository, 'purgeExpired'>;
   payroll: Pick<PayrollRepository, 'purgeExpired'>;
-  files: Pick<FileStore, 'purgeExpired'>;
+  files: Pick<FileStore, 'purgeExpired' | 'purgeUnlisted'>;
   notifier: Pick<Notifier, 'resolve'>;
   audit: Pick<AuditLog, 'record'>;
   now?: () => Date;
@@ -89,7 +90,8 @@ export function financeRetentionHandler(deps: {
         after: purged,
       });
     }
-    return purged;
+    // No record names these, so the audit log has nothing to say about them; the job result does.
+    return { ...purged, stray_files: await deps.files.purgeUnlisted(ctx, now()) };
   };
 }
 

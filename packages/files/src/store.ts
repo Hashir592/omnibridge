@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, stat, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline as pipe, Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -86,6 +86,17 @@ export interface FileStore {
     sessionId: string,
     allowed: () => Promise<boolean>,
   ): Promise<{ url: string; link: FileLink } | undefined>;
+}
+
+/** A younger file with no row may be an upload that is still writing it. */
+const UNLISTED_AFTER_MS = 86_400_000;
+/** `<id>.bin`, or the part-file it is written as. The workspace's key files live in a subfolder. */
+const STORED_NAME = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.bin(\.tmp)?$/;
+
+/** A workspace that never stored a file has no folder; any other error is a real one. */
+function noneWhenMissing(err: unknown): string[] {
+  if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
+  throw err;
 }
 
 /** FileStore on a local volume: encrypted bodies under random ids (ADR-012). */
@@ -209,8 +220,30 @@ export class EncryptedLocalFileStore implements FileStore {
     return ids.length;
   }
 
-  purgeUnlisted(ctx: TenantContext, now = new Date()): Promise<number> {
-    return Promise.reject(new Error(`not built: ${ctx.workspaceId} ${now.toISOString()}`));
+  async purgeUnlisted(ctx: TenantContext, now = new Date()): Promise<number> {
+    const dir = workspaceDir(this.#root, ctx.workspaceId);
+    const before = now.getTime() - UNLISTED_AFTER_MS;
+    const old: { id: string; path: string; partial: boolean }[] = [];
+    for (const name of await readdir(dir).catch(noneWhenMissing)) {
+      const match = STORED_NAME.exec(name);
+      if (match?.[1] === undefined) continue;
+      const path = join(dir, name);
+      // Gone meanwhile (a delete beside this one): nothing left to do for it.
+      const at = await stat(path).catch(() => undefined);
+      if (at !== undefined && at.mtimeMs < before) {
+        old.push({ id: match[1], path, partial: match[2] !== undefined });
+      }
+    }
+    if (old.length === 0) return 0;
+    const listed = new Set(
+      await this.#meta.listed(
+        ctx,
+        old.map((f) => f.id),
+      ),
+    );
+    const stray = old.filter((f) => f.partial || !listed.has(f.id));
+    for (const f of stray) await rm(f.path, { force: true });
+    return stray.length;
   }
 
   async signedUrl(
