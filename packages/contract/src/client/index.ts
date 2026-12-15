@@ -13,6 +13,14 @@ import type { components, operations, paths } from './schema.ts';
 
 export type { components, operations, paths };
 export { API_PREFIX };
+/** The import page's template columns, prompt and rule (IMP-2, IMP-4). */
+export {
+  IMPORT_COLUMNS,
+  IMPORT_MAX_ROWS,
+  IMPORT_PII_RULE,
+  IMPORT_PROMPT,
+  type ImportColumn,
+} from '../finance-import.ts';
 
 export type ApiClient = Client<paths>;
 
