@@ -41,6 +41,14 @@ The M09 stock engine on the real contract (`stockApi` in `apps/ui/src/auth/api.t
 
 Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch opens one form for the SKU's merchant-fulfilled listings, starting from what each shows now. Each row can be Auto or Manual, the 'Will show' column previews the target with the INV-10 formula, and the summary reads "Allocated N · Available N", with the agreed plain warning when allocated is more than available. Bundle listings can be included. A stale save shows "Stock or settings changed while you were editing. Review and save again." It reloads but keeps what was typed. Back to Auto (whole SKU or one listing) lists each listing's push result, and the page re-reads until no push is pending. FBA rows never get a control. Tests: `routes/stock/stock.test.ts` (AT-27 included) and `apps/ui/e2e/stock.spec.ts` (flows and axe, no screenshots).
 
+## Finance screens (T-0322)
+
+- **Tabs:** VAT quarters, Expenses, Recurring, Suppliers, Employees, Payroll, Profit and loss. Each is its own address under `/finance`; VAT quarters and Profit and loss still show mock data until their module.
+- **Supplier and category** are one box that suggests names used before and takes a new one (`kit/Autocomplete.tsx`). The list closes when nothing matches, because an open list hides the rest of the form from screen readers.
+- **Reasons:** booking a cost to a company other than the purchasing one, or moving it later, asks for a reason of at least 10 characters in its own dialog.
+- **Import:** paste or upload, then a preview grid. The check and the Remove button stay pinned on the left; each problem sits under the value it is about. Saving waits until no row has an error.
+- **Supplier bank details** are admin only, behind "Show", and are held only while the dialog is open.
+
 ## Public site (M06, S2 with Hashir, 17 Nov 2026)
 
 - `apps/site`: same tokens as the app (petrol accent, graphite for the one dark band), Inter Variable self-hosted from `@fontsource-variable/inter` 5.3.0 (ADR-036, now also a site dependency) with the latin file preloaded. Page width 84rem; prose 42rem.

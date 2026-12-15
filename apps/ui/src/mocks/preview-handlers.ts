@@ -8,7 +8,7 @@ import { adsOverview } from './ads.ts';
 import { connections, userHandlers } from './admin.ts';
 import { privacyHandlers } from './privacy.ts';
 import { auditPage } from './audit.ts';
-import { expensePage, pnl, vatFor } from './finance.ts';
+import { pnl, vatFor } from './finance.ts';
 import { forecastPage } from './forecast.ts';
 import { amazonHealth, ebayHealth } from './health.ts';
 import {
@@ -62,10 +62,6 @@ export const previewHandlers = [
     if (!allowed) return forbidden();
     const v = vatFor(allowed, String(p.companyId));
     return v ? HttpResponse.json(v) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
-  }),
-  http.get('*/api/mock/finance/expenses', ({ request }) => {
-    const allowed = gate('finance');
-    return allowed ? HttpResponse.json(expensePage(allowed, params(request))) : forbidden();
   }),
   http.get('*/api/mock/finance/pnl', ({ request }) => {
     const allowed = gate('finance');
