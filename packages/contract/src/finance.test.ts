@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { IMPORT_COLUMNS, IMPORT_PII_RULE, IMPORT_PROMPT } from './client/index.ts';
 import { routeMetadataProblems } from './route.ts';
 import {
   ATTACHMENT_BODY_LIMIT,
@@ -9,9 +10,6 @@ import {
   EmployeeSchema,
   EmployeeUpdateSchema,
   financeRoutes,
-  IMPORT_COLUMNS,
-  IMPORT_PII_RULE,
-  IMPORT_PROMPT,
   moveExpenseCompany,
   SupplierSchema,
   uploadExpenseAttachment,
