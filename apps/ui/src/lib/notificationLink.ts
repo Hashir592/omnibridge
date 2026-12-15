@@ -31,7 +31,9 @@ const BY_TYPE: Record<string, NotificationTarget> = {
   'inventory.sync_failed': { to: '/stock', search: { view: 'sync' } },
   'tracking.unconfirmed': { to: '/orders', search: { flag: 'tracking_not_confirmed' } },
   'cs.negative_feedback': { to: '/customer-service', search: { section: 'feedback' } },
-  'finance.bill_due': { to: '/finance', search: { section: 'expenses', status: 'overdue' } },
+  // Sent before the due date as well as after it, so Unpaid: it holds the overdue ones too.
+  'finance.bill_due': { to: '/finance/expenses', search: { view: 'unpaid' } },
+  'finance.recurring_created': { to: '/finance/expenses' },
   'ads.rule_changes': { to: '/advertising', search: { section: 'rules' } },
   'pii.erasure_failed': { to: '/users/buyer-data' },
 };

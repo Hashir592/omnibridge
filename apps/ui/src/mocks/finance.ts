@@ -1,11 +1,11 @@
 /**
  * Finance for the client preview (T-0305). PROPOSED SHAPE (mock only): VAT quarters and
- * settlement (VQ-1..4), expenses (EXP-1..7) and the P&L (PL-1..4). Synthetic suppliers only.
+ * settlement (VQ-1..4) and the P&L (PL-1..4), until M17. Expenses are in financeApi.ts.
  * Every list is limited to the user's permitted companies (invariant 4).
  */
 import { channelAccounts, companies } from './data.ts';
 import { channelOn } from './session.ts';
-import { DAY, ago, rng } from './random.ts';
+import { DAY, rng } from './random.ts';
 
 export type Stagger = 1 | 2 | 3 | 'monthly';
 
@@ -51,31 +51,6 @@ export interface VatCompany {
   staggerConfirmed: boolean;
   vatNumber: string;
   periods: VatPeriod[];
-}
-
-export type ExpenseStatus = 'paid' | 'unpaid';
-
-export interface Expense {
-  id: string;
-  companyId: string;
-  supplier: string;
-  category: string;
-  invoiceDate: string;
-  dueDate: string | null;
-  invoiceNo: string | null;
-  netPence: number;
-  vatRate: number;
-  vatPence: number;
-  grossPence: number;
-  status: ExpenseStatus;
-  paidAt: string | null;
-  attachments: number;
-}
-
-export interface ExpensePage {
-  items: Expense[];
-  total: number;
-  totals: { unpaidPence: number; overdue: number; overduePence: number };
 }
 
 export interface PnlLine {
@@ -185,115 +160,6 @@ const VAT = companies.map((c, i) => vatCompany(c.id, i));
 export function vatFor(allowed: Set<string>, companyId: string): VatCompany | null {
   if (!allowed.has(companyId)) return null;
   return VAT.find((v) => v.companyId === companyId) ?? null;
-}
-
-/* ---------- expenses ---------- */
-
-const SUPPLIERS: Array<[string, string, number]> = [
-  ['Brightwell Ltd', 'Stock purchases', 20],
-  ['Calder & Finch', 'Stock purchases', 20],
-  ['Otterly Imports', 'Stock purchases', 0],
-  ['Unit 4 Lettings', 'Rent', 20],
-  ['Northgrid Energy', 'Utilities', 5],
-  ['BoxRight Packaging', 'Packaging & consumables', 20],
-  ['Parcel Hub Supplies', 'Postage & carriage', 20],
-  ['Ledgerly', 'Software & subscriptions', 20],
-  ['Shelfware Cloud', 'Software & subscriptions', 20],
-  ['Ashby & Co Accountants', 'Professional fees', 20],
-  ['City Print Shop', 'Other', 20],
-];
-
-export const EXPENSE_CATEGORIES = [
-  'Stock purchases',
-  'Rent',
-  'Utilities',
-  'Packaging & consumables',
-  'Postage & carriage',
-  'Software & subscriptions',
-  'Professional fees',
-  'Other',
-];
-
-const er = rng(5_2026);
-const EXPENSES: Expense[] = Array.from({ length: 142 }, (_, i) => {
-  const [supplier, category, rate] = er.pick(SUPPLIERS);
-  const daysAgo = Math.floor((i / 142) * 120) + er.int(0, 2);
-  const invoiceDate = ago(daysAgo * DAY + er.int(1, 10) * 3_600_000);
-  const due =
-    category === 'Rent' || er.chance(0.7)
-      ? new Date(Date.parse(invoiceDate) + 30 * DAY).toISOString()
-      : null;
-  const netPence =
-    category === 'Stock purchases'
-      ? er.int(40_000, 680_000)
-      : category === 'Rent'
-        ? 185_000
-        : er.int(1_500, 48_000);
-  const vatPence = Math.round((netPence * rate) / 100);
-  const paid = daysAgo > 35 ? !er.chance(0.04) : er.chance(0.45);
-  // EXP-4: stock and overheads go to the purchasing company by default.
-  const companyId = er.chance(0.7) ? 'co_1' : er.pick(companies).id;
-  return {
-    id: `exp_${String(i)}`,
-    companyId,
-    supplier,
-    category,
-    invoiceDate,
-    dueDate: due,
-    invoiceNo: er.chance(0.9) ? `INV-${String(er.int(10_000, 99_999))}` : null,
-    netPence,
-    vatRate: rate,
-    vatPence,
-    grossPence: netPence + vatPence,
-    status: paid ? 'paid' : 'unpaid',
-    paidAt: paid
-      ? new Date(
-          Math.min(Date.now() - 3_600_000, Date.parse(invoiceDate) + er.int(2, 28) * DAY),
-        ).toISOString()
-      : null,
-    attachments: er.chance(0.85) ? 1 : 0,
-  };
-});
-
-const isOverdue = (e: Expense, now: number) =>
-  e.status === 'unpaid' && e.dueDate !== null && Date.parse(e.dueDate) < now;
-
-export function expensePage(allowed: Set<string>, p: URLSearchParams): ExpensePage {
-  const now = Date.now();
-  const company = p.get('company');
-  const q = (p.get('q') ?? '').trim().toLowerCase();
-  const status = (p.get('status') ?? '').split(',').filter(Boolean);
-  const category = (p.get('category') ?? '').split(',').filter(Boolean);
-  const base = EXPENSES.filter(
-    (e) => allowed.has(e.companyId) && (!company || company === 'all' || e.companyId === company),
-  );
-  const items = base.filter((e) => {
-    if (
-      q &&
-      !e.supplier.toLowerCase().includes(q) &&
-      !(e.invoiceNo ?? '').toLowerCase().includes(q)
-    )
-      return false;
-    if (category.length && !category.includes(e.category)) return false;
-    if (status.length) {
-      const s = isOverdue(e, now) ? 'overdue' : e.status;
-      if (!status.includes(s) && !(status.includes('unpaid') && s === 'overdue')) return false;
-    }
-    return true;
-  });
-  const limit = [20, 50, 100].includes(Number(p.get('limit'))) ? Number(p.get('limit')) : 50;
-  const cursor = Number(p.get('cursor') ?? 0);
-  const unpaid = base.filter((e) => e.status === 'unpaid');
-  const overdue = unpaid.filter((e) => isOverdue(e, now));
-  return {
-    items: items.slice(cursor, cursor + limit),
-    total: items.length,
-    totals: {
-      unpaidPence: unpaid.reduce((s, e) => s + e.grossPence, 0),
-      overdue: overdue.length,
-      overduePence: overdue.reduce((s, e) => s + e.grossPence, 0),
-    },
-  };
 }
 
 /* ---------- P&L ---------- */

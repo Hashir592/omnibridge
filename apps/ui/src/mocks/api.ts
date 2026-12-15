@@ -17,7 +17,7 @@ import type {
   Thread,
 } from './inbox.ts';
 import type { Note, Reminder } from './tools.ts';
-import type { ExpensePage, Pnl, VatCompany } from './finance.ts';
+import type { Pnl, VatCompany } from './finance.ts';
 import type { AmazonHealth, EbayHealth } from './health.ts';
 import type { HomeSummary } from './home.ts';
 import type { ProfitSummary } from './profit.ts';
@@ -48,7 +48,6 @@ export const mockApi = {
   salesProfit: (params: Params) => getJson<ProfitSummary>(`/api/mock/sales-profit?${qs(params)}`),
   vat: (companyId: string) =>
     getJson<VatCompany>(`/api/mock/finance/vat/${encodeURIComponent(companyId)}`),
-  expenses: (params: Params) => getJson<ExpensePage>(`/api/mock/finance/expenses?${qs(params)}`),
   pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),
   amazonHealth: (company: string) =>
     getJson<AmazonHealth[]>(

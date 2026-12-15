@@ -1,6 +1,6 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 9 Dec 2026 by S3 (T-1504).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 15 Dec 2026 by S2 (T-0322).
 
 ## Now
 
@@ -8,6 +8,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **T-1503** merged (#211). **T-1504 (normal, ADR-099)** in its PR with auto-merge (`task/T-1504-ebay-batch-holds`): F-M15-T1503-01 (a held listing, or one at 200 revisions today, is never batched; a batch joins only a write inside its debounce minute), F-M15-T1503-02 (label switches read before the buyer record), cross-spawn's release-age exclusion removed, and S5's -01 and -02 public in `docs/reviews/security/20261204-release1.md`.
 - **Review:** S4 checked T-1503 (#211) and T-1504 (#215): **CONTINUE**. F-M15-T1503-01 and -02, F-M15-end-01 to -04 and S5-01 to -03 are all verified resolved (`docs/reviews/M15-T1503-findings.md`, round 2). M15 can close. Still for S1: record PS-041 (cross-spawn 7.1.2) as ADR-100.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. eBay specs (OpenAPI, Trading XSD v1489) are in `docs/private/specs/ebay/` (git-ignored).
+- **T-0322 (S2, M16 Finance I screens):** built on the finance contract with mocks, PR from `task/T-0322-finance-i-screens` with auto-merge. The routes answer 404 until T-1601 merges. Open for S1 and S3: the import takes no reason for a row booked to a company other than the purchasing one (EXP-4).
 - **S2:** the eBay termination section of the platform console is built (`apps/ui/src/routes/platform/termination.tsx`, PR from `task/T-1503-ui-ebay-termination`, auto-merge). Left: ADR-096's gaps and the eBay screens.
 
 ## T-1503 in short (what later modules use)
