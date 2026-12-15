@@ -1,8 +1,17 @@
 import type { financeRoutes } from '@omnibridge/contract';
-import { ApiError } from '@omnibridge/core';
+import { ApiError, type TenantContext } from '@omnibridge/core';
+import type { FinanceRepository } from '@omnibridge/db';
+import type { FileStore } from '@omnibridge/files';
 import type { Handlers } from './contract.ts';
 
 const notFound = () => Promise.reject(new ApiError({ status: 404, code: 'not_found' }));
+
+export interface FinanceOptions {
+  repo: FinanceRepository;
+  files: FileStore;
+  /** Queues the virus scan of an uploaded file (SEC-2). */
+  scan: (ctx: TenantContext, fileId: string) => Promise<void>;
+}
 
 /**
  * M16 Finance I (T-1601). The contract comes first so the screens (T-0322) can be built against

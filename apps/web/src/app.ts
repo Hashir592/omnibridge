@@ -45,7 +45,7 @@ import { ordersHandlers, type OrdersOptions } from './orders.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
-import { financeHandlers } from './finance.ts';
+import { financeHandlers, type FinanceOptions } from './finance.ts';
 import type { AuthService } from './auth/service.ts';
 import { contractRoutesPlugin, installContract, type Handlers } from './contract.ts';
 import type { SpaFiles } from './spa.ts';
@@ -150,6 +150,8 @@ export interface WebAppOptions {
   website?: WebsiteOptions;
   /** Shipping, Evri and labels (T-1201); without it those routes answer 404. */
   shipping?: ShippingOptions;
+  /** Finance I (T-1601); without it those routes answer 404. */
+  finance?: FinanceOptions;
   /** ADR-059: reads a workspace's module toggles; without it every route behind one answers 404. */
   modules?: Pick<WorkspaceRepository, 'moduleOn'>;
   /** Collect the OpenAPI document; set by the contract generator and tests only. */
