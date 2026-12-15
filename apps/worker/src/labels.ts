@@ -62,7 +62,7 @@ export interface LabelJobDeps {
   slot: <T>(workspaceId: string, carrierAccountId: string, fn: () => Promise<T>) => Promise<T>;
   now?: () => Date;
   /** IDs and event names only (invariant 7). */
-  logger?: Pick<Logger, 'warn'>;
+  logger: Pick<Logger, 'warn'>;
 }
 
 /** The label's recipient from the vault's buyer record, fitted to Evri's limits (EVRI-4). */
@@ -133,9 +133,12 @@ function factory(deps: LabelJobDeps) {
     }
   };
 
-  /** EVRI-2: a 401 marks the account Needs re-authorisation, with the notice (and runbook). */
+  /**
+   * EVRI-2: a 401 marks the account Needs re-authorisation, with the notice. Evri's own contacts
+   * are for the operator, not the seller, so the log alert names the runbook (EVRI-7).
+   */
   const lostAuth = async (ws: string, accountId: string, companyId: string) => {
-    await run(ws, async (ctx) => {
+    const lost = await run(ws, async (ctx) => {
       const { marked } = await deps.connections.recordAuthFailure(ctx, accountId, now(), {
         revoked: true,
       });
@@ -148,7 +151,19 @@ function factory(deps: LabelJobDeps) {
           channelAccountId: accountId,
         });
       }
+      return marked;
     });
+    if (lost) {
+      deps.logger.warn(
+        {
+          event: 'carrier.auth_lost',
+          workspaceId: ws,
+          channelAccountId: accountId,
+          provider: 'evri',
+        },
+        'Evri refused the sign-in; steps and Evri’s contacts are in docs/ops/runbooks/evri.md',
+      );
+    }
   };
 
   const credential = async (ws: string, accountId: string) => {
@@ -312,7 +327,7 @@ export function labelsCreateHandler(deps: LabelJobDeps): PhasedHandler<Payload, 
             .run(ws, (ctx) => deps.shipping.parcelReleased(ctx, parcel.id))
             .catch((releaseErr: unknown) => {
               // The original error still decides the retry; the lease lapses on its own.
-              deps.logger?.warn(
+              deps.logger.warn(
                 {
                   event: 'labels.lease_release_failed',
                   workspaceId: ws,
