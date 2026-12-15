@@ -4,6 +4,7 @@
 import {
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -28,16 +29,31 @@ for (const [name, value] of Object.entries(doc)) {
     );
   }
   const file = join(dir, name);
+  const same = () => existsSync(file) && readFileSync(file, 'utf8') === value;
   if (existsSync(file)) {
-    if (readFileSync(file, 'utf8') === value) continue;
+    if (same()) continue;
     if (!reset) {
       stale.push(name);
       continue;
     }
+    rmSync(file, { force: true });
   }
-  writeFileSync(file, value);
+  // Written aside and linked into place whole: the config tests run this script side by side, and
+  // none may read another's half-written file as one that differs.
+  const partial = join(dir, `.${name}.${String(process.pid)}`);
+  writeFileSync(partial, value);
   // Readable by the non-root container users that mount it (dev only).
-  chmodSync(file, 0o644);
+  chmodSync(partial, 0o644);
+  try {
+    linkSync(partial, file);
+  } catch (err) {
+    // Another run put it there first: theirs must be the same.
+    if (err.code !== 'EEXIST') throw err;
+    if (!same()) stale.push(name);
+    continue;
+  } finally {
+    rmSync(partial, { force: true });
+  }
   console.log(`wrote ${name}`);
 }
 
