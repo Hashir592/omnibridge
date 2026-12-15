@@ -34,8 +34,8 @@ import { cn } from '../../lib/cn.ts';
 import { formatUkDate } from '../../lib/dates.ts';
 import { formatInt } from '../../lib/format.ts';
 import { formatRate } from '../catalogue/rules.ts';
-import { FinanceNav, InlineError } from './parts.tsx';
-import { importFormat, importIssueText, refusalText } from './rules.ts';
+import { FinanceNav, InlineError, ReasonDialog } from './parts.tsx';
+import { importFormat, importIssueText, isReasonRequired, refusalText } from './rules.ts';
 
 /** The contract's cap on the text of one import. */
 const MAX_TEXT = 1_000_000;
@@ -336,6 +336,7 @@ function Importer() {
   const [busy, setBusy] = useState<'check' | 'save' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [onlyProblems, setOnlyProblems] = useState(false);
+  const [asking, setAsking] = useState(false);
   // Only the newest question counts: a slow older answer must not replace it.
   const ticket = useRef(0);
 
@@ -379,13 +380,20 @@ function Importer() {
     void check(dropped.includes(line) ? dropped.filter((l) => l !== line) : [...dropped, line]);
   };
 
-  const save = async () => {
+  const save = async (reason?: string) => {
     if (!checked) return;
+    if (reason === undefined && checked.preview.needs_reason) {
+      setAsking(true);
+      return;
+    }
     const mine = ++ticket.current;
     setBusy('save');
     setProblem(null);
     try {
-      const r = await financeApi.commitImport(checked.input);
+      const r = await financeApi.commitImport({
+        ...checked.input,
+        ...(reason ? { reason } : {}),
+      });
       if (r.ok) {
         const { created } = r.body as ExpenseImportResult;
         void qc.invalidateQueries({ queryKey: ['finance'] });
@@ -398,12 +406,19 @@ function Importer() {
         return;
       }
       if (mine !== ticket.current) return;
+      if (isReasonRequired(r)) {
+        // The purchasing company changed since the preview, so the reason is asked after all.
+        setAsking(true);
+        return;
+      }
+      setAsking(false);
       if (r.status === 422) {
         // Something changed since the preview, for example the same invoice was typed in meanwhile.
         await check(checked.input.drop_lines);
         setProblem('Nothing was saved: some rows now have errors. They are marked in the table.');
       } else setProblem(refusalText(r, 'The import could not be saved. Try again.'));
     } catch {
+      setAsking(false);
       setProblem(
         'The server did not answer, so it is not certain the import was saved. Check the expense list before trying again.',
       );
@@ -484,6 +499,18 @@ function Importer() {
           onSave={() => void save()}
         />
       )}
+      <ReasonDialog
+        open={asking}
+        onOpenChange={(o) => {
+          if (busy !== 'save') setAsking(o);
+        }}
+        title="Book to another company?"
+        description="Some rows are for a company that is not your purchasing company. Say why these costs belong to it."
+        confirmLabel="Save expenses"
+        busy={busy === 'save'}
+        refusal={null}
+        onConfirm={(reason) => void save(reason)}
+      />
     </>
   );
 }

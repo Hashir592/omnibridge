@@ -1281,8 +1281,11 @@ export const financeApi = {
     reply<ExpenseImportPreview>(
       api.POST('/finance/imports/preview', { body, headers: await csrfHeaders() }),
     ),
-  /** Saves every kept row or none (422 `import_has_errors`). */
-  commitImport: async (body: ExpenseImportInput) =>
+  /**
+   * Saves every kept row or none (422 `import_has_errors`). The reason goes with a preview that
+   * says `needs_reason` (422 `reason_required`).
+   */
+  commitImport: async (body: ExpenseImportInput & { reason?: string }) =>
     reply<ExpenseImportResult>(
       api.POST('/finance/imports/commit', { body, headers: await csrfHeaders() }),
     ),
