@@ -372,7 +372,7 @@ interface RecurringDbRow {
   net_pence: string;
   vat_pence: string;
   gross_pence: string;
-  vat_rate_bp: number;
+  vat_rate_bp: string;
   vat_edited: boolean;
   invoice_number: string | null;
   supplier_vat_number: string | null;
@@ -380,7 +380,7 @@ interface RecurringDbRow {
   frequency: RecurringFrequency;
   start_date: string;
   end_date: string | null;
-  due_after_days: number | null;
+  due_after_days: string | null;
   auto_paid: boolean;
   state: RecurringState;
   next_date: string | null;
@@ -421,7 +421,7 @@ function toRecurring(r: RecurringDbRow): RecurringRow {
     net: BigInt(r.net_pence),
     vat: BigInt(r.vat_pence),
     gross: BigInt(r.gross_pence),
-    vatRateBp: r.vat_rate_bp,
+    vatRateBp: Number(r.vat_rate_bp),
     vatEdited: r.vat_edited,
     invoiceNumber: r.invoice_number,
     supplierVatNumber: r.supplier_vat_number,
@@ -429,7 +429,7 @@ function toRecurring(r: RecurringDbRow): RecurringRow {
     frequency: r.frequency,
     startDate: r.start_date,
     endDate: r.end_date,
-    dueAfterDays: r.due_after_days,
+    dueAfterDays: r.due_after_days === null ? null : Number(r.due_after_days),
     autoPaid: r.auto_paid,
     state: r.state,
     nextDate: r.next_date,
