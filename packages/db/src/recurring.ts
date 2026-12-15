@@ -127,7 +127,7 @@ export class RecurringRepository {
       if (endDate !== null && endDate < input.startDate) {
         throw new FinanceRefused('end_before_start');
       }
-      const next = this.#nextFromToday(input.frequency, input.startDate);
+      const next = nextFrom(input.frequency, input.startDate, londonDate(this.#now()));
       if (endDate !== null && next > endDate) throw new FinanceRefused('no_entry_before_end');
       const vatNumber = text(input.supplierVatNumber);
       const supplier = await resolveSupplier(
@@ -215,7 +215,7 @@ export class RecurringRepository {
       const next =
         frequency === before.frequency
           ? (before.nextDate ?? before.startDate)
-          : this.#nextFromToday(frequency, before.startDate);
+          : nextFrom(frequency, before.startDate, this.#firstOpenDay(before));
       await this.#schedule(trx, bound, id, next, endDate);
     });
   }
@@ -236,7 +236,7 @@ export class RecurringRepository {
       await sql`
         UPDATE app.recurring_expenses SET paused_at = NULL
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
-      const next = this.#nextFromToday(before.frequency, before.startDate);
+      const next = nextFrom(before.frequency, before.startDate, this.#firstOpenDay(before));
       await this.#schedule(trx, bound, id, next, before.endDate);
     });
   }
@@ -325,9 +325,14 @@ export class RecurringRepository {
     });
   }
 
-  #nextFromToday(frequency: RecurringFrequency, startDate: string): string {
-    const n = firstOccurrenceOnOrAfter(frequency, startDate, londonDate(this.#now()));
-    return occurrenceDate(frequency, startDate, n);
+  /** Today, or tomorrow when today's entry was made already: it may have been deleted since. */
+  #firstOpenDay(t: RecurringRow): string {
+    const today = londonDate(this.#now());
+    const made =
+      t.nextDate !== null &&
+      t.nextDate > today &&
+      nextFrom(t.frequency, t.startDate, today) === today;
+    return made ? addDays(today, 1) : today;
   }
 
   /** The next day to make, or the end of the template when that is past its end date. */
@@ -349,6 +354,11 @@ export class RecurringRepository {
       UPDATE app.recurring_expenses SET next_date = NULL, ended_at = ${this.#now()}
        WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
   }
+}
+
+/** The first day of the pattern on or after `day`. */
+function nextFrom(frequency: RecurringFrequency, startDate: string, day: string): string {
+  return occurrenceDate(frequency, startDate, firstOccurrenceOnOrAfter(frequency, startDate, day));
 }
 
 interface RecurringDbRow {

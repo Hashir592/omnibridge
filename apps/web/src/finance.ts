@@ -61,6 +61,18 @@ const FIELD_ERRORS: Partial<Record<FinanceRefusal, { path: string; message: stri
     path: 'category',
     message: 'Payroll and Intercompany are kept by OmniBridge. Choose another category.',
   },
+  invoice_too_old: {
+    path: 'invoice_date',
+    message: 'Enter a date in the last 6 years. Older expenses are not kept.',
+  },
+  month_too_old: {
+    path: 'month',
+    message: 'Enter a month in the last 6 years. Older payroll is not kept.',
+  },
+  leaver_too_old: {
+    path: 'end_date',
+    message: 'Enter a date in the last 6 years. Older employee records are not kept.',
+  },
   paid_date_required: { path: 'paid_date', message: 'Enter the date it was paid.' },
   paid_date_unpaid: { path: 'paid_date', message: 'An unpaid expense has no paid date.' },
   vat_above_gross: { path: 'money.vat_pence', message: 'The VAT is more than the total.' },
@@ -590,7 +602,11 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
           fileId,
           filename: body.filename,
         })
-        .catch(refused);
+        .catch(async (err: unknown) => {
+          // The bytes are on disk, but this request's rows roll back: nothing would purge them.
+          await files.delete(tenant, fileId).catch(() => undefined);
+          return refused(err);
+        });
       return { status: 201, body: attachment(added) };
     },
 

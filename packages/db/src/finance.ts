@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   importNameKey,
   londonDate,
+  pastRetention,
   type AuditValue,
   type TenantContext,
   type VatBasis,
@@ -350,6 +351,7 @@ export class FinanceRepository {
   createExpense(ctx: TenantContext, by: FinanceActor, input: ExpenseInput): Promise<ExpenseRow> {
     return withBoundTenant(this.#db, ctx, async (trx, bound) => {
       const companyId = await bookedCompany(trx, bound, input.companyId, input.reason);
+      this.#checkKept(input.invoiceDate);
       const money = amounts(input.money);
       const paidDate = checkPaid(input.status, input.paidDate ?? null);
       const vatNumber = text(input.supplierVatNumber);
@@ -429,6 +431,7 @@ export class FinanceRepository {
           ? before.category.id
           : (await resolveCategory(trx, bound, this.#audit, by, patch.category)).id;
       const invoiceDate = patch.invoiceDate ?? before.invoiceDate;
+      if (invoiceDate !== before.invoiceDate) this.#checkKept(invoiceDate);
       const dueDate = keep(patch.dueDate, before.dueDate);
       await sql`
         UPDATE app.expenses
@@ -622,6 +625,13 @@ export class FinanceRepository {
   }
 
   // ---- Inside a transaction --------------------------------------------------------------------
+
+  /** PRD 7.3: an invoice past its 6 years would be deleted by the next daily purge. */
+  #checkKept(invoiceDate: string): void {
+    if (pastRetention(invoiceDate, londonDate(this.#now()))) {
+      throw new FinanceRefused('invoice_too_old');
+    }
+  }
 
   async #read(trx: Trx, ctx: TenantContext, id: string, lock = false): Promise<ExpenseRow> {
     const { rows } = await sql<ExpenseDbRow>`

@@ -1,6 +1,12 @@
 import { parseCsv, type CsvRow } from './csv.ts';
-import { calculatedVat, expenseAmounts, type VatBasis } from './expense-vat.ts';
+import {
+  calculatedVat,
+  expenseAmounts,
+  type ExpenseAmounts,
+  type VatBasis,
+} from './expense-vat.ts';
 import { parsePounds, type Pence } from './money.ts';
+import { pastRetention } from './recurrence.ts';
 import { parseDay } from './time.ts';
 
 /*
@@ -171,8 +177,13 @@ function checkRow(
   if (company !== '' && companyId === null) fail('unknown_company', 'company');
   const supplier = text('supplier');
   const supplierVatNumber = text('supplier_vat_number');
+  // As in the form; a pasted table often marks an empty cell with a dash.
+  if (supplierVatNumber.length === 1) fail('invalid_vat_number', 'supplier_vat_number');
   const invoiceNumber = text('invoice_number');
   const invoiceDate = read('invoice_date', 'invalid_date', parseDay);
+  if (invoiceDate !== null && pastRetention(invoiceDate, lookups.today)) {
+    fail('too_old', 'invoice_date');
+  }
   const dueDate = read('due_date', 'invalid_date', parseDay);
   const category = text('category');
   if (lookups.systemCategories.has(importNameKey(category))) fail('system_category', 'category');
@@ -191,14 +202,16 @@ function checkRow(
 
   const basis: VatBasis | null =
     includesVat === null ? null : includesVat ? 'inclusive' : 'exclusive';
-  let amounts = null;
+  let amounts: ExpenseAmounts | null = null;
   if (amount !== null && basis !== null && rateBp !== null) {
     // IMP-3, AT-20: the invoice's VAT may differ from the calculated one by a penny, no more.
     const gap = typedVat === null ? 0n : typedVat - calculatedVat(basis, amount, rateBp);
     if (gap > 1n || gap < -1n || (basis === 'inclusive' && (typedVat ?? 0n) > amount)) {
       fail('vat_mismatch', 'vat_amount');
     } else {
-      amounts = expenseAmounts({ basis, amount, rateBp, vat: typedVat });
+      const result = expenseAmounts({ basis, amount, rateBp, vat: typedVat });
+      if (result.gross > MAX_PENCE) fail('invalid_amount', 'amount');
+      else amounts = result;
     }
   }
   return {

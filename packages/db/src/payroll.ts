@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { londonDate, type TenantContext } from '@omnibridge/core';
+import { londonDate, pastRetention, type TenantContext } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import { AuditLog } from './audit.ts';
 import { pgCode } from './errors.ts';
@@ -121,6 +121,7 @@ export class PayrollRepository {
       if (endDate !== null && endDate < input.startDate) {
         throw new FinanceRefused('end_before_start');
       }
+      if (endDate !== null) this.#checkKept('leaver_too_old', endDate);
       const id = randomUUID();
       const at = this.#now();
       await refuse(
@@ -166,6 +167,9 @@ export class PayrollRepository {
       };
       if (next.endDate !== null && next.endDate < next.startDate) {
         throw new FinanceRefused('end_before_start');
+      }
+      if (next.endDate !== null && next.endDate !== before.endDate) {
+        this.#checkKept('leaver_too_old', next.endDate);
       }
       if (next.companyId !== before.companyId) {
         const { rows } = await sql`
@@ -255,6 +259,7 @@ export class PayrollRepository {
       // Locked, so the employee cannot change company while their first record is written.
       const employee = await readEmployee(trx, bound, input.employeeId, true);
       if (input.netPaid > input.totalCost) throw new FinanceRefused('net_above_total');
+      this.#checkKept('month_too_old', firstDay(input.month));
       const id = randomUUID();
       const at = this.#now();
       await refuse(
@@ -296,6 +301,7 @@ export class PayrollRepository {
         providerReference: keep(patch.providerReference, before.providerReference),
       };
       if (row.netPaid > row.totalCost) throw new FinanceRefused('net_above_total');
+      if (row.month !== before.month) this.#checkKept('month_too_old', firstDay(row.month));
       if (JSON.stringify(payrollAudit(before)) === JSON.stringify(payrollAudit(row))) {
         return before;
       }
@@ -333,6 +339,13 @@ export class PayrollRepository {
         before: payrollAudit(before),
       });
     });
+  }
+
+  /** PAY-6: what is already past its 6 years would be deleted by the next daily purge. */
+  #checkKept(code: 'leaver_too_old' | 'month_too_old', day: string): void {
+    // A month's 6 years start when the month is over.
+    const months = code === 'month_too_old' ? 73 : 72;
+    if (pastRetention(day, londonDate(this.#now()), months)) throw new FinanceRefused(code);
   }
 
   /**

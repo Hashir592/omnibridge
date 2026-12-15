@@ -473,8 +473,8 @@ export const deleteExpenseAttachment = defineRoute({
 
 // ---- Supplier invoice import (IMP-1 to IMP-4) ------------------------------------------------
 
-/** The text of a full import, as JSON: a row of 14 columns is well under 1 KB. */
-const IMPORT_BODY_LIMIT = 2 * 1024 * 1024;
+/** The longest text an import allows, as JSON: up to 3 bytes a character in other scripts. */
+const IMPORT_BODY_LIMIT = 4 * 1024 * 1024;
 
 const ImportBody = z
   .object({
