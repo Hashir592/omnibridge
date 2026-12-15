@@ -230,6 +230,13 @@ describe('finance records (T-1601)', () => {
       reason: 'Wrong company picked',
       changes: [{ field: 'company_id', before: purchasing, after: second }],
     });
+    // ARCHITECTURE 6.1: someone who may not see the old company is not told which one it was.
+    const other: TenantContext = { workspaceId: ctx.workspaceId, companyIds: [second] };
+    const { history } = await finance.getExpense(other, row.id);
+    expect(history[0]?.changes).toEqual([
+      { field: 'company_id', before: 'another company', after: second },
+    ]);
+    expect(JSON.stringify(history)).not.toContain(purchasing);
   });
 
   it('[FIN-3] create, edit, pay and delete are in the audit log with before and after values', async () => {

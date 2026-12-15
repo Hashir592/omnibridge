@@ -372,7 +372,11 @@ export class FinanceRepository {
         { entityType: 'finance_record', entityId: id },
         { limit: HISTORY_LIMIT },
       );
-      return { ...expense, attachments: rows.map(toAttachment), history: items.map(toHistory) };
+      return {
+        ...expense,
+        attachments: rows.map(toAttachment),
+        history: items.map((e) => toHistory(e, bound.companyIds)),
+      };
     });
   }
 
@@ -1012,18 +1016,26 @@ const HISTORY_ACTIONS: Readonly<Record<string, HistoryEntry['action']>> = {
   'finance.paid': 'paid',
 };
 
-function toHistory(event: AuditEvent): HistoryEntry {
+/** A company the reader may not see is "another company" (ARCHITECTURE 6.1, PERM-3). */
+function toHistory(event: AuditEvent, companies: readonly string[]): HistoryEntry {
   const before = event.before ?? {};
   const after = event.after ?? {};
-  const shown = (value: AuditValue | undefined) =>
-    value === null || value === undefined ? null : String(value);
+  const shown = (field: string, value: AuditValue | undefined) => {
+    if (value === null || value === undefined) return null;
+    const text = String(value);
+    return field === 'company_id' && !companies.includes(text) ? 'another company' : text;
+  };
   return {
     at: event.occurredAt,
     action: HISTORY_ACTIONS[event.action] ?? 'edited',
     userName: event.userName,
     reason: event.reason,
     changes: [...new Set([...Object.keys(before), ...Object.keys(after)])]
-      .map((field) => ({ field, before: shown(before[field]), after: shown(after[field]) }))
+      .map((field) => ({
+        field,
+        before: shown(field, before[field]),
+        after: shown(field, after[field]),
+      }))
       .filter((c) => c.before !== c.after),
   };
 }
