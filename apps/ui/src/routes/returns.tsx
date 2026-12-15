@@ -13,7 +13,7 @@ import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
 import { FilterMenu, ListToolbar } from '../kit/table/Toolbar.tsx';
 import type { PageSize } from '../lib/paging.ts';
-import type { Channel } from '../mocks/types.ts';
+import type { Channel } from '../app/types.ts';
 
 export interface ReturnsSearch {
   channel?: string | undefined;

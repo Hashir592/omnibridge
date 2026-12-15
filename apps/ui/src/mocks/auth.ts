@@ -20,12 +20,8 @@
  * - invite link: /invite/demo-invite; expired link: /invite/expired. Same for /reset-password?token=
  */
 import { HttpResponse, http } from 'msw/http';
-import {
-  consoleSessionInfo,
-  getPersona,
-  personaSessionInfo,
-  setSignedInModules,
-} from './session.ts';
+import { getPersona } from '../app/persona.ts';
+import { consoleSessionInfo, personaSessionInfo, setSignedInModules } from './session.ts';
 import { enterConsoleMock, inConsoleMock, mockIncident, resetPlatformMock } from './platform.ts';
 import type {
   InviteInfo,

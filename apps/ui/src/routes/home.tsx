@@ -18,7 +18,7 @@ import { cn } from '../lib/cn.ts';
 import { formatDate, formatInt, formatPence, formatTime } from '../lib/format.ts';
 import { mockApi } from '../mocks/api.ts';
 import type { HomeSummary, Severity } from '../mocks/home.ts';
-import type { Channel } from '../mocks/types.ts';
+import type { Channel } from '../app/types.ts';
 
 // Placeholder tabs are registered from NAV at runtime, so their paths are plain strings.
 const SALES_PATH: string = '/sales-profit';

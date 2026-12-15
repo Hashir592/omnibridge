@@ -1,5 +1,5 @@
 import { ShoppingCart } from 'lucide-react';
-import type { Channel } from '../mocks/types.ts';
+import type { Channel } from '../app/types.ts';
 
 /**
  * Small channel marks (18 px) used wherever a channel is named, always next to its name, so the

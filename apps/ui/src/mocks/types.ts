@@ -2,8 +2,9 @@
  * PROPOSED SHAPES (mock only, T-0301). None of these routes exist in packages/contract yet.
  * When a screen is locked, S2 proposes the shape in docs/DECISIONS.md and S3 builds the real route.
  */
+import type { Channel } from '../app/types.ts';
 
-export type Channel = 'amazon' | 'ebay' | 'website';
+export type { Channel, ChannelAccount, Company, Session, Tab } from '../app/types.ts';
 
 export type OrderStatus =
   | 'pending_payment'
@@ -25,37 +26,6 @@ export type OrderFlag =
   | 'address_changed_after_label';
 
 export type TrackingState = 'none' | 'pending' | 'pushed' | 'confirmed' | 'not_confirmed';
-
-export type Tab =
-  | 'home'
-  | 'orders'
-  | 'shipping'
-  | 'stock-catalogue'
-  | 'customer-service'
-  | 'account-health'
-  | 'advertising'
-  | 'sales-profit'
-  | 'forecasting'
-  | 'finance'
-  | 'reminders'
-  | 'notes';
-
-export type CompanyHue =
-  'teal' | 'violet' | 'cyan' | 'magenta' | 'olive' | 'brown' | 'indigo' | 'slate';
-
-export interface Company {
-  id: string;
-  tradingName: string;
-  code: string; // 3-letter badge text
-  hue: CompanyHue;
-}
-
-export interface ChannelAccount {
-  id: string;
-  channel: Channel;
-  name: string;
-  companyId: string;
-}
 
 /** List row. `shipToMasked` is the only PII-derived field and is masked by pii-vault (ORD-5). */
 export interface OrderRow {
@@ -116,14 +86,6 @@ export interface OrderPage {
   nextCursor: number | null;
   total: number;
   counts: OrderCounts;
-}
-
-export interface Session {
-  user: { name: string; initials: string; isAdmin: boolean; email: string };
-  workspace: string;
-  tabs: Tab[];
-  companies: Company[];
-  channelAccounts: ChannelAccount[];
 }
 
 export interface OrderLine {

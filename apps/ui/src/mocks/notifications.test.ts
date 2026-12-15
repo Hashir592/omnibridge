@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { EmailPreference, Notification } from '../auth/api.ts';
 import { handlers } from './handlers.ts';
 import { resetNotificationsMock } from './notifications.ts';
-import { setPersona } from './session.ts';
+import { setPersona } from '../app/persona.ts';
 
 // The mock stands in for the T-0501 and T-0502 routes in the T-0312 screens, so it must answer as
 // the server does (PS-030, PS-031): per-user read state, tab and company visibility, admin only

@@ -22,7 +22,7 @@ import { orderPage } from './orderList.ts';
 import { platformHandlers } from './platform.ts';
 import { previewHandlers } from './preview-handlers.ts';
 import { channelOn, currentSession } from './session.ts';
-import type { Channel, Company, OrderRow } from './types.ts';
+import type { Channel, OrderRow } from './types.ts';
 
 /** Mock of the ORD-5 audit: every full PII view is recorded (user, order, time). */
 export const piiViewLog: Array<{ user: string; orderId: string; at: string }> = [];
@@ -41,18 +41,6 @@ function permitted(companyParam: string | null): OrderRow[] {
 const hasOrdersTab = () => {
   const s = currentSession();
   return s.tabs.includes('orders') || s.tabs.includes('shipping');
-};
-
-/** The company hues as the hex badge colour the server stores (TEN-2). */
-const COMPANY_HEX: Record<Company['hue'], string> = {
-  teal: '#2F7F7A',
-  violet: '#7357B0',
-  cyan: '#2A7F9E',
-  magenta: '#A3477F',
-  olive: '#7A7A2E',
-  brown: '#8A5A3C',
-  indigo: '#4B5BB0',
-  slate: '#5F6B7D',
 };
 
 export const handlers = [
@@ -87,7 +75,7 @@ export const handlers = [
         vat_period: 'stagger_1',
         is_fulfilment_provider: c.id === 'co_1',
         is_purchasing_company: c.id === 'co_1',
-        badge_colour: COMPANY_HEX[c.hue],
+        badge_colour: c.badgeColour,
       })),
     }),
   ),

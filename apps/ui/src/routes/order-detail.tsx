@@ -24,7 +24,7 @@ import { useToast } from '../kit/Toast.tsx';
 import { cn } from '../lib/cn.ts';
 import { formatUkDate } from '../lib/dates.ts';
 import { formatDate, formatDateTime, formatPence, overdueText } from '../lib/format.ts';
-import type { Channel } from '../mocks/types.ts';
+import type { Channel } from '../app/types.ts';
 import { TRACKING_STATE } from './orders-rules.ts';
 import {
   AddressCheck,

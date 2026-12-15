@@ -5,12 +5,11 @@
  * the Website channel disappears everywhere.
  * The handlers read the same persona, so lists and counts shrink with it, as the server would.
  */
+import { getPersona } from '../app/persona.ts';
 import { channelAccounts, companies } from './data.ts';
 import type { SessionInfo } from '../auth/shapes.ts';
 import { inConsoleMock, mockIncident } from './consoleState.ts';
 import type { Channel, Session, Tab } from './types.ts';
-
-export type Persona = 'admin' | 'packer' | 'starter';
 
 const ALL_TABS: Tab[] = [
   'home',
@@ -27,16 +26,6 @@ const ALL_TABS: Tab[] = [
   'notes',
 ];
 
-let persona: Persona = 'admin';
-
-export function setPersona(p: Persona): void {
-  persona = p;
-}
-
-export function getPersona(): Persona {
-  return persona;
-}
-
 /**
  * The workspace a sign-in in this page entered, as the auth mock knows it (set by mocks/auth.ts,
  * which imports this file). Undefined until a sign-in reaches a workspace; the persona decides then.
@@ -49,7 +38,7 @@ export function setSignedInModules(fn: () => { website_connector: boolean } | un
 
 /** The website_connector module of the current workspace (WEB-1): the mock data follows it. */
 export function websiteConnector(): boolean {
-  return signedInModules()?.website_connector ?? persona !== 'starter';
+  return signedInModules()?.website_connector ?? getPersona() !== 'starter';
 }
 
 /** False for the Website channel when the workspace's website connector is off. */
@@ -64,17 +53,17 @@ export function channelOn(channel: Channel): boolean {
  */
 export function personaSessionInfo(): SessionInfo {
   const s = currentSession();
-  if (inConsoleMock()) return consoleSessionInfo(s.user.name, s.user.email, `usr_${persona}`);
+  if (inConsoleMock()) return consoleSessionInfo(s.user.name, s.user.email, `usr_${getPersona()}`);
   const workspace =
-    persona === 'starter'
+    getPersona() === 'starter'
       ? { id: 'ws_3', name: s.workspace, role: 'admin' as const }
       : {
           id: 'ws_1',
           name: s.workspace,
-          role: persona === 'admin' ? ('admin' as const) : ('member' as const),
+          role: getPersona() === 'admin' ? ('admin' as const) : ('member' as const),
         };
   return {
-    user: { id: `usr_${persona}`, name: s.user.name, email: s.user.email },
+    user: { id: `usr_${getPersona()}`, name: s.user.name, email: s.user.email },
     next: null,
     platform: false,
     workspace,
@@ -96,7 +85,7 @@ export function consoleSessionInfo(name: string, email: string, id: string): Ses
 }
 
 export function currentSession(): Session {
-  if (persona === 'starter') {
+  if (getPersona() === 'starter') {
     return {
       user: {
         name: 'Robin Admin',
@@ -110,7 +99,7 @@ export function currentSession(): Session {
       channelAccounts: channelAccounts.filter((a) => channelOn(a.channel)),
     };
   }
-  if (persona === 'admin') {
+  if (getPersona() === 'admin') {
     return {
       user: { name: 'Sam Admin', initials: 'SA', isAdmin: true, email: 'sam.admin@example.com' },
       workspace: 'Demo workspace',

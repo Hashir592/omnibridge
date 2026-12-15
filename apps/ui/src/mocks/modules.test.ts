@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../auth/shapes.ts';
 import { enableDemoSession, resetAuthMock } from './auth.ts';
 import { handlers } from './handlers.ts';
-import { setPersona } from './session.ts';
+import { setPersona } from '../app/persona.ts';
 import type { Session } from './types.ts';
 
 // ADR-059: the website connector is a per-workspace module toggle. With it off, the Website channel

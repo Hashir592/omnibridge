@@ -16,38 +16,34 @@ import {
 } from 'lucide-react';
 import { cn } from '../lib/cn.ts';
 import { ChannelLogo } from './channelLogos.tsx';
-import type { Channel, Company, OrderFlag, OrderStatus } from '../mocks/types.ts';
-
-const HUE: Record<Company['hue'], string> = {
-  teal: 'bg-co-teal',
-  violet: 'bg-co-violet',
-  cyan: 'bg-co-cyan',
-  magenta: 'bg-co-magenta',
-  olive: 'bg-co-olive',
-  brown: 'bg-co-brown',
-  indigo: 'bg-co-indigo',
-  slate: 'bg-co-slate',
-};
+import type { Channel, Company } from '../app/types.ts';
+import type { OrderFlag, OrderStatus } from '../mocks/types.ts';
 
 /**
  * Company badge (TEN-2): a muted swatch and the name. Never a status colour.
  * Renders two grid cells (swatch, name) so it lines up under ChannelMark in a 2-column grid.
  */
-export function CompanyBadge({ company, full }: { company: Company; full?: boolean }) {
+export function CompanyBadge({ company }: { company: Company }) {
   return (
     <>
       <span aria-hidden className="grid place-items-center">
-        <span className={cn('size-2 rounded-full', HUE[company.hue])} />
+        <CompanySwatch company={company} />
       </span>
       <span className="truncate text-xs leading-4 text-ink-muted" title={company.tradingName}>
-        {full ? company.tradingName : company.code}
+        {company.tradingName}
       </span>
     </>
   );
 }
 
 export function CompanySwatch({ company }: { company: Company }) {
-  return <span aria-hidden className={cn('size-2 shrink-0 rounded-full', HUE[company.hue])} />;
+  return (
+    <span
+      aria-hidden
+      className="size-2 shrink-0 rounded-full"
+      style={{ backgroundColor: company.badgeColour }}
+    />
+  );
 }
 
 const CHANNEL: Record<Channel, { label: string }> = {

@@ -5,8 +5,8 @@ import { authApi } from '../auth/api.ts';
 import { Button, buttonClass } from '../kit/Button.tsx';
 import type { Incident, SessionInfo } from '../auth/shapes.ts';
 import { mockApi } from '../mocks/api.ts';
-import { getPersona, setPersona as setMockPersona, type Persona } from '../mocks/session.ts';
-import type { Company, Session } from '../mocks/types.ts';
+import { getPersona, setPersona as setMockPersona, type Persona } from './persona.ts';
+import type { Company, Session } from './types.ts';
 
 /**
  * The session as the screens read it. Who the user is, which workspace the session is in, their

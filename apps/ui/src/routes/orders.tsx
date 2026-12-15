@@ -52,7 +52,7 @@ import { cn } from '../lib/cn.ts';
 import { todayLondon } from '../lib/dates.ts';
 import { daysFromToday, formatDate, formatInt, formatTime, overdueText } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
-import type { Channel, Company } from '../mocks/types.ts';
+import type { Channel, Company } from '../app/types.ts';
 import {
   TRACKING_STATE,
   buyerSearch,
@@ -139,7 +139,7 @@ function orderColumns(
             {o.channel_account_name === null ? (
               <span className="truncate text-xs text-ink-muted">Another company’s account</span>
             ) : (
-              c && <CompanyBadge company={c} full />
+              c && <CompanyBadge company={c} />
             )}
           </span>
         );

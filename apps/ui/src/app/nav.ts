@@ -17,7 +17,7 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react';
-import type { Tab } from '../mocks/types.ts';
+import type { Tab } from './types.ts';
 
 /** A menu item, named as the contract names its tab. */
 export type NavKey = Tab | 'connections' | 'users' | 'settings' | 'audit-log';

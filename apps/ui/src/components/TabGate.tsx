@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { startItem } from '../app/nav.ts';
 import { useAppState } from '../app/session.tsx';
 import { PermissionDenied } from '../kit/states.tsx';
-import type { Tab } from '../mocks/types.ts';
+import type { Tab } from '../app/types.ts';
 
 /**
  * Shows the page only if the user has its tab (PERM-3) or, for admin pages, is an admin (PERM-4).

@@ -8,7 +8,8 @@
 import { HttpResponse, http } from 'msw/http';
 import type { EmailPreference, Notification } from '../auth/api.ts';
 import { HOUR, ago } from './random.ts';
-import { currentSession, getPersona, type Persona } from './session.ts';
+import { getPersona, type Persona } from '../app/persona.ts';
+import { currentSession } from './session.ts';
 import type { Session } from './types.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;

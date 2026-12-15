@@ -35,7 +35,7 @@ import {
   formatTime,
   overdueText,
 } from '../../lib/format.ts';
-import type { Channel } from '../../mocks/types.ts';
+import type { Channel } from '../../app/types.ts';
 import { withRowGroups } from '../orders-rules.ts';
 import { Panel, Results, ShippingNav, useShippingBasics } from './parts.tsx';
 import {

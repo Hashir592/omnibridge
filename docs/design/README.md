@@ -49,6 +49,15 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **Import:** paste or upload, then a preview grid. The check and the Remove button stay pinned on the left; each problem sits under the value it is about. Saving waits until no row has an error.
 - **Supplier bank details** are admin only, behind "Show", and are held only while the dialog is open.
 
+## Built screens and mock-ups (T-0323, ADR-103)
+
+- **One list:** `BUILT` in `apps/ui/src/app/nav.ts`. The menu, the search box, the routes, the page after sign-in, notification links and the Finance sections all follow it. When a module builds its screen, add its key there and move its route out of `mockupRoutes()` in `router.tsx`.
+- **In development** every screen shows, with the mock-ups on MSW data. **In production** a mock-up has no menu item, no route and no code; its address shows "Page not found". `app/production-build.test.ts` builds the app and reads the files.
+- **After sign-in** the first built screen the user may see opens. A user with none sees "You have no pages yet" (PERM-6).
+- **Company colours** are the hex `badge_colour` of the company, not a class name.
+- **Account menu** (`components/AccountMenu.tsx`): Change password, Sign out everywhere, Sign out, for every user. Settings is for admins only, so a child had no way to sign out.
+- **Removed until their routes exist:** the Buyer messages setup on Connections (C6), adding and editing companies, the stock sync choices and the list of signed-in devices in Settings. The C6 prototype is in git before T-0323.
+
 ## Public site (M06, S2 with Hashir, 17 Nov 2026)
 
 - `apps/site`: same tokens as the app (petrol accent, graphite for the one dark band), Inter Variable self-hosted from `@fontsource-variable/inter` 5.3.0 (ADR-036, now also a site dependency) with the latin file preloaded. Page width 84rem; prose 42rem.
