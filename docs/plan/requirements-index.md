@@ -438,7 +438,7 @@ Summaries are shortened. The PRD text always wins.
 - AT-8 — An order's PII is gone from the PII DB at day 25 after delivery (or dispatch), and from backups (after restore + tombstones) and logs by day 30; live copy at once on confirmed cancellation.
 - AT-9 — No buyer PII in the main DB, logs, error tracker, exports or emails; an automated marker scan proves it.
 - AT-10 — An eBay account-deletion POST deletes that user's PII; the challenge GET returns the correct hash with no BOM.
-- AT-11 — A revoked Amazon account shows Needs re-authorisation within 1 h of the first failure and schedules deletion for day 21; re-authorising cancels it.
+- AT-11 — A revoked Amazon account shows Needs re-authorisation within 1 h of the first failure and schedules deletion for day 10; re-authorising cancels it.
 - AT-12 — Evri: a 200 response with one INVALID parcel shows that parcel failed; a 33-character line re-flows or is flagged; a reprint creates no new parcel.
 - AT-13 — Every label leads to a channel tracking push; a push not confirmed in 4 h raises a critical alert.
 - AT-14 — Website connector: a replayed idempotency key creates no duplicate; a bad signature or a timestamp more than 5 min off is rejected.

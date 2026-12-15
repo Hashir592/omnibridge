@@ -2578,7 +2578,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1203",
@@ -2887,7 +2887,295 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
+    },
+    {
+      "id": "T-2201",
+      "module": "M22",
+      "session": "S3",
+      "title": "Ready for the first deploy: session data, worker policies, backup rules (ADR-103)",
+      "goal": "The real stack gives the app everything it needs after sign-in, and the last server gaps before the first release tag are closed.",
+      "prd_ids": [],
+      "supports": [
+        "PERM-1",
+        "PERM-2",
+        "PERM-3",
+        "TEN-1",
+        "TEN-5",
+        "SEC-11",
+        "EXP-6",
+        "AMZ-13",
+        "EVRI-1",
+        "EVRI-7"
+      ],
+      "scope": [
+        "FIRST, its own small contract PR with its handler: GET /auth/session also answers, inside a workspace, the caller's permitted tabs, companies and channel accounts (id, provider, display name, company); no key, no PII; empty outside a workspace. Then the PASTE INTO SESSION 2 block for T-0323",
+        "S3's private note of 15 Dec, as it proposes (ADR-103 5), with the schema rule; first check every job that queues an empty company list",
+        "Backups as P-013: db-main 14 daily, 6-hourly dumps kept 48 hours, the journal 31 daily; retention.sh, backup.sh, b2.md, the drill and their tests",
+        "A daily sweep deletes stored files older than a day that have no row",
+        "Tests that cite EVRI-1 (the base URL setting and the app secrets) and EVRI-7 (the runbook's contacts are linked from the re-authorisation alert); then set T-1201 to done"
+      ],
+      "out_of_scope": [
+        "The shell and the menu (T-0323)",
+        "Server set-up (M22)"
+      ],
+      "depends_on": [
+        "T-1601"
+      ],
+      "acceptance": [
+        "Tests first: [PERM-3][TEN-5] a child gets only its ticked tabs and companies, and their accounts; the worker policies; the sweep keeps a file whose row is being written",
+        "S4 checks this PR with M16 and T-0323",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-2202",
+      "module": "M22",
+      "session": "S3",
+      "title": "First deploy: servers, staging, production",
+      "goal": "Release 1 runs on its own staging and production servers, deployed only on Hashir's approval, with synthetic data until every agreement is signed.",
+      "prd_ids": [
+        "OPS-1",
+        "OPS-2",
+        "OPS-3",
+        "SEC-7",
+        "SEC-8",
+        "SEC-9",
+        "SEC-10",
+        "SEC-13",
+        "CAP-9",
+        "AT-23"
+      ],
+      "supports": [
+        "EBAY-2",
+        "SEC-11",
+        "AT-24",
+        "MAIL-2",
+        "PLAT-1",
+        "WWW-1"
+      ],
+      "scope": [
+        "CRITICAL (ADR-077): Hashir's go, S4 on its PR alone, S5 check. S1 writes the step-by-step plan when the servers are ordered (docs/ops/external-checklist.md part B)",
+        "Every item in the M22 entry of docs/plan/MODULES.md, with the devops person: host set-up, edge and TLS, deploy pipeline with GitHub approval, backups to B2, observability, restore drill, S5's edge checks, the verify-live lists",
+        "The first release tag, cut from main after T-2201 and T-0323 have passed S4"
+      ],
+      "out_of_scope": [
+        "Real customer data (after DP-9)"
+      ],
+      "depends_on": [
+        "T-2201",
+        "T-0323"
+      ],
+      "acceptance": [
+        "Every check of the M22 entry ticked with its evidence; [AT-23] the public site answers over HTTPS; a deploy and a rollback rehearsed on staging",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "critical",
+      "status": "todo"
+    },
+    {
+      "id": "T-0323",
+      "module": "M03",
+      "session": "S2",
+      "title": "The app shell on real data, unbuilt screens hidden (ADR-103)",
+      "goal": "A signed-in user on the real stack sees their own menu and companies, and only screens that work.",
+      "prd_ids": [],
+      "supports": [
+        "PERM-1",
+        "PERM-2",
+        "TEN-5",
+        "NFR-8"
+      ],
+      "scope": [
+        "The shell reads tabs, companies and channel accounts from GET /auth/session (T-2201); no mock session in production code",
+        "One list of built screens: menu, routes and start page follow it; the first permitted built screen opens after sign-in. Not built yet: Home, Account health, Advertising, Customer service, Forecasting, Sales & Profit, Reminders, Notes, VAT, P&L",
+        "Audit log and Connections use their real routes",
+        "The production build holds no /api/mock/ path and no mock data (a test on the built files)",
+        "A real-stack browser test in CI's stack job: the demo admin and a child sign in and open every menu item, with no failed request, no console error and no mock call"
+      ],
+      "out_of_scope": [
+        "New screens"
+      ],
+      "depends_on": [
+        "T-2201"
+      ],
+      "acceptance": [
+        "The real-stack test was red before the change",
+        "S4 checks this PR with M16 and T-2201",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-1801",
+      "module": "M18",
+      "session": "S3",
+      "title": "Amazon core: connect, listings, orders, stock, tracking, governor, deletion (ADR-104)",
+      "goal": "Sellers connect their Amazon account, and its orders, stock and tracking run like eBay's, inside every Amazon rule.",
+      "prd_ids": [
+        "AMZ-1",
+        "AMZ-2",
+        "AMZ-3",
+        "AMZ-4",
+        "AMZ-5",
+        "AMZ-6",
+        "AMZ-7",
+        "AMZ-8",
+        "AMZ-9",
+        "AMZ-10",
+        "AMZ-11",
+        "AMZ-12",
+        "AMZ-13",
+        "AMZ-14",
+        "RL-1",
+        "AT-11"
+      ],
+      "supports": [
+        "INT-3",
+        "INV-4",
+        "INV-8",
+        "INV-9",
+        "CAT-5",
+        "ORD-3",
+        "ORD-4",
+        "TRK-1",
+        "TRK-2",
+        "DEL-1",
+        "DEL-3",
+        "PLAT-2",
+        "AT-4"
+      ],
+      "scope": [
+        "CRITICAL (ADR-077): own PR, tests first, /code-review high, Hashir's go with the module paste; S4 reviews this PR alone after merge; S5 checks it",
+        "Contract PR first: connect and re-authorise, the account's Amazon details (authorised on, warning dates, deletion date), what the console needs (authorisations out of 25, LWA secret dates); then the PASTE INTO SESSION 2 block for T-0324",
+        "FBA first (F-M10-end-23): an FBA order or line gets no vault record and moves no stock, at ingest, back-fill and return",
+        "Connect (AMZ-4 to AMZ-8): state, login and redirect pages, code exchange, one selling partner ID per workspace, re-authorising with the 7-day inactive token, first call and first sync; marketplace UK only",
+        "Listings: GET_MERCHANT_LISTINGS_ALL_DATA on connect and daily, streamed, resumed after a stop, MFN or FBA kept",
+        "Orders (v2026-01-01, every 2 minutes) through packages/order-ingest with every M10 rule",
+        "Stock (ADR-104 4): patchListingsItem, or one feed above 20, with a result per SKU; tracking through the M12 loop, safe to repeat after a lost answer; the AMZ-14 note on the order page",
+        "Governor (RL-1, AMZ-9) per seller and operation; usage counted, retries included",
+        "Keepalive weekly (AMZ-11); LWA secret current and next with the reminders (AMZ-10); authorisations shown out of 25, warning at 20 (AMZ-2); the 330-day warning",
+        "Revocation and deletion (AMZ-12, AMZ-13, ADR-104 6), with the DEL-3 certificate",
+        "A verify-live list in docs/ops/runbooks/amazon.md: every [Verify in testing] item and the AMZ-3 role table"
+      ],
+      "out_of_scope": [
+        "Finance reads (M17)",
+        "Health, feedback, returns, review requests, buyer messages (Release 3)",
+        "SQS push"
+      ],
+      "depends_on": [
+        "T-2201"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: [INV-9] FBA moves no stock and stores no buyer; [AMZ-6] a missing, reused, expired or foreign state is refused; [AMZ-7] a second workspace is refused and learns nothing about the first; [AT-11] revoked within the hour, warnings on days 1, 5 and 9, deleted on day 10, cancelled by re-authorising; [RL-1] simulated 429s never pass the bucket and share no code with eBay; [AT-4] a sale elsewhere lowers the Amazon quantity",
+        "Marker scan and route walker cover the new tables and routes",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "critical",
+      "status": "todo"
+    },
+    {
+      "id": "T-1802",
+      "module": "M18",
+      "session": "S3",
+      "title": "Amazon health, feedback, returns and review requests (Release 3)",
+      "goal": "Sellers see each Amazon account's health, feedback and returns, and review requests go out once per order.",
+      "prd_ids": [
+        "HLT-1",
+        "HLT-6",
+        "HLT-7",
+        "CS-4",
+        "CS-5",
+        "AT-22"
+      ],
+      "supports": [
+        "HLT-3",
+        "HLT-4",
+        "HLT-5",
+        "ORD-7"
+      ],
+      "scope": [
+        "Reports read daily with versioned parsers: health, feedback (the rater's email is dropped while parsing), returns",
+        "Health card with editable thresholds, feedback summary, the recovery Estimate (HLT-7, SHOULD); Amazon and eBay never side by side",
+        "Review requests: daily job, at most one per order ever, order IDs only, on or off per account"
+      ],
+      "out_of_scope": [
+        "Buyer messages (T-1803)"
+      ],
+      "depends_on": [
+        "T-1801"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: [CS-5] one request per order, ever; [AT-22] no eBay and Amazon metrics side by side",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-1803",
+      "module": "M18",
+      "session": "S3",
+      "title": "Amazon buyer messages through the email relay (Release 3)",
+      "goal": "Sellers read and answer Amazon buyer messages in OmniBridge, with the content held only in the vault.",
+      "prd_ids": [
+        "CS-6",
+        "AT-28"
+      ],
+      "supports": [
+        "DP-5",
+        "DEL-1",
+        "SEC-12"
+      ],
+      "scope": [
+        "As docs/plan/client-changes-20261112.md C6: inbound checks, vault first, expunge, reply to the relay address only, 30-day deletion",
+        "S5 checks the ingest path before it goes live (inbound email is untrusted input)"
+      ],
+      "out_of_scope": [
+        "Starting a conversation"
+      ],
+      "depends_on": [
+        "T-1801"
+      ],
+      "acceptance": [
+        "Tests first, citing [AT-28]: bad DKIM, unknown token and another account's order are refused; a reply goes only to the relay address; content gone after 30 days",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-0324",
+      "module": "M03",
+      "session": "S2",
+      "title": "Amazon connection screens",
+      "goal": "An admin connects Amazon, sees its state and knows when to act.",
+      "prd_ids": [],
+      "supports": [
+        "AMZ-6",
+        "AMZ-10",
+        "AMZ-12",
+        "AMZ-13",
+        "AMZ-14"
+      ],
+      "scope": [
+        "From the M18 contract PR: Connect Amazon and re-authorise with plain errors, the account's dates and warnings, the deletion countdown, FBA marked read-only on orders and listings, the AMZ-14 note, the console's authorisation count and secret dates"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-1801"
+      ],
+      "acceptance": [
+        "Tests cite AMZ-6 and AMZ-13",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
     },
     {
       "id": "T-1502",
