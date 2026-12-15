@@ -232,13 +232,15 @@ describe('finance by the day (T-1601)', () => {
     expect(await recurring.end(ctx, BY, t.id)).toMatchObject({ state: 'ended', nextDate: null });
     day('2026-12-25');
     expect(await recurring.createDue(ctx)).toEqual([]);
-    for (const change of [
-      recurring.update(ctx, BY, t.id, { notes: 'late' }),
-      recurring.pause(ctx, BY, t.id),
-      recurring.resume(ctx, BY, t.id),
-    ]) {
-      expect(await refusal(change)).toBe('recurring_ended');
-    }
+    expect(
+      await Promise.all(
+        [
+          recurring.update(ctx, BY, t.id, { notes: 'late' }),
+          recurring.pause(ctx, BY, t.id),
+          recurring.resume(ctx, BY, t.id),
+        ].map(refusal),
+      ),
+    ).toEqual(Array(3).fill('recurring_ended'));
     const { items } = await new AuditLog(db).list(
       ctx,
       { entityType: 'recurring_expense', entityId: t.id },
@@ -578,15 +580,17 @@ describe('finance by the day (T-1601)', () => {
       total: 0,
       totals: { totalCost: 0n, netPaid: 0n },
     });
-    for (const attempt of [
-      payroll.listPayroll(other, { companyId: second }, PAGE),
-      payroll.updateEmployee(other, BY, e.id, { role: 'Manager' }),
-      payroll.createPayroll(other, BY, pay(e.id, '2026-12')),
-      payroll.updatePayroll(other, BY, p.id, { totalCost: 1n, netPaid: 1n }),
-      payroll.deletePayroll(other, BY, p.id),
-    ]) {
-      expect(await refusal(attempt)).toBe('not_found');
-    }
+    expect(
+      await Promise.all(
+        [
+          payroll.listPayroll(other, { companyId: second }, PAGE),
+          payroll.updateEmployee(other, BY, e.id, { role: 'Manager' }),
+          payroll.createPayroll(other, BY, pay(e.id, '2026-12')),
+          payroll.updatePayroll(other, BY, p.id, { totalCost: 1n, netPaid: 1n }),
+          payroll.deletePayroll(other, BY, p.id),
+        ].map(refusal),
+      ),
+    ).toEqual(Array(5).fill('not_found'));
     expect((await payroll.listPayroll(only(second), {}, PAGE)).total).toBe(1);
   });
 

@@ -48,6 +48,47 @@ const FINANCE_FIELDS = [
   'attachment',
 ] as const;
 
+const RECURRING_FIELDS = [
+  'company_id',
+  'supplier',
+  'category',
+  'net_pence',
+  'vat_pence',
+  'gross_pence',
+  'vat_rate_bp',
+  'vat_edited',
+  'invoice_number',
+  'supplier_vat_number',
+  'notes',
+  'frequency',
+  'start_date',
+  'end_date',
+  'due_after_days',
+  'auto_paid',
+  'state',
+] as const;
+
+const EMPLOYEE_FIELDS = [
+  'company_id',
+  'name',
+  'reference',
+  'role',
+  'work_mode',
+  'start_date',
+  'end_date',
+  'active',
+] as const;
+
+const PAYROLL_FIELDS = [
+  'company_id',
+  'employee_id',
+  'month',
+  'payment_date',
+  'total_cost_pence',
+  'net_paid_pence',
+  'provider_reference',
+] as const;
+
 export const AUDIT_EVENTS = {
   // Sign-in and MFA (USR-4, USR-5, USR-6), written by T-0203.
   'auth.login': spec('user', []),
@@ -142,6 +183,15 @@ export const AUDIT_EVENTS = {
   'supplier.created': spec('supplier', ['name', 'vat_number'], { finance: true }),
   'supplier.edited': spec('supplier', ['name', 'vat_number'], { finance: true }),
   'supplier.bank_details_changed': spec('supplier', ['has_bank_details'], { finance: true }),
+  // T-1601 (REC-1 to REC-3): recurring templates; the entries they make are finance.created.
+  'recurring.created': spec('recurring_expense', RECURRING_FIELDS, { finance: true }),
+  'recurring.edited': spec('recurring_expense', RECURRING_FIELDS, { finance: true }),
+  // T-1601 (PAY-1, PAY-2): staff records. Only what PAY-1 and PAY-2 list; PAY-3 data has no field.
+  'employee.created': spec('employee', EMPLOYEE_FIELDS, { finance: true }),
+  'employee.edited': spec('employee', EMPLOYEE_FIELDS, { finance: true }),
+  'payroll.created': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
+  'payroll.edited': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
+  'payroll.deleted': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
   // Intercompany transfers (ICT-4): edit and delete need a typed reason.
   'intercompany.edited': spec(
     'intercompany_transfer',

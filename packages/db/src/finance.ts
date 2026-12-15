@@ -429,11 +429,15 @@ export class FinanceRepository {
           ? before.category.id
           : (await resolveCategory(trx, bound, this.#audit, by, patch.category)).id;
       const invoiceDate = patch.invoiceDate ?? before.invoiceDate;
+      const dueDate = keep(patch.dueDate, before.dueDate);
       await sql`
         UPDATE app.expenses
            SET supplier_id = ${supplierId}::uuid, category_id = ${categoryId}::uuid,
                invoice_date = ${invoiceDate}::date,
-               due_date = ${keep(patch.dueDate, before.dueDate)}::date,
+               due_date = ${dueDate}::date,
+               -- EXP-5: a new due date starts its reminders again.
+               last_reminder_on =
+                 CASE WHEN due_date IS NOT DISTINCT FROM ${dueDate}::date THEN last_reminder_on END,
                basis = ${money.basis}, net_pence = ${money.net}, vat_pence = ${money.vat},
                gross_pence = ${money.gross}, vat_rate_bp = ${money.rateBp},
                vat_edited = ${money.vatEdited},
@@ -474,7 +478,8 @@ export class FinanceRepository {
       }
       if (before.companyId === companyId) throw new FinanceRefused('same_company');
       await sql`
-        UPDATE app.expenses SET company_id = ${companyId}::uuid, updated_at = ${this.#now()}
+        UPDATE app.expenses
+           SET company_id = ${companyId}::uuid, last_reminder_on = NULL, updated_at = ${this.#now()}
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
       await this.#audit.record(bound, {
         action: 'finance.company_moved',
@@ -512,11 +517,44 @@ export class FinanceRepository {
     });
   }
 
-  readonly takeBillReminders: (ctx: TenantContext) => Promise<BillReminder[]> = () =>
-    Promise.reject(new Error('not built'));
+  /**
+   * EXP-5: marks and returns the unpaid bills whose reminder is due today. Reminder days are 3 days
+   * before the due date, the due date, then every 7 days; the latest one not yet sent is due, so a
+   * day the job missed is caught up and a second run finds nothing.
+   */
+  takeBillReminders(ctx: TenantContext): Promise<BillReminder[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const today = sql`${londonDate(this.#now())}::date`;
+      const { rows } = await sql<{ id: string; company_id: string; overdue: boolean }>`
+        UPDATE app.expenses SET last_reminder_on = ${today}
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND status = 'unpaid'
+           AND due_date <= ${today} + 3
+           AND (last_reminder_on IS NULL
+                OR last_reminder_on < CASE
+                     WHEN due_date <= ${today} THEN due_date + 7 * ((${today} - due_date) / 7)
+                     ELSE due_date - 3 END)
+        RETURNING id, company_id, due_date < ${today} AS overdue`.execute(trx);
+      return rows.map((r) => ({ id: r.id, companyId: r.company_id, overdue: r.overdue }));
+    });
+  }
 
-  readonly purgeExpired: (ctx: TenantContext) => Promise<{ deleted: number; unpaid: string[] }> =
-    () => Promise.reject(new Error('not built'));
+  /**
+   * PRD 7.3: deletes the expenses whose 6 years from the invoice date have passed, with their
+   * attachment rows. `unpaid` are those that may still have an open reminder.
+   */
+  purgeExpired(ctx: TenantContext): Promise<{ deleted: number; unpaid: string[] }> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ id: string; status: ExpenseStatus }>`
+        DELETE FROM app.expenses
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND delete_after <= ${londonDate(this.#now())}::date
+        RETURNING id, status`.execute(trx);
+      return {
+        deleted: rows.length,
+        unpaid: rows.filter((r) => r.status === 'unpaid').map((r) => r.id),
+      };
+    });
+  }
 
   // ---- Attachments (EXP-6) ---------------------------------------------------------------------
 
@@ -664,6 +702,7 @@ interface ExpenseDbRow {
   notes: string | null;
   attachment_count: string;
   recurring_id: string | null;
+  reminded: boolean;
   created_at: Date;
   updated_at: Date;
 }
@@ -672,6 +711,7 @@ const EXPENSE_COLUMNS = sql`e.id, e.company_id, e.supplier_id, s.name AS supplie
   c.name AS category, e.invoice_date::text AS invoice_date, e.due_date::text AS due_date, e.basis,
   e.net_pence, e.vat_pence, e.gross_pence, e.vat_rate_bp, e.vat_edited, e.invoice_number,
   e.supplier_vat_number, e.status, e.paid_date::text AS paid_date, e.notes, e.recurring_id,
+  e.last_reminder_on IS NOT NULL AS reminded,
   e.created_at, e.updated_at,
   (SELECT count(*) FROM app.expense_attachments a
     WHERE a.workspace_id = e.workspace_id AND a.expense_id = e.id) AS attachment_count`;
@@ -702,7 +742,7 @@ function toExpense(r: ExpenseDbRow, today: string): ExpenseRow {
     attachmentCount: Number(r.attachment_count),
     recurringId: r.recurring_id,
     overdue: r.status === 'unpaid' && r.due_date !== null && r.due_date < today,
-    reminded: false,
+    reminded: r.reminded,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
