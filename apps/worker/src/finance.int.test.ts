@@ -223,9 +223,13 @@ describe('finance jobs (T-1601)', () => {
       `${fileId}.bin`,
     );
     expect(existsSync(path)).toBe(true);
-    // Bytes whose row never came (ADR-103 6): gone at the next run, and the listed file stays.
+    // Bytes whose row never came (ADR-103 6): swept apart from this job; the listed file stays.
     const stray = join(dirname(path), `${randomUUID()}.bin`);
     writeFileSync(stray, 'synthetic');
+    expect(await inWs((c) => store.purgeUnlisted(c, now()))).toBe(0);
+    expect(await inWs((c) => store.purgeUnlisted(c, new Date('2032-11-30')))).toBe(1);
+    expect(existsSync(stray)).toBe(false);
+    expect(existsSync(path)).toBe(true);
     const purges = async () =>
       (
         await inWs((c) => new AuditLog(db.db).list(c, { action: 'finance.purged' }, { limit: 10 }))
@@ -233,7 +237,6 @@ describe('finance jobs (T-1601)', () => {
 
     day('2032-11-30');
     await run(retention);
-    expect(existsSync(stray)).toBe(false);
     expect(existsSync(path)).toBe(true);
     expect(await purges()).toEqual([]);
 

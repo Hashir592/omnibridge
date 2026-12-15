@@ -174,6 +174,16 @@ describe('audit retention job (AUD-3)', () => {
         })),
       ),
     );
+    // ADR-103 (6): stored files with no row, in a job of their own.
+    expect(sent).toEqual(
+      expect.arrayContaining(
+        workspaces.map((workspaceId) => ({
+          type: 'files.unlisted',
+          workspaceId,
+          key: 'files.unlisted:2026-11-16',
+        })),
+      ),
+    );
   });
 
   it('[AUD-3] the worker schedules the sweep at 02:30 London time', async () => {

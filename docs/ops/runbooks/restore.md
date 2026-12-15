@@ -27,6 +27,8 @@
 
    Take the newest good one from each. For db-main that is usually a 6-hourly dump (tag `db-main-6h`, kept 48 hours); the nightly ones (tag `db-main`) go back 14 days. The two databases may differ in age; step 5 corrects that.
 
+   Choose with care: at 02:45 London time the worker deletes every stored file (supplier invoices) that has no row in db-main and is older than a day. Files uploaded after the dump you restore have lost their rows, so they go then. If you may still restore a newer dump, copy the `files_data` volume before you start the worker.
+
 2. **Keep a copy of the current tombstones first.** Export db-main's `app.pii_tombstones` and db-pii's `vault.tombstones` while the live databases still exist. Use the `COPY … TO STDOUT` commands from `restore-drill.sh`. This matters most if the live data is damaged rather than lost.
 
 3. **Restore db-main.** `source infra/backup/lib.sh` first, then:

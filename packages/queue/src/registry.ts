@@ -96,6 +96,18 @@ export const stockRetentionJob = defineJob({
 });
 
 /**
+ * Stored files of one workspace that are older than a day and have no row, left by a crash or a
+ * failed delete (ADR-103 6). Its own job, so a file that cannot be deleted holds up nothing else.
+ * Sent once a day by the housekeeping sweep.
+ */
+export const filesUnlistedJob = defineJob({
+  type: 'files.unlisted',
+  payload: z.object({}).strict(),
+  retry: { limit: 5, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/**
  * One run of the deletion service (DEL-1): the vault hard-deletes the scope, then db-main keeps
  * the run log and tombstones (T-0403). The payload is a trigger and IDs, never PII (invariant 7a).
  * Sent through `requestDeletion`, which checks the trigger and scope fit.
@@ -420,6 +432,7 @@ export const JOBS: readonly JobDefinition[] = [
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,
+  filesUnlistedJob,
   ordersSyncAccountsJob,
   ordersPiiExpiryJob,
   ordersOrphanSweepJob,

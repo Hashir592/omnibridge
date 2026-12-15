@@ -73,6 +73,9 @@ restic_run() {
     mounts+=(-v "$(host_path "$repo"):/repo")
     env+=(-e RESTIC_REPOSITORY=/repo --network none)
   fi
+  # A prune locks the repository, and so does every backup: wait for the other one to finish. A
+  # caller with its own entrypoint passes the option to restic itself.
+  [[ " ${extra[*]} " == *" --entrypoint "* ]] || set -- --retry-lock 10m "$@"
   docker run --rm -i --memory 384m --cpus 1 --pids-limit 128 \
     "${env[@]}" "${mounts[@]}" "${extra[@]}" "$RESTIC_IMAGE" "$@"
 }
