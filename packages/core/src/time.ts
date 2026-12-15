@@ -111,3 +111,15 @@ export function providerDay(provider: UsageProvider, instant: Date): string {
   for (const part of format.formatToParts(instant)) parts[part.type] = part.value;
   return `${parts.year ?? ''}-${parts.month ?? ''}-${parts.day ?? ''}`;
 }
+
+/** DD/MM/YYYY or YYYY-MM-DD to YYYY-MM-DD; undefined for anything that is not a real day. */
+export function parseDay(text: string): string | undefined {
+  const t = text.trim();
+  const uk = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(t);
+  const isoDay = /^(\d{4})-(\d{2})-(\d{2})$/.exec(t);
+  const [y, m, d] = uk !== null ? [uk[3], uk[2], uk[1]] : isoDay !== null ? isoDay.slice(1) : [];
+  if (y === undefined || m === undefined || d === undefined) return undefined;
+  const day = new Date(Date.UTC(Number(y), Number(m) - 1, Number(d)));
+  const out = `${y}-${m}-${d}`;
+  return day.toISOString().slice(0, 10) === out ? out : undefined;
+}
