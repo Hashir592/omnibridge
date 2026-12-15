@@ -978,6 +978,406 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/finance/categories': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Expense categories */
+    get: operations['listExpenseCategories'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/employees': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List employees */
+    get: operations['listEmployees'];
+    put?: never;
+    /** Add an employee record */
+    post: operations['createEmployee'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/employees/{employeeId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit an employee record */
+    patch: operations['updateEmployee'];
+    trace?: never;
+  };
+  '/finance/expenses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List expenses across permitted companies */
+    get: operations['listExpenses'];
+    put?: never;
+    /** Record an expense */
+    post: operations['createExpense'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/expenses/{expenseId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One expense with its attachments and history */
+    get: operations['getExpense'];
+    put?: never;
+    post?: never;
+    /** Delete an expense and its attachments */
+    delete: operations['deleteExpense'];
+    options?: never;
+    head?: never;
+    /** Edit an expense */
+    patch: operations['updateExpense'];
+    trace?: never;
+  };
+  '/finance/expenses/{expenseId}/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Attach an invoice file (PDF, JPG or PNG, up to 10 MB) */
+    post: operations['uploadExpenseAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/expenses/{expenseId}/attachments/{attachmentId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Remove an attachment */
+    delete: operations['deleteExpenseAttachment'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/expenses/{expenseId}/attachments/{attachmentId}/link': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A download link for an attachment */
+    get: operations['getExpenseAttachmentLink'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/expenses/{expenseId}/move': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Move an expense to another company */
+    post: operations['moveExpenseCompany'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/expenses/{expenseId}/paid': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark an expense paid */
+    post: operations['markExpensePaid'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/imports/commit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Save an expense import */
+    post: operations['commitExpenseImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/imports/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check an expense import */
+    post: operations['previewExpenseImport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/imports/template': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The expense import template (CSV) */
+    get: operations['getExpenseImportTemplate'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/payroll': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List payroll records */
+    get: operations['listPayroll'];
+    put?: never;
+    /** Add a monthly payroll record */
+    post: operations['createPayrollRecord'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/payroll/{payrollId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Delete a payroll record */
+    delete: operations['deletePayrollRecord'];
+    options?: never;
+    head?: never;
+    /** Edit a payroll record */
+    patch: operations['updatePayrollRecord'];
+    trace?: never;
+  };
+  '/finance/recurring': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List recurring expense templates */
+    get: operations['listRecurringExpenses'];
+    put?: never;
+    /** Add a recurring expense */
+    post: operations['createRecurringExpense'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/recurring/{recurringId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit a recurring expense (future entries only) */
+    patch: operations['updateRecurringExpense'];
+    trace?: never;
+  };
+  '/finance/recurring/{recurringId}/end': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** End a recurring expense */
+    post: operations['endRecurringExpense'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/recurring/{recurringId}/pause': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Pause a recurring expense */
+    post: operations['pauseRecurringExpense'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/recurring/{recurringId}/resume': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Resume a recurring expense */
+    post: operations['resumeRecurringExpense'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/suppliers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List suppliers */
+    get: operations['listSuppliers'];
+    put?: never;
+    /** Add a supplier */
+    post: operations['createSupplier'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/suppliers/{supplierId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit a supplier */
+    patch: operations['updateSupplier'];
+    trace?: never;
+  };
+  '/finance/suppliers/{supplierId}/bank-details': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A supplier's bank details (admins only) */
+    get: operations['getSupplierBankDetails'];
+    /** Set a supplier's bank details (admins only) */
+    put: operations['setSupplierBankDetails'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/healthz': {
     parameters: {
       query?: never;
@@ -2532,6 +2932,10 @@ export interface components {
         set_at: string;
       } | null;
     };
+    /** @enum {string} */
+    AttachmentState: 'scanning' | 'clean' | 'infected' | 'scan_failed';
+    /** @enum {string} */
+    AttachmentStateInput: 'scanning' | 'clean' | 'infected' | 'scan_failed';
     AuditEvent: {
       action: string;
       /** @enum {string} */
@@ -3148,6 +3552,92 @@ export interface components {
     EmailPreferencesInput: {
       items: components['schemas']['EmailPreferenceInput'][];
     };
+    Employee: {
+      active: boolean;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      end_date: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      reference: string;
+      role: string;
+      /** Format: date */
+      start_date: string;
+      /** Format: date-time */
+      updated_at: string;
+      work_mode: components['schemas']['WorkMode'];
+    };
+    EmployeeCreate: {
+      /** @default true */
+      active: boolean;
+      /** Format: uuid */
+      company_id?: string;
+      end_date?: string | null;
+      name: string;
+      reference: string;
+      role: string;
+      /** Format: date */
+      start_date: string;
+      work_mode: components['schemas']['WorkMode'];
+    };
+    EmployeeCreateInput: {
+      /** @default true */
+      active: boolean;
+      /** Format: uuid */
+      company_id?: string;
+      end_date?: string | null;
+      name: string;
+      reference: string;
+      role: string;
+      /** Format: date */
+      start_date: string;
+      work_mode: components['schemas']['WorkModeInput'];
+    };
+    EmployeeInput: {
+      active: boolean;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      end_date: string | null;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      reference: string;
+      role: string;
+      /** Format: date */
+      start_date: string;
+      /** Format: date-time */
+      updated_at: string;
+      work_mode: components['schemas']['WorkModeInput'];
+    };
+    EmployeeUpdate: {
+      active?: boolean;
+      /** Format: uuid */
+      company_id?: string;
+      end_date?: string | null;
+      name?: string;
+      reference?: string;
+      role?: string;
+      /** Format: date */
+      start_date?: string;
+      work_mode?: components['schemas']['WorkMode'];
+    };
+    EmployeeUpdateInput: {
+      active?: boolean;
+      /** Format: uuid */
+      company_id?: string;
+      end_date?: string | null;
+      name?: string;
+      reference?: string;
+      role?: string;
+      /** Format: date */
+      start_date?: string;
+      work_mode?: components['schemas']['WorkModeInput'];
+    };
     ErasureMatch: {
       channelAccountId: string | null;
       /** @enum {string} */
@@ -3259,6 +3749,396 @@ export interface components {
       withdrawnAt: string | null;
       withdrawReason:
         ('wrong_identifiers' | 'no_match' | 'duplicate' | 'buyer_withdrew' | 'other') | null;
+    };
+    Expense: {
+      attachment_count: number;
+      basis: components['schemas']['VatBasis'];
+      category: components['schemas']['NamedRef'];
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      due_date: string | null;
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      invoice_date: string;
+      invoice_number: string | null;
+      net_pence: number;
+      notes: string | null;
+      overdue: boolean;
+      paid_date: string | null;
+      recurring_id: string | null;
+      status: components['schemas']['ExpenseStatus'];
+      supplier: components['schemas']['NamedRef'];
+      supplier_vat_number: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      vat_edited: boolean;
+      vat_pence: number;
+      vat_rate_bp: number;
+    };
+    ExpenseAttachment: {
+      /** @enum {string} */
+      content_type: 'application/pdf' | 'image/jpeg' | 'image/png';
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      size_bytes: number;
+      state: components['schemas']['AttachmentState'];
+      /** Format: date-time */
+      uploaded_at: string;
+    };
+    ExpenseAttachmentInput: {
+      /** @enum {string} */
+      content_type: 'application/pdf' | 'image/jpeg' | 'image/png';
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      size_bytes: number;
+      state: components['schemas']['AttachmentStateInput'];
+      /** Format: date-time */
+      uploaded_at: string;
+    };
+    ExpenseAttachmentUpload: {
+      /** Format: base64 */
+      content_base64: string;
+      filename: string;
+    };
+    ExpenseAttachmentUploadInput: {
+      /** Format: base64 */
+      content_base64: string;
+      filename: string;
+    };
+    ExpenseCategory: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      system: boolean;
+    };
+    ExpenseCategoryInput: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      system: boolean;
+    };
+    ExpenseCategoryList: {
+      items: components['schemas']['ExpenseCategory'][];
+    };
+    ExpenseCategoryListInput: {
+      items: components['schemas']['ExpenseCategoryInput'][];
+    };
+    ExpenseCreate: {
+      category: components['schemas']['NamedRefChoice'];
+      /** Format: uuid */
+      company_id?: string;
+      due_date?: string | null;
+      /** Format: date */
+      invoice_date: string;
+      invoice_number?: string | null;
+      money: components['schemas']['ExpenseMoney'];
+      notes?: string | null;
+      paid_date?: string | null;
+      reason?: string;
+      /** @default unpaid */
+      status: components['schemas']['ExpenseStatus'];
+      supplier: components['schemas']['NamedRefChoice'];
+      supplier_vat_number?: string | null;
+    };
+    ExpenseCreateInput: {
+      category: components['schemas']['NamedRefChoiceInput'];
+      /** Format: uuid */
+      company_id?: string;
+      due_date?: string | null;
+      /** Format: date */
+      invoice_date: string;
+      invoice_number?: string | null;
+      money: components['schemas']['ExpenseMoneyInput'];
+      notes?: string | null;
+      paid_date?: string | null;
+      reason?: string;
+      /** @default unpaid */
+      status: components['schemas']['ExpenseStatusInput'];
+      supplier: components['schemas']['NamedRefChoiceInput'];
+      supplier_vat_number?: string | null;
+    };
+    ExpenseDetail: {
+      attachment_count: number;
+      attachments: components['schemas']['ExpenseAttachment'][];
+      basis: components['schemas']['VatBasis'];
+      category: components['schemas']['NamedRef'];
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      due_date: string | null;
+      gross_pence: number;
+      history: components['schemas']['FinanceHistoryEntry'][];
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      invoice_date: string;
+      invoice_number: string | null;
+      net_pence: number;
+      notes: string | null;
+      overdue: boolean;
+      paid_date: string | null;
+      recurring_id: string | null;
+      status: components['schemas']['ExpenseStatus'];
+      supplier: components['schemas']['NamedRef'];
+      supplier_vat_number: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      vat_edited: boolean;
+      vat_pence: number;
+      vat_rate_bp: number;
+    };
+    ExpenseDetailInput: {
+      attachment_count: number;
+      attachments: components['schemas']['ExpenseAttachmentInput'][];
+      basis: components['schemas']['VatBasisInput'];
+      category: components['schemas']['NamedRefInput'];
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      due_date: string | null;
+      gross_pence: number;
+      history: components['schemas']['FinanceHistoryEntryInput'][];
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      invoice_date: string;
+      invoice_number: string | null;
+      net_pence: number;
+      notes: string | null;
+      overdue: boolean;
+      paid_date: string | null;
+      recurring_id: string | null;
+      status: components['schemas']['ExpenseStatusInput'];
+      supplier: components['schemas']['NamedRefInput'];
+      supplier_vat_number: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      vat_edited: boolean;
+      vat_pence: number;
+      vat_rate_bp: number;
+    };
+    ExpenseImportInput: {
+      /** @default [] */
+      drop_lines: number[];
+      /** @enum {string} */
+      format: 'csv' | 'tsv';
+      text: string;
+    };
+    ExpenseImportInputInput: {
+      /** @default [] */
+      drop_lines: number[];
+      /** @enum {string} */
+      format: 'csv' | 'tsv';
+      text: string;
+    };
+    ExpenseImportIssue: {
+      code: string;
+      column: string | null;
+    };
+    ExpenseImportIssueInput: {
+      code: string;
+      column: string | null;
+    };
+    ExpenseImportPreview: {
+      can_commit: boolean;
+      error_rows: number;
+      header_errors: components['schemas']['ExpenseImportIssue'][];
+      kept_rows: number;
+      rows: components['schemas']['ExpenseImportRow'][];
+    };
+    ExpenseImportPreviewInput: {
+      can_commit: boolean;
+      error_rows: number;
+      header_errors: components['schemas']['ExpenseImportIssueInput'][];
+      kept_rows: number;
+      rows: components['schemas']['ExpenseImportRowInput'][];
+    };
+    ExpenseImportResult: {
+      created: number;
+      expense_ids: string[];
+    };
+    ExpenseImportResultInput: {
+      created: number;
+      expense_ids: string[];
+    };
+    ExpenseImportRow: {
+      basis: components['schemas']['VatBasis'] | null;
+      category: string;
+      company: string;
+      company_id: string | null;
+      description: string | null;
+      due_date: string | null;
+      errors: components['schemas']['ExpenseImportIssue'][];
+      gross_pence: number | null;
+      invoice_date: string | null;
+      invoice_number: string | null;
+      kept: boolean;
+      line: number;
+      net_pence: number | null;
+      paid_date: string | null;
+      status: components['schemas']['ExpenseStatus'] | null;
+      supplier: string;
+      supplier_vat_number: string | null;
+      vat_pence: number | null;
+      vat_rate_bp: number | null;
+      warnings: components['schemas']['ExpenseImportIssue'][];
+    };
+    ExpenseImportRowInput: {
+      basis: components['schemas']['VatBasisInput'] | null;
+      category: string;
+      company: string;
+      company_id: string | null;
+      description: string | null;
+      due_date: string | null;
+      errors: components['schemas']['ExpenseImportIssueInput'][];
+      gross_pence: number | null;
+      invoice_date: string | null;
+      invoice_number: string | null;
+      kept: boolean;
+      line: number;
+      net_pence: number | null;
+      paid_date: string | null;
+      status: components['schemas']['ExpenseStatusInput'] | null;
+      supplier: string;
+      supplier_vat_number: string | null;
+      vat_pence: number | null;
+      vat_rate_bp: number | null;
+      warnings: components['schemas']['ExpenseImportIssueInput'][];
+    };
+    ExpenseInput: {
+      attachment_count: number;
+      basis: components['schemas']['VatBasisInput'];
+      category: components['schemas']['NamedRefInput'];
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      due_date: string | null;
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      invoice_date: string;
+      invoice_number: string | null;
+      net_pence: number;
+      notes: string | null;
+      overdue: boolean;
+      paid_date: string | null;
+      recurring_id: string | null;
+      status: components['schemas']['ExpenseStatusInput'];
+      supplier: components['schemas']['NamedRefInput'];
+      supplier_vat_number: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      vat_edited: boolean;
+      vat_pence: number;
+      vat_rate_bp: number;
+    };
+    ExpenseMoney: {
+      amount_pence: number;
+      basis: components['schemas']['VatBasis'];
+      vat_pence?: number | null;
+      vat_rate_bp: number;
+    };
+    ExpenseMoneyInput: {
+      amount_pence: number;
+      basis: components['schemas']['VatBasisInput'];
+      vat_pence?: number | null;
+      vat_rate_bp: number;
+    };
+    ExpenseMove: {
+      /** Format: uuid */
+      company_id: string;
+      reason: string;
+    };
+    ExpenseMoveInput: {
+      /** Format: uuid */
+      company_id: string;
+      reason: string;
+    };
+    /** @enum {string} */
+    ExpenseStatus: 'unpaid' | 'paid';
+    /** @enum {string} */
+    ExpenseStatusInput: 'unpaid' | 'paid';
+    ExpenseTotals: {
+      gross_pence: number;
+      net_pence: number;
+      vat_pence: number;
+    };
+    ExpenseTotalsInput: {
+      gross_pence: number;
+      net_pence: number;
+      vat_pence: number;
+    };
+    ExpenseUpdate: {
+      category?: components['schemas']['NamedRefChoice'];
+      due_date?: string | null;
+      /** Format: date */
+      invoice_date?: string;
+      invoice_number?: string | null;
+      money?: components['schemas']['ExpenseMoney'];
+      notes?: string | null;
+      paid_date?: string | null;
+      status?: components['schemas']['ExpenseStatus'];
+      supplier?: components['schemas']['NamedRefChoice'];
+      supplier_vat_number?: string | null;
+    };
+    ExpenseUpdateInput: {
+      category?: components['schemas']['NamedRefChoiceInput'];
+      due_date?: string | null;
+      /** Format: date */
+      invoice_date?: string;
+      invoice_number?: string | null;
+      money?: components['schemas']['ExpenseMoneyInput'];
+      notes?: string | null;
+      paid_date?: string | null;
+      status?: components['schemas']['ExpenseStatusInput'];
+      supplier?: components['schemas']['NamedRefChoiceInput'];
+      supplier_vat_number?: string | null;
+    };
+    FileLink: {
+      /** Format: date-time */
+      expires_at: string;
+      url: string;
+    };
+    FileLinkInput: {
+      /** Format: date-time */
+      expires_at: string;
+      url: string;
+    };
+    FinanceHistoryEntry: {
+      /** @enum {string} */
+      action: 'created' | 'edited' | 'deleted' | 'company_moved' | 'paid';
+      /** Format: date-time */
+      at: string;
+      changes: {
+        after: string | null;
+        before: string | null;
+        field: string;
+      }[];
+      reason: string | null;
+      user_name: string | null;
+    };
+    FinanceHistoryEntryInput: {
+      /** @enum {string} */
+      action: 'created' | 'edited' | 'deleted' | 'company_moved' | 'paid';
+      /** Format: date-time */
+      at: string;
+      changes: {
+        after: string | null;
+        before: string | null;
+        field: string;
+      }[];
+      reason: string | null;
+      user_name: string | null;
     };
     /** @enum {string} */
     Fulfilment: 'mfn' | 'fba';
@@ -3794,6 +4674,32 @@ export interface components {
       | 'adjust'
       | 'stock_take'
       | 'allocation';
+    NamedRef: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
+    NamedRefChoice:
+      | {
+          /** Format: uuid */
+          id: string;
+        }
+      | {
+          name: string;
+        };
+    NamedRefChoiceInput:
+      | {
+          /** Format: uuid */
+          id: string;
+        }
+      | {
+          name: string;
+        };
+    NamedRefInput: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+    };
     NewCompany: {
       badge_colour?: string;
       company_number?: string | null;
@@ -4250,6 +5156,94 @@ export interface components {
     ParcelState: 'pending' | 'requesting' | 'created' | 'invalid' | 'unknown' | 'voided';
     /** @enum {string} */
     ParcelStateInput: 'pending' | 'requesting' | 'created' | 'invalid' | 'unknown' | 'voided';
+    PayrollRecord: {
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      employee: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        reference: string;
+      };
+      /** Format: uuid */
+      id: string;
+      month: string;
+      net_paid_pence: number;
+      /** Format: date */
+      payment_date: string;
+      provider_reference: string | null;
+      total_cost_pence: number;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    PayrollRecordCreate: {
+      /** Format: uuid */
+      employee_id: string;
+      month: string;
+      net_paid_pence: number;
+      /** Format: date */
+      payment_date: string;
+      provider_reference?: string | null;
+      total_cost_pence: number;
+    };
+    PayrollRecordCreateInput: {
+      /** Format: uuid */
+      employee_id: string;
+      month: string;
+      net_paid_pence: number;
+      /** Format: date */
+      payment_date: string;
+      provider_reference?: string | null;
+      total_cost_pence: number;
+    };
+    PayrollRecordInput: {
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      employee: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        reference: string;
+      };
+      /** Format: uuid */
+      id: string;
+      month: string;
+      net_paid_pence: number;
+      /** Format: date */
+      payment_date: string;
+      provider_reference: string | null;
+      total_cost_pence: number;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    PayrollRecordUpdate: {
+      month?: string;
+      net_paid_pence?: number;
+      /** Format: date */
+      payment_date?: string;
+      provider_reference?: string | null;
+      total_cost_pence?: number;
+    };
+    PayrollRecordUpdateInput: {
+      month?: string;
+      net_paid_pence?: number;
+      /** Format: date */
+      payment_date?: string;
+      provider_reference?: string | null;
+      total_cost_pence?: number;
+    };
+    PayrollTotals: {
+      net_paid_pence: number;
+      total_cost_pence: number;
+    };
+    PayrollTotalsInput: {
+      net_paid_pence: number;
+      total_cost_pence: number;
+    };
     PlatformFlags: {
       public_signup: boolean;
       updated_at: string | null;
@@ -4318,7 +5312,10 @@ export interface components {
         | 'version_conflict'
         | 'order_shipped'
         | 'tracking_sent'
-        | 'order_changed';
+        | 'order_changed'
+        | 'reason_required'
+        | 'import_has_errors'
+        | 'file_not_ready';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -4351,7 +5348,10 @@ export interface components {
         | 'version_conflict'
         | 'order_shipped'
         | 'tracking_sent'
-        | 'order_changed';
+        | 'order_changed'
+        | 'reason_required'
+        | 'import_has_errors'
+        | 'file_not_ready';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -4416,6 +5416,132 @@ export interface components {
       /** Format: date-time */
       since: string;
     };
+    RecurringExpense: {
+      auto_paid: boolean;
+      basis: components['schemas']['VatBasis'];
+      category: components['schemas']['NamedRef'];
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      due_after_days: number | null;
+      end_date: string | null;
+      frequency: components['schemas']['RecurringFrequency'];
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      invoice_number: string | null;
+      net_pence: number;
+      next_date: string | null;
+      notes: string | null;
+      /** Format: date */
+      start_date: string;
+      state: components['schemas']['RecurringState'];
+      supplier: components['schemas']['NamedRef'];
+      supplier_vat_number: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      vat_edited: boolean;
+      vat_pence: number;
+      vat_rate_bp: number;
+    };
+    RecurringExpenseCreate: {
+      /** @default false */
+      auto_paid: boolean;
+      category: components['schemas']['NamedRefChoice'];
+      /** Format: uuid */
+      company_id?: string;
+      due_after_days?: number | null;
+      end_date?: string | null;
+      frequency: components['schemas']['RecurringFrequency'];
+      invoice_number?: string | null;
+      money: components['schemas']['ExpenseMoney'];
+      notes?: string | null;
+      reason?: string;
+      /** Format: date */
+      start_date: string;
+      supplier: components['schemas']['NamedRefChoice'];
+      supplier_vat_number?: string | null;
+    };
+    RecurringExpenseCreateInput: {
+      /** @default false */
+      auto_paid: boolean;
+      category: components['schemas']['NamedRefChoiceInput'];
+      /** Format: uuid */
+      company_id?: string;
+      due_after_days?: number | null;
+      end_date?: string | null;
+      frequency: components['schemas']['RecurringFrequencyInput'];
+      invoice_number?: string | null;
+      money: components['schemas']['ExpenseMoneyInput'];
+      notes?: string | null;
+      reason?: string;
+      /** Format: date */
+      start_date: string;
+      supplier: components['schemas']['NamedRefChoiceInput'];
+      supplier_vat_number?: string | null;
+    };
+    RecurringExpenseInput: {
+      auto_paid: boolean;
+      basis: components['schemas']['VatBasisInput'];
+      category: components['schemas']['NamedRefInput'];
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date-time */
+      created_at: string;
+      due_after_days: number | null;
+      end_date: string | null;
+      frequency: components['schemas']['RecurringFrequencyInput'];
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      invoice_number: string | null;
+      net_pence: number;
+      next_date: string | null;
+      notes: string | null;
+      /** Format: date */
+      start_date: string;
+      state: components['schemas']['RecurringStateInput'];
+      supplier: components['schemas']['NamedRefInput'];
+      supplier_vat_number: string | null;
+      /** Format: date-time */
+      updated_at: string;
+      vat_edited: boolean;
+      vat_pence: number;
+      vat_rate_bp: number;
+    };
+    RecurringExpenseUpdate: {
+      auto_paid?: boolean;
+      category?: components['schemas']['NamedRefChoice'];
+      due_after_days?: number | null;
+      end_date?: string | null;
+      frequency?: components['schemas']['RecurringFrequency'];
+      invoice_number?: string | null;
+      money?: components['schemas']['ExpenseMoney'];
+      notes?: string | null;
+      supplier?: components['schemas']['NamedRefChoice'];
+      supplier_vat_number?: string | null;
+    };
+    RecurringExpenseUpdateInput: {
+      auto_paid?: boolean;
+      category?: components['schemas']['NamedRefChoiceInput'];
+      due_after_days?: number | null;
+      end_date?: string | null;
+      frequency?: components['schemas']['RecurringFrequencyInput'];
+      invoice_number?: string | null;
+      money?: components['schemas']['ExpenseMoneyInput'];
+      notes?: string | null;
+      supplier?: components['schemas']['NamedRefChoiceInput'];
+      supplier_vat_number?: string | null;
+    };
+    /** @enum {string} */
+    RecurringFrequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+    /** @enum {string} */
+    RecurringFrequencyInput: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'yearly';
+    /** @enum {string} */
+    RecurringState: 'active' | 'paused' | 'ended';
+    /** @enum {string} */
+    RecurringStateInput: 'active' | 'paused' | 'ended';
     Refund: {
       amount_pence: number;
       external_refund_id: string;
@@ -4954,6 +6080,58 @@ export interface components {
       sync_mode: 'auto' | 'manual' | 'mixed';
       title: string;
     };
+    Supplier: {
+      /** Format: date-time */
+      created_at: string;
+      has_bank_details: boolean;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      vat_number: string | null;
+    };
+    SupplierBankDetails: {
+      account_name: string;
+      account_number: string;
+      iban?: string | null;
+      sort_code: string;
+    };
+    SupplierBankDetailsBody: {
+      bank_details: components['schemas']['SupplierBankDetails'] | null;
+    };
+    SupplierBankDetailsBodyInput: {
+      bank_details: components['schemas']['SupplierBankDetailsInput'] | null;
+    };
+    SupplierBankDetailsInput: {
+      account_name: string;
+      account_number: string;
+      iban?: string | null;
+      sort_code: string;
+    };
+    SupplierCreate: {
+      name: string;
+      vat_number?: string | null;
+    };
+    SupplierCreateInput: {
+      name: string;
+      vat_number?: string | null;
+    };
+    SupplierInput: {
+      /** Format: date-time */
+      created_at: string;
+      has_bank_details: boolean;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      vat_number: string | null;
+    };
+    SupplierUpdate: {
+      name?: string;
+      vat_number?: string | null;
+    };
+    SupplierUpdateInput: {
+      name?: string;
+      vat_number?: string | null;
+    };
     Terms: {
       /** Format: uri */
       privacyUrl: string;
@@ -5058,6 +6236,10 @@ export interface components {
         | 'notes'
       )[];
     };
+    /** @enum {string} */
+    VatBasis: 'inclusive' | 'exclusive';
+    /** @enum {string} */
+    VatBasisInput: 'inclusive' | 'exclusive';
     VatGroup: {
       gross_pence: number;
       net_pence: number;
@@ -5340,6 +6522,10 @@ export interface components {
       /** Format: uuid */
       omnibridgeOrderId: string;
     };
+    /** @enum {string} */
+    WorkMode: 'remote' | 'onsite';
+    /** @enum {string} */
+    WorkModeInput: 'remote' | 'onsite';
     WorkspaceChoice: {
       companies: number;
       /** Format: uuid */
@@ -8371,6 +9557,1398 @@ export interface operations {
         };
         content: {
           'application/octet-stream': string;
+        };
+      };
+    };
+  };
+  listExpenseCategories: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpenseCategoryList'];
+        };
+      };
+    };
+  };
+  listEmployees: {
+    parameters: {
+      query?: {
+        active?: 'true' | 'false';
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['Employee'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  createEmployee: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EmployeeCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Employee'];
+        };
+      };
+    };
+  };
+  updateEmployee: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        employeeId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['EmployeeUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Employee'];
+        };
+      };
+    };
+  };
+  listExpenses: {
+    parameters: {
+      query?: {
+        category_id?: string;
+        company_id?: string;
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        overdue?: 'true' | 'false';
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        q?: string;
+        status?: components['schemas']['ExpenseStatusInput'];
+        supplier_id?: string;
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['Expense'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+            totals: components['schemas']['ExpenseTotals'];
+          };
+        };
+      };
+    };
+  };
+  createExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExpenseCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Expense'];
+        };
+      };
+    };
+  };
+  getExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpenseDetail'];
+        };
+      };
+    };
+  };
+  deleteExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updateExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExpenseUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Expense'];
+        };
+      };
+    };
+  };
+  uploadExpenseAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExpenseAttachmentUploadInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpenseAttachment'];
+        };
+      };
+    };
+  };
+  deleteExpenseAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachmentId: string;
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getExpenseAttachmentLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachmentId: string;
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FileLink'];
+        };
+      };
+    };
+  };
+  moveExpenseCompany: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExpenseMoveInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Expense'];
+        };
+      };
+    };
+  };
+  markExpensePaid: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        expenseId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: date */
+          paid_date: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Expense'];
+        };
+      };
+    };
+  };
+  commitExpenseImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExpenseImportInputInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpenseImportResult'];
+        };
+      };
+    };
+  };
+  previewExpenseImport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ExpenseImportInputInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ExpenseImportPreview'];
+        };
+      };
+    };
+  };
+  getExpenseImportTemplate: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+    };
+  };
+  listPayroll: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        employee_id?: string;
+        from_month?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        to_month?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['PayrollRecord'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+            totals: components['schemas']['PayrollTotals'];
+          };
+        };
+      };
+    };
+  };
+  createPayrollRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PayrollRecordCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PayrollRecord'];
+        };
+      };
+    };
+  };
+  deletePayrollRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        payrollId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  updatePayrollRecord: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        payrollId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PayrollRecordUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PayrollRecord'];
+        };
+      };
+    };
+  };
+  listRecurringExpenses: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        state?: components['schemas']['RecurringStateInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['RecurringExpense'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  createRecurringExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecurringExpenseCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecurringExpense'];
+        };
+      };
+    };
+  };
+  updateRecurringExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        recurringId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RecurringExpenseUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecurringExpense'];
+        };
+      };
+    };
+  };
+  endRecurringExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        recurringId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecurringExpense'];
+        };
+      };
+    };
+  };
+  pauseRecurringExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        recurringId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecurringExpense'];
+        };
+      };
+    };
+  };
+  resumeRecurringExpense: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        recurringId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RecurringExpense'];
+        };
+      };
+    };
+  };
+  listSuppliers: {
+    parameters: {
+      query?: {
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['Supplier'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  createSupplier: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupplierCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Supplier'];
+        };
+      };
+    };
+  };
+  updateSupplier: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        supplierId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupplierUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Supplier'];
+        };
+      };
+    };
+  };
+  getSupplierBankDetails: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        supplierId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupplierBankDetailsBody'];
+        };
+      };
+    };
+  };
+  setSupplierBankDetails: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        supplierId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          bank_details: components['schemas']['SupplierBankDetailsInput'] | null;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Supplier'];
         };
       };
     };

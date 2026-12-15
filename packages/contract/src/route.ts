@@ -23,6 +23,8 @@ export interface RouteDefinition extends RouteMetadata {
   body?: z.ZodType;
   /** Success and expected non-problem responses by status code. Problems are added by the server. */
   responses: Readonly<Record<number, z.ZodType>>;
+  /** A body limit above the server's default (1 MB), e.g. an attachment upload (EXP-6). */
+  bodyLimitBytes?: number;
 }
 
 /** Any route, as the server and the route walker see it. */
@@ -37,6 +39,12 @@ const Shape = z.object({
   adminOnly: z.boolean(),
   companyScoped: z.boolean(),
   module: z.enum(MODULE_TOGGLES).optional(),
+  bodyLimitBytes: z
+    .number()
+    .int()
+    .positive()
+    .max(32 * 1024 * 1024)
+    .optional(),
 });
 
 const adminOnlyTabs: ReadonlySet<string> = new Set(ADMIN_ONLY_TABS);

@@ -26,6 +26,12 @@ export const ERROR_CODES = [
   'tracking_sent',
   // C3.4 (M12): a Ship together member changed after the dialog opened; nothing was bought.
   'order_changed',
+  // EXP-4 (M16): booking or moving an expense to another company needs a typed reason.
+  'reason_required',
+  // IMP-3 (M16): an import with an invalid kept row saves nothing.
+  'import_has_errors',
+  // EXP-6 (M16): the file is still being scanned, or was refused by the scan.
+  'file_not_ready',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
