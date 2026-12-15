@@ -4,8 +4,6 @@
  * an `api.GET(...)` call from @omnibridge/contract/client once S3 builds the real route.
  */
 import type { AdsOverview } from './ads.ts';
-import type { Connection } from './admin.ts';
-import type { AuditPage } from './audit.ts';
 import type { ForecastPage } from './forecast.ts';
 import type {
   AmazonInbox,
@@ -22,7 +20,7 @@ import type { AmazonHealth, EbayHealth } from './health.ts';
 import type { HomeSummary } from './home.ts';
 import type { ProfitSummary } from './profit.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
-import type { Channel, OrderDetail, OrderPage, OrderStatus, Session } from './types.ts';
+import type { Channel, OrderDetail, OrderStatus, Session } from './types.ts';
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { accept: 'application/json' } });
@@ -32,12 +30,6 @@ async function getJson<T>(path: string): Promise<T> {
 
 export const mockApi = {
   session: () => getJson<Session>('/api/mock/session'),
-  orders: (params: Record<string, string | number | undefined>) => {
-    const qs = new URLSearchParams();
-    for (const [k, v] of Object.entries(params))
-      if (v !== undefined && v !== '') qs.set(k, String(v));
-    return getJson<OrderPage>(`/api/mock/orders?${qs.toString()}`);
-  },
   home: (company: string) =>
     getJson<HomeSummary>(`/api/mock/home?company=${encodeURIComponent(company)}`),
   order: (id: string) => getJson<OrderDetail>(`/api/mock/orders/${encodeURIComponent(id)}`),
@@ -55,7 +47,6 @@ export const mockApi = {
     ),
   ebayHealth: (company: string) =>
     getJson<EbayHealth[]>(`/api/mock/account-health/ebay?company=${encodeURIComponent(company)}`),
-  connections: () => getJson<Connection[]>('/api/mock/connections'),
   conversations: (params: Params) =>
     getJson<{
       items: Conversation[];
@@ -73,7 +64,6 @@ export const mockApi = {
   forecast: (params: Params) => getJson<ForecastPage>(`/api/mock/forecasting?${qs(params)}`),
   reminders: () => getJson<Reminder[]>('/api/mock/reminders'),
   notes: () => getJson<Note[]>('/api/mock/notes'),
-  audit: (params: Params) => getJson<AuditPage>(`/api/mock/audit-log?${qs(params)}`),
 
   // T-0306 client changes (PROPOSED SHAPES).
   todayOrders: (channel: Channel, company: string) =>
@@ -93,11 +83,6 @@ export const mockApi = {
       'POST',
       `/api/mock/customer-service/${channel === 'amazon' ? 'amazon/' : ''}conversations/${encodeURIComponent(id)}`,
       patch,
-    ),
-  testBuyerMessages: (connectionId: string) =>
-    send<{ ok: boolean; receivedAt?: string; detail?: string }>(
-      'POST',
-      `/api/mock/connections/${encodeURIComponent(connectionId)}/buyer-messages/test`,
     ),
   removeFromGroup: (groupId: string, orderId: string, reason: string) =>
     send<undefined>(

@@ -14,7 +14,7 @@ import { wholeUnits } from './rules.ts';
 
 export function BuffersPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <Buffers />
     </TabGate>
   );

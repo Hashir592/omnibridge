@@ -1,156 +1,143 @@
 /**
- * Audit log viewer for the client preview (T-0305). PROPOSED SHAPE (mock only), AUD-1..4.
- * Append-only: there is no edit or delete route. Entries never hold buyer PII (AUD-3).
- * Synthetic users and documentation-range IP addresses only.
+ * Mock of the real audit routes (AUD-1..4): GET /audit-events and its CSV export. Append-only:
+ * there is no edit or delete route. Synthetic people and documentation-range IP addresses only.
  */
-import { orders } from './data.ts';
+import { HttpResponse, http } from 'msw/http';
+import type { AuditAction, AuditEntityType, AuditEvent } from '../auth/api.ts';
 import { HOUR, rng } from './random.ts';
-
-export type AuditArea =
-  'sign_in' | 'users' | 'connections' | 'stock' | 'finance' | 'ads' | 'exports';
-
-export interface AuditEntry {
-  id: string;
-  at: string;
-  user: string;
-  area: AuditArea;
-  action: string;
-  entity: string;
-  change: string | null;
-  reason: string | null;
-  ip: string;
-}
-
-export const AREA_LABEL: Record<AuditArea, string> = {
-  sign_in: 'Sign-in',
-  users: 'Users and permissions',
-  connections: 'Connections',
-  stock: 'Stock and catalogue',
-  finance: 'Finance',
-  ads: 'Advertising',
-  exports: 'Exports',
-};
+import { currentSession } from './session.ts';
 
 const r = rng(2_6);
-const ADMIN_ONLY = new Set([
-  'vat_period.filed',
-  'user.permissions_changed',
-  'connection.kill_switch',
-  'expense.company_changed',
-]);
-const USERS = ['Sam Admin', 'Pat Packer', 'Alex Accounts', 'Chris Stock', 'Jo Support'];
 
-const KINDS: Array<() => Omit<AuditEntry, 'id' | 'at' | 'user' | 'ip'>> = [
-  () => ({ area: 'sign_in', action: 'auth.login', entity: 'Session', change: null, reason: null }),
-  () => ({
-    area: 'sign_in',
-    action: 'auth.login_failed',
-    entity: 'Session',
-    change: 'Wrong password',
-    reason: null,
-  }),
-  () => ({
-    area: 'stock',
-    action: 'stock.adjusted',
-    entity: `SKU TT-STE-M10${String(r.int(0, 9))}`,
-    change: `On hand ${String(r.int(20, 90))} → ${String(r.int(10, 19))}`,
-    reason: 'Damaged',
-  }),
-  () => ({
-    area: 'stock',
-    action: 'cogs.changed',
-    entity: `SKU CB-OAK-L1${String(r.int(10, 40))}`,
-    change: '£3.85 → £4.10 from 21/10/2026',
-    reason: null,
-  }),
-  () => ({
-    area: 'finance',
-    action: 'expense.created',
-    entity: `Expense INV-${String(r.int(10_000, 99_999))}`,
-    change: 'Gross £340.50, Professional fees',
-    reason: null,
-  }),
-  () => ({
-    area: 'finance',
-    action: 'expense.company_changed',
-    entity: `Expense INV-${String(r.int(10_000, 99_999))}`,
-    change: 'Northfield Trading → Harbour Goods',
-    reason: 'Booked to the wrong company',
-  }),
-  () => ({
-    area: 'finance',
-    action: 'vat_period.filed',
-    entity: 'VAT Apr to Jun 2026, Northfield Trading',
-    change: 'Open → Filed and locked',
-    reason: null,
-  }),
-  () => ({
-    area: 'users',
-    action: 'user.permissions_changed',
-    entity: 'User Chris Stock',
-    change: 'Tabs: + Forecasting',
-    reason: null,
-  }),
-  () => ({
-    area: 'connections',
-    action: 'connection.kill_switch',
-    entity: 'eBay · kestrel-home',
-    change: 'Off → On',
-    reason: 'Listings under review',
-  }),
-  () => ({
-    area: 'ads',
-    action: 'ads.bid_changed',
-    entity: 'Keyword "oak board"',
-    change: '£0.85 → £0.72 (rule)',
-    reason: null,
-  }),
-  () => {
-    const o = r.pick(orders);
-    return {
-      area: 'exports',
-      action: 'orders.exported',
-      entity: `Orders CSV, ${String(r.int(40, 500))} rows`,
-      change: `Filter: ${o.channel}`,
-      reason: null,
-    };
-  },
-];
-
-const ENTRIES: AuditEntry[] = Array.from({ length: 240 }, (_, i) => {
-  const k = r.pick(KINDS)();
-  return {
-    id: `aud_${String(i)}`,
-    at: new Date(Date.now() - i * 0.9 * HOUR - r.int(0, 50) * 60_000).toISOString(),
-    // Admin-only actions (PERM-2, VQ-3) are always by an admin.
-    user:
-      k.area === 'ads' && k.change?.includes('rule')
-        ? 'Ads rule'
-        : ADMIN_ONLY.has(k.action)
-          ? 'Sam Admin'
-          : r.pick(USERS),
-    ip: `203.0.113.${String(r.int(2, 250))}`,
-    ...k,
-  };
-});
-
-export function auditPage(p: URLSearchParams) {
-  const q = (p.get('q') ?? '').trim().toLowerCase();
-  const areas = (p.get('area') ?? '').split(',').filter(Boolean);
-  const users = (p.get('user') ?? '').split(',').filter(Boolean);
-  const items = ENTRIES.filter(
-    (e) =>
-      (areas.length === 0 || areas.includes(e.area)) &&
-      (users.length === 0 || users.includes(e.user)) &&
-      (!q || e.entity.toLowerCase().includes(q) || e.action.includes(q)),
-  );
-  const limit = [20, 50, 100].includes(Number(p.get('limit'))) ? Number(p.get('limit')) : 50;
-  const cursor = Number(p.get('cursor') ?? 0);
-  return {
-    items: items.slice(cursor, cursor + limit),
-    total: items.length,
-    users: [...USERS, 'Ads rule'],
-  };
+interface Kind {
+  action: AuditAction;
+  type: AuditEntityType;
+  before?: NonNullable<AuditEvent['before']>;
+  after?: NonNullable<AuditEvent['after']>;
+  reason?: string;
+  /** Admin-only actions (PERM-2) are always by the admin. */
+  by?: 'admin' | 'system';
 }
 
-export type AuditPage = ReturnType<typeof auditPage>;
+const ADMIN = { id: 'usr_1', name: 'Sam Admin' };
+const PEOPLE = [ADMIN, { id: 'usr_2', name: 'Pat Packer' }, { id: 'usr_3', name: 'Alex Accounts' }];
+
+const KINDS: Array<() => Kind> = [
+  () => ({ action: 'auth.login', type: 'user' }),
+  () => ({ action: 'auth.login_failed', type: 'user', after: { failure: 'password' } }),
+  () => ({
+    action: 'stock.adjusted',
+    type: 'master_sku',
+    after: { delta: -r.int(1, 9), on_hand_after: r.int(10, 90), reason_code: 'damaged' },
+    reason: 'Crushed in the warehouse',
+  }),
+  () => ({
+    action: 'cogs.changed',
+    type: 'master_sku',
+    before: { cogs_pence: 385, effective_from: '2026-04-01' },
+    after: { cogs_pence: 410, effective_from: '2026-10-21' },
+  }),
+  () => ({
+    action: 'finance.created',
+    type: 'finance_record',
+    after: { company_id: 'co_1', supplier: 'Packaging Direct', gross_pence: 34_050 },
+  }),
+  () => ({
+    action: 'finance.company_moved',
+    type: 'finance_record',
+    before: { company_id: 'co_1' },
+    after: { company_id: 'co_2' },
+    reason: 'Booked to the wrong company',
+    by: 'admin',
+  }),
+  () => ({
+    action: 'user.permissions_changed',
+    type: 'membership',
+    before: { tabs: ['orders'], company_ids: ['co_1'] },
+    after: { tabs: ['orders', 'shipping'], company_ids: ['co_1', 'co_2'] },
+    by: 'admin',
+  }),
+  () => ({
+    action: 'kill_switch.changed',
+    type: 'channel_account',
+    before: { paused: false },
+    after: { paused: true },
+    by: 'admin',
+  }),
+  () => ({
+    action: 'export.created',
+    type: 'export',
+    after: { kind: 'orders', row_count: r.int(40, 500) },
+  }),
+  () => ({
+    action: 'deletion.run',
+    type: 'deletion_request',
+    after: { kind: 'retention', row_count: r.int(1, 40) },
+    by: 'system',
+  }),
+];
+
+const RECORD_ID: Partial<Record<AuditEntityType, string>> = {
+  user: 'usr_2',
+  membership: 'usr_2',
+  channel_account: 'ca_2',
+};
+
+const EVENTS: AuditEvent[] = Array.from({ length: 240 }, (_, i) => {
+  const k = r.pick(KINDS)();
+  const person = k.by === 'admin' ? ADMIN : r.pick(PEOPLE);
+  const system = k.by === 'system';
+  return {
+    id: `aud_${String(i)}`,
+    occurred_at: new Date(Date.now() - i * 0.9 * HOUR - r.int(0, 50) * 60_000).toISOString(),
+    actor_kind: system ? ('system' as const) : ('user' as const),
+    user_id: system ? null : person.id,
+    user_name: system ? null : person.name,
+    action: k.action,
+    entity_type: k.type,
+    entity_id: RECORD_ID[k.type] ?? `rec_${String(r.int(1_000, 9_999))}`,
+    before: k.before ?? null,
+    after: k.after ?? null,
+    reason: k.reason ?? null,
+    ip: system ? null : `203.0.113.${String(r.int(2, 250))}`,
+  };
+}).sort((a, b) => b.occurred_at.localeCompare(a.occurred_at));
+
+function matching(p: URLSearchParams): AuditEvent[] {
+  const is = (key: string, v: string | null) => !p.get(key) || p.get(key) === v;
+  const from = p.get('from');
+  const to = p.get('to');
+  return EVENTS.filter(
+    (e) =>
+      is('user_id', e.user_id) &&
+      is('action', e.action) &&
+      is('entity_type', e.entity_type) &&
+      (!from || e.occurred_at >= from) &&
+      (!to || e.occurred_at < to),
+  );
+}
+
+const forbidden = () => HttpResponse.json({ code: 'forbidden' }, { status: 403 });
+
+export const auditHandlers = [
+  http.get('*/api/audit-events/export', ({ request }) => {
+    if (!currentSession().user.isAdmin) return forbidden();
+    const rows = matching(new URL(request.url).searchParams);
+    const csv = [
+      'occurred_at,user,action',
+      ...rows.map((e) => `${e.occurred_at},${e.user_name ?? ''},${e.action}`),
+    ];
+    return new HttpResponse(csv.join('\r\n'), { headers: { 'content-type': 'text/csv' } });
+  }),
+  http.get('*/api/audit-events', ({ request }) => {
+    if (!currentSession().user.isAdmin) return forbidden();
+    const p = new URL(request.url).searchParams;
+    const rows = matching(p);
+    const start = Number(p.get('cursor') ?? 0);
+    const limit = Number(p.get('limit') ?? 50);
+    return HttpResponse.json({
+      items: rows.slice(start, start + limit),
+      next_cursor: start + limit < rows.length ? String(start + limit) : null,
+    });
+  }),
+];

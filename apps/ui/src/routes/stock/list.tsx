@@ -142,7 +142,7 @@ export const stockColumns: Array<DataColumn<StockRow>> = [
 
 export function StockPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <StockList />
     </TabGate>
   );

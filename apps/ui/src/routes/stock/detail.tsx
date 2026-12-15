@@ -20,7 +20,7 @@ const route = getRouteApi('/stock/$skuId');
 
 export function StockDetailPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <Page />
     </TabGate>
   );

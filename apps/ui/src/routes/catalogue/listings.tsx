@@ -169,7 +169,7 @@ export function listingColumns(
 
 export function ListingsPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <Listings />
     </TabGate>
   );

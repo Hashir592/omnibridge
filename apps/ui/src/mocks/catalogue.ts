@@ -186,7 +186,7 @@ const invalid = (path: string, message: string) =>
     { status: 400 },
   );
 
-const hasTab = () => currentSession().tabs.includes('stock');
+const hasTab = () => currentSession().tabs.includes('stock-catalogue');
 const byId = (id: string) => catalogue.find((s) => s.id === id);
 
 /** WEB-1: with the website connector off, website listings are not there at all. */

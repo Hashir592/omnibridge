@@ -54,7 +54,7 @@ describe('website_connector off (WEB-1)', () => {
   });
 
   it('[WEB-1] Connections: no Website card', async () => {
-    expect(await onThenOff('/api/mock/connections')).toEqual({ on: true, off: false });
+    expect(await onThenOff('/api/connections')).toEqual({ on: true, off: false });
   });
 
   it('[WEB-1] Stock: no website listing rows', async () => {

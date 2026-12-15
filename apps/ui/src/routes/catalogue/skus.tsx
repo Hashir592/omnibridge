@@ -144,7 +144,7 @@ export function skuColumns(rates: VatRate[]): Array<DataColumn<MasterSkuSummary>
 
 export function SkusPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <SkuList />
     </TabGate>
   );

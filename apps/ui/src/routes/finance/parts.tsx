@@ -5,6 +5,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { isShown } from '../../app/nav.ts';
 import { useAppState } from '../../app/session.tsx';
 import {
   companiesApi,
@@ -62,9 +63,11 @@ export function FinanceNav() {
       aria-label="Finance"
       className="mt-3 flex shrink-0 gap-5 overflow-x-auto overflow-y-hidden border-b border-border"
     >
-      <Link to="/finance" {...link(here.path === '/finance' && !here.pnl)}>
-        VAT quarters
-      </Link>
+      {isShown('finance-vat') && (
+        <Link to="/finance" {...link(here.path === '/finance' && !here.pnl)}>
+          VAT quarters
+        </Link>
+      )}
       <Link to="/finance/expenses" {...link(under('/finance/expenses'))}>
         Expenses
       </Link>
@@ -80,13 +83,15 @@ export function FinanceNav() {
       <Link to="/finance/payroll" {...link(under('/finance/payroll'))}>
         Payroll
       </Link>
-      <Link
-        to="/finance"
-        search={{ section: 'pnl' }}
-        {...link(here.path === '/finance' && here.pnl)}
-      >
-        Profit and loss
-      </Link>
+      {isShown('finance-pnl') && (
+        <Link
+          to="/finance"
+          search={{ section: 'pnl' }}
+          {...link(here.path === '/finance' && here.pnl)}
+        >
+          Profit and loss
+        </Link>
+      )}
     </nav>
   );
 }

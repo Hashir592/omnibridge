@@ -185,17 +185,27 @@ function mockQr(size = 29): string[] {
 }
 
 /** 422: the password is on the leaked list. The mock treats any password containing "password" so. */
-const breached = () =>
-  HttpResponse.json(
+const breached = () => refused('password', 'breached');
+function refused(path: string, message: string) {
+  return HttpResponse.json(
     {
       type: 'about:blank',
       title: '',
       status: 422,
       code: 'validation_failed',
-      errors: [{ location: 'body', path: 'password', message: 'breached' }],
+      errors: [{ location: 'body', path, message }],
     },
     { status: 422, headers: { 'content-type': 'application/problem+json' } },
   );
+}
+
+/** Every session of the mock user is over: the demo persona is signed out too. */
+function signedOut(): void {
+  current = undefined;
+  currentWorkspace = undefined;
+  demoSession = false;
+  mfaDone = false;
+}
 
 const usable = (token: string | null | undefined) => !!token && token !== 'expired';
 
@@ -315,6 +325,25 @@ export const authHandlers = [
     if ((password ?? '').toLowerCase().includes('password')) return breached();
     current = 'new.user@example.test';
     return HttpResponse.json<SignInResult>({ next: 'mfa_setup' });
+  }),
+
+  // The real route's refusals (USR-3): a wrong current password, then the failed rule. On success
+  // the server ends every session.
+  http.post('*/api/auth/password/change', async ({ request }) => {
+    const b = (await request.json()) as { currentPassword?: string; password?: string };
+    if (b.currentPassword !== DEMO_PASSWORD) return refused('currentPassword', 'wrong');
+    if ((b.password ?? '').toLowerCase().includes('password')) return breached();
+    if (b.password === DEMO_PASSWORD) return refused('password', 'history');
+    signedOut();
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post('*/api/auth/sign-out', () => {
+    signedOut();
+    return new HttpResponse(null, { status: 204 });
+  }),
+  http.post('*/api/auth/sign-out-all', () => {
+    signedOut();
+    return new HttpResponse(null, { status: 204 });
   }),
 
   http.get('*/api/auth/terms', () =>

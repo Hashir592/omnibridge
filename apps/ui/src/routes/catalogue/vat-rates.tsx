@@ -16,7 +16,7 @@ import { VAT_NAME, VAT_TYPES, formatRate, ratesOn } from './rules.ts';
 
 export function VatRatesPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <VatRates />
     </TabGate>
   );

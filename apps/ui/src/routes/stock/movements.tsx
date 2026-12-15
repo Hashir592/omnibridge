@@ -144,7 +144,7 @@ function columns(me: string | undefined): Array<DataColumn<Movement>> {
 
 export function MovementsPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <Movements />
     </TabGate>
   );

@@ -65,7 +65,7 @@ const COMPARE_INK = '#8C939E';
 
 export function SalesProfitPage() {
   return (
-    <TabGate tab="sales_profit">
+    <TabGate tab="sales-profit">
       <SalesProfit />
     </TabGate>
   );

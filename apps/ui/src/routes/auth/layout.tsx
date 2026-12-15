@@ -8,6 +8,7 @@ import {
   Truck,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import logo from '../../assets/logo.webp';
 import { cn } from '../../lib/cn.ts';
 
 const FACTS = [
@@ -18,9 +19,7 @@ const FACTS = [
 ];
 
 function Logo() {
-  return (
-    <img src="/brand/logo.webp" alt="OmniBridge" width={109} height={32} className="h-8 w-auto" />
-  );
+  return <img src={logo} alt="OmniBridge" width={109} height={32} className="h-8 w-auto" />;
 }
 
 const footerLink = 'hover:text-ink hover:underline';
