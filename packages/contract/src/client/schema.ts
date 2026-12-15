@@ -3925,6 +3925,22 @@ export interface components {
       vat_pence: number;
       vat_rate_bp: number;
     };
+    ExpenseImportCommit: {
+      /** @default [] */
+      drop_lines: number[];
+      /** @enum {string} */
+      format: 'csv' | 'tsv';
+      reason?: string;
+      text: string;
+    };
+    ExpenseImportCommitInput: {
+      /** @default [] */
+      drop_lines: number[];
+      /** @enum {string} */
+      format: 'csv' | 'tsv';
+      reason?: string;
+      text: string;
+    };
     ExpenseImportInput: {
       /** @default [] */
       drop_lines: number[];
@@ -3952,6 +3968,7 @@ export interface components {
       error_rows: number;
       header_errors: components['schemas']['ExpenseImportIssue'][];
       kept_rows: number;
+      needs_reason: boolean;
       rows: components['schemas']['ExpenseImportRow'][];
     };
     ExpenseImportPreviewInput: {
@@ -3959,6 +3976,7 @@ export interface components {
       error_rows: number;
       header_errors: components['schemas']['ExpenseImportIssueInput'][];
       kept_rows: number;
+      needs_reason: boolean;
       rows: components['schemas']['ExpenseImportRowInput'][];
     };
     ExpenseImportResult: {
@@ -6790,6 +6808,7 @@ export interface operations {
           | 'payroll.created'
           | 'payroll.edited'
           | 'payroll.deleted'
+          | 'finance.purged'
           | 'intercompany.edited'
           | 'intercompany.deleted'
           | 'vat_quarter.locked'
@@ -6934,6 +6953,7 @@ export interface operations {
           | 'payroll.created'
           | 'payroll.edited'
           | 'payroll.deleted'
+          | 'finance.purged'
           | 'intercompany.edited'
           | 'intercompany.deleted'
           | 'vat_quarter.locked'
@@ -10217,7 +10237,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        'application/json': components['schemas']['ExpenseImportInputInput'];
+        'application/json': components['schemas']['ExpenseImportCommitInput'];
       };
     };
     responses: {

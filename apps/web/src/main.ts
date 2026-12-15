@@ -17,6 +17,7 @@ import {
   AuthStore,
   CompanyRepository,
   createMainDb,
+  ExpenseImporter,
   FileRepository,
   FinanceRepository,
   InviteRepository,
@@ -26,7 +27,9 @@ import {
   MemberAccessRepository,
   ping,
   AppSecretStore,
+  PayrollRepository,
   PlatformConsole,
+  RecurringRepository,
   Tenancy,
   WorkspaceRepository,
   CatalogueRepository,
@@ -384,8 +387,12 @@ const app = buildWebApp({
   // Finance I (T-1601): bank details are sealed under the workspace data keys (EXP-3).
   finance: {
     repo: new FinanceRepository(main.db, { dataKeys: new WorkspaceDataKeys(secretsKeyring) }),
+    recurring: new RecurringRepository(main.db),
+    payroll: new PayrollRepository(main.db),
+    importer: new ExpenseImporter(main.db),
     files: fileStore,
     queue,
+    notifier: new Notifier({ store: new NotificationRepository(main.db) }),
   },
   // The eBay account deletion endpoint (EBAY-2), when its secrets are mounted.
   ...(() => {

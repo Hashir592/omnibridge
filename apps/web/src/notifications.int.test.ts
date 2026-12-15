@@ -511,7 +511,7 @@ describe('notification centre [NTF-1][NTF-2][NTF-5]', () => {
     expect(bad.statusCode).toBe(400);
     await s.close();
   });
-  it('[NTF-4] each user chooses email per type: critical on by default and locked on for admins, others off until turned on', async () => {
+  it('[NTF-4][EXP-5] each user chooses email per type: critical and bill reminders on by default, critical locked on for admins, others off until turned on', async () => {
     const s = server();
     type Pref = { type: string; email: boolean; locked: boolean; severity: string };
     const prefs = async (headers: Record<string, string>) =>
@@ -532,8 +532,13 @@ describe('notification centre [NTF-1][NTF-2][NTF-5]', () => {
       locked: true,
       severity: 'critical',
     });
-    expect(adminPrefs.find((p) => p.type === 'finance.bill_due')).toMatchObject({
+    expect(adminPrefs.find((p) => p.type === 'finance.recurring_created')).toMatchObject({
       email: false,
+      locked: false,
+    });
+    // EXP-5: bill reminders are emailed, and anyone may turn them off.
+    expect(adminPrefs.find((p) => p.type === 'finance.bill_due')).toMatchObject({
+      email: true,
       locked: false,
     });
     // Platform types are never offered in a workspace.
@@ -541,11 +546,14 @@ describe('notification centre [NTF-1][NTF-2][NTF-5]', () => {
     expect((await put(as(admin), [{ type: 'inventory.oversold', email: false }])).statusCode).toBe(
       400,
     );
-    const set = await put(as(admin), [{ type: 'finance.bill_due', email: true }]);
+    const set = await put(as(admin), [
+      { type: 'finance.recurring_created', email: true },
+      { type: 'finance.bill_due', email: false },
+    ]);
     expect(set.statusCode).toBe(200);
-    expect(
-      set.json<{ items: Pref[] }>().items.find((p) => p.type === 'finance.bill_due')?.email,
-    ).toBe(true);
+    const saved = set.json<{ items: Pref[] }>().items;
+    expect(saved.find((p) => p.type === 'finance.recurring_created')?.email).toBe(true);
+    expect(saved.find((p) => p.type === 'finance.bill_due')?.email).toBe(false);
 
     // A child sees only the types of their ticked tab, and may switch a critical one off.
     const childPrefs = await prefs(as(child));

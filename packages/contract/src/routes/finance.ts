@@ -473,6 +473,9 @@ export const deleteExpenseAttachment = defineRoute({
 
 // ---- Supplier invoice import (IMP-1 to IMP-4) ------------------------------------------------
 
+/** The text of a full import, as JSON: a row of 14 columns is well under 1 KB. */
+const IMPORT_BODY_LIMIT = 2 * 1024 * 1024;
+
 const ImportBody = z
   .object({
     text: z.string().min(1).max(1_000_000),
@@ -527,6 +530,8 @@ export const ExpenseImportPreviewSchema = z
     error_rows: z.number().int().min(0),
     /** Every kept row is valid and at least one is kept. */
     can_commit: z.boolean(),
+    /** EXP-4: a kept row books to a company other than the purchasing one: the save needs a reason. */
+    needs_reason: z.boolean(),
   })
   .meta({ id: 'ExpenseImportPreview' });
 
@@ -537,20 +542,24 @@ export const previewExpenseImport = defineRoute({
   path: '/finance/imports/preview',
   summary: 'Check an expense import',
   body: ImportBody,
+  bodyLimitBytes: IMPORT_BODY_LIMIT,
   responses: { 200: ExpenseImportPreviewSchema },
   ...financeTab,
 });
 
 /**
  * IMP-3: checks the same text again and saves every kept row in one go, or nothing (422
- * `import_has_errors`). New suppliers and categories are added as typed.
+ * `import_has_errors`). New suppliers and categories are added as typed. When the preview says
+ * `needs_reason`, a typed `reason` is required (422 `reason_required`) and kept in the history of
+ * those rows (EXP-4).
  */
 export const commitExpenseImport = defineRoute({
   id: 'commitExpenseImport',
   method: 'POST',
   path: '/finance/imports/commit',
   summary: 'Save an expense import',
-  body: ImportBody,
+  body: ImportBody.extend({ reason: Reason.optional() }).meta({ id: 'ExpenseImportCommit' }),
+  bodyLimitBytes: IMPORT_BODY_LIMIT,
   responses: {
     201: z
       .object({

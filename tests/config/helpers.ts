@@ -21,7 +21,7 @@ export interface ComposeService {
   profiles?: string[];
   restart?: string;
   ports?: { host_ip?: string; published?: string; target: number }[];
-  volumes?: { type: string; source?: string; target: string }[];
+  volumes?: { type: string; source?: string; target: string; read_only?: boolean }[];
 }
 
 export interface ComposeModel {

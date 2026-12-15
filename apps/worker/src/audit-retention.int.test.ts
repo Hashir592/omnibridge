@@ -195,6 +195,7 @@ describe('audit retention job (AUD-3)', () => {
         'connections.token-watch-sweep': () => Promise.resolve(),
         'ebay.hourly-sweep': () => Promise.resolve(),
         'ebay.termination-watch': () => Promise.resolve(),
+        'finance.daily-sweep': () => Promise.resolve(),
       },
       logger,
     );
@@ -209,6 +210,8 @@ describe('audit retention job (AUD-3)', () => {
         expect.objectContaining({ name: 'orders.orphan-sweep', cron: '40 3 * * *' }),
         // T-1202: the tracking alert and the 30-day warning (TRK-2, PRD 7.3), every ten minutes.
         expect.objectContaining({ name: 'shipping.watch-sweep', cron: '*/10 * * * *' }),
+        // T-1601: recurring entries, reminders and the 6-year purges (REC-2, EXP-5, EXP-6).
+        expect.objectContaining({ name: 'finance.daily-sweep', cron: '15 6 * * *' }),
         // T-1503: the eBay termination's hourly watch (EBAY-11).
         expect.objectContaining({ name: 'ebay.termination-watch', cron: '23 * * * *' }),
         expect.objectContaining({

@@ -2,17 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { TenantContext } from '@omnibridge/core';
+import { addDays, londonDate, Notifier, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   AuditLog,
   CompanyRepository,
   createMainDb,
+  ExpenseImporter,
   FileRepository,
   FinanceRepository,
   MemberAccessRepository,
   MembershipRepository,
   migrateMain,
+  NotificationRepository,
+  PayrollRepository,
+  RecurringRepository,
   Tenancy,
   UserRepository,
   WorkspaceDataKeys,
@@ -48,6 +52,8 @@ describe('finance routes (T-1601)', () => {
   const linkKey = Buffer.alloc(32, 7);
   const logLines: string[] = [];
   const scans: string[] = [];
+  const dailyRuns: string[] = [];
+  let notifier: Notifier;
   const W = {
     id: randomUUID(),
     admin: randomUUID(),
@@ -129,6 +135,7 @@ describe('finance routes (T-1601)', () => {
         });
       });
     }
+    notifier = new Notifier({ store: new NotificationRepository(db.db) });
     const keyring = parseKeyring('secrets', generateKekLine(1));
     store = new EncryptedLocalFileStore({
       root,
@@ -155,10 +162,18 @@ describe('finance routes (T-1601)', () => {
       files: { store, linkKey },
       finance: {
         repo: new FinanceRepository(db.db, { dataKeys: new WorkspaceDataKeys(keyring) }),
+        recurring: new RecurringRepository(db.db),
+        payroll: new PayrollRepository(db.db),
+        importer: new ExpenseImporter(db.db),
         files: store,
+        notifier,
         queue: {
-          send: (_job: unknown, input: { payload: { file_id: string } }) => {
-            scans.push(input.payload.file_id);
+          send: (
+            job: { type: string },
+            input: { idempotencyKey: string; payload: { file_id: string } },
+          ) => {
+            if (job.type === 'files.scan') scans.push(input.payload.file_id);
+            else dailyRuns.push(`${job.type} ${input.idempotencyKey}`);
             return Promise.resolve(undefined);
           },
         } as unknown as Pick<JobQueue, 'send'>,
@@ -413,5 +428,301 @@ describe('finance routes (T-1601)', () => {
       ['finance.created', W.admin],
     ]);
     expect(items[0]?.before).toMatchObject({ invoice_number: 'DEL-1', gross_pence: 12_000 });
+  });
+
+  // ---- Recurring entries (REC-1 to REC-3) ------------------------------------------------------
+
+  const today = () => londonDate(new Date());
+  const template = (over: object = {}) => ({
+    supplier: { name: 'Harbour Lettings' },
+    category: { name: 'Rent' },
+    money: { basis: 'inclusive', amount_pence: 120_000, vat_rate_bp: 2_000 },
+    frequency: 'monthly',
+    start_date: addDays(today(), 3),
+    ...over,
+  });
+
+  it('[REC-1][REC-3] a template is added, edited, paused, resumed and ended; an ended one stays so', async () => {
+    const made = await call(W.admin, 'POST', '/recurring', template({ due_after_days: 14 }));
+    expect(made.status).toBe(201);
+    expect(made.body).toMatchObject({
+      company_id: W.purchasing,
+      supplier: { name: 'Harbour Lettings' },
+      net_pence: 100_000,
+      vat_pence: 20_000,
+      gross_pence: 120_000,
+      frequency: 'monthly',
+      next_date: addDays(today(), 3),
+      due_after_days: 14,
+      auto_paid: false,
+      state: 'active',
+    });
+    const url = `/recurring/${made.body.id}`;
+    const edited = await call(W.admin, 'PATCH', url, {
+      money: { basis: 'exclusive', amount_pence: 200_000, vat_rate_bp: 0 },
+      auto_paid: true,
+    });
+    expect(edited.body).toMatchObject({ gross_pence: 200_000, auto_paid: true, vat_rate_bp: 0 });
+    expect((await call(W.admin, 'POST', `${url}/pause`)).body.state).toBe('paused');
+    expect((await call(W.admin, 'GET', '/recurring?state=paused')).body).toMatchObject({
+      total: 1,
+      items: [{ id: made.body.id }],
+    });
+    expect((await call(W.admin, 'POST', `${url}/resume`)).body.state).toBe('active');
+    const ended = await call(W.admin, 'POST', `${url}/end`);
+    expect(ended.body).toMatchObject({ state: 'ended', next_date: null });
+    const late = await call(W.admin, 'PATCH', url, { notes: 'late' });
+    expect([late.status, late.body.code]).toEqual([409, 'conflict']);
+
+    const backwards = await call(
+      W.admin,
+      'POST',
+      '/recurring',
+      template({ end_date: addDays(today(), 2) }),
+    );
+    expect(backwards.body).toMatchObject({
+      code: 'validation_failed',
+      errors: [{ path: 'end_date' }],
+    });
+  });
+
+  it('[REC-2] a template due today asks for its entry at once; a later one waits for the daily job', async () => {
+    dailyRuns.length = 0;
+    await call(W.admin, 'POST', '/recurring', template());
+    expect(dailyRuns).toEqual([]);
+    const now = await call(W.admin, 'POST', '/recurring', template({ start_date: today() }));
+    expect(now.body.next_date).toBe(today());
+    expect(dailyRuns).toEqual([expect.stringMatching(/^finance\.daily /)]);
+  });
+
+  // ---- Bill reminders (EXP-5) ------------------------------------------------------------------
+
+  it('[EXP-5][NTF-1] a reminder clears once the bill is paid, deleted, moved or due on another day', async () => {
+    const open = async (id: string) =>
+      (
+        await inW((c) =>
+          new NotificationRepository(db.db).list(
+            c,
+            { userId: W.admin, tabs: 'all' },
+            {},
+            { limit: 100 },
+          ),
+        )
+      ).items.some(
+        (n) => n.type === 'finance.bill_due' && n.record.id === id && n.state !== 'resolved',
+      );
+    const reminded = async () => {
+      const { body } = await call(
+        W.admin,
+        'POST',
+        '/expenses',
+        expense({ due_date: addDays(today(), -1) }),
+      );
+      // As the daily job does (apps/worker/src/finance.ts).
+      await inW(async (c) => {
+        const due = await new FinanceRepository(db.db, {
+          dataKeys: new WorkspaceDataKeys(parseKeyring('secrets', generateKekLine(1))),
+        }).takeBillReminders(c);
+        expect(due.map((b) => b.id)).toContain(body.id);
+        await notifier.raise(c, {
+          type: 'finance.bill_due',
+          record: { kind: 'expense', id: body.id },
+          companyId: W.purchasing,
+        });
+      });
+      expect(await open(body.id)).toBe(true);
+      return body.id;
+    };
+    const kept = await reminded();
+    await call(W.admin, 'PATCH', `/expenses/${kept}`, { notes: 'Asked them for a copy' });
+    expect(await open(kept)).toBe(true);
+    await call(W.admin, 'POST', `/expenses/${kept}/paid`, { paid_date: today() });
+    expect(await open(kept)).toBe(false);
+
+    const deleted = await reminded();
+    await call(W.admin, 'DELETE', `/expenses/${deleted}`);
+    expect(await open(deleted)).toBe(false);
+
+    const later = await reminded();
+    await call(W.admin, 'PATCH', `/expenses/${later}`, { due_date: addDays(today(), 30) });
+    expect(await open(later)).toBe(false);
+
+    const moved = await reminded();
+    await call(W.admin, 'POST', `/expenses/${moved}/move`, {
+      company_id: W.second,
+      reason: 'Second bought this one',
+    });
+    expect(await open(moved)).toBe(false);
+  });
+
+  // ---- Import (IMP-1 to IMP-4) -----------------------------------------------------------------
+
+  const COLUMNS = [
+    'company',
+    'supplier',
+    'invoice_number',
+    'invoice_date',
+    'category',
+    'amount',
+    'amount_includes_vat',
+    'vat_rate',
+    'vat_amount',
+    'status',
+  ];
+  const table = (...rows: string[][]) =>
+    [COLUMNS, ...rows].map((cells) => cells.join('\t')).join('\n');
+  const row = (company: string, invoice: string, vat: string) => [
+    company,
+    'Import Supplies',
+    invoice,
+    '2026-12-01',
+    'Packaging',
+    '120.00',
+    'Y',
+    '20',
+    vat,
+    'unpaid',
+  ];
+
+  it('[IMP-1][IMP-2] the template is a CSV with exactly the import columns', async () => {
+    const res = await server.inject({
+      method: 'GET',
+      url: '/api/finance/imports/template',
+      headers: as(W.finance),
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    const preview = await call(W.admin, 'POST', '/imports/preview', {
+      text: res.body,
+      format: 'csv',
+    });
+    expect(preview.body).toMatchObject({ header_errors: [], rows: [], can_commit: false });
+  });
+
+  it('[AT-20][IMP-3] the preview names each bad row; nothing is saved until they are dropped', async () => {
+    const body = {
+      text: table(row('First', 'IMP-1', '20.00'), row('First', 'IMP-2', '20.02')),
+      format: 'tsv',
+    };
+    const preview = await call(W.admin, 'POST', '/imports/preview', body);
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({
+      kept_rows: 2,
+      error_rows: 1,
+      can_commit: false,
+      needs_reason: false,
+      rows: [
+        { line: 2, company_id: W.purchasing, net_pence: 10_000, gross_pence: 12_000, errors: [] },
+        { line: 3, errors: [{ code: 'vat_mismatch' }] },
+      ],
+    });
+    const refused = await call(W.admin, 'POST', '/imports/commit', body);
+    expect([refused.status, refused.body.code]).toEqual([422, 'import_has_errors']);
+    expect((await call(W.admin, 'GET', '/expenses?q=import')).body.total).toBe(0);
+
+    const saved = await call(W.admin, 'POST', '/imports/commit', { ...body, drop_lines: [3] });
+    expect([saved.status, saved.body.created]).toEqual([201, 1]);
+    // The same text again: the saved invoice is now a duplicate.
+    const again = await call(W.admin, 'POST', '/imports/preview', { ...body, drop_lines: [3] });
+    expect(again.body).toMatchObject({ rows: [{ errors: [{ code: 'duplicate_invoice' }] }, {}] });
+  });
+
+  it('[EXP-4][IMP-3] rows for another company need a typed reason', async () => {
+    const body = { text: table(row('Second', 'IMP-9', '20.00')), format: 'tsv' };
+    expect((await call(W.admin, 'POST', '/imports/preview', body)).body.needs_reason).toBe(true);
+    const bare = await call(W.admin, 'POST', '/imports/commit', body);
+    expect([bare.status, bare.body.code]).toEqual([422, 'reason_required']);
+    const saved = await call(W.admin, 'POST', '/imports/commit', {
+      ...body,
+      reason: 'Second bought its own packaging',
+    });
+    expect(saved.status).toBe(201);
+  });
+
+  // ---- Employees and payroll (PAY-1 to PAY-5, USR-10) --------------------------------------------
+
+  const person = (over: object = {}) => ({
+    name: 'Sam Example',
+    reference: 'E-001',
+    role: 'Packer',
+    work_mode: 'onsite',
+    start_date: '2025-01-06',
+    ...over,
+  });
+
+  it('[PAY-1][PAY-2] an employee and one payroll record a month, with totals', async () => {
+    const e = await call(W.admin, 'POST', '/employees', person());
+    expect(e.status).toBe(201);
+    expect(e.body).toMatchObject({ company_id: W.purchasing, active: true, end_date: null });
+    const twice = await call(W.admin, 'POST', '/employees', person());
+    expect([twice.status, twice.body.code]).toEqual([409, 'conflict']);
+    const pay = {
+      employee_id: e.body.id,
+      month: '2026-11',
+      payment_date: '2026-11-28',
+      total_cost_pence: 250_000,
+      net_paid_pence: 190_000,
+    };
+    const p = await call(W.admin, 'POST', '/payroll', pay);
+    expect(p.status).toBe(201);
+    expect(p.body).toMatchObject({ month: '2026-11', employee: { name: 'Sam Example' } });
+    expect((await call(W.admin, 'POST', '/payroll', pay)).status).toBe(409);
+    const tooMuch = await call(W.admin, 'PATCH', `/payroll/${p.body.id}`, {
+      net_paid_pence: 250_001,
+    });
+    expect(tooMuch.body).toMatchObject({
+      code: 'validation_failed',
+      errors: [{ path: 'net_paid_pence' }],
+    });
+    const moved = await call(W.admin, 'PATCH', `/employees/${e.body.id}`, { company_id: W.second });
+    expect([moved.status, moved.body.code]).toEqual([409, 'conflict']);
+    const listed = await call(W.admin, 'GET', `/payroll?employee_id=${e.body.id}`);
+    expect(listed.body).toMatchObject({
+      total: 1,
+      totals: { total_cost_pence: 250_000, net_paid_pence: 190_000 },
+    });
+    expect((await call(W.admin, 'DELETE', `/payroll/${p.body.id}`)).status).toBe(204);
+    expect((await call(W.admin, 'GET', `/payroll?employee_id=${e.body.id}`)).body.total).toBe(0);
+  });
+
+  it('[PAY-3][USR-10] an employee form with forbidden data is refused, and nothing of it is kept', async () => {
+    for (const extra of [
+      { ni_number: 'QQ123456C' },
+      { bank_details: BANK },
+      { address: '1 Example Street' },
+      { date_of_birth: '1990-01-01' },
+      { phone: '01632960000' },
+      { email: 'sam@example.test' },
+    ]) {
+      const res = await call(W.admin, 'POST', '/employees', person({ reference: 'X', ...extra }));
+      expect([Object.keys(extra)[0], res.status]).toEqual([Object.keys(extra)[0], 400]);
+    }
+    expect((await call(W.admin, 'GET', '/employees?q=X')).body.total).toBe(0);
+  });
+
+  it('[PAY-5][PERM-3] a child without the Finance tab, or without the company, sees no payroll', async () => {
+    const e = await call(
+      W.admin,
+      'POST',
+      '/employees',
+      person({ company_id: W.second, reference: 'S-001' }),
+    );
+    const p = await call(W.admin, 'POST', '/payroll', {
+      employee_id: e.body.id,
+      month: '2026-11',
+      payment_date: '2026-11-28',
+      total_cost_pence: 300_000,
+      net_paid_pence: 200_000,
+    });
+    for (const url of ['/payroll', '/employees', '/recurring']) {
+      expect([url, (await call(W.orders, 'GET', url)).status]).toEqual([url, 403]);
+    }
+    const seen = await call(W.finance, 'GET', '/payroll');
+    expect(seen.text).not.toContain(e.body.id);
+    expect((await call(W.finance, 'GET', '/employees?q=S-001')).body.total).toBe(0);
+    expect((await call(W.finance, 'GET', `/payroll?company_id=${W.second}`)).status).toBe(404);
+    const edit = await call(W.finance, 'PATCH', `/payroll/${p.body.id}`, { net_paid_pence: 1 });
+    expect(edit.status).toBe(404);
+    expect((await call(W.finance, 'DELETE', `/payroll/${p.body.id}`)).status).toBe(404);
   });
 });

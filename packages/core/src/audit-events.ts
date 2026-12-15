@@ -192,6 +192,10 @@ export const AUDIT_EVENTS = {
   'payroll.created': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
   'payroll.edited': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
   'payroll.deleted': spec('payroll_record', PAYROLL_FIELDS, { finance: true }),
+  // T-1601 (EXP-6, PAY-6): what the daily purge deleted after 6 years, in counts only.
+  'finance.purged': spec('workspace', ['expenses', 'payroll_records', 'employees', 'files'], {
+    finance: true,
+  }),
   // Intercompany transfers (ICT-4): edit and delete need a typed reason.
   'intercompany.edited': spec(
     'intercompany_transfer',

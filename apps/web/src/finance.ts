@@ -1,17 +1,20 @@
 import type { financeRoutes } from '@omnibridge/contract';
 import { pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridge/contract';
-import { ApiError, pence, type TenantContext } from '@omnibridge/core';
+import { ApiError, pence, type Notifier, type TenantContext } from '@omnibridge/core';
 import {
   FinanceRefused,
   type AttachmentRow,
   type BankDetails,
   type ExpenseDetail,
+  type ExpenseImporter,
   type ExpensePatch,
   type ExpenseRow,
   type FinanceActor,
   type FinanceRefusal,
   type FinanceRepository,
   type MoneyInput,
+  type PayrollRepository,
+  type RecurringRepository,
   type SupplierRow,
 } from '@omnibridge/db';
 import { acceptUpload, sniffType, UploadRejected, type FileStore } from '@omnibridge/files';
@@ -26,9 +29,14 @@ import type { Handlers } from './contract.ts';
 
 export interface FinanceOptions {
   repo: FinanceRepository;
+  recurring: RecurringRepository;
+  payroll: PayrollRepository;
+  importer: ExpenseImporter;
   files: FileStore;
-  /** Queues the virus scan of an uploaded file (SEC-2). */
+  /** Queues the virus scan of an upload (SEC-2) and the entry of a template due today (REC-2). */
   queue: Pick<JobQueue, 'send'>;
+  /** Clears a bill's reminder once it is paid, deleted or due on another day (NTF-1). */
+  notifier: Pick<Notifier, 'resolve'>;
 }
 
 const notFound = () => Promise.reject(new ApiError({ status: 404, code: 'not_found' }));

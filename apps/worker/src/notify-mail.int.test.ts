@@ -147,7 +147,8 @@ describe('notification emails [NTF-3][NTF-4][MAIL-3]', () => {
       );
     }
     // admin1 has critical stock alerts switched off in the database (as if set while a child);
-    // the opted-in child wants bill emails, which are off by default.
+    // the opted-in child wants stock sync emails, which are off by default; admin2 wants no bill
+    // reminders, which are on by default (EXP-5).
     await inJob(async (c) => {
       await repo.setEmailPreferences(
         c,
@@ -158,7 +159,13 @@ describe('notification emails [NTF-3][NTF-4][MAIL-3]', () => {
       await repo.setEmailPreferences(
         c,
         opted,
-        [{ type: 'finance.bill_due', email: true }],
+        [{ type: 'inventory.sync_failed', email: true }],
+        new Date(),
+      );
+      await repo.setEmailPreferences(
+        c,
+        admin2,
+        [{ type: 'finance.bill_due', email: false }],
         new Date(),
       );
       await repo.setEmailPreferences(
@@ -211,16 +218,17 @@ describe('notification emails [NTF-3][NTF-4][MAIL-3]', () => {
     await clearMail();
     await inJob((c) =>
       notifier.raise(c, {
-        type: 'finance.bill_due',
-        record: { kind: 'bill', id: randomUUID() },
+        type: 'inventory.sync_failed',
+        record: { kind: 'listing', id: randomUUID() },
         severity: 'warning',
         companyId: c1,
       }),
     );
-    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual([email(opted)]);
+    expect(recipientsOf(await settled(), 'Stock sync')).toEqual([email(opted)]);
   });
 
-  it('[NTF-5][NTF-3] a dedupe update sends no second email; a severity rise does', async () => {
+  it('[EXP-5][NTF-5][NTF-3] a bill reminder goes to every Finance user who has not turned it off; a dedupe update sends no second email, a severity rise does', async () => {
+    const finance = [admin1, opted, notOpted].map(email).sort();
     await clearMail();
     const bill = randomUUID();
     const raise = (severity: 'info' | 'warning') =>
@@ -234,12 +242,12 @@ describe('notification emails [NTF-3][NTF-4][MAIL-3]', () => {
         }),
       );
     await raise('info');
-    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual([email(opted)]);
+    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual(finance);
     await raise('info');
     await raise('info');
-    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual([email(opted)]);
+    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual(finance);
     await raise('warning');
-    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual([email(opted), email(opted)]);
+    expect(recipientsOf(await settled(), 'Unpaid bill')).toEqual([...finance, ...finance].sort());
   });
 
   it('[NTF-2][NTF-3] a critical platform notice is emailed to each platform admin once; others are not emailed', async () => {

@@ -27,17 +27,21 @@ import {
   createMainDb,
   ErasureRequestRepository,
   FileRepository,
+  FinanceRepository,
   InviteRepository,
   JobLeaseRepository,
   JobRecordRepository,
   mainDbConfig,
   MembershipRepository,
   NotificationRepository,
+  PayrollRepository,
   PlatformHousekeeping,
   PlatformSecuritySignals,
+  RecurringRepository,
   SecuritySignals,
   Tenancy,
   UserRepository,
+  WorkspaceDataKeys,
   WorkspaceRepository,
   CatalogueRepository,
   OrderIngest,
@@ -103,6 +107,7 @@ import {
   ordersSyncAccountsHandler,
   websiteChannelOrder,
 } from './orders.ts';
+import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from './finance.ts';
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
@@ -186,6 +191,9 @@ const notifications = new NotificationRepository(handlerDb.db);
 const notifier = new Notifier({
   store: notifications,
   onRaised: emailOnRaise({ queue, recipients: notifications }),
+});
+const financeRepo = new FinanceRepository(handlerDb.db, {
+  dataKeys: new WorkspaceDataKeys(secretsKeyring),
 });
 // SEC-12 thresholds, read once at boot (a bad value stops the worker).
 const securityThresholds = securityThresholdsFromEnv(process.env);
@@ -444,6 +452,20 @@ await registerHandlers(queue, {
   'labels.create': labelsCreateHandler(labelDeps),
   'shipping.watch': shippingWatchHandler({ shipping }),
   'connections.token_watch': tokenWatchHandler({ connections, notifier }),
+  // T-1601: recurring entries and bill reminders (REC-2, EXP-5), then the 6-year purges (EXP-6,
+  // PAY-6).
+  'finance.daily': financeDailyHandler({
+    finance: financeRepo,
+    recurring: new RecurringRepository(handlerDb.db),
+    notifier,
+  }),
+  'finance.retention': financeRetentionHandler({
+    finance: financeRepo,
+    payroll: new PayrollRepository(handlerDb.db),
+    files,
+    notifier,
+    audit: new AuditLog(handlerDb.db),
+  }),
   // T-1503 (EBAY-11, DEL-1 6): each eBay account's ebay_termination deletion, per workspace.
   'ebay.terminate': ebayTerminateHandler({
     accounts: new ChannelAccountRepository(handlerDb.db),
@@ -489,6 +511,8 @@ const closePlatformJobs = await startPlatformJobs({
   watchShipping: (directory) => sweepShippingWatch({ directory, queue }),
   // T-1501: the 30-day refresh-token warning (EBAY-5), daily.
   watchTokens: (directory) => sweepTokenWatch({ directory, queue }),
+  // T-1601: recurring entries, bill reminders and the 6-year purges, daily.
+  runFinance: (directory) => sweepFinanceDaily({ directory, queue }),
   // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-1503: the eBay termination's 10 days, hourly (EBAY-11).

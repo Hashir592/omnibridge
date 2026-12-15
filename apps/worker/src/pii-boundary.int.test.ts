@@ -2,12 +2,20 @@ import { randomUUID } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pence, type TenantContext } from '@omnibridge/core';
+import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
+  CompanyRepository,
   createMainDb,
   createQueues,
+  FileRepository,
+  FinanceRepository,
   JobRecordRepository,
   migrateMain,
+  PayrollRepository,
+  RecurringRepository,
   Tenancy,
+  WorkspaceDataKeys,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
@@ -21,6 +29,7 @@ import {
   type RoleCluster,
 } from '@omnibridge/testkit';
 import { VaultClient } from '@omnibridge/vault-client';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { startTestVault, type TestVault } from '../../pii-vault/src/testing.ts';
@@ -138,5 +147,110 @@ describe('PII boundary marker scan [AT-9][DP-8]', () => {
     const planted = (await scanDatabaseForMarkers(main)).map((h) => h.table);
     expect(planted).toContain('app.job_records');
     expect(planted.some((t) => t.startsWith('pgboss.'))).toBe(true);
+  }, 120_000);
+
+  it('[FIN-4] no finance record holds buyer data: every finance table is in use, with no marker and no link to a buyer or an order', async () => {
+    const BY = { actor: { kind: 'system' as const } };
+    const money = { basis: 'inclusive' as const, amount: pence(12_000n), rateBp: 2_000 };
+    const names = { supplier: { name: 'Alder Trading' }, category: { name: 'Rent' } };
+    const finance = new FinanceRepository(db.db, {
+      dataKeys: new WorkspaceDataKeys(parseKeyring('secrets', generateKekLine(1))),
+    });
+    const payroll = new PayrollRepository(db.db);
+    const tenancy = new Tenancy(db.db);
+    const inWs = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
+      tenancy.runWorkspace({ workspaceId: ws }, fn);
+    await inWs((ctx) =>
+      new CompanyRepository(db.db).create(ctx, {
+        legalName: 'First Ltd',
+        tradingName: 'First',
+        registeredAddress: { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' },
+        isPurchasingCompany: true,
+      }),
+    );
+    const bill = { ...names, invoiceDate: '2026-12-01', money, status: 'unpaid' as const };
+    await inWs(async (ctx) => {
+      const made = await finance.createExpense(ctx, BY, bill);
+      const fileId = randomUUID();
+      await new FileRepository(db.db).insert(ctx, {
+        id: fileId,
+        contentType: 'application/pdf',
+        sizeBytes: 10,
+        keyVersion: 1,
+        deleteAfter: null,
+      });
+      await finance.addAttachment(ctx, BY, made.id, { fileId, filename: 'invoice.pdf' });
+      await new RecurringRepository(db.db).create(ctx, BY, {
+        ...names,
+        money,
+        frequency: 'monthly',
+        startDate: '2026-12-31',
+        autoPaid: false,
+      });
+      const e = await payroll.createEmployee(ctx, BY, {
+        name: 'Sam Example',
+        reference: 'E-001',
+        role: 'Packer',
+        workMode: 'onsite',
+        startDate: '2025-01-06',
+        active: true,
+      });
+      await payroll.createPayroll(ctx, BY, {
+        employeeId: e.id,
+        month: '2026-11',
+        paymentDate: '2026-11-28',
+        totalCost: 250_000n,
+        netPaid: 190_000n,
+      });
+    });
+    // Buyer details typed into a note are refused with the whole change, by the audit log's check.
+    await expect(
+      inWs((ctx) =>
+        finance.createExpense(ctx, BY, { ...bill, notes: `${PII_MARKER}Ada, 1 Marker Lane` }),
+      ),
+    ).rejects.toThrow(/PII/);
+
+    const root = new pg.Client({ connectionString: main.container.getConnectionUri() });
+    await root.connect();
+    try {
+      const { rows } = await root.query<{ table: string; columns: string[]; links: string[] }>(
+        `SELECT c.relname AS table,
+                ARRAY(SELECT a.attname::text FROM pg_attribute a
+                       WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped) AS columns,
+                ARRAY(SELECT f.confrelid::regclass::text FROM pg_constraint f
+                       WHERE f.conrelid = c.oid AND f.contype = 'f') AS links
+           FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'app' AND c.relkind = 'r'
+            AND c.relname ~ '(expense|supplier|employee|payroll)' ORDER BY 1`,
+      );
+      expect(rows.map((r) => r.table)).toEqual([
+        'employees',
+        'expense_attachments',
+        'expense_categories',
+        'expenses',
+        'payroll_records',
+        'recurring_expenses',
+        'suppliers',
+      ]);
+      for (const { table, columns, links } of rows) {
+        const used = await root.query(`SELECT 1 FROM app.${table} LIMIT 1`);
+        expect({ table, used: used.rowCount }).toEqual({ table, used: 1 });
+        expect({
+          table,
+          buyer: columns.filter((c) => /pii|buyer|customer|order|email|phone|address/.test(c)),
+          links: links.filter(
+            (l) =>
+              !/^app\.(workspaces|companies|data_keys|files|suppliers|employees|expense|recurring)/.test(
+                l,
+              ),
+          ),
+        }).toEqual({ table, buyer: [], links: [] });
+      }
+      const finances = new Set(rows.map((r) => `app.${r.table}`));
+      const hits = (await scanDatabaseForMarkers(main)).map((h) => h.table);
+      expect(hits.filter((t) => finances.has(t) || t === 'app.audit_events')).toEqual([]);
+    } finally {
+      await root.end();
+    }
   }, 120_000);
 });

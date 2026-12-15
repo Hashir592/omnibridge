@@ -6,6 +6,9 @@ import { contractRoutes } from '@omnibridge/contract';
 import { checkRaise, Notifier, pence, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
+  ExpenseImporter,
+  PayrollRepository,
+  RecurringRepository,
   AccessReviewRepository,
   AccountCredentials,
   AppSecretStore,
@@ -130,7 +133,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   const a = { company: '', job: '', sku: randomUUID() };
   // M08: B's Master SKU and listing, seeded in beforeAll (T-0801).
   const catalogueB: { sku: string; listing: string } = { sku: randomUUID(), listing: randomUUID() };
-  /** M16 (T-1601): B's finance rows. Employees and payroll are random until their tables exist. */
+  /** M16 (T-1601): B's finance rows, seeded in beforeAll. */
   const financeB: Record<
     'supplier' | 'category' | 'expense' | 'attachment' | 'recurring' | 'employee' | 'payroll',
     string
@@ -226,6 +229,21 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           bank: await finance().bankDetails(ctx, financeB.supplier),
           expenses: await finance().listExpenses(ctx, {}, { offset: 0, limit: 100 }),
           expense: await finance().getExpense(ctx, financeB.expense),
+          recurring: await new RecurringRepository(main.db).list(
+            ctx,
+            {},
+            { offset: 0, limit: 100 },
+          ),
+          employees: await new PayrollRepository(main.db).listEmployees(
+            ctx,
+            {},
+            { offset: 0, limit: 100 },
+          ),
+          payroll: await new PayrollRepository(main.db).listPayroll(
+            ctx,
+            {},
+            { offset: 0, limit: 100 },
+          ),
         },
         // Pence are bigint; the snapshot only needs them as text.
         (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
@@ -593,6 +611,38 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         filename: `${MARKER}.pdf`,
       });
       financeB.attachment = added.id;
+      const template = await new RecurringRepository(main.db).create(ctx, by, {
+        companyId: b.company,
+        reason: 'Seeded for the walker',
+        supplier: { id: financeB.supplier },
+        category: { id: financeB.category },
+        money: { basis: 'inclusive', amount: pence(1_200n), rateBp: 2_000 },
+        notes: MARKER,
+        frequency: 'monthly',
+        startDate: '2026-11-01',
+        autoPaid: false,
+      });
+      financeB.recurring = template.id;
+      const payroll = new PayrollRepository(main.db);
+      const employee = await payroll.createEmployee(ctx, by, {
+        companyId: b.company,
+        name: `${MARKER} employee`,
+        reference: 'B-001',
+        role: MARKER,
+        workMode: 'onsite',
+        startDate: '2026-01-05',
+        active: true,
+      });
+      financeB.employee = employee.id;
+      const record = await payroll.createPayroll(ctx, by, {
+        employeeId: employee.id,
+        month: '2026-11',
+        paymentDate: '2026-11-30',
+        totalCost: 250_000n,
+        netPaid: 190_000n,
+        providerReference: MARKER,
+      });
+      financeB.payroll = record.id;
     });
   });
 
@@ -616,10 +666,14 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       files: { store, linkKey },
       finance: {
         repo: finance(),
+        recurring: new RecurringRepository(main.db),
+        payroll: new PayrollRepository(main.db),
+        importer: new ExpenseImporter(main.db),
         files: store,
         queue: {
           send: () => Promise.resolve(undefined),
         } as unknown as Pick<JobQueue, 'send'>,
+        notifier: new Notifier({ store: new NotificationRepository(main.db) }),
       },
       ...stubAuth(),
       people: {
@@ -1284,6 +1338,9 @@ ${MARKER}-SKU,99`,
         financeB.category,
         financeB.expense,
         financeB.attachment,
+        financeB.recurring,
+        financeB.employee,
+        financeB.payroll,
         '87654321',
       ],
     });
