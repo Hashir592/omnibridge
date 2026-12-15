@@ -40,6 +40,8 @@ export interface ImportLookups {
   existingInvoices: ReadonlySet<string>;
   /** `importAmountKey` of saved expenses. */
   existingAmounts: ReadonlySet<string>;
+  /** The London day: an invoice past its 6 years is not taken (EXP-6). */
+  today: string;
 }
 
 export interface ImportIssue {

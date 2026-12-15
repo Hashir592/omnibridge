@@ -14,6 +14,7 @@ const lookups = (extra: Partial<ImportLookups> = {}): ImportLookups => ({
   systemCategories: new Set(['payroll', 'intercompany']),
   existingInvoices: new Set(),
   existingAmounts: new Set(),
+  today: '2026-12-15',
   ...extra,
 });
 
@@ -150,6 +151,40 @@ describe('supplier invoice import (IMP-1 to IMP-3, AT-20)', () => {
     expect(codes(p.rows[5]?.errors ?? [])).toEqual(['system_category:category']);
     // DD/MM/YYYY is read too.
     expect(p.rows[6]).toMatchObject({ errors: [], invoiceDate: '2026-11-30' });
+  });
+
+  it('[IMP-3][FIN-1] a total over £10,000,000 is a row error, also when only the VAT takes it there', () => {
+    const p = check(
+      csv(
+        row({
+          amount: '9500000.00',
+          amount_includes_vat: 'N',
+          vat_amount: '',
+          invoice_number: 'A',
+        }),
+        row({ amount: '10000000.00', vat_amount: '', invoice_number: 'B' }),
+      ),
+    );
+    expect(codes(p.rows[0]?.errors ?? [])).toEqual(['invalid_amount:amount']);
+    expect(p.rows[0]?.gross).toBeNull();
+    expect(p.rows[1]?.errors).toEqual([]);
+  });
+
+  it('[IMP-3] a supplier VAT number the form would refuse is a row error', () => {
+    const p = check(csv(row({ supplier_vat_number: '-' }), row({ supplier_vat_number: '' })));
+    expect(codes(p.rows[0]?.errors ?? [])).toEqual(['invalid_vat_number:supplier_vat_number']);
+    expect(codes(p.rows[1]?.errors ?? [])).not.toContain('invalid_vat_number:supplier_vat_number');
+  });
+
+  it('[IMP-3][EXP-6] an invoice past its 6 years is a row error: it would be deleted the next day', () => {
+    const p = check(
+      csv(
+        row({ invoice_date: '15/12/2020', invoice_number: 'A' }),
+        row({ invoice_date: '16/12/2020', invoice_number: 'B' }),
+      ),
+    );
+    expect(codes(p.rows[0]?.errors ?? [])).toEqual(['too_old:invoice_date']);
+    expect(p.rows[1]?.errors).toEqual([]);
   });
 
   it('[IMP-3] a dropped row is shown but not saved, and dropping every bad row allows saving', () => {

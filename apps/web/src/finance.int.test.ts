@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addDays, londonDate, Notifier, type TenantContext } from '@omnibridge/core';
@@ -27,7 +27,7 @@ import { EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { createLogger } from '@omnibridge/logger';
 import type { JobQueue } from '@omnibridge/queue';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { buildWebApp } from './app.ts';
 
 const APP = 'https://app.omnibridge.test';
@@ -225,6 +225,15 @@ describe('finance routes (T-1601)', () => {
     expect([tooMuch.status, tooMuch.body.code]).toEqual([400, 'validation_failed']);
   });
 
+  it('[EXP-6] an invoice date past its 6 years is an error on that field', async () => {
+    const res = await call(W.admin, 'POST', '/expenses', expense({ invoice_date: '2016-12-01' }));
+    expect(res.status).toBe(400);
+    expect(res.body).toMatchObject({
+      code: 'validation_failed',
+      errors: [{ path: 'invoice_date' }],
+    });
+  });
+
   it('[EXP-1] marking an expense paid needs the date, and shows in its history', async () => {
     const made = await call(W.admin, 'POST', '/expenses', expense());
     const paid = await call(W.admin, 'POST', `/expenses/${made.body.id}/paid`, {
@@ -385,6 +394,27 @@ describe('finance routes (T-1601)', () => {
     expect(detail.body.attachments).toMatchObject([{ state: 'clean' }, { state: 'infected' }]);
     expect((await call(W.admin, 'DELETE', `${url}/${clean.body.id}`)).status).toBe(204);
     expect((await link(clean.body.id)).status).toBe(404);
+  });
+
+  it('[EXP-6] an upload that loses its expense half way leaves no file on disk', async () => {
+    const made = await call(W.admin, 'POST', '/expenses', expense());
+    const put = store.put.bind(store);
+    // Another user deletes the expense while the bytes are being stored.
+    const during = vi.spyOn(store, 'put').mockImplementationOnce(async (ctx, input) => {
+      await call(W.admin, 'DELETE', `/expenses/${made.body.id}`);
+      return put(ctx, input);
+    });
+    const before = scans.length;
+    const res = await call(W.admin, 'POST', `/expenses/${made.body.id}/attachments`, {
+      filename: 'invoice.pdf',
+      content_base64: PDF.toString('base64'),
+    });
+    during.mockRestore();
+    expect(res.status).toBe(404);
+    const [fileId = ''] = scans.splice(before);
+    expect(fileId).not.toBe('');
+    const onDisk = readdirSync(root, { recursive: true }).map(String);
+    expect(onDisk.filter((path) => path.includes(fileId))).toEqual([]);
   });
 
   it('[EXP-6] a 10 MB file fits and a larger one is refused', async () => {

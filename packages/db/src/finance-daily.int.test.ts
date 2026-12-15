@@ -255,6 +255,29 @@ describe('finance by the day (T-1601)', () => {
     ]);
   });
 
+  it('[REC-2][REC-3] an entry deleted today is not made again by resuming or a new frequency', async () => {
+    const t = await recurring.create(
+      ctx,
+      BY,
+      template({ frequency: 'daily', startDate: '2026-12-15' }),
+    );
+    const [made] = await recurring.createDue(ctx);
+    await finance.deleteExpense(ctx, BY, made?.expenseIds[0] ?? '');
+    await recurring.pause(ctx, BY, t.id);
+    expect((await recurring.resume(ctx, BY, t.id)).nextDate).toBe('2026-12-16');
+    expect((await recurring.update(ctx, BY, t.id, { frequency: 'weekly' })).nextDate).toBe(
+      '2026-12-22',
+    );
+    expect(await recurring.createDue(ctx)).toEqual([]);
+
+    // Nothing was made today: the new frequency may start today.
+    const later = await recurring.create(ctx, BY, template({ startDate: '2026-12-10' }));
+    expect(later.nextDate).toBe('2027-01-10');
+    expect((await recurring.update(ctx, BY, later.id, { frequency: 'daily' })).nextDate).toBe(
+      '2026-12-15',
+    );
+  });
+
   it('[EXP-4][PERM-3] a template for another company needs a reason, and only its own Finance users see it', async () => {
     expect(await refusal(recurring.create(ctx, BY, template({ companyId: second })))).toBe(
       'reason_required',
@@ -637,5 +660,34 @@ describe('finance by the day (T-1601)', () => {
     expect((await payroll.listEmployees(ctx, {}, PAGE)).items.map((x) => x.id)).toEqual([
       staying.id,
     ]);
+  });
+
+  it('[EXP-6][PAY-6] a record already past its 6 years is refused, not taken and deleted the next day', async () => {
+    expect(await refusal(finance.createExpense(ctx, BY, bill({ invoiceDate: '2020-12-15' })))).toBe(
+      'invoice_too_old',
+    );
+    const made = await finance.createExpense(ctx, BY, bill({ invoiceDate: '2020-12-16' }));
+    expect(
+      await refusal(finance.updateExpense(ctx, BY, made.id, { invoiceDate: '2016-12-16' })),
+    ).toBe('invoice_too_old');
+    const preview = await importer.preview(ctx, csv(line({ invoice_date: '2016-12-01' })));
+    expect(preview.rows[0]?.errors).toEqual([{ code: 'too_old', column: 'invoice_date' }]);
+
+    const old = person({ startDate: '2015-01-05', endDate: '2020-12-15' });
+    expect(await refusal(payroll.createEmployee(ctx, BY, old))).toBe('leaver_too_old');
+    const e = await payroll.createEmployee(ctx, BY, { ...old, endDate: '2020-12-16' });
+    expect(await refusal(payroll.updateEmployee(ctx, BY, e.id, { endDate: '2016-12-16' }))).toBe(
+      'leaver_too_old',
+    );
+    expect(await refusal(payroll.createPayroll(ctx, BY, pay(e.id, '2020-11')))).toBe(
+      'month_too_old',
+    );
+    const kept = await payroll.createPayroll(ctx, BY, pay(e.id, '2020-12'));
+    expect(await refusal(payroll.updatePayroll(ctx, BY, kept.id, { month: '2016-12' }))).toBe(
+      'month_too_old',
+    );
+    // What was taken outlives the next run of the purge.
+    expect(await finance.purgeExpired(ctx)).toMatchObject({ deleted: 0 });
+    expect(await payroll.purgeExpired(ctx)).toEqual({ records: 0, employees: 0 });
   });
 });

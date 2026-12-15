@@ -6,12 +6,14 @@ import { routeMetadataProblems } from './route.ts';
 import {
   ATTACHMENT_BODY_LIMIT,
   ATTACHMENT_MAX_BYTES,
+  commitExpenseImport,
   createExpense,
   EmployeeCreateSchema,
   EmployeeSchema,
   EmployeeUpdateSchema,
   financeRoutes,
   moveExpenseCompany,
+  previewExpenseImport,
   SupplierSchema,
   uploadExpenseAttachment,
 } from './routes/finance.ts';
@@ -132,6 +134,15 @@ describe('the finance contract (M16)', () => {
       false,
     );
     expect(uploadExpenseAttachment.bodyLimitBytes).toBe(ATTACHMENT_BODY_LIMIT);
+  });
+
+  it('[IMP-1] the longest text an import allows fits its body limit in any script', () => {
+    const text = '件'.repeat(1_000_000);
+    for (const route of [previewExpenseImport, commitExpenseImport]) {
+      expect(route.body.safeParse({ text, format: 'tsv', drop_lines: [] }).success).toBe(true);
+      const sent = Buffer.byteLength(JSON.stringify({ text, format: 'tsv', drop_lines: [] }));
+      expect(route.bodyLimitBytes).toBeGreaterThan(sent);
+    }
   });
 
   it('[IMP-2][IMP-4] the template columns are fixed and the prompt asks for exactly them', () => {

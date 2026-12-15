@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, firstOccurrenceOnOrAfter, occurrenceDate } from './recurrence.ts';
+import { addDays, firstOccurrenceOnOrAfter, occurrenceDate, pastRetention } from './recurrence.ts';
 
 describe('recurring dates (REC-1, REC-3)', () => {
   it('[REC-1] daily, weekly, monthly, quarterly and yearly from the start date', () => {
@@ -31,6 +31,13 @@ describe('recurring dates (REC-1, REC-3)', () => {
     expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
     expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+
+  it('[EXP-6] six years end on the same day of the year, as the database counts them', () => {
+    expect(pastRetention('2020-12-16', '2026-12-15')).toBe(false);
+    expect(pastRetention('2020-12-15', '2026-12-15')).toBe(true);
+    expect(pastRetention('2020-02-29', '2026-02-27')).toBe(false);
+    expect(pastRetention('2020-02-29', '2026-02-28')).toBe(true);
   });
 
   it('[REC-1] refuses a date that is not a real day and a negative index', () => {

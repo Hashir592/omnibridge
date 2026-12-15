@@ -51,6 +51,7 @@ export {
   addDays,
   firstOccurrenceOnOrAfter,
   occurrenceDate,
+  pastRetention,
   RECURRING_FREQUENCIES,
   type RecurringFrequency,
 } from './recurrence.ts';

@@ -36,6 +36,14 @@ export function occurrenceDate(frequency: RecurringFrequency, startDay: string, 
     .slice(0, 10);
 }
 
+/**
+ * PRD 7.3: whether a record kept for `months` from `day` is already due for deletion on `today`.
+ * The same calendar sum as the database's `day + interval`.
+ */
+export function pastRetention(day: string, today: string): boolean {
+  throw new Error(`not built yet: ${day}, ${today}`);
+}
+
 /** The index of the first date on or after `day`: where a resumed template starts again (REC-3). */
 export function firstOccurrenceOnOrAfter(
   frequency: RecurringFrequency,

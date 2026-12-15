@@ -3,6 +3,7 @@ import {
   importAmountKey,
   importInvoiceKey,
   importNameKey,
+  londonDate,
   type ImportLookups,
   type ImportPreview,
   type ImportRow,
@@ -51,7 +52,7 @@ export class ExpenseImporter {
 
   preview(ctx: TenantContext, input: ExpenseImportInput): Promise<ExpenseImportPreview> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const { preview, needsReason } = await check(trx, ctx, input);
+      const { preview, needsReason } = await check(trx, ctx, input, londonDate(this.#now()));
       return { ...preview, needsReason };
     });
   }
@@ -66,7 +67,12 @@ export class ExpenseImporter {
       // One import at a time per workspace: the same text sent twice then meets its own rows.
       const key = `expense-import:${bound.workspaceId}`;
       await sql`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))`.execute(trx);
-      const { preview, needsReason, purchasing } = await check(trx, bound, input);
+      const { preview, needsReason, purchasing } = await check(
+        trx,
+        bound,
+        input,
+        londonDate(this.#now()),
+      );
       if (!preview.canCommit) throw new FinanceRefused('import_has_errors');
       const reason = input.reason?.trim() ?? '';
       if (needsReason && reason === '') throw new FinanceRefused('reason_required');
@@ -154,6 +160,7 @@ async function check(
   trx: Trx,
   ctx: TenantContext,
   input: ExpenseImportInput,
+  today: string,
 ): Promise<{ preview: ImportPreview; needsReason: boolean; purchasing: ReadonlySet<string> }> {
   const { byName, purchasing } = await companies(trx, ctx);
   const { rows: system } = await sql<{ name_key: string }>`
@@ -165,6 +172,7 @@ async function check(
     systemCategories: new Set(['payroll', 'intercompany', ...system.map((r) => r.name_key)]),
     existingInvoices: new Set(),
     existingAmounts: new Set(),
+    today,
   };
   // A first pass reads which suppliers the text names, so only their expenses are compared.
   const named = checkExpenseImport(input, lookups).rows.filter((r) => r.kept);
