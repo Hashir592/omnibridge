@@ -127,6 +127,16 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   const a = { company: '', job: '', sku: randomUUID() };
   // M08: B's Master SKU and listing, seeded in beforeAll (T-0801).
   const catalogueB: { sku: string; listing: string } = { sku: randomUUID(), listing: randomUUID() };
+  /** M16: B's finance rows. T-1601 seeds them with its tables; until then the routes are 404. */
+  const financeB = {
+    supplier: randomUUID(),
+    category: randomUUID(),
+    expense: randomUUID(),
+    attachment: randomUUID(),
+    recurring: randomUUID(),
+    employee: randomUUID(),
+    payroll: randomUUID(),
+  };
   // M10: B's two orders of one buyer, in one same-buyer group (T-1002).
   const ordersB = { first: '', second: '', group: '' };
   const TODAY = '2026-11-21';
@@ -1100,6 +1110,105 @@ ${MARKER}-SKU,99`,
         packingSlips: { body: { order_ids: [ordersB.first] } },
         listOrderTracking: { params: { orderId: ordersB.first } },
         resendTracking: { params: { pushId: shipB.parcel } },
+        // Finance I (M16): company data of B's is neither read, added to, moved nor deleted from A,
+        // and B's suppliers and categories cannot be named from A.
+        listExpenseCategories: {},
+        listSuppliers: {},
+        createSupplier: { body: { name: 'Walker supplier' }, searchText: true },
+        updateSupplier: { params: { supplierId: financeB.supplier }, body: { name: 'Walker' } },
+        getSupplierBankDetails: { params: { supplierId: financeB.supplier } },
+        setSupplierBankDetails: {
+          params: { supplierId: financeB.supplier },
+          body: { bank_details: null },
+        },
+        listExpenses: { query: { company_id: b.company } },
+        getExpense: { params: { expenseId: financeB.expense } },
+        createExpense: {
+          body: {
+            company_id: b.company,
+            reason: 'Walker aims at workspace B',
+            supplier: { id: financeB.supplier },
+            category: { id: financeB.category },
+            invoice_date: '2026-12-01',
+            money: { basis: 'inclusive', amount_pence: 1200, vat_rate_bp: 2000 },
+          },
+        },
+        updateExpense: { params: { expenseId: financeB.expense }, body: { notes: 'Walker' } },
+        moveExpenseCompany: {
+          params: { expenseId: financeB.expense },
+          body: { company_id: a.company, reason: 'Walker aims at workspace B' },
+        },
+        markExpensePaid: {
+          params: { expenseId: financeB.expense },
+          body: { paid_date: '2026-12-01' },
+        },
+        deleteExpense: { params: { expenseId: financeB.expense } },
+        uploadExpenseAttachment: {
+          params: { expenseId: financeB.expense },
+          body: { filename: 'walker.pdf', content_base64: 'JVBERi0xLjQK' },
+        },
+        getExpenseAttachmentLink: {
+          params: { expenseId: financeB.expense, attachmentId: financeB.attachment },
+        },
+        deleteExpenseAttachment: {
+          params: { expenseId: financeB.expense, attachmentId: financeB.attachment },
+        },
+        // The preview repeats what was typed, so the text carries nothing of B's.
+        previewExpenseImport: {
+          body: { text: 'company,supplier\nWalker,Walker', format: 'csv' },
+          searchText: true,
+        },
+        commitExpenseImport: {
+          body: { text: 'company,supplier\nWalker,Walker', format: 'csv' },
+          searchText: true,
+        },
+        getExpenseImportTemplate: {},
+        listRecurringExpenses: { query: { company_id: b.company } },
+        createRecurringExpense: {
+          body: {
+            company_id: b.company,
+            reason: 'Walker aims at workspace B',
+            supplier: { id: financeB.supplier },
+            category: { id: financeB.category },
+            money: { basis: 'inclusive', amount_pence: 1200, vat_rate_bp: 2000 },
+            frequency: 'monthly',
+            start_date: '2026-12-01',
+          },
+        },
+        updateRecurringExpense: {
+          params: { recurringId: financeB.recurring },
+          body: { notes: 'Walker' },
+        },
+        pauseRecurringExpense: { params: { recurringId: financeB.recurring } },
+        resumeRecurringExpense: { params: { recurringId: financeB.recurring } },
+        endRecurringExpense: { params: { recurringId: financeB.recurring } },
+        listEmployees: { query: { company_id: b.company } },
+        createEmployee: {
+          body: {
+            company_id: b.company,
+            name: 'Walker',
+            reference: 'W-1',
+            role: 'Walker',
+            work_mode: 'remote',
+            start_date: '2026-12-01',
+          },
+        },
+        updateEmployee: { params: { employeeId: financeB.employee }, body: { role: 'Walker' } },
+        listPayroll: { query: { company_id: b.company } },
+        createPayrollRecord: {
+          body: {
+            employee_id: financeB.employee,
+            month: '2026-12',
+            payment_date: '2026-12-31',
+            total_cost_pence: 200_000,
+            net_paid_pence: 150_000,
+          },
+        },
+        updatePayrollRecord: {
+          params: { payrollId: financeB.payroll },
+          body: { net_paid_pence: 1 },
+        },
+        deletePayrollRecord: { params: { payrollId: financeB.payroll } },
         // eBay webhook (T-0602): unconfigured here, so it answers 503 or 401 and leaks nothing.
         ebayAccountDeletionChallenge: { query: { challenge_code: MARKER } },
         ebayAccountDeletion: {
