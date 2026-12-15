@@ -332,7 +332,17 @@ describe('import', () => {
     expect(issueText({ code: 'vat_mismatch', column: 'vat_amount' })).toBe('VAT does not add up');
     expect(issueText({ code: 'required', column: 'paid_date' })).toBe('Paid date: Missing');
     expect(issueText({ code: 'too_long', column: 'description' })).toBe('Description: Too long');
+    expect(issueText({ code: 'invalid_vat_number', column: 'supplier_vat_number' })).toBe(
+      'VAT number: Not a VAT number',
+    );
+    expect(issueText({ code: 'too_old', column: 'invoice_date' })).toBe('Over 6 years old');
     expect(issueText({ code: 'some_new_check', column: null })).toBe('Refused (some new check)');
+  });
+
+  it('[EXP-4] a kept row for another company than the purchasing one needs a reason', () => {
+    const rows = [row(), row({ company: 'Harbour Goods', invoice_number: 'N-2' })];
+    expect(check(rows)).toMatchObject({ can_commit: true, needs_reason: true });
+    expect(check(rows, { drop_lines: [3] })).toMatchObject({ needs_reason: false });
   });
 
   it('[IMP-3] refuses a table without its columns before any row', () => {

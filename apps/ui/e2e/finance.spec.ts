@@ -182,6 +182,29 @@ test('[IMP-3] an import saves only when every row kept is right', async ({ page 
   await expect(page.getByRole('link', { name: 'Paste Two' })).toHaveCount(0);
 });
 
+test('[EXP-4] an import for another company asks for a reason, kept with the expense', async ({
+  page,
+}) => {
+  await page.goto('/finance/expenses/import');
+  await page
+    .getByLabel('Or paste a table')
+    .fill(
+      [
+        'company,supplier,invoice_number,invoice_date,category,amount,amount_includes_vat,vat_rate,status',
+        'Harbour Goods,Paste Three,P-3,2026-12-01,Rent,120.00,Y,20,Unpaid',
+      ].join('\n'),
+    );
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await page.getByRole('button', { name: 'Save 1 expense' }).click();
+  const ask = page.getByRole('dialog', { name: 'Book to another company?' });
+  await ask.getByLabel('Reason').fill('Rent of the second unit');
+  await expectNoSeriousA11yIssues(page);
+  await ask.getByRole('button', { name: 'Save expenses' }).click();
+  await expect(page.getByText('1 expense saved')).toBeVisible();
+  await page.getByRole('link', { name: 'Paste Three' }).click();
+  await expect(page.getByText('Rent of the second unit')).toBeVisible();
+});
+
 test('[IMP-4] the prompt copies whole and the customer-details rule stands beside it', async ({
   page,
   context,
