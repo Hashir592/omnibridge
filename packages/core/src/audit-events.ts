@@ -28,14 +28,24 @@ function spec(
   };
 }
 
+/** A finance record's fields (FIN-3). `date` is the invoice date; `attachment` a file's name. */
 const FINANCE_FIELDS = [
   'company_id',
+  'supplier',
   'category',
   'date',
+  'due_date',
   'net_pence',
   'vat_pence',
   'gross_pence',
   'vat_rate_bp',
+  'vat_edited',
+  'invoice_number',
+  'supplier_vat_number',
+  'status',
+  'paid_date',
+  'notes',
+  'attachment',
 ] as const;
 
 export const AUDIT_EVENTS = {
@@ -121,10 +131,17 @@ export const AUDIT_EVENTS = {
   'finance.created': spec('finance_record', FINANCE_FIELDS, { finance: true }),
   'finance.edited': spec('finance_record', FINANCE_FIELDS, { finance: true }),
   'finance.deleted': spec('finance_record', FINANCE_FIELDS, { finance: true }),
+  'finance.paid': spec('finance_record', FINANCE_FIELDS, { finance: true }),
   'finance.company_moved': spec('finance_record', ['company_id'], {
     finance: true,
     reasonRequired: true,
   }),
+  // T-1601 (EXP-2, EXP-3): suppliers and categories. Bank details are never a value here, only
+  // whether a supplier has them.
+  'finance.category_created': spec('expense_category', ['name'], { finance: true }),
+  'supplier.created': spec('supplier', ['name', 'vat_number'], { finance: true }),
+  'supplier.edited': spec('supplier', ['name', 'vat_number'], { finance: true }),
+  'supplier.bank_details_changed': spec('supplier', ['has_bank_details'], { finance: true }),
   // Intercompany transfers (ICT-4): edit and delete need a typed reason.
   'intercompany.edited': spec(
     'intercompany_transfer',

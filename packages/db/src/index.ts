@@ -266,3 +266,22 @@ export {
   type SlipOrder,
   type TrackingPushView,
 } from './shipping.ts';
+export { WorkspaceDataKeys } from './data-keys.ts';
+export {
+  FinanceRefused,
+  FinanceRepository,
+  type AttachmentRow,
+  type BankDetails,
+  type CategoryRow,
+  type ExpenseDetail,
+  type ExpenseFilter,
+  type ExpenseInput,
+  type ExpensePatch,
+  type ExpenseRow,
+  type FinanceActor,
+  type FinanceRefusal,
+  type HistoryEntry,
+  type MoneyInput,
+  type NamedChoice,
+  type SupplierRow,
+} from './finance.ts';

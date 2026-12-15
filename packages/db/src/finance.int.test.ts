@@ -329,28 +329,21 @@ describe('finance records (T-1601)', () => {
       BY,
       input({ companyId: other, reason: 'Second company bill', invoiceNumber: 'M-1' }),
     );
-    const all = await finance.listExpenses(w.ctx, {}, { offset: 0, limit: 2 }, 100);
+    const all = await finance.listExpenses(w.ctx, {}, { offset: 0, limit: 2 });
     expect(all.items).toHaveLength(2);
     expect(all.total).toBe(3);
     // The totals are those of every matching row, not of the page.
     expect(all.totals).toEqual({ net: 30_000n, vat: 6_000n, gross: 36_000n });
     const child: TenantContext = { workspaceId: w.ctx.workspaceId, companyIds: [first] };
-    const some = await finance.listExpenses(child, {}, { offset: 0, limit: 50 }, 100);
+    const some = await finance.listExpenses(child, {}, { offset: 0, limit: 50 });
     expect(some.total).toBe(2);
     expect(some.totals.gross).toBe(24_000n);
-    const late = await finance.listExpenses(
-      w.ctx,
-      { overdue: true },
-      { offset: 0, limit: 50 },
-      100,
-    );
+    const late = await finance.listExpenses(w.ctx, { overdue: true }, { offset: 0, limit: 50 });
     expect(late.items.map((e) => [e.invoiceNumber, e.overdue])).toEqual([['L-2', true]]);
-    const byNumber = await finance.listExpenses(w.ctx, { q: 'm-' }, { offset: 0, limit: 50 }, 100);
+    const byNumber = await finance.listExpenses(w.ctx, { q: 'm-' }, { offset: 0, limit: 50 });
     expect(byNumber.items.map((e) => e.invoiceNumber)).toEqual(['M-1']);
     // A wildcard typed in the search is a character, not a pattern.
-    expect(
-      (await finance.listExpenses(w.ctx, { q: '%' }, { offset: 0, limit: 50 }, 100)).total,
-    ).toBe(0);
+    expect((await finance.listExpenses(w.ctx, { q: '%' }, { offset: 0, limit: 50 })).total).toBe(0);
   });
 
   it('[EXP-6] a file is kept 6 years from the invoice date, and a removed one goes at the next purge', async () => {
