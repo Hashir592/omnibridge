@@ -21,6 +21,7 @@ import {
 } from '@omnibridge/db';
 import { EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { createLogger } from '@omnibridge/logger';
+import type { JobQueue } from '@omnibridge/queue';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
@@ -115,18 +116,18 @@ describe('finance routes (T-1601)', () => {
       [W.finance, ['finance']],
       [W.orders, ['orders']],
     ] as const) {
-      await tenancy.run(
-        { workspaceId: W.id, companyIds: [W.purchasing, W.second], userId: W.admin },
-        async (ctx) => {
-          await users.create(ctx, { id, email: `${id}@example.test`, name: 'Child' });
-          await members.add(ctx, { userId: id, role: 'member' });
-          await new MemberAccessRepository(db.db).set(ctx, id, {
-            role: 'member',
-            tabs,
-            companyIds: [W.purchasing],
-          });
-        },
+      // The user as themselves (RLS allows no other id); their membership and ticks as the system.
+      await tenancy.run({ workspaceId: W.id, companyIds: [], userId: id }, (ctx) =>
+        users.create(ctx, { id, email: `${id}@example.test`, name: 'Child' }),
       );
+      await inW(async (ctx) => {
+        await members.add(ctx, { userId: id, role: 'member' });
+        await new MemberAccessRepository(db.db).set(ctx, id, {
+          role: 'member',
+          tabs,
+          companyIds: [W.purchasing],
+        });
+      });
     }
     const keyring = parseKeyring('secrets', generateKekLine(1));
     store = new EncryptedLocalFileStore({
@@ -155,10 +156,12 @@ describe('finance routes (T-1601)', () => {
       finance: {
         repo: new FinanceRepository(db.db, { dataKeys: new WorkspaceDataKeys(keyring) }),
         files: store,
-        scan: (_ctx, fileId) => {
-          scans.push(fileId);
-          return Promise.resolve();
-        },
+        queue: {
+          send: (_job: unknown, input: { payload: { file_id: string } }) => {
+            scans.push(input.payload.file_id);
+            return Promise.resolve(undefined);
+          },
+        } as unknown as Pick<JobQueue, 'send'>,
       },
     });
   }, 300_000);

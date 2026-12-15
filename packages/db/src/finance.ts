@@ -928,7 +928,10 @@ async function readAttachment(
   return toAttachment(row);
 }
 
-/** EXP-6: its files go at midnight in London, 6 years after the invoice date. */
+/**
+ * EXP-6: its files go at midnight in London, 6 years after the invoice date. An infected one is
+ * already due for deletion and stays so.
+ */
 async function keepFilesSixYears(trx: Trx, ctx: TenantContext, expenseId: string): Promise<void> {
   await sql`
     UPDATE app.files f
@@ -936,7 +939,8 @@ async function keepFilesSixYears(trx: Trx, ctx: TenantContext, expenseId: string
       FROM app.expense_attachments a
       JOIN app.expenses e ON e.workspace_id = a.workspace_id AND e.id = a.expense_id
      WHERE a.workspace_id = ${ctx.workspaceId}::uuid AND a.expense_id = ${expenseId}::uuid
-       AND f.workspace_id = a.workspace_id AND f.id = a.file_id`.execute(trx);
+       AND f.workspace_id = a.workspace_id AND f.id = a.file_id
+       AND f.state <> 'infected'`.execute(trx);
 }
 
 function amounts(money: MoneyInput): ExpenseAmounts {

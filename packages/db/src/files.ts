@@ -48,11 +48,13 @@ export class FileRepository implements FileMetadataStore {
     };
   }
 
+  /** Records the scan's verdict. An infected file is not kept: it goes at the next purge (EXP-6). */
   async setState(ctx: TenantContext, id: string, state: FileState): Promise<void> {
+    const now = new Date();
     await withTenantTransaction(this.#db, ctx, (trx) =>
       trx
         .updateTable('app.files')
-        .set({ state, scanned_at: new Date() })
+        .set({ state, scanned_at: now, ...(state === 'infected' ? { delete_after: now } : {}) })
         .where('workspace_id', '=', ctx.workspaceId)
         .where('id', '=', id)
         // Only the first verdict counts: a repeated scan job is a no-op, never a trigger error

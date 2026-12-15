@@ -213,6 +213,7 @@ export function buildWebApp({
   orders,
   website,
   shipping,
+  finance,
   modules,
 }: WebAppOptions) {
   const app = Fastify({ loggerInstance: logger, trustProxy: trustedProxies ?? false });
@@ -273,7 +274,7 @@ export function buildWebApp({
     ...ordersHandlers(orders),
     ...websiteHandlers(website),
     ...shippingHandlers(shipping),
-    ...financeHandlers(),
+    ...financeHandlers(finance),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

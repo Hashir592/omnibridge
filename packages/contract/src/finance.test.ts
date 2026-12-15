@@ -1,6 +1,7 @@
+import { EXPENSE_IMPORT_COLUMNS, EXPENSE_IMPORT_MAX_ROWS } from '@omnibridge/core';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { IMPORT_COLUMNS, IMPORT_PII_RULE, IMPORT_PROMPT } from './client/index.ts';
+import { IMPORT_COLUMNS, IMPORT_MAX_ROWS, IMPORT_PII_RULE, IMPORT_PROMPT } from './client/index.ts';
 import { routeMetadataProblems } from './route.ts';
 import {
   ATTACHMENT_BODY_LIMIT,
@@ -154,5 +155,10 @@ describe('the finance contract (M16)', () => {
     expect(IMPORT_PROMPT.toLowerCase()).toContain('personal details of customers');
     expect(IMPORT_PII_RULE).toMatch(/^Never paste customer details/);
     expect(z.string().safeParse(IMPORT_PROMPT).success).toBe(true);
+  });
+
+  it('[IMP-2] the columns and row limit the browser shows are the ones the server checks', () => {
+    expect([...IMPORT_COLUMNS]).toEqual([...EXPENSE_IMPORT_COLUMNS]);
+    expect(IMPORT_MAX_ROWS).toBe(EXPENSE_IMPORT_MAX_ROWS);
   });
 });

@@ -376,6 +376,11 @@ describe('finance records (T-1601)', () => {
     const gone = await attach(row.id);
     await finance.deleteAttachment(ctx, BY, row.id, gone.attachment);
     expect(await files.listExpired(ctx, NOW)).toContain(gone.file);
+    // An infected file is not kept, whatever happens to its expense afterwards.
+    const infected = await attach(row.id);
+    await files.setState(ctx, infected.file, 'infected');
+    await finance.updateExpense(ctx, BY, row.id, { invoiceDate: '2026-07-02' });
+    expect(await files.listExpired(ctx, new Date(Date.now() + 1_000))).toContain(infected.file);
     await finance.deleteExpense(ctx, BY, row.id);
     expect(await files.listExpired(ctx, NOW)).toEqual(
       expect.arrayContaining([gone.file, kept.file]),
