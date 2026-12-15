@@ -46,6 +46,11 @@ export function Autocomplete({
         <Base.Input
           placeholder={placeholder}
           maxLength={maxLength}
+          // Nothing listed means nothing to close, so forget it was open: names that arrive later
+          // must not open the list over the next field.
+          onBlur={() => {
+            if (matches.length === 0) setOpen(false);
+          }}
           className={cn(controlClass, 'pr-9')}
         />
         <Base.Trigger

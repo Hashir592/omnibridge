@@ -151,6 +151,27 @@ export function choice(
   return known ? { id: known.id } : { name: typed.trim() };
 }
 
+/** A VAT number the form filled in by itself, and the supplier it belongs to. */
+export interface FilledVat {
+  supplier: string;
+  vat: string;
+}
+
+/**
+ * The VAT number to show after the supplier changed (EXP-3). One the user typed stays; one that
+ * came with the earlier supplier goes with it, and comes back with its name.
+ */
+export function vatForSupplier(
+  suppliers: ReadonlyArray<{ name: string; vat_number: string | null }>,
+  supplier: string,
+  shown: string,
+  filled: FilledVat,
+): string {
+  if (shown !== '' && shown !== filled.vat) return shown;
+  const known = matchName(suppliers, supplier)?.vat_number;
+  return known ?? (nameKey(supplier) === nameKey(filled.supplier) ? filled.vat : '');
+}
+
 const SYSTEM_CATEGORY = 'Payroll and Intercompany are kept by OmniBridge. Choose another category.';
 
 export interface BankForm {

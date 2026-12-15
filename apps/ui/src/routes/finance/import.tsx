@@ -420,6 +420,7 @@ function Importer() {
             <div className="flex flex-wrap items-center gap-3">
               <CsvPicker
                 label={fileName ? 'Choose another file' : 'Upload a CSV'}
+                disabled={busy === 'save'}
                 onPick={(f) =>
                   void readText(f).then(
                     (t) => {
@@ -586,12 +587,20 @@ function Preview({
   );
 }
 
-function CsvPicker({ label, onPick }: { label: string; onPick: (f: File) => void }) {
+function CsvPicker({
+  label,
+  onPick,
+  disabled,
+}: {
+  label: string;
+  onPick: (f: File) => void;
+  disabled: boolean;
+}) {
   const id = useId();
   return (
     <label
       htmlFor={id}
-      className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-ctl border border-border bg-card px-3 text-13 font-medium shadow-card hover:bg-hover focus-within:outline-2 focus-within:outline-brand-600"
+      className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-ctl border border-border bg-card px-3 text-13 font-medium shadow-card hover:bg-hover focus-within:outline-2 focus-within:outline-brand-600 has-disabled:cursor-default has-disabled:opacity-50"
     >
       <FileUp className="size-4" aria-hidden />
       {label}
@@ -599,6 +608,7 @@ function CsvPicker({ label, onPick }: { label: string; onPick: (f: File) => void
         id={id}
         type="file"
         accept=".csv,.tsv,.txt,text/csv"
+        disabled={disabled}
         className="sr-only"
         onChange={(e) => {
           const f = e.target.files?.[0];

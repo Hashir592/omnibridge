@@ -40,6 +40,7 @@ import {
   ReferenceFields,
   useCompanies,
   useCompanyFilter,
+  useFirstPageWhenEmpty,
   useNames,
   useSubmit,
 } from './parts.tsx';
@@ -250,6 +251,9 @@ function RecurringList({
       financeApi.recurring({ company_id: companyId, state: search.state, page, limit: size }),
     placeholderData: keepPreviousData,
     enabled: !!session,
+  });
+  useFirstPageWhenEmpty(page, query.data, () => {
+    setSearch({});
   });
   const total = query.data?.total ?? 0;
   const changed = () => void qc.invalidateQueries({ queryKey: ['finance'] });

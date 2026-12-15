@@ -25,6 +25,7 @@ import {
   useCategories,
   useCompanies,
   useCompanyFilter,
+  useFirstPageWhenEmpty,
   useSearchDraft,
 } from './parts.tsx';
 
@@ -247,6 +248,9 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
     queryFn: () => financeApi.expenses({ ...filter, page, limit: size }),
     placeholderData: keepPreviousData,
     enabled: !!session,
+  });
+  useFirstPageWhenEmpty(page, query.data, () => {
+    setSearch({});
   });
   const cols = useMemo(() => columns(combined, setPaying), [combined]);
   const rows = query.data?.items ?? [];

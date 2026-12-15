@@ -20,7 +20,13 @@ import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
 import { Pager } from '../../kit/table/Pager.tsx';
 import { ListToolbar, SearchBox } from '../../kit/table/Toolbar.tsx';
 import type { PageSize } from '../../lib/paging.ts';
-import { FinanceShell, InlineError, useSearchDraft, useSubmit } from './parts.tsx';
+import {
+  FinanceShell,
+  InlineError,
+  useFirstPageWhenEmpty,
+  useSearchDraft,
+  useSubmit,
+} from './parts.tsx';
 import { bankBody, refusalText, type BankForm } from './rules.ts';
 
 export interface SuppliersSearch {
@@ -153,6 +159,9 @@ function SupplierList({
     queryFn: () => financeApi.suppliers({ q: search.q, page, limit: size }),
     placeholderData: keepPreviousData,
     enabled: !!session,
+  });
+  useFirstPageWhenEmpty(page, query.data, () => {
+    setSearch({});
   });
   const total = query.data?.total ?? 0;
   const close = () => {

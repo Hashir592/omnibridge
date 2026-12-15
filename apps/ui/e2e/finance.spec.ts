@@ -71,6 +71,52 @@ test('[EXP-1] an expense with a VAT-exclusive amount shows net, VAT and gross, w
   await expectNoSeriousA11yIssues(page);
 });
 
+test('[EXP-2] a supplier found after leaving the field does not open over the next one', async ({
+  page,
+}) => {
+  await page.goto('/finance/expenses');
+  await page.getByRole('button', { name: 'Add expense' }).click();
+  const form = page.getByRole('dialog', { name: 'Add expense' });
+  const found = (q: string) =>
+    page.waitForResponse(
+      (r) => r.url().includes(`/finance/suppliers?`) && r.url().includes(`q=${q}`),
+    );
+  const none = found('Zzz');
+  await typeName(form, /^Supplier/, 'Zzz');
+  await none;
+  const late = found('Bri');
+  await typeName(form, /^Supplier/, 'Bri');
+  await late;
+  await form.getByRole('combobox', { name: /^Category/ }).press('End');
+  await expect(page.getByRole('option', { name: 'Brightwell Ltd' })).toHaveCount(0);
+  // Coming back to it offers the name after all.
+  await form.getByRole('combobox', { name: /^Supplier/ }).click();
+  await expect(page.getByRole('option', { name: 'Brightwell Ltd' })).toBeVisible();
+});
+
+test('[EXP-1] the list keeps its search box and page in step with what it shows', async ({
+  page,
+}) => {
+  await page.goto('/finance/expenses?page=2');
+  const table = page.getByRole('table', { name: 'Expenses' });
+  await expect(table).toBeVisible();
+  await page.getByRole('button', { name: /Combined/ }).click();
+  await page.getByRole('menuitemradio', { name: /Kestrel Home/ }).click();
+  await page.keyboard.press('Escape');
+  await expect(table.getByRole('link').first()).toBeVisible();
+  await expect(page).not.toHaveURL(/page=2/);
+
+  const search = page.getByLabel('Search by supplier or invoice number');
+  await search.fill('Ledgerly');
+  await expect(page).toHaveURL(/q=Ledgerly/);
+  await page
+    .getByRole('navigation', { name: 'Finance' })
+    .getByRole('link', { name: 'Expenses' })
+    .click();
+  await expect(search).toHaveValue('');
+  await expect(page).not.toHaveURL(/q=/);
+});
+
 test('[EXP-4] another company needs a typed reason, on a new expense and on a move', async ({
   page,
 }) => {

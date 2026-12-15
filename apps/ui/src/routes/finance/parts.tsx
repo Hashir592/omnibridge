@@ -4,7 +4,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouterState } from '@tanstack/react-router';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import {
   companiesApi,
@@ -31,9 +31,11 @@ import {
   matchName,
   moneyPreview,
   refusalText,
+  vatForSupplier,
   type Basis,
   type CostForm,
   type Errors,
+  type FilledVat,
   type MoneyForm,
 } from './rules.ts';
 
@@ -447,6 +449,8 @@ export function PartyFields({
   names: { suppliers: Supplier[]; categories: ExpenseCategory[] };
   errors: Errors;
 }) {
+  // What a saved record came with counts as filled, so another supplier does not inherit it.
+  const filled = useRef<FilledVat>({ supplier: f.supplier, vat: f.supplierVat });
   const open = names.categories.filter((c) => !c.system);
   const newCategory = f.category.trim() !== '' && !matchName(names.categories, f.category);
   return (
@@ -460,9 +464,9 @@ export function PartyFields({
         <Autocomplete
           value={f.supplier}
           onChange={(v) => {
-            // A known supplier brings its VAT number, unless one was already typed.
-            const vat = matchName(names.suppliers, v)?.vat_number;
-            onChange({ supplier: v, ...(vat && !f.supplierVat ? { supplierVat: vat } : {}) });
+            const vat = vatForSupplier(names.suppliers, v, f.supplierVat, filled.current);
+            if (vat !== '' && vat !== f.supplierVat) filled.current = { supplier: v, vat };
+            onChange({ supplier: v, supplierVat: vat });
           }}
           options={names.suppliers.map((s) => s.name)}
           maxLength={200}
@@ -644,14 +648,38 @@ export function Totals({
 /** A search box's text, written to the URL after a short pause in typing. */
 export function useSearchDraft(q: string | undefined, setQ: (q: string | undefined) => void) {
   const [draft, setDraft] = useState(q ?? '');
+  const written = useRef(q);
+  // The URL changed from elsewhere, for example the section link cleared it: show that.
+  useEffect(() => {
+    if (q === written.current) return;
+    written.current = q;
+    setDraft(q ?? '');
+  }, [q]);
   useEffect(() => {
     const t = setTimeout(() => {
       const next = draft.trim() || undefined;
-      if (next !== q) setQ(next);
+      if (next === q) return;
+      written.current = next;
+      setQ(next);
     }, 200);
     return () => {
       clearTimeout(t);
     };
   }, [draft]);
   return [draft, setDraft] as const;
+}
+
+/**
+ * Back to page 1 when this page has no rows but the list does: after a company switch, or when the
+ * last row of the last page left the view.
+ */
+export function useFirstPageWhenEmpty(
+  page: number,
+  data: { items: readonly unknown[]; total: number } | undefined,
+  toFirst: () => void,
+) {
+  const lost = page > 1 && data !== undefined && data.items.length === 0 && data.total > 0;
+  useEffect(() => {
+    if (lost) toFirst();
+  }, [lost]);
 }

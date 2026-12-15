@@ -31,6 +31,7 @@ import {
   InlineError,
   useCompanies,
   useCompanyFilter,
+  useFirstPageWhenEmpty,
   useSearchDraft,
   useSubmit,
 } from './parts.tsx';
@@ -200,6 +201,9 @@ function EmployeeList({
       }),
     placeholderData: keepPreviousData,
     enabled: !!session,
+  });
+  useFirstPageWhenEmpty(page, query.data, () => {
+    setSearch({});
   });
   const total = query.data?.total ?? 0;
   const close = () => {

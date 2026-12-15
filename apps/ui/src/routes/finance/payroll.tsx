@@ -27,6 +27,7 @@ import {
   Totals,
   useCompanies,
   useCompanyFilter,
+  useFirstPageWhenEmpty,
   useSettled,
   useSubmit,
 } from './parts.tsx';
@@ -194,6 +195,9 @@ function PayrollList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
     queryFn: () => financeApi.payroll({ ...filter, page, limit: size }),
     placeholderData: keepPreviousData,
     enabled: !!session,
+  });
+  useFirstPageWhenEmpty(page, query.data, () => {
+    setSearch({});
   });
   const rows = query.data?.items ?? [];
   const total = query.data?.total ?? 0;

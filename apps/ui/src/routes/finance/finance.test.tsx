@@ -29,6 +29,7 @@ import {
   recurringBody,
   recurringForm,
   recurringPatch,
+  vatForSupplier,
   type ExpenseForm,
   type Names,
   type RecurringForm,
@@ -237,6 +238,30 @@ describe('the expense form', () => {
     });
     expect(expenseQuery({ view: 'overdue' }, undefined)).toMatchObject({ overdue: 'true' });
     expect(expenseQuery({}, undefined).status).toBeUndefined();
+  });
+});
+
+describe('the supplier VAT number', () => {
+  const suppliers = [
+    { name: 'Brightwell Ltd', vat_number: 'GB100200300' },
+    { name: 'Ledgerly', vat_number: 'GB100255733' },
+    { name: 'BoxRight Packaging', vat_number: null },
+  ];
+  const none = { supplier: '', vat: '' };
+  const brightwell = { supplier: 'Brightwell Ltd', vat: 'GB100200300' };
+
+  it('[EXP-1] comes with a known supplier and never stays behind for another one', () => {
+    expect(vatForSupplier(suppliers, 'Brightwell Ltd', '', none)).toBe('GB100200300');
+    expect(vatForSupplier(suppliers, 'Ledgerly', brightwell.vat, brightwell)).toBe('GB100255733');
+    expect(vatForSupplier(suppliers, 'BoxRight Packaging', brightwell.vat, brightwell)).toBe('');
+    expect(vatForSupplier(suppliers, 'Somebody New', brightwell.vat, brightwell)).toBe('');
+  });
+
+  it('[EXP-1] keeps a typed number, and brings a saved one back with its supplier', () => {
+    expect(vatForSupplier(suppliers, 'Ledgerly', 'GB999999999', brightwell)).toBe('GB999999999');
+    const saved = { supplier: 'Old Supplier', vat: 'GB111111111' };
+    expect(vatForSupplier(suppliers, 'Old Supplie', saved.vat, saved)).toBe('');
+    expect(vatForSupplier(suppliers, 'Old Supplier', '', saved)).toBe('GB111111111');
   });
 });
 
