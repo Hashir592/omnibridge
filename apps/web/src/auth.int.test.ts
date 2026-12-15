@@ -130,6 +130,8 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     passwords: gate === undefined ? passwords : new Passwords(gate),
     platformKeys,
     tenancy,
+    companies: new CompanyRepository(main.db),
+    accounts: new ChannelAccountRepository(main.db),
     audit: new AuditLog(main.db),
     notifier: {
       locked: (input) => {
@@ -497,6 +499,8 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       passwords: new RacingPasswords(),
       platformKeys,
       tenancy,
+      companies: new CompanyRepository(main.db),
+      accounts: new ChannelAccountRepository(main.db),
       audit: new AuditLog(main.db),
       notifier: {
         locked: () => Promise.resolve(),
