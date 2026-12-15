@@ -52,7 +52,7 @@ const screens = [
   { name: 'unmapped listings', path: '/stock/listings', ready: 'Not mapped' },
   { name: 'sales and profit', path: '/sales-profit', ready: 'How contribution profit is made' },
   { name: 'VAT quarters', path: '/finance', ready: 'VAT payable' },
-  { name: 'expenses', path: '/finance?section=expenses', ready: 'Invoice date' },
+  { name: 'expenses', path: '/finance/expenses', ready: 'Invoice date' },
   { name: 'profit and loss', path: '/finance?section=pnl', ready: 'Gross profit' },
   { name: 'Amazon health', path: '/account-health', ready: 'Order Defect Rate' },
   { name: 'eBay health', path: '/account-health?market=ebay', ready: 'Transaction defect rate' },

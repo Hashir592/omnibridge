@@ -4,6 +4,7 @@ import {
   createRouter,
   lazyRouteComponent,
   Outlet,
+  redirect,
   useMatches,
 } from '@tanstack/react-router';
 import { AppStateProvider } from './app/session.tsx';
@@ -18,6 +19,11 @@ import type { AdsSearch } from './routes/advertising.tsx';
 import type { AuditSearch } from './routes/audit-log.tsx';
 import type { CsSearch } from './routes/customer-service.tsx';
 import type { FinanceSearch } from './routes/finance.tsx';
+import type { EmployeesSearch } from './routes/finance/employees.tsx';
+import type { ExpensesSearch } from './routes/finance/expenses.tsx';
+import type { PayrollSearch } from './routes/finance/payroll.tsx';
+import type { RecurringSearch } from './routes/finance/recurring.tsx';
+import type { SuppliersSearch } from './routes/finance/suppliers.tsx';
 import type { ForecastSearch } from './routes/forecasting.tsx';
 import type { NotesSearch } from './routes/notes.tsx';
 import type { NotificationsSearch } from './routes/notifications.tsx';
@@ -305,18 +311,104 @@ const finance = createRoute({
   getParentRoute: () => root,
   path: '/finance',
   validateSearch: (s: Record<string, unknown>): FinanceSearch => {
-    const out: FinanceSearch = { ...pageParams(s) };
+    const out: FinanceSearch = {};
     const section = oneOf(s.section, ['expenses', 'pnl'] as const);
     if (section) out.section = section;
     const range = oneOf(s.range, ['quarter', 'year'] as const);
     if (range) out.range = range;
-    for (const k of ['vatCompany', 'quarter', 'q', 'status', 'category'] as const) {
+    for (const k of ['vatCompany', 'quarter'] as const) {
       const v = str(s[k]);
       if (v) out[k] = v;
     }
     return out;
   },
+  // Links from before T-0322 gave the expenses a section of this page.
+  beforeLoad: ({ search }) => {
+    if (search.section === 'expenses')
+      redirect({ to: '/finance/expenses', replace: true, throw: true });
+  },
   component: lazyRouteComponent(() => import('./routes/finance.tsx'), 'FinancePage'),
+});
+// T-0322 Finance I screens on the M16 routes (static paths win over /finance/expenses/$expenseId).
+const financeExpenses = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/expenses',
+  validateSearch: (s: Record<string, unknown>): ExpensesSearch => {
+    const out: ExpensesSearch = { ...pageParams(s) };
+    const view = oneOf(s.view, ['unpaid', 'overdue', 'paid'] as const);
+    if (view) out.view = view;
+    for (const k of ['q', 'category', 'supplier'] as const) {
+      const v = str(s[k]);
+      if (v) out[k] = v.slice(0, 100);
+    }
+    for (const k of ['from', 'to'] as const) {
+      const v = str(s[k]);
+      if (v && DAY.test(v)) out[k] = v;
+    }
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/expenses.tsx'), 'ExpensesPage'),
+});
+const financeImport = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/expenses/import',
+  component: lazyRouteComponent(() => import('./routes/finance/import.tsx'), 'ExpenseImportPage'),
+});
+const financeExpense = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/expenses/$expenseId',
+  component: lazyRouteComponent(
+    () => import('./routes/finance/expense-detail.tsx'),
+    'ExpenseDetailPage',
+  ),
+});
+const financeRecurring = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/recurring',
+  validateSearch: (s: Record<string, unknown>): RecurringSearch => {
+    const out: RecurringSearch = { ...pageParams(s) };
+    const state = oneOf(s.state, ['active', 'paused', 'ended'] as const);
+    if (state) out.state = state;
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/recurring.tsx'), 'RecurringPage'),
+});
+const financeSuppliers = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/suppliers',
+  validateSearch: (s: Record<string, unknown>): SuppliersSearch => {
+    const out: SuppliersSearch = { ...pageParams(s) };
+    const q = str(s.q);
+    if (q) out.q = q.slice(0, 100);
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/suppliers.tsx'), 'SuppliersPage'),
+});
+const financeEmployees = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/employees',
+  validateSearch: (s: Record<string, unknown>): EmployeesSearch => {
+    const out: EmployeesSearch = { ...pageParams(s) };
+    const view = oneOf(s.view, ['inactive', 'all'] as const);
+    if (view) out.view = view;
+    const q = str(s.q);
+    if (q) out.q = q.slice(0, 100);
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/employees.tsx'), 'EmployeesPage'),
+});
+const financePayroll = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/payroll',
+  validateSearch: (s: Record<string, unknown>): PayrollSearch => {
+    const out: PayrollSearch = { ...pageParams(s) };
+    const month = str(s.month);
+    if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) out.month = month;
+    const employee = str(s.employee);
+    if (employee) out.employee = employee;
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/payroll.tsx'), 'PayrollPage'),
 });
 const accountHealth = createRoute({
   getParentRoute: () => root,
@@ -483,6 +575,13 @@ const preview = [
   stockDetail,
   salesProfit,
   finance,
+  financeExpenses,
+  financeImport,
+  financeExpense,
+  financeRecurring,
+  financeSuppliers,
+  financeEmployees,
+  financePayroll,
   accountHealth,
   users,
   accessReviews,

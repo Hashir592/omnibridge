@@ -1112,3 +1112,255 @@ export const websiteApi = {
       }),
     ),
 };
+
+/* ---------- finance (T-1601 routes; T-0322 screens: EXP-1 to EXP-7, REC, IMP and PAY) ---------- */
+
+export type Expense = components['schemas']['Expense'];
+export type ExpenseDetail = components['schemas']['ExpenseDetail'];
+export type ExpenseCreate = components['schemas']['ExpenseCreate'];
+export type ExpenseUpdate = components['schemas']['ExpenseUpdate'];
+export type ExpenseMoney = components['schemas']['ExpenseMoney'];
+export type ExpenseTotals = components['schemas']['ExpenseTotals'];
+export type ExpenseCategory = components['schemas']['ExpenseCategory'];
+export type ExpenseAttachment = components['schemas']['ExpenseAttachment'];
+export type FinanceHistoryEntry = components['schemas']['FinanceHistoryEntry'];
+export type ExpenseImportInput = components['schemas']['ExpenseImportInput'];
+export type ExpenseImportPreview = components['schemas']['ExpenseImportPreview'];
+export type ExpenseImportRow = components['schemas']['ExpenseImportRow'];
+export type ExpenseImportResult = components['schemas']['ExpenseImportResult'];
+export type Supplier = components['schemas']['Supplier'];
+export type SupplierBankDetails = components['schemas']['SupplierBankDetails'];
+export type RecurringExpense = components['schemas']['RecurringExpense'];
+export type RecurringExpenseCreate = components['schemas']['RecurringExpenseCreate'];
+export type RecurringExpenseUpdate = components['schemas']['RecurringExpenseUpdate'];
+export type RecurringFrequency = components['schemas']['RecurringFrequency'];
+export type RecurringState = components['schemas']['RecurringState'];
+export type Employee = components['schemas']['Employee'];
+export type EmployeeCreate = components['schemas']['EmployeeCreate'];
+export type EmployeeUpdate = components['schemas']['EmployeeUpdate'];
+export type PayrollRecord = components['schemas']['PayrollRecord'];
+export type PayrollRecordCreate = components['schemas']['PayrollRecordCreate'];
+export type PayrollRecordUpdate = components['schemas']['PayrollRecordUpdate'];
+export type PayrollTotals = components['schemas']['PayrollTotals'];
+
+interface PageAsk {
+  page?: number;
+  limit?: number;
+}
+
+export interface ExpenseQuery extends PageAsk {
+  company_id?: string | undefined;
+  status?: 'paid' | 'unpaid' | undefined;
+  supplier_id?: string | undefined;
+  category_id?: string | undefined;
+  /** London days on the invoice date, YYYY-MM-DD, inclusive. */
+  from?: string | undefined;
+  to?: string | undefined;
+  overdue?: 'true' | 'false' | undefined;
+  q?: string | undefined;
+}
+
+export interface PayrollQuery extends PageAsk {
+  company_id?: string | undefined;
+  employee_id?: string | undefined;
+  /** YYYY-MM, inclusive. */
+  from_month?: string | undefined;
+  to_month?: string | undefined;
+}
+
+const expensePath = (expenseId: string) => ({ params: { path: { expenseId } } });
+const attachmentPath = (expenseId: string, attachmentId: string) => ({
+  params: { path: { expenseId, attachmentId } },
+});
+const supplierPath = (supplierId: string) => ({ params: { path: { supplierId } } });
+const recurringPath = (recurringId: string) => ({ params: { path: { recurringId } } });
+const employeePath = (employeeId: string) => ({ params: { path: { employeeId } } });
+const payrollPath = (payrollId: string) => ({ params: { path: { payrollId } } });
+
+/**
+ * Finance I (ADR-102). Expenses, recurring entries, employees and payroll follow the company
+ * switcher (no company_id = the user's permitted companies); suppliers and categories are shared.
+ */
+export const financeApi = {
+  categories: async () =>
+    (await read<{ items: ExpenseCategory[] }>(api.GET('/finance/categories'))).items,
+
+  suppliers: (q: PageAsk & { q?: string | undefined }) =>
+    read<Paged<Supplier>>(api.GET('/finance/suppliers', { params: { query: defined(q) } })),
+  createSupplier: async (body: { name: string; vat_number: string | null }) =>
+    reply<Supplier>(api.POST('/finance/suppliers', { body, headers: await csrfHeaders() })),
+  updateSupplier: async (id: string, body: { name: string; vat_number: string | null }) =>
+    reply<Supplier>(
+      api.PATCH('/finance/suppliers/{supplierId}', {
+        ...supplierPath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** EXP-3: admins only, and only when asked to show them. Never cache the answer. */
+  bankDetails: (id: string) =>
+    reply<{ bank_details: SupplierBankDetails | null }>(
+      api.GET('/finance/suppliers/{supplierId}/bank-details', supplierPath(id)),
+    ),
+  setBankDetails: async (id: string, details: SupplierBankDetails | null) =>
+    reply<Supplier>(
+      api.PUT('/finance/suppliers/{supplierId}/bank-details', {
+        ...supplierPath(id),
+        body: { bank_details: details },
+        headers: await csrfHeaders(),
+      }),
+    ),
+
+  expenses: (q: ExpenseQuery) =>
+    read<Paged<Expense> & { totals: ExpenseTotals }>(
+      api.GET('/finance/expenses', { params: { query: defined(q) } }),
+    ),
+  expense: (id: string) =>
+    read<ExpenseDetail>(api.GET('/finance/expenses/{expenseId}', expensePath(id))),
+  /** 422 `reason_required` when the company is not the purchasing company (EXP-4). */
+  createExpense: async (body: ExpenseCreate) =>
+    reply<Expense>(api.POST('/finance/expenses', { body, headers: await csrfHeaders() })),
+  updateExpense: async (id: string, body: ExpenseUpdate) =>
+    reply<Expense>(
+      api.PATCH('/finance/expenses/{expenseId}', {
+        ...expensePath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  moveExpense: async (id: string, companyId: string, reason: string) =>
+    reply<Expense>(
+      api.POST('/finance/expenses/{expenseId}/move', {
+        ...expensePath(id),
+        body: { company_id: companyId, reason },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  markPaid: async (id: string, paidDate: string) =>
+    reply<Expense>(
+      api.POST('/finance/expenses/{expenseId}/paid', {
+        ...expensePath(id),
+        body: { paid_date: paidDate },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  deleteExpense: async (id: string) =>
+    reply<never>(
+      api.DELETE('/finance/expenses/{expenseId}', {
+        ...expensePath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+
+  /** EXP-6: 413 over 10 MB, 415 for another file type. */
+  attach: async (id: string, filename: string, contentBase64: string) =>
+    reply<ExpenseAttachment>(
+      api.POST('/finance/expenses/{expenseId}/attachments', {
+        ...expensePath(id),
+        body: { filename, content_base64: contentBase64 },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** A 5-minute link; 409 `file_not_ready` until the scan marks the file clean. */
+  attachmentLink: (id: string, attachmentId: string) =>
+    reply<{ url: string; expires_at: string }>(
+      api.GET(
+        '/finance/expenses/{expenseId}/attachments/{attachmentId}/link',
+        attachmentPath(id, attachmentId),
+      ),
+    ),
+  deleteAttachment: async (id: string, attachmentId: string) =>
+    reply<never>(
+      api.DELETE('/finance/expenses/{expenseId}/attachments/{attachmentId}', {
+        ...attachmentPath(id, attachmentId),
+        headers: await csrfHeaders(),
+      }),
+    ),
+
+  previewImport: async (body: ExpenseImportInput) =>
+    reply<ExpenseImportPreview>(
+      api.POST('/finance/imports/preview', { body, headers: await csrfHeaders() }),
+    ),
+  /** Saves every kept row or none (422 `import_has_errors`). */
+  commitImport: async (body: ExpenseImportInput) =>
+    reply<ExpenseImportResult>(
+      api.POST('/finance/imports/commit', { body, headers: await csrfHeaders() }),
+    ),
+  importTemplate: () => reply<Blob>(api.GET('/finance/imports/template', { parseAs: 'blob' })),
+
+  recurring: (
+    q: PageAsk & { company_id?: string | undefined; state?: RecurringState | undefined },
+  ) =>
+    read<Paged<RecurringExpense>>(api.GET('/finance/recurring', { params: { query: defined(q) } })),
+  createRecurring: async (body: RecurringExpenseCreate) =>
+    reply<RecurringExpense>(api.POST('/finance/recurring', { body, headers: await csrfHeaders() })),
+  updateRecurring: async (id: string, body: RecurringExpenseUpdate) =>
+    reply<RecurringExpense>(
+      api.PATCH('/finance/recurring/{recurringId}', {
+        ...recurringPath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  pauseRecurring: async (id: string) =>
+    reply<RecurringExpense>(
+      api.POST('/finance/recurring/{recurringId}/pause', {
+        ...recurringPath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  resumeRecurring: async (id: string) =>
+    reply<RecurringExpense>(
+      api.POST('/finance/recurring/{recurringId}/resume', {
+        ...recurringPath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  endRecurring: async (id: string) =>
+    reply<RecurringExpense>(
+      api.POST('/finance/recurring/{recurringId}/end', {
+        ...recurringPath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+
+  employees: (
+    q: PageAsk & {
+      company_id?: string | undefined;
+      active?: 'true' | 'false' | undefined;
+      q?: string | undefined;
+    },
+  ) => read<Paged<Employee>>(api.GET('/finance/employees', { params: { query: defined(q) } })),
+  createEmployee: async (body: EmployeeCreate) =>
+    reply<Employee>(api.POST('/finance/employees', { body, headers: await csrfHeaders() })),
+  updateEmployee: async (id: string, body: EmployeeUpdate) =>
+    reply<Employee>(
+      api.PATCH('/finance/employees/{employeeId}', {
+        ...employeePath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+
+  payroll: (q: PayrollQuery) =>
+    read<Paged<PayrollRecord> & { totals: PayrollTotals }>(
+      api.GET('/finance/payroll', { params: { query: defined(q) } }),
+    ),
+  createPayroll: async (body: PayrollRecordCreate) =>
+    reply<PayrollRecord>(api.POST('/finance/payroll', { body, headers: await csrfHeaders() })),
+  updatePayroll: async (id: string, body: PayrollRecordUpdate) =>
+    reply<PayrollRecord>(
+      api.PATCH('/finance/payroll/{payrollId}', {
+        ...payrollPath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  deletePayroll: async (id: string) =>
+    reply<never>(
+      api.DELETE('/finance/payroll/{payrollId}', {
+        ...payrollPath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+};

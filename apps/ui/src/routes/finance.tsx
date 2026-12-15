@@ -1,9 +1,9 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { Download, Lock, Paperclip, Plus, TriangleAlert } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Download, Lock, TriangleAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
-import { ChannelMark, CompanyBadge, CompanySwatch } from '../components/badges.tsx';
+import { ChannelMark, CompanySwatch } from '../components/badges.tsx';
 import { Card, Figure, PageHeader, SimpleTable, Td, Tr } from '../components/Card.tsx';
 import { Statement, type StatementLine } from '../components/Statement.tsx';
 import { TabGate } from '../components/TabGate.tsx';
@@ -11,45 +11,22 @@ import { SignalLabel, StatusLabel } from '../kit/Badge.tsx';
 import { Button } from '../kit/Button.tsx';
 import { ConfirmDialog } from '../kit/Dialog.tsx';
 import { Select } from '../kit/Select.tsx';
-import { Tabs } from '../kit/Tabs.tsx';
-import { EmptyState, ErrorState } from '../kit/states.tsx';
+import { ErrorState } from '../kit/states.tsx';
 import { useToast } from '../kit/Toast.tsx';
-import { DateCell, EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
-import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
-import { Pager } from '../kit/table/Pager.tsx';
-import {
-  FilterChips,
-  FilterMenu,
-  ListToolbar,
-  SearchBox,
-  type Chip,
-} from '../kit/table/Toolbar.tsx';
 import { cn } from '../lib/cn.ts';
-import { formatDate, formatInt, formatPence, overdueText } from '../lib/format.ts';
-import type { PageSize } from '../lib/paging.ts';
+import { formatDate, formatPence } from '../lib/format.ts';
 import { mockApi } from '../mocks/api.ts';
-import {
-  EXPENSE_CATEGORIES,
-  type Expense,
-  type PnlLine,
-  type PnlRange,
-  type VatCompany,
-  type VatPeriod,
-} from '../mocks/finance.ts';
-import type { Company } from '../mocks/types.ts';
+import { type PnlLine, type PnlRange, type VatCompany, type VatPeriod } from '../mocks/finance.ts';
+import { FinanceNav } from './finance/parts.tsx';
 
-export type FinanceSection = 'vat' | 'expenses' | 'pnl';
+/** 'expenses' is an old link: the router sends it to /finance/expenses. */
+export type FinanceSection = 'expenses' | 'pnl';
 
 export interface FinanceSearch {
   section?: FinanceSection | undefined;
   vatCompany?: string | undefined;
   quarter?: string | undefined;
-  q?: string | undefined;
-  status?: string | undefined;
-  category?: string | undefined;
   range?: PnlRange | undefined;
-  page?: number | undefined;
-  size?: PageSize | undefined;
 }
 
 const route = getRouteApi('/finance');
@@ -73,39 +50,18 @@ function useFinanceSearch() {
   return { search, set };
 }
 
+/** VAT quarters and the P&L, still on mock shapes until M17; the rest of Finance is in ./finance/. */
 function Finance() {
-  const { search, set } = useFinanceSearch();
-  const section = search.section ?? 'vat';
+  const { search } = useFinanceSearch();
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
         <PageHeader
           title="Finance"
-          actions={
-            <>
-              <Button icon={<Download />}>Export for Xero</Button>
-              {section === 'expenses' && (
-                <Button variant="primary" icon={<Plus />}>
-                  Add expense
-                </Button>
-              )}
-            </>
-          }
+          actions={<Button icon={<Download />}>Export for Xero</Button>}
         />
-        <div className="mt-3">
-          <Tabs<FinanceSection>
-            label="Finance sections"
-            value={section}
-            onChange={(v) => {
-              set({ section: v === 'vat' ? undefined : v, page: undefined }, true);
-            }}
-            items={[
-              { value: 'vat', label: 'VAT quarters', content: <VatSection /> },
-              { value: 'expenses', label: 'Expenses', content: <ExpensesSection /> },
-              { value: 'pnl', label: 'Profit and loss', content: <PnlSection /> },
-            ]}
-          />
-        </div>
+        <FinanceNav />
+        <div className="mt-5">{search.section === 'pnl' ? <PnlSection /> : <VatSection />}</div>
       </div>
     </div>
   );
@@ -422,283 +378,6 @@ function vatLines(q: VatPeriod): StatementLine[] {
       values: [l.settlement],
     },
   ];
-}
-
-/* ---------- Expenses (EXP-1..7) ---------- */
-
-const split = (v: string | undefined) => (v ? v.split(',').filter(Boolean) : []);
-
-const STATUS_OPTIONS = [
-  { value: 'paid', label: 'Paid' },
-  { value: 'unpaid', label: 'Unpaid' },
-  { value: 'overdue', label: 'Overdue' },
-];
-
-function expenseColumns(company: (id: string) => Company | undefined): Array<DataColumn<Expense>> {
-  return [
-    {
-      id: 'supplier',
-      header: 'Supplier',
-      width: 228,
-      cell: (e) => (
-        <>
-          <span className="truncate text-13 leading-[18px] font-medium">{e.supplier}</span>
-          <Sub className="ref">{e.invoiceNo ?? 'No invoice number'}</Sub>
-        </>
-      ),
-    },
-    {
-      id: 'category',
-      header: 'Category',
-      width: 188,
-      cell: (e) => {
-        const c = company(e.companyId);
-        return (
-          <span className="grid min-w-0 grid-cols-[8px_minmax(0,1fr)] items-center gap-x-2 gap-y-1">
-            <span className="col-span-2 truncate text-13 leading-[18px]">{e.category}</span>
-            {c && <CompanyBadge company={c} full />}
-          </span>
-        );
-      },
-    },
-    {
-      id: 'date',
-      header: 'Invoice date',
-      width: 104,
-      cell: (e) => <DateCell iso={e.invoiceDate} time={false} />,
-    },
-    { id: 'status', header: 'Status', width: 164, cell: (e) => <ExpenseStatus e={e} /> },
-    {
-      id: 'net',
-      header: 'Net',
-      width: 104,
-      align: 'right',
-      cell: (e) => <MoneyCell pence={e.netPence} />,
-    },
-    {
-      id: 'vat',
-      header: 'VAT',
-      width: 96,
-      align: 'right',
-      cell: (e) => <MoneyCell pence={e.vatPence} sub={`${String(e.vatRate)}%`} />,
-    },
-    {
-      id: 'gross',
-      header: 'Gross',
-      width: 112,
-      align: 'right',
-      cell: (e) => <MoneyCell pence={e.grossPence} strong />,
-    },
-    {
-      id: 'files',
-      header: 'Invoice file',
-      width: 'minmax(96px,1fr)',
-      cell: (e) =>
-        e.attachments > 0 ? (
-          <span className="flex items-center gap-1.5 text-13 text-ink">
-            <Paperclip className="size-4 text-ink-muted" aria-hidden /> PDF
-          </span>
-        ) : (
-          <EmptyCell label="No file attached" />
-        ),
-    },
-  ];
-}
-
-function ExpenseStatus({ e }: { e: Expense }) {
-  if (e.status === 'paid')
-    return (
-      <>
-        <StatusLabel tone="success">Paid</StatusLabel>
-        <Sub className="num pl-[22px]">{e.paidAt ? formatDate(e.paidAt) : ''}</Sub>
-      </>
-    );
-  if (e.dueDate && Date.parse(e.dueDate) < Date.now())
-    return (
-      <>
-        <StatusLabel tone="danger">Unpaid</StatusLabel>
-        <Sub className="num pl-[22px] font-medium text-danger">{overdueText(e.dueDate)}</Sub>
-      </>
-    );
-  return (
-    <>
-      <StatusLabel tone="neutral">Unpaid</StatusLabel>
-      <Sub className="num pl-[22px]">
-        {e.dueDate ? `Due ${formatDate(e.dueDate)}` : 'No due date'}
-      </Sub>
-    </>
-  );
-}
-
-function ExpensesSection() {
-  const { search, set } = useFinanceSearch();
-  const { session, persona, companyId, company } = useAppState();
-  const [qDraft, setQDraft] = useState(search.q ?? '');
-  const columns = useMemo(() => expenseColumns(company), [company]);
-  const size: PageSize = search.size ?? 50;
-  const page = search.page ?? 1;
-  const filter = (patch: Partial<FinanceSearch>) => {
-    set({ page: undefined, ...patch });
-  };
-
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if ((search.q ?? '') !== qDraft) filter({ q: qDraft || undefined });
-    }, 200);
-    return () => {
-      clearTimeout(t);
-    };
-  }, [qDraft]);
-
-  const query = useQuery({
-    queryKey: [
-      'expenses',
-      persona,
-      companyId,
-      search.q,
-      search.status,
-      search.category,
-      page,
-      size,
-    ],
-    queryFn: () =>
-      mockApi.expenses({
-        company: companyId,
-        q: search.q,
-        status: search.status,
-        category: search.category,
-        cursor: (page - 1) * size,
-        limit: size,
-      }),
-    placeholderData: keepPreviousData,
-    enabled: !!session,
-  });
-  const d = query.data;
-
-  const clearAll = () => {
-    setQDraft('');
-    set({ q: undefined, status: undefined, category: undefined, page: undefined });
-  };
-  const chips: Chip[] = [
-    ...split(search.status).map((s) => ({
-      key: `s-${s}`,
-      label: `Status: ${STATUS_OPTIONS.find((o) => o.value === s)?.label ?? s}`,
-      onRemove: () => {
-        filter({
-          status:
-            split(search.status)
-              .filter((x) => x !== s)
-              .join(',') || undefined,
-        });
-      },
-    })),
-    ...split(search.category).map((c) => ({
-      key: `c-${c}`,
-      label: `Category: ${c}`,
-      onRemove: () => {
-        filter({
-          category:
-            split(search.category)
-              .filter((x) => x !== c)
-              .join(',') || undefined,
-        });
-      },
-    })),
-  ];
-
-  return (
-    <div className="flex flex-col">
-      {d && (
-        <p className="num flex flex-wrap items-center gap-x-5 gap-y-1 text-13 text-ink-muted">
-          <span>
-            Unpaid <span className="font-medium text-ink">{formatPence(d.totals.unpaidPence)}</span>
-          </span>
-          {d.totals.overdue > 0 && (
-            <button
-              className="flex items-center gap-1.5 font-medium text-danger hover:underline"
-              onClick={() => {
-                filter({ status: 'overdue' });
-              }}
-            >
-              <TriangleAlert className="size-4" aria-hidden />
-              {formatInt(d.totals.overdue)} overdue, {formatPence(d.totals.overduePence)}
-            </button>
-          )}
-          <span>Reminders go to Finance users 3 days before the due date.</span>
-        </p>
-      )}
-      <ListToolbar>
-        <SearchBox
-          label="Search by supplier or invoice number"
-          placeholder="Supplier or invoice number"
-          value={qDraft}
-          onChange={setQDraft}
-        />
-        <FilterMenu
-          label="Status"
-          options={STATUS_OPTIONS}
-          value={split(search.status)}
-          onChange={(v) => {
-            filter({ status: v.join(',') || undefined });
-          }}
-        />
-        <FilterMenu
-          label="Category"
-          options={EXPENSE_CATEGORIES.map((c) => ({ value: c, label: c }))}
-          value={split(search.category)}
-          onChange={(v) => {
-            filter({ category: v.join(',') || undefined });
-          }}
-        />
-      </ListToolbar>
-      <FilterChips chips={chips} onClearAll={clearAll} />
-      <div className="h-[600px]">
-        <DataTable
-          label="Expenses"
-          rows={d?.items ?? []}
-          rowId={(e) => e.id}
-          columns={columns}
-          rowOffset={(page - 1) * size}
-          totalRows={d?.total ?? 0}
-          scrollKey={JSON.stringify([
-            search.q,
-            search.status,
-            search.category,
-            page,
-            size,
-            companyId,
-          ])}
-          status={query.isError ? 'error' : query.isPending ? 'loading' : 'ready'}
-          empty={
-            <EmptyState
-              title="No expenses match these filters"
-              body="Remove a filter, or add an expense with its invoice."
-              action={{ label: 'Clear filters', onClick: clearAll }}
-            />
-          }
-          error={
-            <ErrorState
-              title="Expenses could not load"
-              body="The server did not answer. Try again; if it keeps failing, check Status."
-              action={{ label: 'Try again', onClick: () => void query.refetch() }}
-            />
-          }
-        />
-      </div>
-      <Pager
-        page={page}
-        size={size}
-        total={d?.total ?? 0}
-        noun="expenses"
-        onPage={(p) => {
-          set({ page: p === 1 ? undefined : p });
-        }}
-        onSize={(s) => {
-          filter({ size: s === 50 ? undefined : s });
-        }}
-      />
-    </div>
-  );
 }
 
 /* ---------- P&L (PL-1..4) ---------- */

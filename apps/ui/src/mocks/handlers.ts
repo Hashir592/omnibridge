@@ -13,6 +13,7 @@ import { ordersHandlers } from './ordersApi.ts';
 import { shippingHandlers } from './shippingApi.ts';
 import { websiteHandlers } from './websiteApi.ts';
 import { connectionHandlers } from './connections.ts';
+import { financeHandlers } from './financeApi.ts';
 import { orders } from './data.ts';
 import { orderDetail } from './detail.ts';
 import { computeGroups, dismissGroup, removeFromGroup } from './groups.ts';
@@ -71,6 +72,7 @@ export const handlers = [
   ...ordersHandlers,
   ...shippingHandlers,
   ...websiteHandlers,
+  ...financeHandlers,
   ...previewHandlers,
 
   // GET /companies (TEN-5): the user's permitted companies only, as the real route answers.
