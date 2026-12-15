@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Request } from '@playwright/test';
 import { DEMO, DEMO_CHILD, step, totp, type DemoUser } from './demo.ts';
 
 // T-0323 (ADR-103): the app shell on the real stack, with no mock server anywhere. It failed
@@ -11,7 +11,7 @@ const ADMIN_MENU = [
   ['Stock & Catalogue', 'Stock & Catalogue'],
   ['Finance', 'Finance'],
   ['Connections', 'Connections'],
-  ['Users & Permissions', 'Users & Permissions'],
+  ['Users', 'Users'],
   ['Settings', 'Settings'],
   ['Audit Log', 'Audit Log'],
 ] as const;
@@ -21,19 +21,28 @@ const CHILD_MENU = ADMIN_MENU.filter(([label]) =>
 );
 
 /** What went wrong on the page: a failed or mock request, a console error, an uncaught error. */
-function watch(page: Page): { problems: string[]; arm: () => void } {
+function watch(page: Page): { problems: string[]; arm: () => void; settled: () => Promise<void> } {
   const problems: string[] = [];
+  const open = new Set<Request>();
+  let quietSince = Date.now();
+  const done = (r: Request) => {
+    open.delete(r);
+    quietSince = Date.now();
+  };
   let armed = false;
   const note = (text: string) => {
     if (armed) problems.push(text);
   };
   page.on('request', (r) => {
+    open.add(r);
     if (r.url().includes('/api/mock')) note(`mock call: ${r.url()}`);
   });
   page.on('response', (r) => {
     if (r.status() >= 400) note(`${String(r.status())}: ${r.request().method()} ${r.url()}`);
   });
+  page.on('requestfinished', done);
   page.on('requestfailed', (r) => {
+    done(r);
     note(`failed: ${r.url()} ${r.failure()?.errorText ?? ''}`);
   });
   page.on('console', (m) => {
@@ -46,6 +55,11 @@ function watch(page: Page): { problems: string[]; arm: () => void } {
     problems,
     arm: () => {
       armed = true;
+    },
+    // Not "networkidle": a click in a single-page app does not reset it, so it is always true here.
+    settled: async () => {
+      await expect.poll(() => open.size === 0 && Date.now() - quietSince > 300).toBe(true);
+      await expect(page.locator('main [aria-busy="true"]')).toHaveCount(0);
     },
   };
 }
@@ -89,7 +103,7 @@ for (const { who, user, menu, companies } of CASES) {
   test(`[PERM-1] [PERM-2] [TEN-5] ${who} signs in and opens every menu item`, async ({ page }) => {
     // Room to wait out 30-second TOTP steps.
     test.setTimeout(150_000);
-    const { problems, arm } = watch(page);
+    const { problems, arm, settled } = watch(page);
     await signIn(page, user, arm);
 
     const links = page.getByRole('navigation', { name: 'Main' }).getByRole('link');
@@ -107,7 +121,7 @@ for (const { who, user, menu, companies } of CASES) {
     for (const [label, heading] of menu) {
       await links.filter({ hasText: label }).click();
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-      await page.waitForLoadState('networkidle');
+      await settled();
       // An error state or a "no access" page is a failure even when every request succeeded.
       await expect(page.getByRole('alert')).toHaveCount(0);
       await expect(page.getByText(/could not (be )?load|do not have access/i)).toHaveCount(0);
@@ -118,7 +132,8 @@ for (const { who, user, menu, companies } of CASES) {
     await switcher.click();
     await expect(page.getByRole('menuitemradio')).toHaveCount(companies + 1);
     await page.getByRole('menuitemradio').nth(1).click();
-    await page.waitForLoadState('networkidle');
+    await page.keyboard.press('Escape');
+    await settled();
     expect(problems, 'one company').toEqual([]);
     await page.getByRole('button', { name: 'Your account' }).click();
     await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();

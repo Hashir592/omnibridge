@@ -16,7 +16,7 @@ import { useToast } from '../../kit/Toast.tsx';
 import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
-import { kindOf, oauthReturn, type Kind } from './rules.ts';
+import { kindOf, oauthReturn, summary, type Kind } from './rules.ts';
 
 export interface ConnectionsSearch {
   connected?: string;
@@ -118,7 +118,6 @@ function Connections() {
   });
 
   const items = list.data?.items ?? [];
-  const problems = items.filter((c) => c.status === 'needs_reauth' || c.status === 'error').length;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -148,12 +147,7 @@ function Connections() {
             </>
           }
           title="Connections"
-          sub={
-            list.data &&
-            (problems > 0
-              ? `${String(problems)} connection${problems === 1 ? '' : 's'} need${problems === 1 ? 's' : ''} attention`
-              : 'Every connection is working')
-          }
+          sub={list.data && summary(items.map((c) => c.status))}
         />
         {list.data && (
           <div className="mt-3">

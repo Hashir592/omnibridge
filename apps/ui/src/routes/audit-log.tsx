@@ -190,21 +190,22 @@ function AuditLog() {
         }
       />
       <ListToolbar>
-        <Select
-          label="Who"
-          className="w-44"
-          options={[
-            { value: 'all', label: 'Everyone' },
-            ...people.map((u) => ({ value: u.id, label: u.name })),
-          ]}
-          value={search.user ?? 'all'}
-          onChange={(v) => {
-            setSearch({ user: v && v !== 'all' ? v : undefined });
-          }}
-        />
+        <div className="w-44 shrink-0">
+          <Select
+            label="Who"
+            options={[
+              { value: 'all', label: 'Everyone' },
+              ...people.map((u) => ({ value: u.id, label: u.name })),
+            ]}
+            value={search.user ?? 'all'}
+            onChange={(v) => {
+              setSearch({ user: v && v !== 'all' ? v : undefined });
+            }}
+          />
+        </div>
         <Combobox
           label="Action"
-          className="w-64"
+          className="w-56 shrink-0"
           placeholder="Any action"
           options={ACTIONS}
           value={search.action ?? null}
@@ -212,19 +213,20 @@ function AuditLog() {
             setSearch({ action: isAction(v) ? v : undefined });
           }}
         />
-        <Select
-          label="Record"
-          className="w-48"
-          options={RECORDS}
-          value={search.record ?? 'all'}
-          onChange={(v) => {
-            setSearch({ record: isRecord(v) ? v : undefined });
-          }}
-        />
-        <span className="flex items-center gap-2 text-13 text-ink-muted">
+        <div className="w-44 shrink-0">
+          <Select
+            label="Record"
+            options={RECORDS}
+            value={search.record ?? 'all'}
+            onChange={(v) => {
+              setSearch({ record: isRecord(v) ? v : undefined });
+            }}
+          />
+        </div>
+        <span className="flex shrink-0 items-center gap-2 text-13 text-ink-muted">
           From
           <DatePicker
-            className="w-40"
+            className="w-36"
             value={search.from ?? null}
             {...(search.to ? { max: search.to } : {})}
             onChange={(v) => {
@@ -233,7 +235,7 @@ function AuditLog() {
           />
           to
           <DatePicker
-            className="w-40"
+            className="w-36"
             value={search.to ?? null}
             {...(search.from ? { min: search.from } : {})}
             onChange={(v) => {
