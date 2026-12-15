@@ -115,9 +115,11 @@ describe('mock orders API', () => {
 
   it('[NFR-8] a page cut inside a same-buyer group runs on to finish it', async () => {
     const all = (await walk(100)).pages.flat();
-    const k = all.findIndex(
-      (o, i) => i >= 19 && o.group?.id !== undefined && all[i + 1]?.group?.id === o.group.id,
-    );
+    const sameGroup = (i: number, j: number) =>
+      all[i]?.group?.id !== undefined && all[i].group.id === all[j]?.group?.id;
+    // The page must also start outside a group: a cursor inside one skips that group's tail, so the
+    // page is short. The mock data moves with the clock, so on some dates the first cut did that.
+    const k = all.findIndex((_, i) => i >= 19 && sameGroup(i, i + 1) && !sameGroup(i - 19, i - 20));
     expect(k).toBeGreaterThan(-1);
     // A 20-row page whose 20th row is all[k]: the cut falls inside that group.
     const body = await page(`/api/mock/orders?limit=20&cursor=${String(k - 19)}`);
