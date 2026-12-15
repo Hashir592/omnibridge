@@ -90,8 +90,17 @@ export interface ExpenseRow extends ExpenseValues {
   attachmentCount: number;
   recurringId: string | null;
   overdue: boolean;
+  /** A reminder for its current due date and company went out (EXP-5). */
+  reminded: boolean;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/** An unpaid bill whose reminder is due (EXP-5). */
+export interface BillReminder {
+  id: string;
+  companyId: string;
+  overdue: boolean;
 }
 
 export interface ExpenseFilter {
@@ -503,6 +512,12 @@ export class FinanceRepository {
     });
   }
 
+  readonly takeBillReminders: (ctx: TenantContext) => Promise<BillReminder[]> = () =>
+    Promise.reject(new Error('not built'));
+
+  readonly purgeExpired: (ctx: TenantContext) => Promise<{ deleted: number; unpaid: string[] }> =
+    () => Promise.reject(new Error('not built'));
+
   // ---- Attachments (EXP-6) ---------------------------------------------------------------------
 
   /** Links an uploaded file to the expense and keeps it 6 years from the invoice date. */
@@ -687,6 +702,7 @@ function toExpense(r: ExpenseDbRow, today: string): ExpenseRow {
     attachmentCount: Number(r.attachment_count),
     recurringId: r.recurring_id,
     overdue: r.status === 'unpaid' && r.due_date !== null && r.due_date < today,
+    reminded: false,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };

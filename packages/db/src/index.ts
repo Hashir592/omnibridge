@@ -271,6 +271,7 @@ export {
   FinanceRepository,
   type AttachmentRow,
   type BankDetails,
+  type BillReminder,
   type CategoryRow,
   type ExpenseDetail,
   type ExpenseFilter,
@@ -287,3 +288,24 @@ export {
   type MoneyInput,
   type NamedChoice,
 } from './finance-shared.ts';
+export {
+  ExpenseImporter,
+  type ExpenseImportInput,
+  type ExpenseImportPreview,
+} from './expense-import.ts';
+export {
+  PayrollRepository,
+  type EmployeeInput,
+  type EmployeeRow,
+  type PayrollInput,
+  type PayrollRow,
+  type WorkMode,
+} from './payroll.ts';
+export {
+  RecurringRepository,
+  type RecurringInput,
+  type RecurringMade,
+  type RecurringPatch,
+  type RecurringRow,
+  type RecurringState,
+} from './recurring.ts';
