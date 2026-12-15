@@ -1,10 +1,12 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { TABS } from '@omnibridge/contract';
 import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AppSecretStore,
   AuditLog,
   AuthStore,
+  ChannelAccountRepository,
   CompanyRepository,
   createMainDb,
   CredentialRepository,
@@ -128,6 +130,8 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     passwords: gate === undefined ? passwords : new Passwords(gate),
     platformKeys,
     tenancy,
+    companies: new CompanyRepository(main.db),
+    accounts: new ChannelAccountRepository(main.db),
     audit: new AuditLog(main.db),
     notifier: {
       locked: (input) => {
@@ -495,6 +499,8 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       passwords: new RacingPasswords(),
       platformKeys,
       tenancy,
+      companies: new CompanyRepository(main.db),
+      accounts: new ChannelAccountRepository(main.db),
       audit: new AuditLog(main.db),
       notifier: {
         locked: () => Promise.resolve(),
@@ -1284,6 +1290,80 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     expect((await anon.send('GET', `/api/auth/password/reset/${link.token}`)).statusCode).toBe(404);
     await server.close();
   });
+  // ADR-103: the shell's menu, company switcher and channel filters.
+  it('[PERM-3][PERM-4][TEN-5] GET /auth/session gives a child only its ticked tabs, its companies and their accounts', async () => {
+    const server = app();
+    const W = randomUUID();
+    const ids = { one: '', two: '' };
+    const accounts = new ChannelAccountRepository(main.db);
+    await tenancy.run({ workspaceId: W, companyIds: [] }, (ctx) =>
+      new WorkspaceRepository(main.db).create(ctx, { name: 'Workspace W' }),
+    );
+    for (const key of ['one', 'two'] as const) {
+      ids[key] = await tenancy.runWorkspace({ workspaceId: W }, (ctx) =>
+        new CompanyRepository(main.db).create(ctx, {
+          legalName: `Company ${key} Ltd`,
+          tradingName: `Company ${key}`,
+          registeredAddress: address,
+          badgeColour: '#0F6B66',
+        }),
+      );
+    }
+    const made = await tenancy.runWorkspace({ workspaceId: W }, async (ctx) => ({
+      one: await accounts.create(ctx, {
+        companyId: ids.one,
+        provider: 'ebay',
+        displayName: 'Shop one',
+      }),
+      two: await accounts.create(ctx, {
+        companyId: ids.two,
+        provider: 'ebay',
+        displayName: 'Shop two',
+      }),
+      gone: await accounts.create(ctx, {
+        companyId: ids.one,
+        provider: 'website',
+        displayName: 'Old site',
+      }),
+    }));
+    await asRoot('UPDATE app.channel_accounts SET archived_at = now() WHERE id = $1', [made.gone]);
+
+    const admin = await makeUser({ workspaces: [W] });
+    const child = await makeUser({ workspaces: [W] });
+    await tenancy.runWorkspace({ workspaceId: W }, (ctx) =>
+      new MemberAccessRepository(main.db).set(ctx, child.id, {
+        role: 'member',
+        tabs: ['stock-catalogue', 'orders'],
+        companyIds: [ids.one],
+      }),
+    );
+    const read = async (user: typeof admin) => {
+      const { b } = await signedIn(server, user);
+      const res = await b.send('GET', '/api/auth/session');
+      expect(res.statusCode).toBe(200);
+      return res.json<Record<string, unknown>>();
+    };
+
+    const one = { id: ids.one, trading_name: 'Company one', badge_colour: '#0F6B66' };
+    const two = { id: ids.two, trading_name: 'Company two', badge_colour: '#0F6B66' };
+    const shop = { id: made.one, provider: 'ebay', display_name: 'Shop one', company_id: ids.one };
+    // A disconnected account is left out for everyone.
+    expect(await read(admin)).toMatchObject({
+      tabs: TABS.filter((t) => t !== 'none'),
+      companies: [one, two],
+      channel_accounts: [
+        shop,
+        { id: made.two, provider: 'ebay', display_name: 'Shop two', company_id: ids.two },
+      ],
+    });
+    const seen = await read(child);
+    expect(seen).toMatchObject({ tabs: ['orders', 'stock-catalogue'] });
+    expect(seen.companies).toEqual([one]);
+    expect(seen.channel_accounts).toEqual([shop]);
+    expect(JSON.stringify(seen)).not.toContain(ids.two);
+    await server.close();
+  });
+
   // ADR-062
   it('[USR-2][PLAT-2] GET /auth/session says where the session is at every stage', async () => {
     const server = app();
@@ -1306,6 +1386,9 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       platform: false,
       workspace: null,
       modules: { website_connector: false },
+      tabs: [],
+      companies: [],
+      channel_accounts: [],
       incident: null,
     });
     // Signed in, two workspaces: the picker.
