@@ -248,8 +248,8 @@ All carrier and website egress leaves through a netcup failover IPv4 using an nf
 3. Production deploys after Hashir approves in the GitHub Environment.
 4. The deploy runs as a forced-command user, reached over WireGuard.
 5. Migrations run first, as a one-off container.
-6. The idle web colour starts and passes health checks.
-7. The old colour drains. Workers stop gracefully, then the new ones start.
+6. Web stops gracefully, the new version starts and passes its health check; the edge holds requests for those seconds (no blue/green at first, FA-20).
+7. Workers stop gracefully, then the new ones start.
 
 ### Resource budget: production netcup VPS 2000 G12.5 (8 vCores, 16 GB, 256 GB)
 
@@ -293,7 +293,7 @@ The design horizon uses about 166 GB of 256 GB: OS 10 GB, Docker images 15 GB, d
 - **Schedule:** a nightly `pg_dump` of each cluster goes to restic and then to Backblaze B2 EU Central. Main and PII have separate buckets, application keys and restic passwords.
 - **Ransomware protection:** the keys on the server cannot delete files, only hide them. Lifecycle rules remove hidden files after 14 days (main) or 1 day (PII). `forget`, `prune` and `check` run only from a protected GitHub Actions environment.
 - **Retention:**
-  - Main: 7 daily + 4 weekly + 6 monthly. Any account-level deletion run triggers a purge of all older main snapshots, because Amazon requires deletion from backups too.
+  - Main: 14 daily, plus 6-hourly dumps kept 48 hours. With Amazon deletion on day 10, every copy is gone by day 24, so no purge is needed (P-013).
   - PII: 3 daily snapshots (P-010).
   - Labels and other files in the vault volume are never backed up.
 - **Drills:** a quarterly restore drill, with tombstones re-applied first (AT-24).

@@ -14,7 +14,7 @@ The temporary password preview stays where it is, frozen, and is switched off at
 
 ## What a release is
 
-A release is one **tagged version** of the code on `main`, for example `release-1.0.0`.
+A release is one **tagged version** of the code on `main`, for example `release-1.0.0`. The first tag is not cut yet: it waits for the last fixes and S4's review (ADR-103).
 - The build sessions keep merging new work to `main` every day. Nothing reaches production by accident: only a tag you approve is deployed.
 - New modules that are not finished stay switched off by their module toggle, so a later release can carry half-built Release 2 code safely.
 
@@ -24,7 +24,7 @@ A release is one **tagged version** of the code on `main`, for example `release-
 2. Staging updates itself to that tag. It is checked there.
 3. **You click Approve** in GitHub (the production environment). Nothing goes to production without that click.
 4. The server, reached only over the private VPN, runs the database migrations first. They are always safe for the old version still running.
-5. The new web version starts next to the old one. Only when it is healthy does traffic switch to it; the old one then stops. No downtime.
+5. The app restarts on the new version. Users wait a few seconds. If the new version is not healthy, the old one is started again. (Running two versions side by side, with no wait at all, can be added later; it is not worth its extra parts at the start.)
 6. If something is wrong: deploy the previous tag the same way. The database stays compatible, so going back is safe.
 
 ## Backups and safety

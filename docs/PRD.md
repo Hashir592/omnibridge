@@ -239,7 +239,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 - **AMZ-10** The LWA client secret expires every 180 days. Rotation is manual in the Solution Provider Portal. The secrets store holds `current` and `next` during Amazon's 7-day overlap. Platform reminders go out on day 150, 165 and 173, and on every Amazon notice email. Runbook: rotate early in the week, never on a Friday.
 - **AMZ-11** Access keys unused for 90 days are deleted by Amazon. The weekly keepalive per account prevents this.
 - **AMZ-12** Amazon sends no revocation signal. If token refresh fails with `invalid_grant`, or calls fail with authorisation errors 3 times in 1 hour, mark the account **Needs re-authorisation** and alert the workspace admins and platform admins. Refresh-token lifetime is disputed in Amazon's docs, so also warn admins 330 days after authorisation to re-authorise.
-- **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 21 **\[Claude default\]**, so the follow-up purge of older backups (SEC-11) also finishes inside the 30 days. Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), kept separately with no PII.
+- **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 10, with warnings on days 1, 5 and 9; main backups keep 14 days (SEC-11), so every copy is gone by day 24 (P-013). Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), kept separately with no PII.
 - **AMZ-14** Own Evri/DPD labels on Amazon orders do not get Buy Shipping claims protection. The tracking loop (3.8) must therefore be reliable, and the UI shows a one-line note on Amazon orders.
 
 ### 3.2 Amazon Ads API
@@ -853,7 +853,7 @@ Buyer personal data is kept in a separate encrypted store. Every copy of it, inc
 | Expenses, invoice files, intercompany, payroll | 6 years | Delete |
 | Stock change log | 3 years **\[Claude default\]** | Delete |
 | Ads warehouse | While connected; within 30 days of disconnect | Delete |
-| Amazon data after revocation or disconnect | Deleted by day 21; older main-database backups purged within days after, so all copies are gone within Amazon's 30-day limit; only the statutory finance subset stays | Delete |
+| Amazon data after revocation or disconnect | Deleted on day 10; main-database backups keep 14 days, so all copies are gone by day 24, inside Amazon's 30-day limit (P-013); only the statutory finance subset stays | Delete |
 | eBay data after account deletion notice | Within 30 days; tax fields only if legally required | Delete |
 | All eBay data after eBay API termination | 10 days | Delete and certify |
 | Audit and security logs | 6 years finance events; at least 12 months everything else **\[Claude default: 6 years for all\]** | Delete |
@@ -918,7 +918,7 @@ Security follows the Amazon SP-API Data Protection Policy (DPP), the strictest r
   - **Location:** Backblaze B2, EU Central region. Data is encrypted on our server before upload, and no key leaves our side.
   - **Separation:** main and PII each have their own bucket, key and password.
   - **Ransomware protection:** the key held on the server cannot delete or overwrite existing backups, and pruning runs off-server.
-  - **Main database retention:** 7 daily + 4 weekly + 6 monthly snapshots. After any account-level deletion run, older main snapshots are purged, so deleted provider data also leaves backups within the provider's deadline.
+  - **Main database retention:** 14 daily snapshots, plus 6-hourly dumps kept 48 hours. Nothing older is kept, so deleted provider data leaves the backups within the provider's deadline without a purge (P-013).
   - **PII backups** follow DEL-2.
   - **Restore tests:** a restore is tested every quarter.
 - **SEC-12** Logs are kept 12 months or more, with no PII, and reviewed at least every 2 weeks. Alerts fire on unusual logins, mass exports, mass PII views, and on canary records: fake PII records whose access triggers an alarm.
@@ -1220,7 +1220,7 @@ In phases 2 to 6, the "Gate" lines above apply to live verification only. Buildi
 8. An order's PII is gone from the PII database at day 25 after delivery, and from its backups (after restore + tombstones) and every log by day 30. With no delivery date, the same days count from dispatch. On confirmed cancellation, the live copy goes at once.
 9. No buyer PII appears in the main database, logs, error tracker, exports or emails. An automated scan of test data with marker values proves this.
 10. An eBay account-deletion `POST` deletes that user's PII. The challenge `GET` returns the correct hash with no byte-order mark.
-11. A revoked Amazon account shows Needs re-authorisation within 1 hour of the first failure and schedules full deletion for day 21. Re-authorising cancels it.
+11. A revoked Amazon account shows Needs re-authorisation within 1 hour of the first failure and schedules full deletion for day 10. Re-authorising cancels it.
 12. Evri: a 200 response with one INVALID parcel shows that parcel as failed. A 33-character address line re-flows or is flagged "Address shortened". A reprint does not create a new parcel.
 13. Every label creation leads to a channel tracking push. A push not confirmed in 4 hours raises a critical alert.
 14. Website connector: a replayed request with the same idempotency key creates no duplicate. A bad signature or a timestamp more than 5 minutes old is rejected.
@@ -1290,7 +1290,7 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 | Rounding | Half-up to the penny | FIN-1 |
 | Amazon order polling | Every 2 min; SQS push optional | 3.1 |
 | eBay order polling | Every 5 min | EBAY-6 |
-| Deletion day for revoked Amazon accounts | Day 21, with older backups purged after | AMZ-13 |
+| Deletion day for revoked Amazon accounts | Day 10, warnings on days 1, 5 and 9 (P-013) | AMZ-13 |
 | Tracking confirmation window | 4 hours | TRK-2 |
 | Never-dispatched order PII limit | 90 days after placement | 7.3 |
 | eBay message content retention | 30 days after last activity | CS-2 |
@@ -1306,7 +1306,7 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 | Server size | Production netcup VPS 2000 G12.5 (16 GB) shared with JeezMart (≤3 GB); upgrade to VPS 4000 G12.5 only on runbook triggers; staging VPS 1000 G12.5 | OPS-1, SEC-7 |
 | PII live deletion | 25 days after delivery (or dispatch), so all copies are gone by day 30 | 7.3 |
 | PII backup history | 3 daily snapshots; hidden files removed after 1 day | DEL-2 |
-| Main database backup history | 7 daily + 4 weekly + 6 monthly; purged after account-level deletions | SEC-11 |
+| Main database backup history | 14 daily, plus 6-hourly dumps for 48 hours (P-013) | SEC-11 |
 | Delivery plan order | Section 12.1 | 12 |
 
 ### 13.3 Waiting on people (not blocking)
@@ -1396,3 +1396,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 4 Dec 2026:** section 6 gains four notice types from eBay core and shipping (ADR-097).
 
 **v1.4 addendum, 4 Dec 2026 (2):** WEB-2 signs the method, path, timestamp, idempotency key and body, in both directions; SAFE-2's kill switch on a carrier account also stops label purchases (ADR-098).
+
+**v1.4 addendum, 15 Dec 2026:** P-013 (4) and (6), approved on 12 Nov 2026, written in: AMZ-13, AT-11 and section 7.3 (Amazon deletion on day 10), SEC-11 (14 daily main snapshots, 6-hourly dumps for 48 hours). NTF-4: `bill due` is emailed by default, as EXP-5 asks (ADR-103).
