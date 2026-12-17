@@ -105,6 +105,7 @@ export {
   SignInResultSchema,
   IncidentSchema,
   WorkspaceChoiceSchema,
+  type SessionInfo,
 } from './routes/auth.ts';
 export * from './routes/platform.ts';
 export * from './routes/connections.ts';

@@ -1,7 +1,8 @@
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import type { AnyRoute } from '@omnibridge/contract';
+import { TABS, type AnyRoute, type SessionInfo } from '@omnibridge/contract';
 import {
   ApiError,
+  NotAMember,
   type AccountActor,
   type AuditAction,
   type PlatformActor,
@@ -13,8 +14,9 @@ import type {
   AuditLog,
   AuthStore,
   AuthUser,
+  ChannelAccountRepository,
+  CompanyRepository,
   IncidentBanner,
-  IncidentSeverity,
   SessionStage,
   StoredSession,
 } from '@omnibridge/db';
@@ -82,6 +84,9 @@ export interface AuthServiceOptions {
   passwords: Passwords;
   platformKeys: PlatformKeys;
   tenancy: TenantRunner;
+  /** What the session may see (ADR-103): its companies and their accounts. */
+  companies: Pick<CompanyRepository, 'list'>;
+  accounts: Pick<ChannelAccountRepository, 'list'>;
   audit: Pick<AuditLog, 'record'>;
   notifier: AuthNotifier;
   logger: Logger;
@@ -110,6 +115,11 @@ export interface WithCookies<T> {
 }
 
 export type MfaNext = 'workspace_picker' | 'app' | 'password_change' | 'terms';
+
+type Visible = Pick<SessionInfo, 'tabs' | 'companies' | 'channel_accounts'>;
+/** Before a workspace, in the picker and in the console there is nothing to see (TEN-5). */
+const NOTHING_VISIBLE: Visible = { tabs: [], companies: [], channel_accounts: [] };
+const APP_TABS = TABS.filter((t) => t !== 'none');
 
 const sha256 = (value: string): Buffer => createHash('sha256').update(value).digest();
 const token = (): string => randomBytes(32).toString('base64url');
@@ -880,20 +890,13 @@ export class AuthService {
 
   /**
    * Where the request's session is: the user, the sign-in step still to do, the workspace it is
-   * in with that workspace's modules, or the console. The SPA's one source for the toggles.
+   * in with that workspace's modules and what the caller may see there, or the console. The SPA's
+   * one source for the menu, the company switcher and the toggles.
    */
-  async currentSession(request: FastifyRequest): Promise<{
-    user: { id: string; name: string; email: string };
-    next: 'mfa_code' | 'mfa_setup' | 'password_change' | 'terms' | 'workspace_picker' | null;
-    platform: boolean;
-    workspace: { id: string; name: string; role: 'admin' | 'member' } | null;
-    modules: { website_connector: boolean };
-    incident: { message: string; severity: IncidentSeverity; set_at: string } | null;
-  }> {
+  async currentSession(request: FastifyRequest): Promise<SessionInfo> {
     const session = this.#sessionOf(request);
     const user = await this.#user(session.userId);
-    let next: 'mfa_code' | 'mfa_setup' | 'password_change' | 'terms' | 'workspace_picker' | null =
-      null;
+    let next: SessionInfo['next'] = null;
     if (session.stage === 'pre_mfa') next = user.mfaConfirmed ? 'mfa_code' : 'mfa_setup';
     else if (session.stage === 'password_change') next = 'password_change';
     else if (session.stage === 'signed_in') {
@@ -901,19 +904,17 @@ export class AuthService {
       next = accepted ? 'workspace_picker' : 'terms';
     }
     // Read through the membership list, so a workspace the user has left never shows.
-    const current =
+    const found =
       session.stage === 'workspace' && session.workspaceId !== null
         ? (await this.#o.store.userWorkspaces(user.userId)).find(
             (w) => w.id === session.workspaceId,
           )
         : undefined;
+    const visible = found && (await this.#visible(found.id, user.userId));
+    const current = visible && found;
     // A workspace session whose workspace is gone (left meanwhile) is sent back to the picker.
     if (session.stage === 'workspace' && current === undefined) next = 'workspace_picker';
-    const found = (await this.#o.incidentBanner?.()) ?? null;
-    const banner =
-      found === null
-        ? null
-        : { message: found.message, severity: found.severity, setAt: found.setAt };
+    const banner = (await this.#o.incidentBanner?.()) ?? null;
     return {
       user: { id: user.userId, name: user.name, email: user.email },
       next,
@@ -921,8 +922,47 @@ export class AuthService {
       workspace:
         current === undefined ? null : { id: current.id, name: current.name, role: current.role },
       modules: current?.modules ?? { website_connector: false },
-      incident: banner === null ? null : { ...banner, set_at: banner.setAt.toISOString() },
+      ...(visible ?? NOTHING_VISIBLE),
+      incident:
+        banner === null
+          ? null
+          : {
+              message: banner.message,
+              severity: banner.severity,
+              set_at: banner.setAt.toISOString(),
+            },
     };
+  }
+
+  /**
+   * The member's tabs, companies and connected accounts, read in their own scope (RLS); undefined
+   * when they left the workspace a moment ago.
+   */
+  async #visible(workspaceId: string, userId: string): Promise<Visible | undefined> {
+    const read = this.#o.tenancy.runMember({ workspaceId, userId }, async (ctx, access) => {
+      const companies = await this.#o.companies.list(ctx);
+      const accounts = await this.#o.accounts.list(ctx);
+      return {
+        tabs: APP_TABS.filter((t) => access.tabs === 'all' || access.tabs.includes(t)),
+        companies: companies.map((c) => ({
+          id: c.id,
+          trading_name: c.tradingName,
+          badge_colour: c.badgeColour,
+        })),
+        channel_accounts: accounts
+          .filter((a) => !a.archived)
+          .map((a) => ({
+            id: a.id,
+            provider: a.provider,
+            display_name: a.displayName,
+            company_id: a.companyId,
+          })),
+      };
+    });
+    return read.catch((err: unknown) => {
+      if (err instanceof NotAMember) return undefined;
+      throw err;
+    });
   }
 
   // ---- (9) workspace picker, platform console ----
