@@ -26,6 +26,13 @@ export interface TakenOAuthState {
   provider: OAuthProvider;
 }
 
+/** AMZ-6 (1): a state that starts a new account, which is made when Amazon sends the seller back. */
+export interface TakenNewAccountState {
+  companyId: string;
+  displayName: string;
+  userId: string;
+}
+
 /**
  * Single-use OAuth states (INT-2, app.oauth_states): `<workspace id>.<32 random bytes>`, stored as
  * a SHA-256 hash, valid for 10 minutes.
@@ -37,9 +44,38 @@ export class OAuthStateRepository {
     this.#db = db;
   }
 
-  async create(
+  create(
     ctx: TenantContext,
     input: { channelAccountId: string; userId: string; provider: OAuthProvider },
+    now: Date,
+  ): Promise<string> {
+    const { channelAccountId, userId, provider } = input;
+    return this.#insert(ctx, { channel_account_id: channelAccountId }, userId, provider, now);
+  }
+
+  /** AMZ-6 (1): for an Amazon account that does not exist yet. */
+  createForNew(
+    ctx: TenantContext,
+    input: { companyId: string; displayName: string; userId: string },
+    now: Date,
+  ): Promise<string> {
+    const target = {
+      channel_account_id: null,
+      company_id: input.companyId,
+      display_name: input.displayName,
+    };
+    return this.#insert(ctx, target, input.userId, 'amazon', now);
+  }
+
+  async #insert(
+    ctx: TenantContext,
+    target: {
+      channel_account_id: string | null;
+      company_id?: string;
+      display_name?: string;
+    },
+    userId: string,
+    provider: OAuthProvider,
     now: Date,
   ): Promise<string> {
     const state = `${ctx.workspaceId}.${randomBytes(32).toString('base64url')}`;
@@ -55,9 +91,9 @@ export class OAuthStateRepository {
         .values({
           workspace_id: ctx.workspaceId,
           state_hash: hash(state),
-          channel_account_id: input.channelAccountId,
-          user_id: input.userId,
-          provider: input.provider,
+          ...target,
+          user_id: userId,
+          provider,
           created_at: now,
           expires_at: new Date(now.getTime() + OAUTH_STATE_TTL_MS),
         })
@@ -73,8 +109,37 @@ export class OAuthStateRepository {
     provider: OAuthProvider,
     now: Date,
   ): Promise<TakenOAuthState | undefined> {
+    const row = await this.#take(ctx, state, provider, now, false);
+    return row === undefined
+      ? undefined
+      : { channelAccountId: row.channel_account_id ?? '', userId: row.user_id, provider };
+  }
+
+  /** Takes a state made by `createForNew`, under the same rules. */
+  async takeNew(
+    ctx: TenantContext,
+    state: string,
+    now: Date,
+  ): Promise<TakenNewAccountState | undefined> {
+    const row = await this.#take(ctx, state, 'amazon', now, true);
+    return row === undefined
+      ? undefined
+      : {
+          companyId: row.company_id ?? '',
+          displayName: row.display_name ?? '',
+          userId: row.user_id,
+        };
+  }
+
+  async #take(
+    ctx: TenantContext,
+    state: string,
+    provider: OAuthProvider,
+    now: Date,
+    forNew: boolean,
+  ) {
     if (oauthStateWorkspace(state) !== ctx.workspaceId) return undefined;
-    const row = await withTenantTransaction(this.#db, ctx, (trx) =>
+    return withTenantTransaction(this.#db, ctx, (trx) =>
       trx
         .updateTable('app.oauth_states')
         .set({ used_at: now })
@@ -83,11 +148,9 @@ export class OAuthStateRepository {
         .where('provider', '=', provider)
         .where('used_at', 'is', null)
         .where('expires_at', '>', now)
-        .returning(['channel_account_id', 'user_id', 'provider'])
+        .where('channel_account_id', forNew ? 'is' : 'is not', null)
+        .returning(['channel_account_id', 'company_id', 'display_name', 'user_id'])
         .executeTakeFirst(),
     );
-    return row === undefined
-      ? undefined
-      : { channelAccountId: row.channel_account_id, userId: row.user_id, provider: row.provider };
   }
 }

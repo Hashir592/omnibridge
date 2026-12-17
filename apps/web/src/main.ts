@@ -4,6 +4,7 @@ import { loadKeyring } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AmazonAccountRepository,
   BulkConfirmationRepository,
   ChannelAccountRepository,
   OutboundWriteRepository,
@@ -52,6 +53,7 @@ import {
   shippingDispatchPorts,
   QUEUE_SCHEMA,
   listingMappedJob,
+  amazonFirstCallJob,
   listingsDiscoverJob,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
@@ -229,6 +231,9 @@ const app = buildWebApp({
             ? { mocksPublicUrl: process.env.PROVIDER_MOCKS_PUBLIC_URL }
             : {}),
           ...(process.env.EBAY_RUNAME ? { ebayRuName: process.env.EBAY_RUNAME } : {}),
+          ...(process.env.AMAZON_APPLICATION_ID
+            ? { amazonApplicationId: process.env.AMAZON_APPLICATION_ID }
+            : {}),
           secrets: (name) => secrets.get(name),
         }),
         states: new OAuthStateRepository(main.db),
@@ -246,6 +251,19 @@ const app = buildWebApp({
             ctx,
             channelAccountId,
             idempotencyKey: `listings.discover:connect:${channelAccountId}:${String(at.getTime())}`,
+            payload: {},
+          });
+        },
+      },
+      // Connecting an Amazon seller (T-1801): the worker makes the first call.
+      amazon: {
+        accounts: new AmazonAccountRepository(main.db, { environment: mode }),
+        channelAccounts: new ChannelAccountRepository(main.db),
+        firstCall: async (ctx, channelAccountId, at) => {
+          await queue.send(amazonFirstCallJob, {
+            ctx,
+            channelAccountId,
+            idempotencyKey: `amazon.first_call:${channelAccountId}:${String(at.getTime())}`,
             payload: {},
           });
         },

@@ -223,6 +223,19 @@ export const listingsDiscoverJob = defineJob({
   expireInSeconds: 1_800,
 });
 
+/**
+ * AMZ-6 (6): the first call after a seller authorised (marketplace participations): it proves the
+ * token and the seller ID and confirms the UK marketplace, then starts the first sync. Once per
+ * authorisation; it runs again on a lost answer.
+ */
+export const amazonFirstCallJob = defineJob({
+  type: 'amazon.first_call',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 8, delaySeconds: 30, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 300,
+});
+
 /** CAT-5: the daily fan-out inside one workspace: one listings.discover job per sales account. */
 export const listingsDiscoverAccountsJob = defineJob({
   type: 'listings.discover_accounts',
@@ -429,6 +442,7 @@ export const JOBS: readonly JobDefinition[] = [
   outboundSendJob,
   outboundRecoverJob,
   listingMappedJob,
+  amazonFirstCallJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,

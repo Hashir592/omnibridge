@@ -77,6 +77,7 @@ export {
   filesScanJob,
   JOBS,
   listingMappedJob,
+  amazonFirstCallJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,

@@ -157,6 +157,7 @@ export const startAuthorisation = defineRoute({
  * - already_connected: Amazon only: this seller account is already connected to OmniBridge. It says
  *   nothing about where (AMZ-7);
  * - account_mismatch: Amazon only: re-authorised with another seller account than this one;
+ * - account_limit: Amazon only: the workspace has all the accounts its plan allows (TEN-10);
  * - start_in_app: Amazon only: the seller came from Amazon's side; start on the Connections page.
  */
 export const OAUTH_RETURN_ERRORS = [
@@ -166,6 +167,7 @@ export const OAUTH_RETURN_ERRORS = [
   'forbidden',
   'already_connected',
   'account_mismatch',
+  'account_limit',
   'start_in_app',
 ] as const;
 export type OAuthReturnError = (typeof OAUTH_RETURN_ERRORS)[number];

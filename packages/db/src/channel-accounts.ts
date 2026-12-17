@@ -123,6 +123,22 @@ export class ChannelAccountRepository {
     return result.numUpdatedRows > 0n;
   }
 
+  /**
+   * Reconnecting (AMZ-13) brings a disconnected account back. Throws WorkspaceLimitReached when its
+   * place has been taken meanwhile (TEN-10). Nothing changes for an account in use.
+   */
+  async restore(ctx: TenantContext, id: string): Promise<void> {
+    await this.#write(ctx, (db) =>
+      db
+        .updateTable('app.channel_accounts')
+        .set({ archived_at: null })
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .where('archived_at', 'is not', null)
+        .execute(),
+    );
+  }
+
   async #write(ctx: TenantContext, fn: (db: Kysely<MainDb>) => Promise<unknown>): Promise<void> {
     await mapTenancyErrors(() => withTenantTransaction(this.#db, ctx, fn));
   }

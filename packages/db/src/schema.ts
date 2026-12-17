@@ -187,7 +187,10 @@ export interface SyncCursorsTable {
 export interface OAuthStatesTable {
   workspace_id: string;
   state_hash: Buffer;
-  channel_account_id: string;
+  /** Null for a state that starts a new Amazon account (0080), which names the company instead. */
+  channel_account_id: string | null;
+  company_id?: string | null;
+  display_name?: string | null;
   user_id: string;
   provider: 'amazon' | 'amazon_ads' | 'ebay';
   created_at: Date;

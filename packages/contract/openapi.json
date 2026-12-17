@@ -148,7 +148,7 @@
       "AmazonConnectionInput": {
         "type": "object",
         "properties": {
-          "selling_partner_id": { "type": "string" },
+          "selling_partner_id": { "type": ["string", "null"] },
           "authorised_at": {
             "type": "string",
             "format": "date-time",
@@ -5790,7 +5790,7 @@
       "AmazonConnection": {
         "type": "object",
         "properties": {
-          "selling_partner_id": { "type": "string" },
+          "selling_partner_id": { "type": ["string", "null"] },
           "authorised_at": {
             "type": "string",
             "format": "date-time",

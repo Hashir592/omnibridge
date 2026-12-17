@@ -137,6 +137,7 @@ describe('db-main roles and migrations', () => {
       '0077_payroll',
       '0078_worker_company_policies',
       '0079_order_channel_fba',
+      '0080_amazon_accounts',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

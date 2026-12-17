@@ -24,6 +24,7 @@ import type { OutboundQueue } from '@omnibridge/queue';
 import type { z } from 'zod';
 import { oauthStateWorkspace } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
+import { amazonCallback, reauthoriseAmazon, type AmazonConnectOptions } from './amazon.ts';
 import type { Handlers } from './contract.ts';
 import type { OAuthFlows } from './oauth-exchange.ts';
 
@@ -60,7 +61,7 @@ export interface ConnectionOptions {
   };
   oauth: {
     flows: OAuthFlows;
-    states: Pick<OAuthStateRepository, 'create' | 'take'>;
+    states: Pick<OAuthStateRepository, 'create' | 'take' | 'createForNew' | 'takeNew'>;
     credentials: Pick<AccountCredentials, 'replace'>;
     /** The public tenancy for the OAuth return, which has no session (SameSite=Strict). */
     tenancy: TenantRunner;
@@ -71,6 +72,8 @@ export interface ConnectionOptions {
     /** CAT-5: queues the first listing discovery of a newly connected account (T-0801). */
     connected?: (ctx: TenantContext, channelAccountId: string, at: Date) => Promise<void>;
   };
+  /** Connecting Amazon sellers (T-1801); without it those routes are off. */
+  amazon?: AmazonConnectOptions;
   logger: Logger;
   now?: () => Date;
 }
@@ -139,7 +142,9 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
   const callback = (provider: OAuthProvider) =>
     provider === 'ebay'
       ? `${o.oauth.appOrigin}/connect/ebay/callback`
-      : `${o.oauth.appOrigin}/api/oauth/${provider}/callback`;
+      : provider === 'amazon'
+        ? amazonCallback(o.oauth.appOrigin)
+        : `${o.oauth.appOrigin}/api/oauth/${provider}/callback`;
   const back = (query: string) => ({
     status: 303 as const,
     body: null,
@@ -208,7 +213,7 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
             kind: 'channel_account',
             id: taken.channelAccountId,
           });
-          // CAT-5: a sales channel's first listing scan (Amazon joins with M18).
+          // CAT-5: a sales channel's first listing scan (Amazon's waits for its first call).
           if (provider === 'ebay') await o.oauth.connected?.(ctx, taken.channelAccountId, now());
           await o.oauth.audit.record(ctx, {
             action: 'connection.reauthorised',
@@ -278,6 +283,13 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
           detail: 'This account connects with an API key, not a provider sign-in',
         });
       }
+      if (found.provider === 'amazon' && o.amazon !== undefined) {
+        const { amazon } = o;
+        return reauthoriseAmazon({ ...o, amazon }, tenant, {
+          accountId: found.id,
+          userId: session.userId,
+        });
+      }
       const state = await o.oauth.states.create(
         tenant,
         { channelAccountId: found.id, userId: session.userId, provider: found.provider },
@@ -295,11 +307,14 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
     },
 
     oauthCallback: ({ params, query }) =>
-      finish(params.provider, {
-        state: query.state,
-        code: query.code ?? query.spapi_oauth_code,
-        error: query.error,
-      }),
+      // AMZ-5: Amazon returns to /connect/amazon/callback, where the browser is checked too.
+      params.provider === 'amazon'
+        ? Promise.resolve(fail('state_invalid'))
+        : finish(params.provider, {
+            state: query.state,
+            code: query.code ?? query.spapi_oauth_code,
+            error: query.error,
+          }),
 
     ebayConnectCallback: ({ query }) => finish('ebay', { state: query.state, code: query.code }),
 
