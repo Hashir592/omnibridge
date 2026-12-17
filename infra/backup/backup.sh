@@ -8,22 +8,15 @@
 #    tag journal, so a restore can always re-apply every deletion (invariant 10). journal.sh also
 #    ships it every 15 minutes between nightly runs (S5-20261118-01).
 # Never backed up: the vault's label files, the files volume, keys or secrets.
+# Between nightly runs main-6h.sh dumps db-main every 6 hours (P-013).
 # The server's keys cannot delete: forget and prune run only from retention.sh (ADR-016).
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 restic_init main
 restic_init pii
 
-dump() {
-  local service="$1" database="$2" which="$3" tag="$4"
-  "${COMPOSE[@]}" exec -T "$service" pg_dump -U postgres -Fc "$database" |
-    restic_run "$which" backup --quiet --host omnibridge --tag "$tag" \
-      --stdin --stdin-filename "$tag.dump"
-  echo "backup: $tag done"
-}
-
-dump db-main omnibridge main db-main
-dump db-pii omnibridge_pii pii db-pii
+database_backup db-main omnibridge main db-main
+database_backup db-pii omnibridge_pii pii db-pii
 
 # The journal volume exists once pii-vault has run; an empty one is created if not.
 journal_backup

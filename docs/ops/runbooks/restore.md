@@ -25,7 +25,9 @@
    source infra/backup/lib.sh; restic_run main snapshots; restic_run pii snapshots
    ```
 
-   Take the newest good one from each. They may differ in age; step 5 corrects that.
+   Take the newest good one from each. For db-main that is usually a 6-hourly dump (tag `db-main-6h`, kept 48 hours); the nightly ones (tag `db-main`) go back 14 days. The two databases may differ in age; step 5 corrects that.
+
+   Choose with care: at 02:45 London time the worker deletes every stored file (supplier invoices) that has no row in db-main and is older than a day. Files uploaded after the dump you restore have lost their rows, so they go then. If you may still restore a newer dump, copy the `files_data` volume before you start the worker.
 
 2. **Keep a copy of the current tombstones first.** Export db-main's `app.pii_tombstones` and db-pii's `vault.tombstones` while the live databases still exist. Use the `COPY … TO STDOUT` commands from `restore-drill.sh`. This matters most if the live data is damaged rather than lost.
 
@@ -36,7 +38,7 @@
    ```
 
    ```bash
-   restic_run main dump --tag db-main <snapshot-id> /db-main.dump | "${COMPOSE[@]}" exec -T db-main pg_restore -U postgres -d omnibridge --exit-on-error
+   restic_run main dump <snapshot-id> /db-main.dump | "${COMPOSE[@]}" exec -T db-main pg_restore -U postgres -d omnibridge --exit-on-error
    ```
 
 4. **Restore db-pii** the same way, with `db-pii`, the `pii` repository (tag `db-pii`, file `/db-pii.dump`) and the database `omnibridge_pii`.
