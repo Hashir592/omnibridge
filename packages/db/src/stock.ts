@@ -431,12 +431,21 @@ export class StockEngine {
     });
   }
 
-  /** A refund with "return to stock": on hand up (INV-3). */
+  /**
+   * A refund with "return to stock": on hand up (INV-3). Never for a line Amazon shipped: its unit
+   * goes back to Amazon's shelf (INV-9, ADR-082 3).
+   */
   async returnToStock(
     ctx: TenantContext,
     move: { refundLineId: string; listingId: string; quantity: number; companyId?: string | null },
   ): Promise<{ applied: boolean }> {
     return this.#tx(ctx, async (trx, ctx) => {
+      const { rows: byAmazon } = await sql`
+        SELECT 1 FROM app.refund_lines rl
+          JOIN app.order_lines l ON l.workspace_id = rl.workspace_id AND l.id = rl.order_line_id
+         WHERE rl.workspace_id = ${ctx.workspaceId}::uuid
+           AND rl.id = ${move.refundLineId}::uuid AND l.fba`.execute(trx);
+      if (byAmazon.length > 0) return { applied: false };
       const sku = await this.#listingSku(trx, ctx, move.listingId);
       if (sku === undefined) return { applied: false };
       const now = this.#now();

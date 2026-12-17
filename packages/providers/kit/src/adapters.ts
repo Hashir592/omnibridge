@@ -119,7 +119,8 @@ export interface ChannelOrder extends OrderSummary {
   /** What the buyer paid as the channel states it; null when it states no total (FIN-1). */
   readonly totalPence: number | null;
   readonly shipToCountry: string | null;
-  readonly fba: boolean;
+  /** Who ships it: true is Fulfilled by Amazon, false the merchant, null when the channel gives none. */
+  readonly fba: boolean | null;
   /** The buyer has asked to cancel and the channel has not decided yet. */
   readonly cancelRequested: boolean;
   readonly lines: readonly ChannelOrderLine[];
