@@ -210,9 +210,10 @@ function StockList() {
     : [];
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <PageHeader
         title="Stock & Catalogue"
+        nav={<SectionNav />}
         actions={
           <Button
             icon={<Upload />}
@@ -225,24 +226,23 @@ function StockList() {
           </Button>
         }
       />
-      <SectionNav />
 
-      <div className="mt-4">
-        <ViewTabs
-          label="Stock views"
-          value={view}
-          onChange={(v) => {
-            setSearch({ view: v === 'all' ? undefined : v });
-          }}
-          tabs={VIEWS.map((v) =>
-            v.id === 'oversold'
-              ? { id: v.id, label: v.label, alarm: true, count: oversold.data?.total }
-              : { id: v.id, label: v.label },
-          )}
-        />
-      </div>
-
-      <ListToolbar>
+      <ListToolbar
+        views={
+          <ViewTabs
+            label="Stock views"
+            value={view}
+            onChange={(v) => {
+              setSearch({ view: v === 'all' ? undefined : v });
+            }}
+            tabs={VIEWS.map((v) =>
+              v.id === 'oversold'
+                ? { id: v.id, label: v.label, alarm: true, count: oversold.data?.total }
+                : { id: v.id, label: v.label },
+            )}
+          />
+        }
+      >
         <SearchBox
           label="Search by SKU or title"
           placeholder="SKU or title"

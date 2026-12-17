@@ -213,17 +213,18 @@ function EmployeeList({
 
   return (
     <>
-      <div className="mt-4">
-        <ViewTabs
-          label="Employee views"
-          value={view}
-          onChange={(v) => {
-            setSearch({ view: v === 'active' ? undefined : v });
-          }}
-          tabs={VIEWS}
-        />
-      </div>
-      <ListToolbar>
+      <ListToolbar
+        views={
+          <ViewTabs
+            label="Employee views"
+            value={view}
+            onChange={(v) => {
+              setSearch({ view: v === 'active' ? undefined : v });
+            }}
+            tabs={VIEWS}
+          />
+        }
+      >
         <SearchBox
           label="Search by name or reference"
           placeholder="Name or reference"

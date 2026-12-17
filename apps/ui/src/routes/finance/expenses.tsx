@@ -14,7 +14,13 @@ import { useToast } from '../../kit/Toast.tsx';
 import { EmptyCell, MoneyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
 import { Pager } from '../../kit/table/Pager.tsx';
-import { FilterChips, SearchBox, ViewTabs, type Chip } from '../../kit/table/Toolbar.tsx';
+import {
+  FilterChips,
+  ListToolbar,
+  SearchBox,
+  ViewTabs,
+  type Chip,
+} from '../../kit/table/Toolbar.tsx';
 import { formatUkDate } from '../../lib/dates.ts';
 import type { PageSize } from '../../lib/paging.ts';
 import { ExpenseSheet, PaidDialog } from './expense-form.tsx';
@@ -124,7 +130,7 @@ function columns(combined: boolean, pay: (e: Expense) => void): Array<DataColumn
     {
       id: 'category',
       header: 'Category',
-      width: 148,
+      width: 'minmax(148px,216px)',
       cell: (e) => (
         <span className="truncate text-13" title={e.category.name}>
           {e.category.name}
@@ -290,18 +296,18 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
 
   return (
     <>
-      <div className="mt-4">
-        <ViewTabs
-          label="Expense views"
-          value={view}
-          onChange={(v) => {
-            setSearch({ view: v === 'all' ? undefined : v });
-          }}
-          tabs={VIEWS}
-        />
-      </div>
-      {/* Wraps on a phone, where the dates do not fit beside the search. */}
-      <div className="flex shrink-0 flex-wrap items-center gap-2 py-2.5">
+      <ListToolbar
+        views={
+          <ViewTabs
+            label="Expense views"
+            value={view}
+            onChange={(v) => {
+              setSearch({ view: v === 'all' ? undefined : v });
+            }}
+            tabs={VIEWS}
+          />
+        }
+      >
         <SearchBox
           label="Search by supplier or invoice number"
           placeholder="Supplier or invoice number"
@@ -322,9 +328,10 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
             }}
           />
         </div>
-        <span className="flex flex-wrap items-center gap-2 text-13 text-ink-muted">
+        <span className="flex items-center gap-2 text-13 max-md:flex-wrap text-ink-muted">
           From
           <DatePicker
+            className="w-36"
             value={search.from ?? null}
             {...(search.to ? { max: search.to } : {})}
             onChange={(v) => {
@@ -333,6 +340,7 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
           />
           to
           <DatePicker
+            className="w-36"
             value={search.to ?? null}
             {...(search.from ? { min: search.from } : {})}
             onChange={(v) => {
@@ -340,7 +348,7 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
             }}
           />
         </span>
-      </div>
+      </ListToolbar>
       <FilterChips chips={chips} onClearAll={clearAll} />
 
       <DataTable
@@ -386,22 +394,25 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
           />
         }
       />
-      {query.data && total > 0 && (
-        <Totals
-          label={filtered ? 'Totals of every match' : 'Totals of every expense'}
-          items={[
-            ['Net', query.data.totals.net_pence],
-            ['VAT', query.data.totals.vat_pence],
-            ['Gross', query.data.totals.gross_pence],
-          ]}
-        />
-      )}
       <Pager
         page={page}
         size={size}
         total={total}
         totalCapped={query.data?.totalCapped ?? false}
         noun="expenses"
+        totals={
+          query.data &&
+          total > 0 && (
+            <Totals
+              label={filtered ? 'Totals of every match' : 'Totals of every expense'}
+              items={[
+                ['Net', query.data.totals.net_pence],
+                ['VAT', query.data.totals.vat_pence],
+                ['Gross', query.data.totals.gross_pence],
+              ]}
+            />
+          )
+        }
         onPage={(p) => {
           setSearch({ page: p === 1 ? undefined : p });
         }}

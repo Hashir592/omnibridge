@@ -31,8 +31,7 @@ function Buffers() {
   return (
     <div className="h-full overflow-y-auto">
       <div className="px-4 pt-2 pb-12 lg:px-6">
-        <PageHeader title="Stock & Catalogue" />
-        <SectionNav />
+        <PageHeader title="Stock & Catalogue" nav={<SectionNav />} />
         <Card className="mt-4 max-w-3xl">
           <p className="border-b border-divider px-5 py-3 text-13 text-ink-muted">
             A buffer keeps units back from a channel: a listing shows available minus its buffer,

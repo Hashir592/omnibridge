@@ -192,7 +192,7 @@ function Forecasting() {
   const cols = useMemo(() => columns, []);
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <PageHeader
         title="Forecasting"
         sub={
@@ -202,28 +202,29 @@ function Forecasting() {
         }
         actions={<Button icon={<Download />}>Export CSV</Button>}
       />
-      <div className="mt-4">
-        <ViewTabs<'now' | 'reorder' | 'all'>
-          label="Forecast views"
-          value={view}
-          onChange={(x) => {
-            setSearch({ view: x === 'reorder' ? undefined : x });
-          }}
-          tabs={[
-            { id: 'now', label: 'Reorder now', alarm: true, count: q.data?.counts.now },
-            { id: 'reorder', label: 'Now or soon', count: q.data?.counts.reorder },
-            { id: 'all', label: 'All SKUs', count: q.data?.counts.all },
-          ]}
-        />
-      </div>
-      <ListToolbar>
+      <ListToolbar
+        views={
+          <ViewTabs<'now' | 'reorder' | 'all'>
+            label="Forecast views"
+            value={view}
+            onChange={(x) => {
+              setSearch({ view: x === 'reorder' ? undefined : x });
+            }}
+            tabs={[
+              { id: 'now', label: 'Reorder now', alarm: true, count: q.data?.counts.now },
+              { id: 'reorder', label: 'Now or soon', count: q.data?.counts.reorder },
+              { id: 'all', label: 'All SKUs', count: q.data?.counts.all },
+            ]}
+          />
+        }
+      >
         <SearchBox
           label="Search by SKU or title"
           placeholder="SKU or title"
           value={qDraft}
           onChange={setQDraft}
         />
-        <span className="hidden text-xs text-ink-muted lg:inline">
+        <span className="hidden text-xs text-ink-muted 2xl:inline">
           Reorder when days of cover fall below lead time plus safety days.
         </span>
         <div className="ml-auto">

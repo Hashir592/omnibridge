@@ -129,7 +129,7 @@ function Returns() {
   const total = query.data?.total ?? 0;
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <Link
         to="/orders"
         className="-ml-1 inline-flex h-8 w-fit items-center gap-1 rounded-ctl px-1 text-13 text-ink-muted hover:text-ink"
@@ -149,7 +149,7 @@ function Returns() {
             setSearch({ channel: v.find((x) => x !== search.channel) });
           }}
         />
-        <span className="flex items-center gap-2 text-13 text-ink-muted">
+        <span className="flex items-center gap-2 text-13 text-ink-muted max-md:flex-wrap">
           From
           <DatePicker
             className="w-36"

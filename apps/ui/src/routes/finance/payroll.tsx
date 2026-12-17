@@ -289,21 +289,26 @@ function PayrollList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
           />
         }
       />
-      {query.data && total > 0 && (
-        <Totals
-          label={search.month ? `Totals for ${monthName(search.month)}` : 'Totals of every match'}
-          items={[
-            ['Total cost', query.data.totals.total_cost_pence],
-            ['Net paid', query.data.totals.net_paid_pence],
-          ]}
-        />
-      )}
       <Pager
         page={page}
         size={size}
         total={total}
         totalCapped={query.data?.totalCapped ?? false}
         noun="payroll records"
+        totals={
+          query.data &&
+          total > 0 && (
+            <Totals
+              label={
+                search.month ? `Totals for ${monthName(search.month)}` : 'Totals of every match'
+              }
+              items={[
+                ['Total cost', query.data.totals.total_cost_pence],
+                ['Net paid', query.data.totals.net_paid_pence],
+              ]}
+            />
+          )
+        }
         onPage={(p) => {
           setSearch({ page: p === 1 ? undefined : p });
         }}

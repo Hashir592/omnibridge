@@ -15,7 +15,12 @@ import {
   type ExpenseCategory,
   type Supplier,
 } from '../../auth/api.ts';
-import { PageHeader } from '../../components/Card.tsx';
+import {
+  PageHeader,
+  sectionLinkActiveClass,
+  sectionLinkClass,
+  sectionNavClass,
+} from '../../components/Card.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
 import { Autocomplete } from '../../kit/Autocomplete.tsx';
 import { Button } from '../../kit/Button.tsx';
@@ -52,17 +57,11 @@ export function FinanceNav() {
   });
   const link = (on: boolean) => ({
     'aria-current': on ? ('page' as const) : undefined,
-    className: cn(
-      '-mb-px flex h-10 shrink-0 items-center border-b-2 text-13 font-medium whitespace-nowrap outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-600',
-      on ? 'border-side text-ink' : 'border-transparent text-ink-muted hover:text-ink',
-    ),
+    className: cn(sectionLinkClass, on && sectionLinkActiveClass),
   });
   const under = (path: string) => here.path.startsWith(path);
   return (
-    <nav
-      aria-label="Finance"
-      className="mt-3 flex shrink-0 gap-5 overflow-x-auto overflow-y-hidden border-b border-border"
-    >
+    <nav aria-label="Finance" className={sectionNavClass}>
       {isShown('finance-vat') && (
         <Link to="/finance" {...link(here.path === '/finance' && !here.pnl)}>
           VAT quarters
@@ -100,9 +99,8 @@ export function FinanceNav() {
 export function FinanceShell({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   return (
     <TabGate tab="finance">
-      <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
-        <PageHeader title="Finance" actions={actions} />
-        <FinanceNav />
+      <div className="flex h-full flex-col px-4 py-2 lg:px-6">
+        <PageHeader title="Finance" nav={<FinanceNav />} actions={actions} />
         {children}
       </div>
     </TabGate>
@@ -634,11 +632,11 @@ export function Totals({
 }) {
   const id = useId();
   return (
-    <div className="num flex shrink-0 flex-wrap items-baseline gap-x-6 gap-y-1 px-1 pt-2.5 text-13">
+    <div className="num flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1 border-border text-13 lg:border-l lg:pl-4">
       <span id={id} className="text-ink-muted">
         {label}
       </span>
-      <dl aria-labelledby={id} className="flex flex-wrap gap-x-6 gap-y-1">
+      <dl aria-labelledby={id} className="flex flex-wrap gap-x-4 gap-y-1 text-ink">
         {items.map(([name, pence]) => (
           <div key={name} className="flex gap-1.5">
             <dt className="text-ink-muted">{name}</dt>

@@ -224,42 +224,44 @@ function Movements() {
   };
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <PageHeader
         title="Stock & Catalogue"
+        nav={<SectionNav />}
         actions={
           <Button icon={<Download />} busy={exporting} onClick={() => void exportCsv()}>
             Export CSV
           </Button>
         }
       />
-      <SectionNav />
 
       <ListToolbar>
-        <Select
-          label="Kind"
-          className="w-48"
-          options={[
-            { value: 'all', label: 'Every kind' },
-            ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })),
-          ]}
-          value={search.kind ?? 'all'}
-          onChange={(v) => {
-            setSearch({ kind: v && v !== 'all' ? (v as MovementKind) : undefined });
-          }}
-        />
-        <Select
-          label="Source"
-          className="w-40"
-          options={[{ value: 'all', label: 'Every source' }, ...SOURCES]}
-          value={search.source ?? 'all'}
-          onChange={(v) => {
-            setSearch({
-              source: v && v !== 'all' ? (v as MovementsSearch['source']) : undefined,
-            });
-          }}
-        />
-        <span className="flex items-center gap-2 text-13 text-ink-muted">
+        <div className="w-48 shrink-0">
+          <Select
+            label="Kind"
+            options={[
+              { value: 'all', label: 'Every kind' },
+              ...KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] })),
+            ]}
+            value={search.kind ?? 'all'}
+            onChange={(v) => {
+              setSearch({ kind: v && v !== 'all' ? (v as MovementKind) : undefined });
+            }}
+          />
+        </div>
+        <div className="w-40 shrink-0">
+          <Select
+            label="Source"
+            options={[{ value: 'all', label: 'Every source' }, ...SOURCES]}
+            value={search.source ?? 'all'}
+            onChange={(v) => {
+              setSearch({
+                source: v && v !== 'all' ? (v as MovementsSearch['source']) : undefined,
+              });
+            }}
+          />
+        </div>
+        <span className="flex items-center gap-2 text-13 text-ink-muted max-md:flex-wrap">
           From
           <DatePicker
             className="w-40"

@@ -211,9 +211,10 @@ function SkuList() {
     : [];
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <PageHeader
         title="Stock & Catalogue"
+        nav={<SectionNav />}
         actions={
           <>
             <Button
@@ -237,20 +238,19 @@ function SkuList() {
           </>
         }
       />
-      <SectionNav />
 
-      <div className="mt-4">
-        <ViewTabs
-          label="Master SKU views"
-          value={view}
-          onChange={(v) => {
-            setSearch({ view: v === 'all' ? undefined : v });
-          }}
-          tabs={VIEWS.map((v) => ({ id: v.id, label: v.label }))}
-        />
-      </div>
-
-      <ListToolbar>
+      <ListToolbar
+        views={
+          <ViewTabs
+            label="Master SKU views"
+            value={view}
+            onChange={(v) => {
+              setSearch({ view: v === 'all' ? undefined : v });
+            }}
+            tabs={VIEWS.map((v) => ({ id: v.id, label: v.label }))}
+          />
+        }
+      >
         <SearchBox
           label="Search by SKU code, title or barcode"
           placeholder="SKU, title or barcode"

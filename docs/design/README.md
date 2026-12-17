@@ -139,6 +139,7 @@ Money is right-aligned and shown as £1,234.56 from integer pence. Dates are DD/
 - **Status:** a coloured icon and a plain label. Open orders get four ticks underneath (paid, label, dispatched, delivered); closed orders show the label only.
 - **Channel cell:** a 2-column grid. Row 1 is the channel glyph and name; row 2 is the company dot and trading name.
 - **Lists:** view tabs with counts, a toolbar (search, filter menus, column picker), removable filter chips, the bulk bar in the toolbar's slot, then numbered pages with 20, 50 or 100 rows (default 50). Filters, page and size live in the URL.
+- **List layout:** two lines above the table and one below, so the table gets about three quarters of the window. Line 1 is the title, the section links (or, without sections, the views) and the actions (`PageHeader` with `nav` or `views`). Line 2 is the views, then search and filters (`ListToolbar` with `views`). Below are the count, page size, money totals and page numbers (`Pager` with `totals`). A line wraps when the window is too narrow; nothing is hidden. Checked by `apps/ui/e2e/list-room.spec.ts`.
 - **Alerts:** a full-width strip in the status colour with a bold title and one plain sentence on what to do.
 - **PII:** full buyer details only on order detail and the shipping desk, with the note "Each view is logged". Lists show the masked form only.
 
@@ -165,5 +166,6 @@ Each change Hashir asked for that departs from `docs/design/DIRECTION.md` (S1 to
 | 14/11/2026 | Status colours only for status | Rating stars are golden (`#FFA41C` fill, `#E47911` outline; empty `#C9CED6`), the industry standard | Hashir |
 | 14/11/2026 | Orders list columns | Items, Ship to and Shipping start hidden in Columns, so the SKU column and same-buyer notes fit at 1440 px | S2, for C2 and C3 |
 | 14/11/2026 | Not covered | Ship together lets the user untick orders for that one label, or take an order out of its group for good | Hashir; recorded in PS-021 for S1 to confirm |
+| 15/12/2026 | Not covered | Section links share the title line, views share the filter line, totals share the pager line | Hashir: the part of the screen you work in was too small |
 
 The first mock company's badge hue moved from teal to indigo, so a company badge never resembles the accent (TEN-2 rule).
