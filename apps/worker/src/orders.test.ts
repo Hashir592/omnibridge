@@ -47,8 +47,8 @@ const stored = (over: Partial<StoredOrderPii> = {}): StoredOrderPii => ({
   ...over,
 });
 
-/** What the vault-first step asked the vault, for one order db-main already holds. */
-async function asked(o: ChannelOrder, known: StoredOrderPii) {
+/** What the vault-first step asked the vault, for one order (`known`: what db-main holds of it). */
+async function asked(o: ChannelOrder, known?: StoredOrderPii) {
   const calls: string[] = [];
   const stream = orderIngestStream({
     tenancy: {
@@ -58,7 +58,7 @@ async function asked(o: ChannelOrder, known: StoredOrderPii) {
     ingest: {
       piiState: () =>
         Promise.resolve({
-          orders: new Map([[o.externalId, known]]),
+          orders: new Map(known === undefined ? [] : [[o.externalId, known]]),
           provider: 'ebay' as const,
           retentionDays: 25,
         }),
@@ -246,6 +246,23 @@ describe('the vault-first step for a stored order (ORD-4)', () => {
       ['no address', order({ buyer: { name: 'PIIMARK-A', postcode: 'TE1 1ST' } }), stored()],
     ];
     for (const [name, o, known] of cases) expect(await asked(o, known), name).toEqual(nothing);
+  });
+});
+
+describe('the vault-first step for an FBA order (INV-9, ADR-104 3)', () => {
+  it('[INV-9][DP-5] an FBA order asks the vault for nothing and drops its buyer, new or stored', async () => {
+    const fba = (over: Partial<ChannelOrder> = {}) => order({ fba: true, ...over });
+    const none = { calls: [], kind: 'none', buyer: null };
+    expect(await asked(fba())).toEqual(none);
+    expect(await asked(fba({ state: 'dispatched', dispatchedAt: at }))).toEqual(none);
+    expect(await asked(fba(), stored({ settled: false, piiRef: null, live: false }))).toEqual(none);
+    expect(await asked(fba(), stored())).toEqual(none);
+    // The same order fulfilled by the merchant does get its record.
+    expect(await asked(order({ placedAt: new Date(), updatedAt: new Date() }))).toEqual({
+      calls: ['ingest'],
+      kind: 'stored',
+      buyer: null,
+    });
   });
 });
 
