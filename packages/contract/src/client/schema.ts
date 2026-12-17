@@ -652,6 +652,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/connect/amazon/callback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon redirect URI */
+    get: operations['amazonConnectCallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connect/amazon/login': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon login URI */
+    get: operations['amazonConnectLogin'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/connect/ebay/callback': {
     parameters: {
       query?: never;
@@ -712,6 +746,23 @@ export interface paths {
     };
     /** One account with usage, sync streams and token expiry */
     get: operations['getConnection'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{accountId}/amazon': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** An Amazon account's authorisation, warning and deletion dates */
+    get: operations['getAmazonConnection'];
     put?: never;
     post?: never;
     delete?: never;
@@ -835,6 +886,23 @@ export interface paths {
     put?: never;
     /** Issue a new key and signing secret */
     post: operations['reissueWebsiteKeys'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/amazon': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start connecting an Amazon seller account */
+    post: operations['connectAmazon'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1679,6 +1747,23 @@ export interface paths {
     put?: never;
     /** Search orders by buyer name or postcode */
     post: operations['searchOrders'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/platform/amazon-app': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon authorisations used and client secret dates */
+    get: operations['getAmazonApp'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2850,6 +2935,98 @@ export interface components {
       pushes: components['schemas']['AllocationPushInput'][];
       stock: components['schemas']['StockDetailInput'];
     };
+    AmazonApp: {
+      authorisations: {
+        limit: number;
+        used: number;
+        warn_at: number;
+      };
+      lwa_secret: {
+        current: {
+          /** Format: date-time */
+          expires_at: string;
+          reminders_at: string[];
+          /** Format: date-time */
+          set_at: string;
+        } | null;
+        next: {
+          /** Format: date-time */
+          expires_at: string;
+          reminders_at: string[];
+          /** Format: date-time */
+          set_at: string;
+        } | null;
+      };
+    };
+    AmazonAppInput: {
+      authorisations: {
+        limit: number;
+        used: number;
+        warn_at: number;
+      };
+      lwa_secret: {
+        current: {
+          /** Format: date-time */
+          expires_at: string;
+          reminders_at: string[];
+          /** Format: date-time */
+          set_at: string;
+        } | null;
+        next: {
+          /** Format: date-time */
+          expires_at: string;
+          reminders_at: string[];
+          /** Format: date-time */
+          set_at: string;
+        } | null;
+      };
+    };
+    AmazonConnection: {
+      /** Format: date-time */
+      authorised_at: string;
+      deletion: {
+        cause: components['schemas']['AmazonDeletionCause'];
+        /** Format: date-time */
+        delete_at: string;
+        deleted_at: string | null;
+        /** Format: date-time */
+        started_at: string;
+      } | null;
+      previous_token_until: string | null;
+      /** Format: date-time */
+      reauthorise_by: string;
+      selling_partner_id: string;
+      uk_confirmed_at: string | null;
+    };
+    AmazonConnectionInput: {
+      /** Format: date-time */
+      authorised_at: string;
+      deletion: {
+        cause: components['schemas']['AmazonDeletionCauseInput'];
+        /** Format: date-time */
+        delete_at: string;
+        deleted_at: string | null;
+        /** Format: date-time */
+        started_at: string;
+      } | null;
+      previous_token_until: string | null;
+      /** Format: date-time */
+      reauthorise_by: string;
+      selling_partner_id: string;
+      uk_confirmed_at: string | null;
+    };
+    AmazonConnectStart: {
+      /** Format: uri */
+      redirect_url: string;
+    };
+    AmazonConnectStartInput: {
+      /** Format: uri */
+      redirect_url: string;
+    };
+    /** @enum {string} */
+    AmazonDeletionCause: 'revoked' | 'disconnected';
+    /** @enum {string} */
+    AmazonDeletionCauseInput: 'revoked' | 'disconnected';
     /** @enum {string} */
     AmountsDiffer: 'channel_total' | 'late_change' | 'refund_above';
     /** @enum {string} */
@@ -5333,7 +5510,8 @@ export interface components {
         | 'order_changed'
         | 'reason_required'
         | 'import_has_errors'
-        | 'file_not_ready';
+        | 'file_not_ready'
+        | 'amazon_auth_limit';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -5369,7 +5547,8 @@ export interface components {
         | 'order_changed'
         | 'reason_required'
         | 'import_has_errors'
-        | 'file_not_ready';
+        | 'file_not_ready'
+        | 'amazon_auth_limit';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -8739,6 +8918,87 @@ export interface operations {
       };
     };
   };
+  amazonConnectCallback: {
+    parameters: {
+      query?: {
+        selling_partner_id?: string;
+        spapi_oauth_code?: string;
+        state?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  amazonConnectLogin: {
+    parameters: {
+      query: {
+        amazon_callback_uri: string;
+        amazon_state: string;
+        selling_partner_id?: string;
+        version?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   ebayConnectCallback: {
     parameters: {
       query: {
@@ -8894,6 +9154,46 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ConnectionDetail'];
+        };
+      };
+    };
+  };
+  getAmazonConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonConnection'];
         };
       };
     };
@@ -9284,6 +9584,52 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WebsiteKeys'];
+        };
+      };
+    };
+  };
+  connectAmazon: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          company_id: string;
+          display_name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonConnectStart'];
         };
       };
     };
@@ -11926,6 +12272,44 @@ export interface operations {
             total: number;
             totalCapped: boolean;
           };
+        };
+      };
+    };
+  };
+  getAmazonApp: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonApp'];
         };
       };
     };

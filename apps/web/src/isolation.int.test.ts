@@ -1011,6 +1011,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getEbayTermination: {},
         startEbayTermination: { body: { confirm: 'TERMINATE EBAY' } },
         getEbayTerminationCertificate: {},
+        // M18 (AMZ-2, AMZ-10): counts and dates of the platform's own Amazon app.
+        getAmazonApp: {},
         // Connections (M07): B's account cannot be read, paused or authorised from A.
         listConnections: {},
         getConnection: { params: { accountId: b.account } },
@@ -1021,6 +1023,17 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // EBAY-3's RuName URLs: public, and the same state rules.
         ebayConnectCallback: { query: { state: MARKER, code: MARKER } },
         ebayConnectDeclined: { query: { state: MARKER } },
+        // M18 Amazon: never a new account under B's company, never B's account details; the two
+        // public pages follow the same state rules.
+        connectAmazon: { body: { company_id: b.company, display_name: 'Walker shop' } },
+        getAmazonConnection: { params: { accountId: b.account } },
+        amazonConnectLogin: {
+          query: {
+            amazon_callback_uri: 'https://sellercentral.amazon.co.uk/apps/authorize/confirm/x',
+            amazon_state: MARKER,
+          },
+        },
+        amazonConnectCallback: { query: { state: MARKER, spapi_oauth_code: MARKER } },
         // SAFE-1: a bulk write cannot name B's account, nor use a token A never got.
         previewBulkWrite: {
           body: { action: 'stock_push', channel_account_ids: [b.account, randomUUID()] },
@@ -1484,6 +1497,8 @@ ${MARKER}-SKU,99`,
         getEbayTermination: {},
         startEbayTermination: { body: { confirm: 'TERMINATE EBAY' } },
         getEbayTerminationCertificate: {},
+        // M18 (AMZ-2, AMZ-10): counts and dates of the platform's own Amazon app.
+        getAmazonApp: {},
         suspendWorkspace: { params: { workspaceId: B } },
         reactivateWorkspace: { params: { workspaceId: B } },
         archiveWorkspace: { params: { workspaceId: B } },
@@ -1492,6 +1507,8 @@ ${MARKER}-SKU,99`,
       expected: {
         // T-1503: the walk starts the termination; it has not completed, so no certificate yet.
         getEbayTerminationCertificate: [409],
+        // T-1801 is still being built: the contract is in, the handler answers 503.
+        getAmazonApp: [503],
         // B already has an admin: an operator cannot make themselves a member of a live tenant.
         inviteFirstAdmin: [409],
         // The id is B's own workspace notification, not a platform notice.
