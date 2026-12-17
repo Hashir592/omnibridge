@@ -32,6 +32,8 @@ export const ERROR_CODES = [
   'import_has_errors',
   // EXP-6 (M16): the file is still being scanned, or was refused by the scan.
   'file_not_ready',
+  // AMZ-2 (M18): all of Amazon's authorisations for the app are used.
+  'amazon_auth_limit',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
