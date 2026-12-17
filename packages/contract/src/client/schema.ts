@@ -296,7 +296,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The current session: user, step, workspace and its modules */
+    /** The current session: user, step, workspace, modules and what the caller may see */
     get: operations['getSession'];
     put?: never;
     post?: never;
@@ -5695,10 +5695,42 @@ export interface components {
       service_code: string;
     };
     SessionInfo: {
+      channel_accounts: {
+        /** Format: uuid */
+        company_id: string;
+        display_name: string;
+        /** Format: uuid */
+        id: string;
+        provider: components['schemas']['Provider'];
+      }[];
+      companies: {
+        badge_colour: string;
+        /** Format: uuid */
+        id: string;
+        trading_name: string;
+      }[];
       incident: components['schemas']['Incident'] | null;
       modules: components['schemas']['WorkspaceModules'];
       next: ('mfa_code' | 'mfa_setup' | 'password_change' | 'terms' | 'workspace_picker') | null;
       platform: boolean;
+      tabs: (
+        | 'home'
+        | 'orders'
+        | 'shipping'
+        | 'stock-catalogue'
+        | 'customer-service'
+        | 'account-health'
+        | 'advertising'
+        | 'sales-profit'
+        | 'forecasting'
+        | 'finance'
+        | 'reminders'
+        | 'notes'
+        | 'connections'
+        | 'users'
+        | 'settings'
+        | 'audit-log'
+      )[];
       user: {
         email: string;
         /** Format: uuid */
@@ -5714,10 +5746,42 @@ export interface components {
       } | null;
     };
     SessionInfoInput: {
+      channel_accounts: {
+        /** Format: uuid */
+        company_id: string;
+        display_name: string;
+        /** Format: uuid */
+        id: string;
+        provider: components['schemas']['ProviderInput'];
+      }[];
+      companies: {
+        badge_colour: string;
+        /** Format: uuid */
+        id: string;
+        trading_name: string;
+      }[];
       incident: components['schemas']['IncidentInput'] | null;
       modules: components['schemas']['WorkspaceModulesInput'];
       next: ('mfa_code' | 'mfa_setup' | 'password_change' | 'terms' | 'workspace_picker') | null;
       platform: boolean;
+      tabs: (
+        | 'home'
+        | 'orders'
+        | 'shipping'
+        | 'stock-catalogue'
+        | 'customer-service'
+        | 'account-health'
+        | 'advertising'
+        | 'sales-profit'
+        | 'forecasting'
+        | 'finance'
+        | 'reminders'
+        | 'notes'
+        | 'connections'
+        | 'users'
+        | 'settings'
+        | 'audit-log'
+      )[];
       user: {
         email: string;
         /** Format: uuid */

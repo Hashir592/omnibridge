@@ -4,7 +4,7 @@ import { Download, Lock } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useCompanyNames } from '../app/companies.ts';
 import { useAppState } from '../app/session.tsx';
-import { auditApi, saveFile, usersApi, type AuditEvent } from '../auth/api.ts';
+import { auditApi, connectionsApi, saveFile, usersApi, type AuditEvent } from '../auth/api.ts';
 import { DetailRow, PageHeader } from '../components/Card.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { Button } from '../kit/Button.tsx';
@@ -139,9 +139,15 @@ function AuditLog() {
     enabled: !!session,
   });
   const people = (members.data ?? []).filter((u) => u.state === 'active');
+  // The session leaves out carriers and removed accounts, and the log is about those too.
+  const connections = useQuery({
+    queryKey: ['connections', persona],
+    queryFn: connectionsApi.list,
+    enabled: !!session,
+  });
   const names: AuditNames = {
     company: (id) => company(id)?.name,
-    account: (id) => session?.channelAccounts.find((a) => a.id === id)?.name,
+    account: (id) => connections.data?.items.find((a) => a.id === id)?.display_name,
     user: (id) => people.find((u) => u.id === id)?.name,
   };
   const filter = auditFilter(search);

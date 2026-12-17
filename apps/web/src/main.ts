@@ -129,6 +129,8 @@ const auth = new AuthService({
   passwords: new Passwords(),
   platformKeys: new PlatformKeys(authStore, secretsKeyring),
   tenancy,
+  companies: new CompanyRepository(main.db),
+  accounts: new ChannelAccountRepository(main.db),
   audit: new AuditLog(main.db),
   notifier: queueNotifier(queue),
   logger,

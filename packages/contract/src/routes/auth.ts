@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { ADMIN_ONLY_TABS, TICKABLE_TABS } from '../metadata.ts';
 import { defineRoute } from '../route.ts';
+import { ProviderSchema } from './connections.ts';
 
 /*
  * Sign-in, MFA, password reset and the workspace picker (T-0203). The shapes are ADR-048 (PS-016)
@@ -219,17 +221,33 @@ export const SessionInfoSchema = z
       .nullable(),
     /** That workspace's module toggles; all off when there is no workspace (PLAT-2, WEB-1). */
     modules: WorkspaceModulesSchema,
+    /** The tabs the caller may open, in menu order; an admin has every one (PERM-3, PERM-4). */
+    tabs: z.array(z.enum([...TICKABLE_TABS, ...ADMIN_ONLY_TABS])),
+    /** The caller's permitted companies only (TEN-5), in the order of GET /companies. */
+    companies: z.array(
+      z.object({ id: z.uuid(), trading_name: z.string(), badge_colour: z.string() }),
+    ),
+    /** Those companies' connected accounts, carriers included; a disconnected one is left out. */
+    channel_accounts: z.array(
+      z.object({
+        id: z.uuid(),
+        provider: ProviderSchema,
+        display_name: z.string(),
+        company_id: z.uuid(),
+      }),
+    ),
     /** The incident banner, or null (PLAT-2, T-0504). */
     incident: IncidentSchema.nullable(),
   })
   .meta({ id: 'SessionInfo' });
+export type SessionInfo = z.infer<typeof SessionInfoSchema>;
 
 /** The current session at any stage (ADR-062, USR-2). 401 without a live session. */
 export const getSession = defineRoute({
   id: 'getSession',
   method: 'GET',
   path: '/auth/session',
-  summary: 'The current session: user, step, workspace and its modules',
+  summary: 'The current session: user, step, workspace, modules and what the caller may see',
   responses: { 200: SessionInfoSchema },
   auth: 'any-session',
   ...outsideTabs,

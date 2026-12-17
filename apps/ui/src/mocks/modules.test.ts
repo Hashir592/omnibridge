@@ -4,7 +4,6 @@ import type { SessionInfo } from '../auth/shapes.ts';
 import { enableDemoSession, resetAuthMock } from './auth.ts';
 import { handlers } from './handlers.ts';
 import { setPersona } from '../app/persona.ts';
-import type { Session } from './types.ts';
 
 // ADR-059: the website connector is a per-workspace module toggle. With it off, the Website channel
 // must not appear in any area. The "starter" persona is an admin of a workspace with it off; the
@@ -38,11 +37,11 @@ describe('website_connector off (WEB-1)', () => {
     setPersona('starter');
     const info = JSON.parse(await json('/api/auth/session')) as SessionInfo;
     expect(info.modules.website_connector).toBe(false);
-    const s = JSON.parse(await json('/api/mock/session')) as Session;
-    expect(s.channelAccounts.some((a) => a.channel === 'website')).toBe(false);
+    expect(info.channel_accounts.some((a) => a.provider === 'website')).toBe(false);
     setPersona('admin');
     const on = JSON.parse(await json('/api/auth/session')) as SessionInfo;
     expect(on.modules.website_connector).toBe(true);
+    expect(on.channel_accounts.some((a) => a.provider === 'website')).toBe(true);
   });
 
   it('[WEB-1] Orders: no website orders in the list', async () => {

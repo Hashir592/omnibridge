@@ -2,19 +2,23 @@
 
 export type Channel = 'amazon' | 'ebay' | 'website';
 
-export type Tab =
-  | 'home'
-  | 'orders'
-  | 'shipping'
-  | 'stock-catalogue'
-  | 'customer-service'
-  | 'account-health'
-  | 'advertising'
-  | 'sales-profit'
-  | 'forecasting'
-  | 'finance'
-  | 'reminders'
-  | 'notes';
+/** The tabs a member can be given (PERM-1), in menu order. Admin screens go by the role instead. */
+export const TABS = [
+  'home',
+  'orders',
+  'shipping',
+  'stock-catalogue',
+  'customer-service',
+  'account-health',
+  'advertising',
+  'sales-profit',
+  'forecasting',
+  'finance',
+  'reminders',
+  'notes',
+] as const;
+
+export type Tab = (typeof TABS)[number];
 
 /** A company as a badge shows it: its name and its own colour, never a status colour (TEN-2). */
 export interface Company {

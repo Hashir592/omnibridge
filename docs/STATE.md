@@ -1,15 +1,15 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 15 Dec 2026 by S3 (T-1601).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 17 Dec 2026 by S2 (T-0323).
 
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12 (M06 waits on the client's legal details).
 - **M15 eBay core** is built and checked by S4 (T-1501, T-1503, T-1504). Its Release 1 deploy (M22) is prepared apart, from Release 1's tagged commit (ADR-102).
 - **M16 Finance I:** S2's screens (T-0322) are merged (#224). **T-1601 (high)** is merged (#225); report in `docs/reviews/M16-end-report.md`. S4 reviews M13 and M16 together later.
-- **For S1:** PS-042 (bill reminders emailed by default; the worker's files volume is writable) and the next module: M17 waits on FA-17, M13 on DPD's official spec, M18 may start against the mock. **Before the Release 1 deploy:** F-M03-r2-01 (the signed-in shell still reads `/api/mock/session`, so real pages are empty) has no task.
+- **For S1:** PS-042 (bill reminders emailed by default; the worker's files volume is writable) and the next module: M17 waits on FA-17, M13 on DPD's official spec, M18 may start against the mock.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. eBay specs (OpenAPI, Trading XSD v1489) are in `docs/private/specs/ebay/` (git-ignored).
-- **S2:** left are ADR-096's gaps and the eBay screens.
+- **S2, T-0323 (high, in review):** the shell reads `GET /auth/session`; `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens (mock-ups show in dev only). Closes F-M03-r2-01. Real-stack test: `tests/e2e/shell.spec.ts`, with a demo child in the dev seed. S4 checks it with M16 and T-2201. Next for S2: T-0324, then ADR-096's gaps and the eBay screens.
 
 ## M16 in short (what later modules use)
 
