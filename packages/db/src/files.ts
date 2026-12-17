@@ -1,6 +1,6 @@
 import type { TenantContext } from '@omnibridge/core';
 import type { FileMeta, FileMetadataStore, FileState } from '@omnibridge/files';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -71,6 +71,19 @@ export class FileRepository implements FileMetadataStore {
         .select('id')
         .where('workspace_id', '=', ctx.workspaceId)
         .where('delete_after', '<=', now)
+        .execute(),
+    );
+    return rows.map((row) => row.id);
+  }
+
+  async listed(ctx: TenantContext, ids: readonly string[]): Promise<string[]> {
+    if (ids.length === 0) return [];
+    const rows = await withTenantTransaction(this.#db, ctx, (trx) =>
+      trx
+        .selectFrom('app.files')
+        .select('id')
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', sql<string>`ANY (${ids}::uuid[])`)
         .execute(),
     );
     return rows.map((row) => row.id);

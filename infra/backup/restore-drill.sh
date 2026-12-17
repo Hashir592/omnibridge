@@ -26,16 +26,19 @@ cleanup() {
 }
 trap cleanup EXIT
 
+# restore <service> <scratch database> <main|pii> <tag>...: the newest snapshot of any of the tags.
 restore() {
-  local service="$1" database="$2" which="$3" tag="$4" run=psql_main
+  local service="$1" database="$2" which="$3" run=psql_main tag tags=()
+  for tag in "${@:4}"; do tags+=(--tag "$tag"); done
   [[ "$service" == db-pii ]] && run=psql_pii
   "$run" -d postgres -c "DROP DATABASE IF EXISTS $database WITH (FORCE)" -c "CREATE DATABASE $database"
-  restic_run "$which" dump --quiet --tag "$tag" latest "/$tag.dump" |
+  restic_run "$which" dump --quiet "${tags[@]}" latest "/$service.dump" |
     "${COMPOSE[@]}" exec -T "$service" pg_restore -U postgres -d "$database" --exit-on-error
-  echo "drill: $tag restored into $database"
+  echo "drill: $service restored into $database"
 }
 
-restore db-main "$MAIN_DB" main db-main
+# The nightly or the 6-hourly dump, whichever is newer (P-013).
+restore db-main "$MAIN_DB" main db-main db-main-6h
 restore db-pii "$PII_DB" pii db-pii
 
 # The off-site journal as backed up (not the live volume): what a real restore would have.

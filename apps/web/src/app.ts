@@ -42,6 +42,7 @@ import { notificationHandlers, type NotificationOptions } from './notifications.
 import { catalogueHandlers, type CatalogueOptions } from './catalogue.ts';
 import { stockHandlers, type StockOptions } from './stock.ts';
 import { ordersHandlers, type OrdersOptions } from './orders.ts';
+import { amazonHandlers } from './amazon.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
@@ -269,6 +270,7 @@ export function buildWebApp({
     ...notificationHandlers(notifications),
     ...platformHandlers(platform),
     ...connectionHandlers(connections),
+    ...amazonHandlers(),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),
     ...ordersHandlers(orders),

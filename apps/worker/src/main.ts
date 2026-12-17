@@ -429,6 +429,7 @@ await registerHandlers(queue, {
     logger: log,
   }),
   'stock.retention': async (job) => ({ deleted: await stockEngine.purgeExpired(job.ctx) }),
+  'files.unlisted': async (job) => ({ deleted: await files.purgeUnlisted(job.ctx) }),
   'listings.discover_accounts': listingsDiscoverAccountsHandler({ connections, queue }),
   // M10: order polls every 5 minutes, expiry after dispatch or delivery, the nightly orphan sweep.
   'orders.sync_accounts': ordersSyncAccountsHandler({ connections, queue }),

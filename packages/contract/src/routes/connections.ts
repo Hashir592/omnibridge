@@ -153,13 +153,20 @@ export const startAuthorisation = defineRoute({
  * - access_denied: the seller declined on the provider page, or the provider sent an error;
  * - state_invalid: the link expired (10 minutes), was used already, or is not ours;
  * - exchange_failed: the provider's token call failed; trying again may work;
- * - forbidden: the user is no longer an admin of that workspace, so nothing was stored.
+ * - forbidden: the user is no longer an admin of that workspace, so nothing was stored;
+ * - already_connected: Amazon only: this seller account is already connected to OmniBridge. It says
+ *   nothing about where (AMZ-7);
+ * - account_mismatch: Amazon only: re-authorised with another seller account than this one;
+ * - start_in_app: Amazon only: the seller came from Amazon's side; start on the Connections page.
  */
 export const OAUTH_RETURN_ERRORS = [
   'access_denied',
   'state_invalid',
   'exchange_failed',
   'forbidden',
+  'already_connected',
+  'account_mismatch',
+  'start_in_app',
 ] as const;
 export type OAuthReturnError = (typeof OAUTH_RETURN_ERRORS)[number];
 
