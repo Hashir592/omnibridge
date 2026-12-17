@@ -2,6 +2,7 @@ import { londonDate } from '@omnibridge/core';
 import type { AuthStore, JobRecordRepository, PlatformHousekeeping } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import {
+  filesUnlistedJob,
   jobsRetentionJob,
   notifyRetentionJob,
   stockRetentionJob,
@@ -9,6 +10,14 @@ import {
   type JobQueue,
 } from '@omnibridge/queue';
 import { NOTIFICATION_RETENTION_DAYS } from './platform-console.ts';
+
+/** What each workspace gets once a day. */
+const WORKSPACE_JOBS = [
+  jobsRetentionJob,
+  stockRetentionJob,
+  notifyRetentionJob,
+  filesUnlistedJob,
+] as const;
 
 /** Finished job records and expired leases are kept this long (F-M01-end-05). */
 export const JOB_RECORD_RETENTION_DAYS = 30;
@@ -33,9 +42,8 @@ export function jobsRetentionHandler(deps: {
 
 /**
  * The daily housekeeping sweep (T-0207). Sessions, reset links and platform notices belong to no
- * workspace, so they are purged here in short calls; job records and notifications are per
- * workspace, so one jobs.retention and one notify.retention job go to each, keyed by the London
- * date (a second sweep that day sends none).
+ * workspace, so they are purged here in short calls; every workspace gets one of each of
+ * WORKSPACE_JOBS, keyed by the London date (a second sweep that day sends none).
  */
 export async function sweepHousekeeping({
   auth,
@@ -70,21 +78,13 @@ export async function sweepHousekeeping({
   const day = londonDate(now);
   const ids = await directory.listIds();
   for (const workspaceId of ids) {
-    await queue.send(jobsRetentionJob, {
-      ctx: { workspaceId, companyIds: [] },
-      idempotencyKey: `jobs.retention:${day}`,
-      payload: {},
-    });
-    await queue.send(stockRetentionJob, {
-      ctx: { workspaceId, companyIds: [] },
-      idempotencyKey: `stock.retention:${day}`,
-      payload: {},
-    });
-    await queue.send(notifyRetentionJob, {
-      ctx: { workspaceId, companyIds: [] },
-      idempotencyKey: `notify.retention:${day}`,
-      payload: {},
-    });
+    for (const job of WORKSPACE_JOBS) {
+      await queue.send(job, {
+        ctx: { workspaceId, companyIds: [] },
+        idempotencyKey: `${job.type}:${day}`,
+        payload: {},
+      });
+    }
   }
   if (authError !== undefined) throw authError;
   return ids.length;

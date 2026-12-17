@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Notifier, pence, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
@@ -222,6 +222,13 @@ describe('finance jobs (T-1601)', () => {
       readdirSync(root).find((d) => existsSync(join(root, d, `${fileId}.bin`))) ?? '',
       `${fileId}.bin`,
     );
+    expect(existsSync(path)).toBe(true);
+    // Bytes whose row never came (ADR-103 6): swept apart from this job; the listed file stays.
+    const stray = join(dirname(path), `${randomUUID()}.bin`);
+    writeFileSync(stray, 'synthetic');
+    expect(await inWs((c) => store.purgeUnlisted(c, now()))).toBe(0);
+    expect(await inWs((c) => store.purgeUnlisted(c, new Date('2032-11-30')))).toBe(1);
+    expect(existsSync(stray)).toBe(false);
     expect(existsSync(path)).toBe(true);
     const purges = async () =>
       (

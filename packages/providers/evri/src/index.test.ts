@@ -221,6 +221,19 @@ describe('@omnibridge/provider-evri (EVRI-1 to EVRI-6)', () => {
     expect((err as AuthFailed).revoked).toBe(true);
   });
 
+  it('[EVRI-1] the base URL is a setting: every call goes to the given one, the default otherwise', async () => {
+    const f = fakeFetch(() => json(200, { access_token: 'tok-new-0001' }));
+    const http = new ProviderHttp({ mode: 'mock', mocksUrl: 'http://mocks.test', fetch: f.fetch });
+    const platform = { clientId: new Secret('id'), clientSecret: new Secret('secret') };
+    await createEvriAdapter({ http, ...platform }).exchangeCode('c');
+    const baseUrl = new URL('http://mocks.test/evri-sit/');
+    await createEvriAdapter({ http, ...platform, baseUrl }).exchangeCode('c');
+    expect(f.calls.map((c) => c.url.pathname)).toEqual([
+      '/evri/oauth/token',
+      '/evri-sit/oauth/token',
+    ]);
+  });
+
   it('[EVRI-2] the code is exchanged at /oauth/token with the platform credentials in the query', async () => {
     const { evri, calls } = adapter(() => json(200, { access_token: 'tok-new-0001' }));
     const grant = await evri.exchangeCode('0a1b2c3d-4e5f-6a7b-8c9d-0e1f2a3b4c5d');
