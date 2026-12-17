@@ -81,6 +81,12 @@ const CONSOLE_FIELDS = new Set([
   'ebay_budget',
   'non_urgent_limit',
   'hard_limit',
+  // T-1801: the platform's own Amazon app (AMZ-2, AMZ-10): a count across all workspaces, dates
+  'authorisations',
+  'used',
+  'warn_at',
+  'lwa_secret',
+  'reminders_at',
   // T-1501: eBay's own rate limits as read hourly (EBAY-8): API names and counts only
   'ebay_rate_limits',
   'api_context',

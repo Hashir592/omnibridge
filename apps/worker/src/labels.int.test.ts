@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -76,6 +77,7 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
   let fullReads = 0;
 
   const deps = (): LabelJobDeps => ({
+    logger,
     tenancy: new Tenancy(db.db),
     shipping,
     credentials: { read: () => Promise.resolve(new Secret(token)) },
@@ -514,7 +516,7 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     expect(rows[0]).toEqual({ address_shortened: true });
   });
 
-  it('[EVRI-2] a 401 marks the carrier account Needs re-authorisation with its notice; nothing is bought', async () => {
+  it('[EVRI-2][EVRI-7] a 401 marks the carrier account Needs re-authorisation with its notice, and the alert names the runbook with Evri’s contacts; nothing is bought', async () => {
     const o = await order();
     const { shipments } = await label([o.id]);
     scenarios.set('evri', code, 'revoked');
@@ -528,6 +530,13 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     const view = await shipping.shipment(ctx, shipments[0] ?? '');
     expect(view?.status).toBe('failed');
     expect(view?.parcels[0]?.errorCode).toBe('evri.unauthorised');
+    const alert = logs
+      .map((line) => JSON.parse(line) as { event?: string; msg: string })
+      .find((line) => line.event === 'carrier.auth_lost');
+    const runbook = /docs\/ops\/runbooks\/[a-z-]+\.md/.exec(alert?.msg ?? '')?.[0] ?? 'no runbook';
+    const text = readFileSync(new URL(`../../../${runbook}`, import.meta.url), 'utf8');
+    expect(text).toContain('IT.integration@evri.com');
+    expect(text).toContain('evriclientdesk@evri.com');
   });
 
   it('[AT-9][SHIP-4][DP-8] no buyer detail reaches db-main, the job tables or the logs', async () => {

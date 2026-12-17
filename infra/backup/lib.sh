@@ -1,7 +1,7 @@
 # Shared settings for the backup, retention and restore scripts (T-0405, ADR-016). Sourced, not run.
 #
 # Two restic repositories with separate passwords (and, on B2, separate buckets and keys):
-#   main: db-main dumps and the off-site tombstone journal (IDs and MACs, no values)
+#   main: db-main dumps (nightly and 6-hourly, P-013) and the off-site tombstone journal (IDs and MACs, no values)
 #   pii:  db-pii dumps only (ciphertext; 3 daily snapshots, P-010)
 # The vault volume (label files, M12) and the files volume are never backed up here.
 #
@@ -73,6 +73,9 @@ restic_run() {
     mounts+=(-v "$(host_path "$repo"):/repo")
     env+=(-e RESTIC_REPOSITORY=/repo --network none)
   fi
+  # A prune locks the repository, and so does every backup: wait for the other one to finish. A
+  # caller with its own entrypoint passes the option to restic itself.
+  [[ " ${extra[*]} " == *" --entrypoint "* ]] || set -- --retry-lock 10m "$@"
   docker run --rm -i --memory 384m --cpus 1 --pids-limit 128 \
     "${env[@]}" "${mounts[@]}" "${extra[@]}" "$RESTIC_IMAGE" "$@"
 }
@@ -84,6 +87,16 @@ restic_init() {
     restic_run "$which" init >/dev/null
     echo "restic: $which repository initialised"
   fi
+}
+
+# database_backup <service> <database> <main|pii> <tag>: a pg_dump streamed into the repository,
+# as <service>.dump under that tag.
+database_backup() {
+  local service="$1" database="$2" which="$3" tag="$4"
+  "${COMPOSE[@]}" exec -T "$service" pg_dump -U postgres -Fc "$database" |
+    restic_run "$which" backup --quiet --host omnibridge --tag "$tag" \
+      --stdin --stdin-filename "$service.dump"
+  echo "backup: $tag done"
 }
 
 # The tombstone journal (invariant 10, S5-20261118-01): the pii_journal volume, or a directory

@@ -259,6 +259,23 @@ describe('tenancy core (TEN-1, TEN-2, TEN-3, TEN-6, TEN-10)', () => {
     }
   });
 
+  it('[TEN-1][PERM-3] a job given a narrower company list is held to it', async () => {
+    const worker = createMainDb({ ...cluster.connection('ob_worker'), max: 1 });
+    try {
+      const seen = async (companyIds: string[]) =>
+        (
+          await new Tenancy(worker.db).run({ workspaceId: A, companyIds }, (ctx) =>
+            new ChannelAccountRepository(worker.db).list(ctx),
+          )
+        ).map((a) => a.id);
+      expect(await seen([ids.a1])).toEqual([ids.accountA]);
+      expect(await seen([ids.a2])).toEqual([]);
+      expect(await seen([])).toEqual([]);
+    } finally {
+      await worker.destroy();
+    }
+  });
+
   it('[TEN-1] a tenant transaction sees only its own workspace', async () => {
     const inA = await tenancy.runWorkspace({ workspaceId: A }, async (ctx) => ({
       workspace: await workspaces.get(ctx),

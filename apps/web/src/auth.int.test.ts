@@ -1309,23 +1309,16 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
         }),
       );
     }
-    const made = await tenancy.runWorkspace({ workspaceId: W }, async (ctx) => ({
-      one: await accounts.create(ctx, {
-        companyId: ids.one,
-        provider: 'ebay',
-        displayName: 'Shop one',
-      }),
-      two: await accounts.create(ctx, {
-        companyId: ids.two,
-        provider: 'ebay',
-        displayName: 'Shop two',
-      }),
-      gone: await accounts.create(ctx, {
-        companyId: ids.one,
-        provider: 'website',
-        displayName: 'Old site',
-      }),
-    }));
+    // One transaction each: rows of one share created_at, and the list is in that order.
+    const account = (company: 'one' | 'two', provider: 'ebay' | 'website', displayName: string) =>
+      tenancy.runWorkspace({ workspaceId: W }, (ctx) =>
+        accounts.create(ctx, { companyId: ids[company], provider, displayName }),
+      );
+    const made = {
+      one: await account('one', 'ebay', 'Shop one'),
+      two: await account('two', 'ebay', 'Shop two'),
+      gone: await account('one', 'website', 'Old site'),
+    };
     await asRoot('UPDATE app.channel_accounts SET archived_at = now() WHERE id = $1', [made.gone]);
 
     const admin = await makeUser({ workspaces: [W] });

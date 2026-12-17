@@ -80,6 +80,7 @@ export {
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,
+  filesUnlistedJob,
   listingsDiscoverSweepJob,
   ordersSyncAccountsJob,
   ordersPiiExpiryJob,

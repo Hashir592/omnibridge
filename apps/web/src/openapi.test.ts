@@ -59,12 +59,14 @@ describe('OpenAPI document', () => {
         .sort(),
     );
     expect(new Set(atRoot.map((r) => r.path))).toEqual(
-      // EBAY-3 fixes the RuName's accept and decline URLs.
+      // EBAY-3 fixes the RuName's accept and decline URLs; AMZ-5 the Amazon app's two.
       new Set([
         '/healthz',
         '/webhooks/ebay/account-deletion',
         '/connect/ebay/callback',
         '/connect/ebay/declined',
+        '/connect/amazon/login',
+        '/connect/amazon/callback',
       ]),
     );
     for (const r of atRoot) expect(r.servers).toEqual([{ url: '/' }]);

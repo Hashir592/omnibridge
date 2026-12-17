@@ -135,6 +135,7 @@ describe('db-main roles and migrations', () => {
       '0075_channel_cancelled',
       '0076_finance',
       '0077_payroll',
+      '0078_worker_company_policies',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });
