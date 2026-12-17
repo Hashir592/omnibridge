@@ -246,7 +246,7 @@ function Connections() {
                             )}
                           </>
                         }
-                      ></ConnectionCard>
+                      />
                     );
                   })}
                 </div>

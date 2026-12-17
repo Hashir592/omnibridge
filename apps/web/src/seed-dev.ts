@@ -13,9 +13,9 @@ import { Passwords } from './auth/passwords.ts';
 
 /**
  * DEV ONLY seed (T-0203, ADR-050): the launch workspace and its companies (PRD §0.3, synthetic
- * fields), then the DEV ONLY demo admin and child, each with a password and confirmed MFA. Runs as the one-off
- * `seed` service of compose.dev.yaml, or `pnpm seed` against a test database. Refuses to run
- * unless OB_ENV is dev or test: it is the only code that writes a known password.
+ * fields), then the DEV ONLY demo admin and child, each with a password and confirmed MFA. Runs as
+ * the one-off `seed` service of compose.dev.yaml, or `pnpm seed` against a test database. Refuses
+ * to run unless OB_ENV is dev or test: it is the only code that writes a known password.
  */
 refuseOutsideDev(process.env);
 const main = createMainDb(mainDbConfig('omnibridge-seed', 2), (err) => {
