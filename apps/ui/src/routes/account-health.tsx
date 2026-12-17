@@ -53,7 +53,7 @@ function age(iso: string): string {
 
 export function AccountHealthPage() {
   return (
-    <TabGate tab="account_health">
+    <TabGate tab="account-health">
       <AccountHealth />
     </TabGate>
   );

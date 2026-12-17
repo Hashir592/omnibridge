@@ -1,27 +1,5 @@
-import { createHmac } from 'node:crypto';
 import { expect, test, type APIRequestContext } from '@playwright/test';
-
-/**
- * DEV ONLY demo sign-in, the same values as apps/web/src/auth/dev-seed.ts (the seed service puts
- * them in the dev stack's database only). Synthetic; never reuse any of them.
- */
-const DEMO = {
-  email: 'demo.admin@example.test',
-  password: 'DEV ONLY lantern harbour 2026',
-  totpSecret: Buffer.from('DEV-ONLY-TOTP-SECRET', 'utf8'),
-};
-
-/** RFC 6238 TOTP (SHA-1, 30 s, 6 digits), as the authenticator app computes it. */
-function totp(secret: Buffer, step: number): string {
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(step));
-  const mac = createHmac('sha1', secret).update(counter).digest();
-  const offset = (mac[mac.length - 1] ?? 0) & 15;
-  const value = (mac.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
-  return String(value).padStart(6, '0');
-}
-
-const step = () => Math.floor(Date.now() / 30_000);
+import { DEMO, step, totp } from './demo.ts';
 
 async function csrf(request: APIRequestContext): Promise<string> {
   const cookie = (await request.storageState()).cookies.find((c) => c.name === '__Host-ob_csrf');

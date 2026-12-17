@@ -8,7 +8,8 @@
 import { HttpResponse, http } from 'msw/http';
 import type { EmailPreference, Notification } from '../auth/api.ts';
 import { HOUR, ago } from './random.ts';
-import { currentSession, getPersona, type Persona } from './session.ts';
+import { getPersona, type Persona } from '../app/persona.ts';
+import { currentSession } from './session.ts';
 import type { Session } from './types.ts';
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -74,24 +75,9 @@ const TYPES: Record<string, MockType> = {
   },
 };
 
-/** The tab the contract names, to the mock session's tab. Others are admin only. */
-const SESSION_TAB: Record<string, string | undefined> = {
-  home: 'home',
-  orders: 'orders',
-  shipping: 'shipping',
-  'stock-catalogue': 'stock',
-  'customer-service': 'customer_service',
-  'account-health': 'account_health',
-  advertising: 'advertising',
-  'sales-profit': 'sales_profit',
-  forecasting: 'forecasting',
-  finance: 'finance',
-  reminders: 'reminders',
-  notes: 'notes',
-};
-
 /** NTF-2: security types and the admin tabs reach admins only. */
-const adminOnly = (tab: Tab) => SESSION_TAB[tab] === undefined;
+const ADMIN_TABS: readonly string[] = ['connections', 'users', 'settings', 'audit-log'];
+const adminOnly = (tab: Tab) => ADMIN_TABS.includes(tab);
 
 interface Seed {
   n: number;
@@ -275,9 +261,7 @@ function visibleTo(s: Session): Notification[] {
     .filter((n) => {
       const tab = n.tab;
       if (tab === null) return false;
-      const allowed =
-        s.user.isAdmin ||
-        (!adminOnly(tab) && (s.tabs as string[]).includes(SESSION_TAB[tab] ?? ''));
+      const allowed = s.user.isAdmin || (!adminOnly(tab) && (s.tabs as string[]).includes(tab));
       return allowed && (n.companyId === null || companies.has(n.companyId));
     })
     .map((n): Notification => ({
@@ -301,9 +285,7 @@ function preferencesFor(s: Session): EmailPreference[] {
   const chosen = preferences.get(getPersona());
   return Object.entries(TYPES)
     .filter(
-      ([, t]) =>
-        s.user.isAdmin ||
-        (!adminOnly(t.tab) && (s.tabs as string[]).includes(SESSION_TAB[t.tab] ?? '')),
+      ([, t]) => s.user.isAdmin || (!adminOnly(t.tab) && (s.tabs as string[]).includes(t.tab)),
     )
     .map(([type, t]) => ({
       type,

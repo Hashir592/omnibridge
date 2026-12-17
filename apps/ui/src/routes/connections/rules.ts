@@ -111,3 +111,18 @@ export function websiteFormError(f: {
     return 'The website’s API key is 16 to 512 characters.';
   return null;
 }
+
+/** The line under the title: it says "working" only when every account is. */
+export function summary(statuses: Connection['status'][]): string {
+  const count = (...of: Connection['status'][]) => statuses.filter((s) => of.includes(s)).length;
+  const attention = count('needs_reauth', 'error');
+  const paused = count('paused');
+  const off = count('disconnected');
+  const parts = [
+    attention > 0 && `${String(attention)} need${attention === 1 ? 's' : ''} attention`,
+    paused > 0 && `${String(paused)} paused`,
+    off > 0 && `${String(off)} not connected`,
+  ].filter((x) => x !== false);
+  if (parts.length > 0) return parts.join(', ');
+  return statuses.length > 0 ? 'Every connection is working' : 'Nothing is connected yet';
+}

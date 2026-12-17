@@ -47,14 +47,6 @@
   --color-danger-bg: #fbeaea;
 
   /* Company badges: muted categorical set, never a status or accent hue (TEN-2). */
-  --color-co-teal: #2f7f7a;
-  --color-co-violet: #7357b0;
-  --color-co-cyan: #2a7f9e;
-  --color-co-magenta: #a3477f;
-  --color-co-olive: #7a7a2e;
-  --color-co-brown: #8a5a3c;
-  --color-co-indigo: #4b5bb0;
-  --color-co-slate: #5f6b7d;
 
   /* Shape rule: controls 8 px, cards 12 px, chips and counts fully round. */
   --radius-ctl: 8px;

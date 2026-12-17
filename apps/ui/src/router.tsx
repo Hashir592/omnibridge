@@ -8,15 +8,16 @@ import {
   useMatches,
 } from '@tanstack/react-router';
 import { AppStateProvider } from './app/session.tsx';
-import { BUILT, NAV } from './app/nav.ts';
+import { isShown } from './app/nav.ts';
 import { Shell } from './components/Shell.tsx';
+import { NotFoundPage } from './routes/not-found.tsx';
 import type { ConnectionsSearch } from './routes/connections/page.tsx';
 import type { OrdersSearch } from './routes/orders.tsx';
 import type { ReturnsSearch } from './routes/returns.tsx';
 import type { ShippingSearch } from './routes/shipping/desk.tsx';
 import type { HealthSearch } from './routes/account-health.tsx';
 import type { AdsSearch } from './routes/advertising.tsx';
-import type { AuditSearch } from './routes/audit-log.tsx';
+import { isAction, isRecord, type AuditSearch } from './routes/audit-rules.ts';
 import type { CsSearch } from './routes/customer-service.tsx';
 import type { FinanceSearch } from './routes/finance.tsx';
 import type { EmployeesSearch } from './routes/finance/employees.tsx';
@@ -74,12 +75,14 @@ function Root() {
 
 const root = createRootRoute({ component: Root });
 
-const placeholder = lazyRouteComponent(() => import('./routes/placeholder.tsx'), 'PlaceholderPage');
-
+// Home is a mock-up until its module is built (ADR-103): in production `/` opens the user's first
+// screen instead.
 const home = createRoute({
   getParentRoute: () => root,
   path: '/',
-  component: lazyRouteComponent(() => import('./routes/home.tsx'), 'HomePage'),
+  component: import.meta.env.DEV
+    ? lazyRouteComponent(() => import('./routes/home.tsx'), 'HomePage')
+    : lazyRouteComponent(() => import('./routes/start.tsx'), 'StartPage'),
 });
 
 const orders = createRoute({
@@ -286,27 +289,6 @@ const stockDetail = createRoute({
   component: lazyRouteComponent(() => import('./routes/stock/detail.tsx'), 'StockDetailPage'),
 });
 
-const salesProfit = createRoute({
-  getParentRoute: () => root,
-  path: '/sales-profit',
-  validateSearch: (s: Record<string, unknown>): SalesProfitSearch => {
-    const out: SalesProfitSearch = {};
-    const period = oneOf(s.period, [
-      'today',
-      'yesterday',
-      '7d',
-      'month',
-      'last_month',
-      'quarter',
-    ] as const);
-    if (period) out.period = period;
-    if (s.compare === 'last_year') out.compare = 'last_year';
-    const by = oneOf(s.by, ['account', 'sku', 'cluster'] as const);
-    if (by) out.by = by;
-    return out;
-  },
-  component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
-});
 const finance = createRoute({
   getParentRoute: () => root,
   path: '/finance',
@@ -323,11 +305,14 @@ const finance = createRoute({
     return out;
   },
   // Links from before T-0322 gave the expenses a section of this page.
+  // VAT quarters and P&L are mock-ups until M17, so in production the tab opens its expenses.
   beforeLoad: ({ search }) => {
-    if (search.section === 'expenses')
+    if (search.section === 'expenses' || !isShown('finance-vat'))
       redirect({ to: '/finance/expenses', replace: true, throw: true });
   },
-  component: lazyRouteComponent(() => import('./routes/finance.tsx'), 'FinancePage'),
+  ...(import.meta.env.DEV
+    ? { component: lazyRouteComponent(() => import('./routes/finance.tsx'), 'FinancePage') }
+    : {}),
 });
 // T-0322 Finance I screens on the M16 routes (static paths win over /finance/expenses/$expenseId).
 const financeExpenses = createRoute({
@@ -410,13 +395,6 @@ const financePayroll = createRoute({
   },
   component: lazyRouteComponent(() => import('./routes/finance/payroll.tsx'), 'PayrollPage'),
 });
-const accountHealth = createRoute({
-  getParentRoute: () => root,
-  path: '/account-health',
-  validateSearch: (s: Record<string, unknown>): HealthSearch =>
-    s.market === 'ebay' ? { market: 'ebay' } : {},
-  component: lazyRouteComponent(() => import('./routes/account-health.tsx'), 'AccountHealthPage'),
-});
 const usersFile = () => import('./routes/users.tsx');
 const users = createRoute({
   getParentRoute: () => root,
@@ -453,74 +431,18 @@ const connections = createRoute({
   component: lazyRouteComponent(() => import('./routes/connections/page.tsx'), 'ConnectionsPage'),
 });
 
-const customerService = createRoute({
-  getParentRoute: () => root,
-  path: '/customer-service',
-  validateSearch: (s: Record<string, unknown>): CsSearch => {
-    const out: CsSearch = {};
-    const section = oneOf(s.section, ['amazon', 'feedback', 'reviews'] as const);
-    if (section) out.section = section;
-    const view = oneOf(s.view, ['unread', 'archived', 'done'] as const);
-    if (view) out.view = view;
-    for (const k of ['account', 'c'] as const) {
-      const v = str(s[k]);
-      if (v) out[k] = v;
-    }
-    return out;
-  },
-  component: lazyRouteComponent(
-    () => import('./routes/customer-service.tsx'),
-    'CustomerServicePage',
-  ),
-});
-const advertising = createRoute({
-  getParentRoute: () => root,
-  path: '/advertising',
-  validateSearch: (s: Record<string, unknown>): AdsSearch => {
-    const out: AdsSearch = {};
-    const section = oneOf(s.section, ['rules', 'negatives'] as const);
-    if (section) out.section = section;
-    const days = Number(s.days);
-    if (days === 7 || days === 14) out.days = days;
-    return out;
-  },
-  component: lazyRouteComponent(() => import('./routes/advertising.tsx'), 'AdvertisingPage'),
-});
-const forecasting = createRoute({
-  getParentRoute: () => root,
-  path: '/forecasting',
-  validateSearch: (s: Record<string, unknown>): ForecastSearch => {
-    const out: ForecastSearch = { ...pageParams(s) };
-    const view = oneOf(s.view, ['now', 'all'] as const);
-    if (view) out.view = view;
-    const q = str(s.q);
-    if (q) out.q = q;
-    return out;
-  },
-  component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
-});
-const reminders = createRoute({
-  getParentRoute: () => root,
-  path: '/reminders',
-  component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
-});
-const notes = createRoute({
-  getParentRoute: () => root,
-  path: '/notes',
-  validateSearch: (s: Record<string, unknown>): NotesSearch => {
-    const n = str(s.n);
-    return n ? { n } : {};
-  },
-  component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
-});
 const auditLog = createRoute({
   getParentRoute: () => root,
   path: '/audit-log',
   validateSearch: (s: Record<string, unknown>): AuditSearch => {
-    const out: AuditSearch = { ...pageParams(s) };
-    for (const k of ['q', 'area', 'user'] as const) {
+    const out: AuditSearch = {};
+    const user = str(s.user);
+    if (user) out.user = user;
+    if (isAction(s.action)) out.action = s.action;
+    if (isRecord(s.record)) out.record = s.record;
+    for (const k of ['from', 'to'] as const) {
       const v = str(s[k]);
-      if (v) out[k] = v;
+      if (v && DAY.test(v)) out[k] = v;
     }
     return out;
   },
@@ -530,7 +452,7 @@ const settings = createRoute({
   getParentRoute: () => root,
   path: '/settings',
   validateSearch: (s: Record<string, unknown>): SettingsSearch => {
-    const section = oneOf(s.section, ['companies', 'notifications', 'stock', 'security'] as const);
+    const section = oneOf(s.section, ['companies', 'notifications', 'security'] as const);
     return section ? { section } : {};
   },
   component: lazyRouteComponent(() => import('./routes/settings.tsx'), 'SettingsPage'),
@@ -564,6 +486,115 @@ const notificationLink = createRoute({
   component: notificationCentre,
 });
 
+/**
+ * The mock-up screens of modules that are not built yet (ADR-103). Development only: a production
+ * build never calls this, so it drops the routes and their code. A module that lands moves its
+ * route out of here and adds its screen to BUILT (app/nav.ts).
+ */
+function mockupRoutes() {
+  const salesProfit = createRoute({
+    getParentRoute: () => root,
+    path: '/sales-profit',
+    validateSearch: (s: Record<string, unknown>): SalesProfitSearch => {
+      const out: SalesProfitSearch = {};
+      const period = oneOf(s.period, [
+        'today',
+        'yesterday',
+        '7d',
+        'month',
+        'last_month',
+        'quarter',
+      ] as const);
+      if (period) out.period = period;
+      if (s.compare === 'last_year') out.compare = 'last_year';
+      const by = oneOf(s.by, ['account', 'sku', 'cluster'] as const);
+      if (by) out.by = by;
+      return out;
+    },
+    component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
+  });
+  const accountHealth = createRoute({
+    getParentRoute: () => root,
+    path: '/account-health',
+    validateSearch: (s: Record<string, unknown>): HealthSearch =>
+      s.market === 'ebay' ? { market: 'ebay' } : {},
+    component: lazyRouteComponent(() => import('./routes/account-health.tsx'), 'AccountHealthPage'),
+  });
+  const customerService = createRoute({
+    getParentRoute: () => root,
+    path: '/customer-service',
+    validateSearch: (s: Record<string, unknown>): CsSearch => {
+      const out: CsSearch = {};
+      const section = oneOf(s.section, ['amazon', 'feedback', 'reviews'] as const);
+      if (section) out.section = section;
+      const view = oneOf(s.view, ['unread', 'archived', 'done'] as const);
+      if (view) out.view = view;
+      for (const k of ['account', 'c'] as const) {
+        const v = str(s[k]);
+        if (v) out[k] = v;
+      }
+      return out;
+    },
+    component: lazyRouteComponent(
+      () => import('./routes/customer-service.tsx'),
+      'CustomerServicePage',
+    ),
+  });
+  const advertising = createRoute({
+    getParentRoute: () => root,
+    path: '/advertising',
+    validateSearch: (s: Record<string, unknown>): AdsSearch => {
+      const out: AdsSearch = {};
+      const section = oneOf(s.section, ['rules', 'negatives'] as const);
+      if (section) out.section = section;
+      const days = Number(s.days);
+      if (days === 7 || days === 14) out.days = days;
+      return out;
+    },
+    component: lazyRouteComponent(() => import('./routes/advertising.tsx'), 'AdvertisingPage'),
+  });
+  const forecasting = createRoute({
+    getParentRoute: () => root,
+    path: '/forecasting',
+    validateSearch: (s: Record<string, unknown>): ForecastSearch => {
+      const out: ForecastSearch = { ...pageParams(s) };
+      const view = oneOf(s.view, ['now', 'all'] as const);
+      if (view) out.view = view;
+      const q = str(s.q);
+      if (q) out.q = q;
+      return out;
+    },
+    component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
+  });
+  const reminders = createRoute({
+    getParentRoute: () => root,
+    path: '/reminders',
+    component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
+  });
+  const notes = createRoute({
+    getParentRoute: () => root,
+    path: '/notes',
+    validateSearch: (s: Record<string, unknown>): NotesSearch => {
+      const n = str(s.n);
+      return n ? { n } : {};
+    },
+    component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
+  });
+  return [
+    salesProfit,
+    accountHealth,
+    customerService,
+    advertising,
+    forecasting,
+    reminders,
+    notes,
+  ] as const;
+}
+// The empty list keeps the routes' types, so links between mock-up screens still type-check.
+const mockups = import.meta.env.DEV
+  ? mockupRoutes()
+  : ([] as unknown as ReturnType<typeof mockupRoutes>);
+
 const preview = [
   stock,
   stockMovements,
@@ -573,7 +604,6 @@ const preview = [
   catalogueListings,
   vatRates,
   stockDetail,
-  salesProfit,
   finance,
   financeExpenses,
   financeImport,
@@ -582,26 +612,16 @@ const preview = [
   financeSuppliers,
   financeEmployees,
   financePayroll,
-  accountHealth,
   users,
   accessReviews,
   buyerData,
   userDetail,
   connections,
-  customerService,
-  advertising,
-  forecasting,
-  reminders,
-  notes,
   auditLog,
   settings,
   notifications,
   notificationLink,
 ];
-
-const others = NAV.filter((n) => !BUILT.has(n.path)).map((n) =>
-  createRoute({ getParentRoute: () => root, path: n.path, component: placeholder }),
-);
 
 // Component gallery (T-0302): dev server only. Production builds drop the route and its chunk,
 // unless built with VITE_UI_GALLERY=1, which only the Playwright ui-perf test build sets; never set
@@ -679,7 +699,7 @@ const routeTree = root.addChildren([
   shippingRules,
   shippingSettings,
   ...preview,
-  ...others,
+  ...mockups,
   ...gallery,
   ...auth,
   resetPassword,
@@ -687,7 +707,11 @@ const routeTree = root.addChildren([
   platform,
 ]);
 
-export const router = createRouter({ routeTree, defaultPreload: 'intent' });
+export const router = createRouter({
+  routeTree,
+  defaultPreload: 'intent',
+  defaultNotFoundComponent: NotFoundPage,
+});
 
 declare module '@tanstack/react-router' {
   interface Register {

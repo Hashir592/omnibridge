@@ -1,4 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { cn } from '../../lib/cn.ts';
 import { formatInt } from '../../lib/format.ts';
 import { PAGE_SIZES, pageList, type PageSize } from '../../lib/paging.ts';
@@ -11,12 +12,23 @@ export interface PagerProps {
   noun: string;
   /** ADR-040: totals above 10,000 are reported as "10,000+". */
   totalCapped?: boolean;
+  /** Money totals of the whole list, on the same line (see Totals). */
+  totals?: ReactNode;
   onPage: (page: number) => void;
   onSize: (size: PageSize) => void;
 }
 
 /** Numbered pages of 20, 50 or 100 rows (ADR-040). Page and size live in the URL. */
-export function Pager({ page, size, total, noun, totalCapped, onPage, onSize }: PagerProps) {
+export function Pager({
+  page,
+  size,
+  total,
+  noun,
+  totalCapped,
+  totals,
+  onPage,
+  onSize,
+}: PagerProps) {
   const pageCount = Math.max(1, Math.ceil(total / size));
   const from = total === 0 ? 0 : (page - 1) * size + 1;
   const to = Math.min(page * size, total);
@@ -25,7 +37,7 @@ export function Pager({ page, size, total, noun, totalCapped, onPage, onSize }: 
   return (
     <nav
       aria-label="Pagination"
-      className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 pt-3 text-13 text-ink-muted"
+      className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 pt-2 text-13 text-ink-muted"
     >
       <span className="num">
         {formatInt(from)}-{formatInt(to)} of {formatInt(total)}
@@ -47,6 +59,7 @@ export function Pager({ page, size, total, noun, totalCapped, onPage, onSize }: 
           ))}
         </select>
       </label>
+      {totals}
       <div className="ml-auto flex items-center gap-1">
         <button
           className={cn(btn, 'gap-1 pr-2.5')}

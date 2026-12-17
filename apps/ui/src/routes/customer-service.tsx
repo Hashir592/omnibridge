@@ -39,7 +39,7 @@ const when = (iso: string) => {
 
 export function CustomerServicePage() {
   return (
-    <TabGate tab="customer_service">
+    <TabGate tab="customer-service">
       <CustomerService />
     </TabGate>
   );

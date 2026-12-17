@@ -2,7 +2,7 @@ import { getResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { handlers, piiViewLog } from './handlers.ts';
 import type { HomeSummary } from './home.ts';
-import { setPersona } from './session.ts';
+import { setPersona } from '../app/persona.ts';
 import type { OrderDetail, OrderPage, OrderRow } from './types.ts';
 
 // The mock API stands in for the server in the mock-ups, so it must already behave the way the

@@ -169,7 +169,7 @@ export function listingColumns(
 
 export function ListingsPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <Listings />
     </TabGate>
   );
@@ -301,9 +301,10 @@ function Listings() {
   };
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <PageHeader
         title="Stock & Catalogue"
+        nav={<SectionNav />}
         actions={
           <>
             <Button
@@ -326,42 +327,42 @@ function Listings() {
           </>
         }
       />
-      <SectionNav />
 
-      <div className="mt-4">
-        <ViewTabs
-          label="Listing views"
-          value={view}
-          onChange={(v) => {
-            setSearch({ view: v === 'unmapped' ? undefined : v });
-          }}
-          tabs={VIEWS.map((v) => ({ id: v.id, label: v.label }))}
-        />
-      </div>
-
-      <ListToolbar>
+      <ListToolbar
+        views={
+          <ViewTabs
+            label="Listing views"
+            value={view}
+            onChange={(v) => {
+              setSearch({ view: v === 'unmapped' ? undefined : v });
+            }}
+            tabs={VIEWS.map((v) => ({ id: v.id, label: v.label }))}
+          />
+        }
+      >
         <SearchBox
           label="Search by listing SKU, listing ID or title"
           placeholder="Listing SKU, ID or title"
           value={qDraft}
           onChange={setQDraft}
         />
-        <Select
-          label="Channel account"
-          className="w-56"
-          options={[
-            { value: 'all', label: 'All accounts' },
-            ...accounts.map((a) => ({ value: a.id, label: a.name })),
-            // A shared link may name an account of a company this user does not hold.
-            ...(search.account && !accounts.some((a) => a.id === search.account)
-              ? [{ value: search.account, label: 'Another account' }]
-              : []),
-          ]}
-          value={search.account ?? 'all'}
-          onChange={(v) => {
-            setSearch({ account: v && v !== 'all' ? v : undefined });
-          }}
-        />
+        <div className="w-56 shrink-0">
+          <Select
+            label="Channel account"
+            options={[
+              { value: 'all', label: 'All accounts' },
+              ...accounts.map((a) => ({ value: a.id, label: a.name })),
+              // A shared link may name an account of a company this user does not hold.
+              ...(search.account && !accounts.some((a) => a.id === search.account)
+                ? [{ value: search.account, label: 'Another account' }]
+                : []),
+            ]}
+            value={search.account ?? 'all'}
+            onChange={(v) => {
+              setSearch({ account: v && v !== 'all' ? v : undefined });
+            }}
+          />
+        </div>
       </ListToolbar>
       <FilterChips chips={chips} onClearAll={clearAll} />
       {rowError && (

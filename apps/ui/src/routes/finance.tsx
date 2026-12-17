@@ -55,13 +55,15 @@ function Finance() {
   const { search } = useFinanceSearch();
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
+      <div className="px-4 pt-2 pb-12 lg:px-6">
         <PageHeader
           title="Finance"
+          nav={<FinanceNav />}
           actions={<Button icon={<Download />}>Export for Xero</Button>}
         />
-        <FinanceNav />
-        <div className="mt-5">{search.section === 'pnl' ? <PnlSection /> : <VatSection />}</div>
+        <div className="mx-auto mt-5 max-w-[1280px]">
+          {search.section === 'pnl' ? <PnlSection /> : <VatSection />}
+        </div>
       </div>
     </div>
   );

@@ -25,7 +25,7 @@ import { useToast } from '../../kit/Toast.tsx';
 import { EmptyCell, MoneyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
 import { Pager } from '../../kit/table/Pager.tsx';
-import { ViewTabs } from '../../kit/table/Toolbar.tsx';
+import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { formatUkDate, todayLondon } from '../../lib/dates.ts';
 import type { PageSize } from '../../lib/paging.ts';
 import {
@@ -283,16 +283,18 @@ function RecurringList({
 
   return (
     <>
-      <div className="mt-4 mb-3">
-        <ViewTabs
-          label="Recurring views"
-          value={search.state ?? 'all'}
-          onChange={(v) => {
-            setSearch({ state: v === 'all' ? undefined : v });
-          }}
-          tabs={VIEWS}
-        />
-      </div>
+      <ListToolbar
+        views={
+          <ViewTabs
+            label="Recurring views"
+            value={search.state ?? 'all'}
+            onChange={(v) => {
+              setSearch({ state: v === 'all' ? undefined : v });
+            }}
+            tabs={VIEWS}
+          />
+        }
+      />
       <DataTable
         label="Recurring expenses"
         rows={query.data?.items ?? []}

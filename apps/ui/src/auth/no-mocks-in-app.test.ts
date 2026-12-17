@@ -2,10 +2,11 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, normalize, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// T-0304: msw must never reach a production build (ADR-046). App code may use the mock data
-// layer (mocks/api.ts, plain fetch) until S3 builds the routes, but never msw itself or the
-// modules that define MSW handlers. The only exception is main.tsx, which starts the mocks
-// behind import.meta.env.DEV. This guards the source until the M22 build check exists.
+// T-0304: msw must never reach a production build (ADR-046). The mock-up
+// screens may use the mock data layer (mocks/api.ts, plain fetch) until their module is built, but
+// never msw itself or the modules that define MSW handlers. The only exception is main.tsx, which
+// starts the mocks behind import.meta.env.DEV. This guards the source; app/production-build.test.ts
+// reads the built files, where no mock code of any kind may be (ADR-103).
 const SRC = join(import.meta.dirname, '..');
 const MSW_MODULES =
   /from\s+['"](msw(\/[^'"]*)?|[./]+(\/mocks)?\/(handlers|browser|auth)\.ts)['"]|import\(\s*['"]msw/;

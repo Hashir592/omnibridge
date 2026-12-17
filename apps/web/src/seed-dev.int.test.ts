@@ -5,6 +5,7 @@ import {
   AuthStore,
   createMainDb,
   FinanceRepository,
+  MemberAccessRepository,
   migrateMain,
   PayrollRepository,
   RecurringRepository,
@@ -22,7 +23,12 @@ import {
 import pg from 'pg';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { DEV_ONLY_DEMO_USER, refuseOutsideDev, seedDemoUser } from './auth/dev-seed.ts';
+import {
+  DEV_ONLY_DEMO_CHILD,
+  DEV_ONLY_DEMO_USER,
+  refuseOutsideDev,
+  seedDemoUser,
+} from './auth/dev-seed.ts';
 import { Passwords } from './auth/passwords.ts';
 
 const seedScript = fileURLToPath(new URL('./seed-dev.ts', import.meta.url));
@@ -32,6 +38,8 @@ describe('DEV ONLY seed [USR-4]', () => {
   let cluster: RoleCluster;
   let main: MainDbHandle;
   let web: MainDbHandle;
+  // One key for the whole database: the demo users' MFA secrets share its platform key.
+  const keyring = parseKeyring('secrets', generateKekLine(1));
 
   beforeAll(async () => {
     cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_ops', 'ob_app']);
@@ -70,7 +78,7 @@ describe('DEV ONLY seed [USR-4]', () => {
     const deps = {
       db: main.db,
       workspaceId: LAUNCH_WORKSPACE_ID,
-      keyring: parseKeyring('secrets', generateKekLine(1)),
+      keyring,
       hmacKey: Buffer.alloc(32, 3),
       passwords: new Passwords(),
     };
@@ -88,12 +96,39 @@ describe('DEV ONLY seed [USR-4]', () => {
     ]);
   });
 
+  it('[PERM-2][PERM-3] the DEV ONLY demo child has a password, MFA, and only their ticks, once', async () => {
+    await seedLaunch(main.db);
+    const deps = {
+      db: main.db,
+      workspaceId: LAUNCH_WORKSPACE_ID,
+      keyring,
+      hmacKey: Buffer.alloc(32, 3),
+      passwords: new Passwords(),
+      user: DEV_ONLY_DEMO_CHILD,
+    };
+    expect(await seedDemoUser(deps)).toEqual({ created: true });
+    expect(await seedDemoUser(deps)).toEqual({ created: false });
+    const store = new AuthStore(web.db);
+    const account = await store.loginLookup(DEV_ONLY_DEMO_CHILD.email);
+    expect(account).toMatchObject({ userId: DEV_ONLY_DEMO_CHILD.id, mfaConfirmed: true });
+    expect(await store.userWorkspaces(DEV_ONLY_DEMO_CHILD.id)).toEqual([
+      expect.objectContaining({ id: LAUNCH_WORKSPACE_ID, role: DEV_ONLY_DEMO_CHILD.access.role }),
+    ]);
+    const members = await new Tenancy(main.db).runWorkspace(
+      { workspaceId: LAUNCH_WORKSPACE_ID },
+      (ctx) => new MemberAccessRepository(main.db).list(ctx),
+    );
+    const child = members.find((m) => m.userId === DEV_ONLY_DEMO_CHILD.id);
+    expect(child?.tabs.toSorted()).toEqual(DEV_ONLY_DEMO_CHILD.access.tabs.toSorted());
+    expect(child?.companyIds.toSorted()).toEqual(DEV_ONLY_DEMO_CHILD.access.companyIds.toSorted());
+  });
+
   it('[WEB-1][PLAT-2] the seed turns the website connector on for the launch workspace only', async () => {
     await seedLaunch(main.db);
     await seedDemoUser({
       db: main.db,
       workspaceId: LAUNCH_WORKSPACE_ID,
-      keyring: parseKeyring('secrets', generateKekLine(1)),
+      keyring,
       hmacKey: Buffer.alloc(32, 3),
       passwords: new Passwords(),
     });
@@ -136,7 +171,7 @@ describe('DEV ONLY seed [USR-4]', () => {
     await seedLaunch(main.db);
     const now = () => new Date('2027-01-31T12:00:00Z');
     const finance = new FinanceRepository(main.db, {
-      dataKeys: new WorkspaceDataKeys(parseKeyring('secrets', generateKekLine(1))),
+      dataKeys: new WorkspaceDataKeys(keyring),
       now,
     });
     const deps = { workspaceId: LAUNCH_WORKSPACE_ID, finance, now };

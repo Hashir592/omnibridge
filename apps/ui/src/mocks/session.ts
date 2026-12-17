@@ -5,37 +5,14 @@
  * the Website channel disappears everywhere.
  * The handlers read the same persona, so lists and counts shrink with it, as the server would.
  */
+import { getPersona } from '../app/persona.ts';
 import { channelAccounts, companies } from './data.ts';
 import type { SessionInfo } from '../auth/shapes.ts';
 import { inConsoleMock, mockIncident } from './consoleState.ts';
+import { TABS } from '../app/types.ts';
 import type { Channel, Session, Tab } from './types.ts';
 
-export type Persona = 'admin' | 'packer' | 'starter';
-
-const ALL_TABS: Tab[] = [
-  'home',
-  'orders',
-  'shipping',
-  'stock',
-  'customer_service',
-  'account_health',
-  'advertising',
-  'sales_profit',
-  'forecasting',
-  'finance',
-  'reminders',
-  'notes',
-];
-
-let persona: Persona = 'admin';
-
-export function setPersona(p: Persona): void {
-  persona = p;
-}
-
-export function getPersona(): Persona {
-  return persona;
-}
+const ALL_TABS: Tab[] = [...TABS];
 
 /**
  * The workspace a sign-in in this page entered, as the auth mock knows it (set by mocks/auth.ts,
@@ -49,7 +26,7 @@ export function setSignedInModules(fn: () => { website_connector: boolean } | un
 
 /** The website_connector module of the current workspace (WEB-1): the mock data follows it. */
 export function websiteConnector(): boolean {
-  return signedInModules()?.website_connector ?? persona !== 'starter';
+  return signedInModules()?.website_connector ?? getPersona() !== 'starter';
 }
 
 /** False for the Website channel when the workspace's website connector is off. */
@@ -64,24 +41,47 @@ export function channelOn(channel: Channel): boolean {
  */
 export function personaSessionInfo(): SessionInfo {
   const s = currentSession();
-  if (inConsoleMock()) return consoleSessionInfo(s.user.name, s.user.email, `usr_${persona}`);
+  if (inConsoleMock()) return consoleSessionInfo(s.user.name, s.user.email, `usr_${getPersona()}`);
   const workspace =
-    persona === 'starter'
+    getPersona() === 'starter'
       ? { id: 'ws_3', name: s.workspace, role: 'admin' as const }
       : {
           id: 'ws_1',
           name: s.workspace,
-          role: persona === 'admin' ? ('admin' as const) : ('member' as const),
+          role: getPersona() === 'admin' ? ('admin' as const) : ('member' as const),
         };
   return {
-    user: { id: `usr_${persona}`, name: s.user.name, email: s.user.email },
+    user: { id: `usr_${getPersona()}`, name: s.user.name, email: s.user.email },
     next: null,
     platform: false,
     workspace,
     modules: { website_connector: websiteConnector() },
+    ...mockVisible(),
     incident: mockIncident(),
   };
 }
+
+/** The mock user's tabs, companies and accounts, as GET /auth/session answers them. */
+export function mockVisible(): Pick<SessionInfo, 'tabs' | 'companies' | 'channel_accounts'> {
+  const s = currentSession();
+  return {
+    tabs: s.tabs,
+    companies: s.companies.map((c) => ({
+      id: c.id,
+      trading_name: c.tradingName,
+      badge_colour: c.badgeColour,
+    })),
+    channel_accounts: s.channelAccounts.map((a) => ({
+      id: a.id,
+      provider: a.channel,
+      display_name: a.name,
+      company_id: a.companyId,
+    })),
+  };
+}
+
+/** Before a workspace, in the picker and in the console there is nothing to see. */
+export const NOTHING_VISIBLE = { tabs: [], companies: [], channel_accounts: [] };
 
 /** GET /auth/session in the platform console: no workspace, modules off (PS-032). */
 export function consoleSessionInfo(name: string, email: string, id: string): SessionInfo {
@@ -91,12 +91,13 @@ export function consoleSessionInfo(name: string, email: string, id: string): Ses
     platform: true,
     workspace: null,
     modules: { website_connector: false },
+    ...NOTHING_VISIBLE,
     incident: mockIncident(),
   };
 }
 
 export function currentSession(): Session {
-  if (persona === 'starter') {
+  if (getPersona() === 'starter') {
     return {
       user: {
         name: 'Robin Admin',
@@ -110,7 +111,7 @@ export function currentSession(): Session {
       channelAccounts: channelAccounts.filter((a) => channelOn(a.channel)),
     };
   }
-  if (persona === 'admin') {
+  if (getPersona() === 'admin') {
     return {
       user: { name: 'Sam Admin', initials: 'SA', isAdmin: true, email: 'sam.admin@example.com' },
       workspace: 'Demo workspace',

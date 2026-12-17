@@ -10,6 +10,7 @@
  * - 422 `validation_failed`: `errors[].path` names the field; for passwords, `message` is the rule.
  * - 404 `not_found`: a reset or invite link that is unknown, used or expired (one message for all).
  */
+import type { components } from '@omnibridge/contract/client';
 
 /** POST /auth/sign-in → 200. The server sets a pre-MFA session cookie (httpOnly, 10 minutes). */
 export interface SignInResult {
@@ -74,21 +75,10 @@ export interface TermsAccepted {
 
 /**
  * GET /auth/session → 200 at any sign-in stage, 401 without a session (ADR-062). Read on load and
- * after every sign-in step or workspace switch: the one source for the module toggles.
+ * after every sign-in step or workspace switch: the one source for the menu, the company switcher and
+ * the module toggles. The contract's own type.
  */
-export interface SessionInfo {
-  user: { id: string; name: string; email: string };
-  /** The sign-in step still to do; null once in a workspace or the console. */
-  next: 'mfa_code' | 'mfa_setup' | 'password_change' | 'terms' | 'workspace_picker' | null;
-  /** True in the platform console. */
-  platform: boolean;
-  /** The workspace the session is in, or null (picker, console, before MFA). */
-  workspace: { id: string; name: string; role: 'admin' | 'member' } | null;
-  /** That workspace's module toggles; all off without a workspace. */
-  modules: { website_connector: boolean };
-  /** The incident banner a platform admin set (PLAT-2, PS-032), shown across the app; or null. */
-  incident: Incident | null;
-}
+export type SessionInfo = components['schemas']['SessionInfo'];
 
 /** An incident line (PS-032): plain text, 1 to 200 characters, no email address. */
 export interface Incident {

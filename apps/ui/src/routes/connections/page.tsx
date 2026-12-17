@@ -1,15 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import {
-  Check,
-  Copy,
-  FileText,
-  Globe,
-  PoundSterling,
-  Settings2,
-  Truck,
-  Unplug,
-} from 'lucide-react';
+import { FileText, Globe, PoundSterling, Settings2, Truck, Unplug } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { useCompanyNames } from '../../app/companies.ts';
@@ -18,18 +9,14 @@ import { Card, PageHeader } from '../../components/Card.tsx';
 import { useCertificateDownload } from '../../components/deletionCertificate.ts';
 import { MaintenanceLine } from '../../components/PausedLine.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
-import { StatusLabel } from '../../kit/Badge.tsx';
 import { Button } from '../../kit/Button.tsx';
 import { Sheet } from '../../kit/Dialog.tsx';
 import { ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
-import { formatTime } from '../../lib/format.ts';
-import type { Connection as MockConnection } from '../../mocks/admin.ts';
-import { mockApi } from '../../mocks/api.ts';
 import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
-import { kindOf, oauthReturn, type Kind } from './rules.ts';
+import { kindOf, oauthReturn, summary, type Kind } from './rules.ts';
 
 export interface ConnectionsSearch {
   connected?: string;
@@ -58,13 +45,6 @@ function Connections() {
   const certificate = useCertificateDownload();
   const key = ['connections', persona];
   const list = useQuery({ queryKey: key, queryFn: connectionsApi.list, enabled: !!session });
-  // C6 (CS-6) buyer messages relay setup: a PROPOSED SHAPE, still mock only (not in M07's contract).
-  const extras = useQuery({
-    queryKey: ['connections-extras', persona],
-    queryFn: mockApi.connections,
-    // Dev only: no server answers /api/mock/*, so production builds skip the call.
-    enabled: !!session && import.meta.env.DEV,
-  });
   const [open, setOpen] = useState<string | null>(null);
   // T-0320 carrier setup: connect Evri, re-authorise it with a code, label costs.
   const [evri, setEvri] = useState<'connect' | Connection | null>(null);
@@ -138,8 +118,6 @@ function Connections() {
   });
 
   const items = list.data?.items ?? [];
-  const problems = items.filter((c) => c.status === 'needs_reauth' || c.status === 'error').length;
-  const extra = (id: string) => extras.data?.find((x) => x.id === id);
 
   return (
     <div className="h-full overflow-y-auto">
@@ -169,12 +147,7 @@ function Connections() {
             </>
           }
           title="Connections"
-          sub={
-            list.data &&
-            (problems > 0
-              ? `${String(problems)} connection${problems === 1 ? '' : 's'} need${problems === 1 ? 's' : ''} attention`
-              : 'Every connection is working')
-          }
+          sub={list.data && summary(items.map((c) => c.status))}
         />
         {list.data && (
           <div className="mt-3">
@@ -205,7 +178,6 @@ function Connections() {
                 <h2 className="mb-3 text-sm font-semibold">{title}</h2>
                 <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
                   {group.map((c) => {
-                    const more = extra(c.id);
                     return (
                       <ConnectionCard
                         key={c.id}
@@ -274,11 +246,7 @@ function Connections() {
                             )}
                           </>
                         }
-                      >
-                        {more?.buyerMessages && (
-                          <BuyerMessages id={c.id} setup={more.buyerMessages} />
-                        )}
-                      </ConnectionCard>
+                      />
                     );
                   })}
                 </div>
@@ -386,108 +354,4 @@ function useOAuthReturn(items: Connection[] | undefined, failed: boolean) {
     }
     void navigate({ to: '/connections', search: {}, replace: true });
   }, [connected, error, items, failed, toast, navigate]);
-}
-
-/**
- * C6 (CS-6): Amazon copies buyer messages to the account's own inbound address, and replies go
- * from the approved sender. The seller sets both up in Seller Central; "Send test" checks it.
- */
-function BuyerMessages({
-  id,
-  setup,
-}: {
-  id: string;
-  setup: NonNullable<MockConnection['buyerMessages']>;
-}) {
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(
-    setup.lastTest === 'passed'
-      ? { ok: true, text: 'Last test passed: buyer messages are arriving.' }
-      : setup.lastTest === 'failed'
-        ? { ok: false, text: 'Last test failed: no test message arrived. Check step 1.' }
-        : null,
-  );
-  const [busy, setBusy] = useState(false);
-  return (
-    <section
-      aria-label="Buyer messages setup"
-      className="border-t border-divider px-5 py-4 text-13"
-    >
-      <h3 className="text-sm font-semibold">Buyer messages</h3>
-      <p className="mt-1 text-ink-muted">
-        Read and answer Amazon buyer messages in Customer Service.
-      </p>
-      <ol className="mt-3 flex list-decimal flex-col gap-2.5 pl-5">
-        <li>
-          In Seller Central, open Settings, Notification preferences, Messaging. Under Buyer
-          Messages, add this address:
-          <span className="mt-1 flex items-center gap-1.5">
-            <code className="ref min-w-0 truncate rounded-[6px] bg-rail px-2 py-1 text-xs">
-              {setup.inbound}
-            </code>
-            <CopyText value={setup.inbound} label="Copy inbound address" />
-          </span>
-        </li>
-        <li>
-          On the Messaging Permissions page, add an approved sender:
-          <span className="mt-1 flex items-center gap-1.5">
-            <code className="ref rounded-[6px] bg-rail px-2 py-1 text-xs">{setup.sender}</code>
-            <CopyText value={setup.sender} label="Copy approved sender" />
-          </span>
-        </li>
-      </ol>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button
-          size="sm"
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            void mockApi.testBuyerMessages(id).then((r) => {
-              setBusy(false);
-              const body = r.body as
-                { ok?: boolean; receivedAt?: string; detail?: string } | undefined;
-              setResult(
-                body?.ok
-                  ? {
-                      ok: true,
-                      text: `Test received at ${formatTime(body.receivedAt ?? new Date().toISOString())}. Buyer messages are arriving.`,
-                    }
-                  : { ok: false, text: body?.detail ?? 'The test could not run. Try again.' },
-              );
-            });
-          }}
-        >
-          {busy ? 'Sending test…' : 'Send test'}
-        </Button>
-        {result && (
-          <span role="status">
-            <StatusLabel tone={result.ok ? 'success' : 'danger'}>{result.text}</StatusLabel>
-          </span>
-        )}
-      </div>
-    </section>
-  );
-}
-
-function CopyText({ value, label }: { value: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      aria-label={done ? 'Copied' : label}
-      title={done ? 'Copied' : label}
-      onClick={() => {
-        if ('clipboard' in navigator) void navigator.clipboard.writeText(value);
-        setDone(true);
-        setTimeout(() => {
-          setDone(false);
-        }, 1500);
-      }}
-      className="grid size-7 shrink-0 place-items-center rounded-ctl text-ink-muted hover:bg-hover hover:text-ink"
-    >
-      {done ? (
-        <Check className="size-4 text-success" aria-hidden />
-      ) : (
-        <Copy className="size-4" aria-hidden />
-      )}
-    </button>
-  );
 }

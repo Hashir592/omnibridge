@@ -49,6 +49,15 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **Import:** paste or upload, then a preview grid. The check and the Remove button stay pinned on the left; each problem sits under the value it is about. Saving waits until no row has an error.
 - **Supplier bank details** are admin only, behind "Show", and are held only while the dialog is open.
 
+## Built screens and mock-ups (T-0323, ADR-103)
+
+- **One list:** `BUILT` in `apps/ui/src/app/nav.ts`. The menu, the search box, the routes, the page after sign-in, notification links and the Finance sections all follow it. When a module builds its screen, add its key there and move its route out of `mockupRoutes()` in `router.tsx`.
+- **In development** every screen shows, with the mock-ups on MSW data. **In production** a mock-up has no menu item, no route and no code; its address shows "Page not found". `app/production-build.test.ts` builds the app and reads the files.
+- **After sign-in** the first built screen the user may see opens. A user with none sees "You have no pages yet" (PERM-6).
+- **Company colours** are the hex `badge_colour` of the company, not a class name.
+- **Account menu** (`components/AccountMenu.tsx`): Change password, Sign out everywhere, Sign out, for every user. Settings is for admins only, so a child had no way to sign out.
+- **Removed until their routes exist:** the Buyer messages setup on Connections (C6), adding and editing companies, the stock sync choices and the list of signed-in devices in Settings. The C6 prototype is in git before T-0323.
+
 ## Public site (M06, S2 with Hashir, 17 Nov 2026)
 
 - `apps/site`: same tokens as the app (petrol accent, graphite for the one dark band), Inter Variable self-hosted from `@fontsource-variable/inter` 5.3.0 (ADR-036, now also a site dependency) with the latin file preloaded. Page width 84rem; prose 42rem.
@@ -130,6 +139,7 @@ Money is right-aligned and shown as £1,234.56 from integer pence. Dates are DD/
 - **Status:** a coloured icon and a plain label. Open orders get four ticks underneath (paid, label, dispatched, delivered); closed orders show the label only.
 - **Channel cell:** a 2-column grid. Row 1 is the channel glyph and name; row 2 is the company dot and trading name.
 - **Lists:** view tabs with counts, a toolbar (search, filter menus, column picker), removable filter chips, the bulk bar in the toolbar's slot, then numbered pages with 20, 50 or 100 rows (default 50). Filters, page and size live in the URL.
+- **List layout:** two lines above the table and one below, so the table gets about three quarters of the window. Line 1 is the title, the section links (or, without sections, the views) and the actions (`PageHeader` with `nav` or `views`). Line 2 is the views, then search and filters (`ListToolbar` with `views`). Below are the count, page size, money totals and page numbers (`Pager` with `totals`). A line wraps when the window is too narrow; nothing is hidden. Checked by `apps/ui/e2e/list-room.spec.ts`.
 - **Alerts:** a full-width strip in the status colour with a bold title and one plain sentence on what to do.
 - **PII:** full buyer details only on order detail and the shipping desk, with the note "Each view is logged". Lists show the masked form only.
 
@@ -156,5 +166,6 @@ Each change Hashir asked for that departs from `docs/design/DIRECTION.md` (S1 to
 | 14/11/2026 | Status colours only for status | Rating stars are golden (`#FFA41C` fill, `#E47911` outline; empty `#C9CED6`), the industry standard | Hashir |
 | 14/11/2026 | Orders list columns | Items, Ship to and Shipping start hidden in Columns, so the SKU column and same-buyer notes fit at 1440 px | S2, for C2 and C3 |
 | 14/11/2026 | Not covered | Ship together lets the user untick orders for that one label, or take an order out of its group for good | Hashir; recorded in PS-021 for S1 to confirm |
+| 15/12/2026 | Not covered | Section links share the title line, views share the filter line, totals share the pager line | Hashir: the part of the screen you work in was too small |
 
 The first mock company's badge hue moved from teal to indigo, so a company badge never resembles the accent (TEN-2 rule).

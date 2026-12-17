@@ -1,13 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { useState, type SyntheticEvent } from 'react';
-import { Link } from '@tanstack/react-router';
 import { authApi, type ApiProblem } from '../../auth/api.ts';
 import type { TermsAccepted, TermsInfo } from '../../auth/shapes.ts';
 import { Button } from '../../kit/Button.tsx';
 import { formatDate } from '../../lib/format.ts';
 import { AuthFrame, Notice, authLink } from './layout.tsx';
-import { useEnterApp } from './parts.tsx';
+import { SignOutLink, useEnterApp } from './parts.tsx';
 
 type Failure = 'stale' | 'error';
 
@@ -51,11 +50,7 @@ export function TermsPage() {
     }
   };
 
-  const below = (
-    <Link to="/sign-in" className={authLink}>
-      Sign out
-    </Link>
-  );
+  const below = <SignOutLink />;
 
   if (terms.isError) {
     return (

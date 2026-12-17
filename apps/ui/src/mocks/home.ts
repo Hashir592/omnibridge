@@ -97,7 +97,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
       detail: '3.1% over the last 90 days. eBay sets the limit at 3%.',
       action: 'See account health',
       to: '/account-health',
-      need: 'account_health' as const,
+      need: 'account-health' as const,
     },
     {
       id: 'tracking',
@@ -116,7 +116,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
       detail: 'Below their reorder point. 2 will run out within 5 days at the current rate.',
       action: 'View stock',
       to: '/stock',
-      need: 'stock' as const,
+      need: 'stock-catalogue' as const,
     },
     {
       id: 'stale',
@@ -125,7 +125,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
       detail: 'Prices or quantity may be out of date on eBay.',
       action: 'View listings',
       to: '/stock',
-      need: 'stock' as const,
+      need: 'stock-catalogue' as const,
     },
   ].filter((a) => has(a.need) && !/^0 /.test(a.title));
 
@@ -174,7 +174,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
             tomorrow: notLate.filter((o) => daysFromToday(o.shipBy) === 1).length,
           }
         : null,
-    sales: has('sales_profit')
+    sales: has('sales-profit')
       ? [
           { period: 'Today', ...sum(today) },
           { period: 'Last 7 days', ...sum(period(7)) },

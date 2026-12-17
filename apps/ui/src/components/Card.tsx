@@ -30,22 +30,53 @@ export function Card({
   );
 }
 
-/** Page title row: h1, an optional line under it, and actions on the right. */
+/**
+ * The section links of a tab, in the `nav` slot of its PageHeader: beside the title when the window
+ * is wide enough, else on their own line with a rule under them.
+ */
+export const sectionNavClass =
+  'flex shrink-0 gap-5 overflow-x-auto overflow-y-hidden border-b border-border min-[1340px]:border-b-0';
+export const sectionLinkClass =
+  '-mb-px flex h-10 shrink-0 items-center border-b-2 border-transparent text-13 font-medium whitespace-nowrap text-ink-muted outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-600 min-[1340px]:mb-0 min-[1340px]:h-9';
+export const sectionLinkActiveClass = '!border-side !text-ink';
+
+/**
+ * The first line of a screen: title, then its section links (`nav`) or its views (`views`), then
+ * the actions. Sharing the line leaves the height to the list (T-0323). Views carry counts and
+ * need more width, so they join the line later than section links.
+ */
 export function PageHeader({
   title,
   sub,
+  nav,
+  views,
   actions,
 }: {
   title: ReactNode;
   sub?: ReactNode;
+  nav?: ReactNode;
+  views?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+    <div
+      className={cn(
+        'flex shrink-0 flex-wrap gap-x-4 gap-y-2',
+        nav || views ? 'min-h-9 items-center' : 'items-start',
+      )}
+    >
       <div className="min-w-0">
         <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.015em]">{title}</h1>
         {sub !== undefined && <p className="num mt-0.5 text-13 text-ink-muted">{sub}</p>}
       </div>
+      {nav && (
+        <div className="order-last w-full min-w-0 min-[1340px]:order-none min-[1340px]:ml-2 min-[1340px]:w-auto">
+          {nav}
+        </div>
+      )}
+      {views && (
+        <div className="order-last w-full min-w-0 2xl:order-none 2xl:ml-2 2xl:w-auto">{views}</div>
+      )}
       {actions !== undefined && (
         <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
       )}

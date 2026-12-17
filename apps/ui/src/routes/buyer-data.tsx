@@ -46,7 +46,7 @@ import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { formatDate, formatDateTime, formatInt, formatTime, londonDayKey } from '../lib/format.ts';
 import { pinsOneBuyer } from '../lib/pinsOneBuyer.ts';
-import type { ChannelAccount } from '../mocks/types.ts';
+import type { ChannelAccount } from '../app/types.ts';
 
 export function BuyerDataPage() {
   return (
