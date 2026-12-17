@@ -20,7 +20,7 @@ import type { AmazonHealth, EbayHealth } from './health.ts';
 import type { HomeSummary } from './home.ts';
 import type { ProfitSummary } from './profit.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
-import type { Channel, OrderDetail, OrderStatus, Session } from './types.ts';
+import type { Channel, OrderDetail, OrderStatus } from './types.ts';
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { accept: 'application/json' } });
@@ -29,7 +29,6 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 export const mockApi = {
-  session: () => getJson<Session>('/api/mock/session'),
   home: (company: string) =>
     getJson<HomeSummary>(`/api/mock/home?company=${encodeURIComponent(company)}`),
   order: (id: string) => getJson<OrderDetail>(`/api/mock/orders/${encodeURIComponent(id)}`),

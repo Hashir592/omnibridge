@@ -9,22 +9,10 @@ import { getPersona } from '../app/persona.ts';
 import { channelAccounts, companies } from './data.ts';
 import type { SessionInfo } from '../auth/shapes.ts';
 import { inConsoleMock, mockIncident } from './consoleState.ts';
+import { TABS } from '../app/types.ts';
 import type { Channel, Session, Tab } from './types.ts';
 
-const ALL_TABS: Tab[] = [
-  'home',
-  'orders',
-  'shipping',
-  'stock-catalogue',
-  'customer-service',
-  'account-health',
-  'advertising',
-  'sales-profit',
-  'forecasting',
-  'finance',
-  'reminders',
-  'notes',
-];
+const ALL_TABS: Tab[] = [...TABS];
 
 /**
  * The workspace a sign-in in this page entered, as the auth mock knows it (set by mocks/auth.ts,
@@ -68,9 +56,32 @@ export function personaSessionInfo(): SessionInfo {
     platform: false,
     workspace,
     modules: { website_connector: websiteConnector() },
+    ...mockVisible(),
     incident: mockIncident(),
   };
 }
+
+/** The mock user's tabs, companies and accounts, as GET /auth/session answers them. */
+export function mockVisible(): Pick<SessionInfo, 'tabs' | 'companies' | 'channel_accounts'> {
+  const s = currentSession();
+  return {
+    tabs: s.tabs,
+    companies: s.companies.map((c) => ({
+      id: c.id,
+      trading_name: c.tradingName,
+      badge_colour: c.badgeColour,
+    })),
+    channel_accounts: s.channelAccounts.map((a) => ({
+      id: a.id,
+      provider: a.channel,
+      display_name: a.name,
+      company_id: a.companyId,
+    })),
+  };
+}
+
+/** Before a workspace, in the picker and in the console there is nothing to see. */
+export const NOTHING_VISIBLE = { tabs: [], companies: [], channel_accounts: [] };
 
 /** GET /auth/session in the platform console: no workspace, modules off (PS-032). */
 export function consoleSessionInfo(name: string, email: string, id: string): SessionInfo {
@@ -80,6 +91,7 @@ export function consoleSessionInfo(name: string, email: string, id: string): Ses
     platform: true,
     workspace: null,
     modules: { website_connector: false },
+    ...NOTHING_VISIBLE,
     incident: mockIncident(),
   };
 }

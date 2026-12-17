@@ -21,7 +21,13 @@
  */
 import { HttpResponse, http } from 'msw/http';
 import { getPersona } from '../app/persona.ts';
-import { consoleSessionInfo, personaSessionInfo, setSignedInModules } from './session.ts';
+import {
+  NOTHING_VISIBLE,
+  consoleSessionInfo,
+  mockVisible,
+  personaSessionInfo,
+  setSignedInModules,
+} from './session.ts';
 import { enterConsoleMock, inConsoleMock, mockIncident, resetPlatformMock } from './platform.ts';
 import type {
   InviteInfo,
@@ -401,6 +407,7 @@ export const authHandlers = [
         platform: false,
         workspace: null,
         modules: { website_connector: false },
+        ...NOTHING_VISIBLE,
         incident: mockIncident(),
       });
     }
@@ -415,6 +422,7 @@ export const authHandlers = [
       platform: false,
       workspace: ws === undefined ? null : { id: ws.id, name: ws.name, role: ws.role },
       modules: ws?.modules ?? { website_connector: false },
+      ...(ws === undefined ? NOTHING_VISIBLE : mockVisible()),
       incident: mockIncident(),
     });
   }),

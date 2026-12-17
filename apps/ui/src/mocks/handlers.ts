@@ -84,8 +84,6 @@ export const handlers = [
     HttpResponse.json<Health>({ status: 'ok', db_main: 'ok', db_pii: 'ok', version: 'mock' }),
   ),
 
-  http.get('*/api/mock/session', () => HttpResponse.json(currentSession())),
-
   http.get('*/api/mock/home', ({ request }) =>
     HttpResponse.json(
       homeSummary(permitted(new URL(request.url).searchParams.get('company')), currentSession()),
