@@ -19,7 +19,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 forget_older() {
   local which="$1" tag="$2" days="$3" snapshots expired ids
   snapshots="$(restic_run "$which" snapshots --json --tag "$tag")"
-  expired="$(printf '%s' "$snapshots" | node "$REPO_ROOT/infra/backup/expired-snapshots.mjs" "$days")"
+  expired="$(printf '%s' "$snapshots" | node "$(host_path "$REPO_ROOT/infra/backup/expired-snapshots.mjs")" "$days")"
   [[ -n "$expired" ]] || return 0
   mapfile -t ids <<<"$expired"
   restic_run "$which" forget --quiet "${ids[@]}"
