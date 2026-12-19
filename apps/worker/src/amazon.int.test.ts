@@ -233,13 +233,16 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
       ['listings.discover', id, {}],
       ['sync.poll', id, { stream: 'amazon.orders' }],
     ]);
-    // A retry of the same job, or a second one, calls nobody and sends nothing.
+    // A retry (say the queue failed after the confirmation) calls nobody, and sends the same jobs
+    // under the same keys, so the queue keeps one of each.
+    const first = sent.map((s) => s.key);
     sent.length = 0;
     governed.length = 0;
     expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
       skipped: 'checked',
     });
-    expect([...sent, ...governed]).toEqual([]);
+    expect(governed).toEqual([]);
+    expect(sent.map((s) => s.key)).toEqual(first);
   });
 
   it('[AMZ-6] a seller with no UK marketplace is not confirmed, and the account says why', async () => {

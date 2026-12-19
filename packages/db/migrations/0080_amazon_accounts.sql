@@ -1,6 +1,6 @@
 -- 0080 Amazon seller accounts (T-1801: AMZ-2, AMZ-6, AMZ-7, AMZ-8, AMZ-12, AMZ-13, ADR-104 2 and 6).
--- Runs as ob_owner. Expand only: one new table, one function, and an OAuth state that can start a
--- new account.
+-- Runs as ob_owner. Expand only: two new tables (the accounts, and the OAuth states that start a
+-- new one) and one function.
 --
 -- One row per Amazon channel account that a seller has authorised. Amazon's public ID of the seller
 -- is unique across the whole database (AMZ-7): the index answers "taken" and nothing about where.
@@ -70,26 +70,32 @@ $$;
 REVOKE ALL ON FUNCTION app.amazon_authorisations() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION app.amazon_authorisations() TO ob_tenant_rw;
 
--- AMZ-6 (1): a state that starts a new account carries the company and the name; the account itself
--- is made when Amazon sends the seller back. Any other state names an existing account, as before.
--- Safe with the previous version running: it writes every state with an account, and reads only the
--- states of the providers it connects; it has no route that takes one of these (its Amazon return
--- answers 503).
--- squawk-ignore ban-drop-not-null
-ALTER TABLE app.oauth_states ALTER COLUMN channel_account_id DROP NOT NULL;
-ALTER TABLE app.oauth_states ADD COLUMN company_id uuid;
-ALTER TABLE app.oauth_states ADD COLUMN display_name text;
-ALTER TABLE app.oauth_states ADD CONSTRAINT oauth_states_target CHECK (
-  (channel_account_id IS NOT NULL AND company_id IS NULL AND display_name IS NULL)
-  OR (channel_account_id IS NULL AND company_id IS NOT NULL
-      AND char_length(display_name) BETWEEN 1 AND 100 AND provider = 'amazon')
-) NOT VALID;
-ALTER TABLE app.oauth_states ADD CONSTRAINT oauth_states_company_fk
-  FOREIGN KEY (workspace_id, company_id) REFERENCES app.companies (workspace_id, id) NOT VALID;
-CREATE POLICY oauth_states_scope ON app.oauth_states AS RESTRICTIVE TO ob_tenant_rw
-  USING (company_id IS NULL
-         OR company_id = ANY (coalesce(nullif(current_setting('app.company_ids', true), '')::uuid[],
-                                       '{}'::uuid[])))
-  WITH CHECK (company_id IS NULL
-         OR company_id = ANY (coalesce(nullif(current_setting('app.company_ids', true), '')::uuid[],
-                                       '{}'::uuid[])));
+-- AMZ-6 (1): a state that starts a new Amazon account carries the company and the name; the
+-- account itself is made when Amazon sends the seller back. These states have their own table:
+-- app.oauth_states keeps naming an existing account, unchanged, so the previous version reads it
+-- as before. Single use, a SHA-256 hash of the state, 10 minutes, as app.oauth_states.
+CREATE TABLE app.amazon_connect_states (
+  workspace_id uuid NOT NULL REFERENCES app.workspaces (id),
+  state_hash bytea NOT NULL CHECK (octet_length(state_hash) = 32),
+  company_id uuid NOT NULL,
+  display_name text NOT NULL CHECK (char_length(display_name) BETWEEN 1 AND 100),
+  user_id uuid NOT NULL,
+  created_at timestamptz NOT NULL,
+  expires_at timestamptz NOT NULL,
+  used_at timestamptz,
+  PRIMARY KEY (workspace_id, state_hash),
+  CONSTRAINT amazon_connect_states_company_fk FOREIGN KEY (workspace_id, company_id)
+    REFERENCES app.companies (workspace_id, id)
+);
+CREATE INDEX amazon_connect_states_expiry ON app.amazon_connect_states (workspace_id, expires_at);
+ALTER TABLE app.amazon_connect_states ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app.amazon_connect_states FORCE ROW LEVEL SECURITY;
+CREATE POLICY amazon_connect_states_tenant ON app.amazon_connect_states
+  USING (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid)
+  WITH CHECK (workspace_id = nullif(current_setting('app.workspace_id', true), '')::uuid);
+CREATE POLICY amazon_connect_states_scope ON app.amazon_connect_states AS RESTRICTIVE
+  TO ob_tenant_rw
+  USING (company_id = ANY (coalesce(nullif(current_setting('app.company_ids', true), '')::uuid[],
+                                    '{}'::uuid[])))
+  WITH CHECK (company_id = ANY (coalesce(nullif(current_setting('app.company_ids', true), '')::uuid[],
+                                         '{}'::uuid[])));

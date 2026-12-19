@@ -187,12 +187,21 @@ export interface SyncCursorsTable {
 export interface OAuthStatesTable {
   workspace_id: string;
   state_hash: Buffer;
-  /** Null for a state that starts a new Amazon account (0080), which names the company instead. */
-  channel_account_id: string | null;
-  company_id?: string | null;
-  display_name?: string | null;
+  channel_account_id: string;
   user_id: string;
   provider: 'amazon' | 'amazon_ads' | 'ebay';
+  created_at: Date;
+  expires_at: Date;
+  used_at: Date | null;
+}
+
+/** AMZ-6 (1): a state that starts a new Amazon account (0080). */
+export interface AmazonConnectStatesTable {
+  workspace_id: string;
+  state_hash: Buffer;
+  company_id: string;
+  display_name: string;
+  user_id: string;
   created_at: Date;
   expires_at: Date;
   used_at: Date | null;
@@ -495,6 +504,7 @@ export interface MainDb {
   'app.api_usage_daily': ApiUsageDailyTable;
   'app.sync_cursors': SyncCursorsTable;
   'app.oauth_states': OAuthStatesTable;
+  'app.amazon_connect_states': AmazonConnectStatesTable;
   'app.outbound_writes': OutboundWritesTable;
   'app.bulk_confirmations': BulkConfirmationsTable;
   'app.amazon_rate_buckets': AmazonRateBucketsTable;

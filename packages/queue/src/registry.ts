@@ -176,14 +176,14 @@ export const workspaceCloseJob = defineJob({
 });
 
 /** The incremental sync streams (INT-8); each adds its name here with its module. */
-export const SYNC_STREAMS = ['ebay.orders', 'website.orders'] as const;
+export const SYNC_STREAMS = ['ebay.orders', 'website.orders', 'amazon.orders'] as const;
 export type SyncStreamName = (typeof SYNC_STREAMS)[number];
 
 /**
  * One incremental poll of one account and stream (T-0701: INT-2, INT-8): the job → governor →
  * parser → cursor path. Polls of one account run one at a time, in order. A parser failure ends
- * the job at once (PermanentJobError, INT-5). The order streams are sent every 5 minutes by
- * `orders.sync_accounts` (M10, CAP-6).
+ * the job at once (PermanentJobError, INT-5). The order streams are sent by
+ * `orders.sync_accounts`: Amazon's every 2 minutes, eBay's every 5 (M10, T-1801, CAP-6).
  */
 export const syncPollJob = defineJob({
   type: 'sync.poll',
@@ -533,10 +533,13 @@ export const listingsDiscoverSweepJob = definePlatformJob({
   heavy: true,
 });
 
-/** M10 (CAP-6): one orders.sync_accounts job per workspace every 5 minutes. Light. */
+/**
+ * M10, T-1801 (CAP-6): one orders.sync_accounts job per workspace every 2 minutes, and on each
+ * 5-minute mark too, so every eBay slot starts on time. Light.
+ */
 export const ordersSyncSweepJob = definePlatformJob({
   type: 'orders.sync-sweep',
-  cron: '*/5 * * * *',
+  cron: '*/2,5,15,25,35,45,55 * * * *',
   heavy: false,
 });
 

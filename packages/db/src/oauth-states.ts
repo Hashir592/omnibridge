@@ -11,6 +11,10 @@ const STATE =
   /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.([A-Za-z0-9_-]{43})$/;
 
 const hash = (state: string) => createHash('sha256').update(state).digest();
+const newState = (ctx: TenantContext) =>
+  `${ctx.workspaceId}.${randomBytes(32).toString('base64url')}`;
+const expiry = (now: Date) => new Date(now.getTime() + OAUTH_STATE_TTL_MS);
+const dayAgo = (now: Date) => new Date(now.getTime() - 86_400_000);
 
 /**
  * The workspace a state belongs to, or undefined for anything not shaped like one of ours. The
@@ -34,8 +38,9 @@ export interface TakenNewAccountState {
 }
 
 /**
- * Single-use OAuth states (INT-2, app.oauth_states): `<workspace id>.<32 random bytes>`, stored as
- * a SHA-256 hash, valid for 10 minutes.
+ * Single-use OAuth states (INT-2, app.oauth_states; AMZ-6 new Amazon accounts in
+ * app.amazon_connect_states): `<workspace id>.<32 random bytes>`, stored as a SHA-256 hash, valid
+ * for 10 minutes.
  */
 export class OAuthStateRepository {
   readonly #db: Kysely<MainDb>;
@@ -49,57 +54,57 @@ export class OAuthStateRepository {
     input: { channelAccountId: string; userId: string; provider: OAuthProvider },
     now: Date,
   ): Promise<string> {
-    const { channelAccountId, userId, provider } = input;
-    return this.#insert(ctx, { channel_account_id: channelAccountId }, userId, provider, now);
-  }
-
-  /** AMZ-6 (1): for an Amazon account that does not exist yet. */
-  createForNew(
-    ctx: TenantContext,
-    input: { companyId: string; displayName: string; userId: string },
-    now: Date,
-  ): Promise<string> {
-    const target = {
-      channel_account_id: null,
-      company_id: input.companyId,
-      display_name: input.displayName,
-    };
-    return this.#insert(ctx, target, input.userId, 'amazon', now);
-  }
-
-  async #insert(
-    ctx: TenantContext,
-    target: {
-      channel_account_id: string | null;
-      company_id?: string;
-      display_name?: string;
-    },
-    userId: string,
-    provider: OAuthProvider,
-    now: Date,
-  ): Promise<string> {
-    const state = `${ctx.workspaceId}.${randomBytes(32).toString('base64url')}`;
-    await withTenantTransaction(this.#db, ctx, async (trx) => {
+    const state = newState(ctx);
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
       // Old rows go as new ones arrive: a day past expiry, nothing in them is needed.
       await trx
         .deleteFrom('app.oauth_states')
         .where('workspace_id', '=', ctx.workspaceId)
-        .where('expires_at', '<', new Date(now.getTime() - 86_400_000))
+        .where('expires_at', '<', dayAgo(now))
         .execute();
       await trx
         .insertInto('app.oauth_states')
         .values({
           workspace_id: ctx.workspaceId,
           state_hash: hash(state),
-          ...target,
-          user_id: userId,
-          provider,
+          channel_account_id: input.channelAccountId,
+          user_id: input.userId,
+          provider: input.provider,
           created_at: now,
-          expires_at: new Date(now.getTime() + OAUTH_STATE_TTL_MS),
+          expires_at: expiry(now),
         })
         .execute();
+      return state;
     });
-    return state;
+  }
+
+  /** AMZ-6 (1): for an Amazon account that does not exist yet (app.amazon_connect_states). */
+  createForNew(
+    ctx: TenantContext,
+    input: { companyId: string; displayName: string; userId: string },
+    now: Date,
+  ): Promise<string> {
+    const state = newState(ctx);
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await trx
+        .deleteFrom('app.amazon_connect_states')
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('expires_at', '<', dayAgo(now))
+        .execute();
+      await trx
+        .insertInto('app.amazon_connect_states')
+        .values({
+          workspace_id: ctx.workspaceId,
+          state_hash: hash(state),
+          company_id: input.companyId,
+          display_name: input.displayName,
+          user_id: input.userId,
+          created_at: now,
+          expires_at: expiry(now),
+        })
+        .execute();
+      return state;
+    });
   }
 
   /** Takes a live state once; undefined when it is unknown, used, expired or of another workspace. */
@@ -109,37 +114,8 @@ export class OAuthStateRepository {
     provider: OAuthProvider,
     now: Date,
   ): Promise<TakenOAuthState | undefined> {
-    const row = await this.#take(ctx, state, provider, now, false);
-    return row === undefined
-      ? undefined
-      : { channelAccountId: row.channel_account_id ?? '', userId: row.user_id, provider };
-  }
-
-  /** Takes a state made by `createForNew`, under the same rules. */
-  async takeNew(
-    ctx: TenantContext,
-    state: string,
-    now: Date,
-  ): Promise<TakenNewAccountState | undefined> {
-    const row = await this.#take(ctx, state, 'amazon', now, true);
-    return row === undefined
-      ? undefined
-      : {
-          companyId: row.company_id ?? '',
-          displayName: row.display_name ?? '',
-          userId: row.user_id,
-        };
-  }
-
-  async #take(
-    ctx: TenantContext,
-    state: string,
-    provider: OAuthProvider,
-    now: Date,
-    forNew: boolean,
-  ) {
     if (oauthStateWorkspace(state) !== ctx.workspaceId) return undefined;
-    return withTenantTransaction(this.#db, ctx, (trx) =>
+    const row = await withTenantTransaction(this.#db, ctx, (trx) =>
       trx
         .updateTable('app.oauth_states')
         .set({ used_at: now })
@@ -148,9 +124,34 @@ export class OAuthStateRepository {
         .where('provider', '=', provider)
         .where('used_at', 'is', null)
         .where('expires_at', '>', now)
-        .where('channel_account_id', forNew ? 'is' : 'is not', null)
-        .returning(['channel_account_id', 'company_id', 'display_name', 'user_id'])
+        .returning(['channel_account_id', 'user_id'])
         .executeTakeFirst(),
     );
+    return row === undefined
+      ? undefined
+      : { channelAccountId: row.channel_account_id, userId: row.user_id, provider };
+  }
+
+  /** Takes a state made by `createForNew`, under the same rules. */
+  async takeNew(
+    ctx: TenantContext,
+    state: string,
+    now: Date,
+  ): Promise<TakenNewAccountState | undefined> {
+    if (oauthStateWorkspace(state) !== ctx.workspaceId) return undefined;
+    const row = await withTenantTransaction(this.#db, ctx, (trx) =>
+      trx
+        .updateTable('app.amazon_connect_states')
+        .set({ used_at: now })
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('state_hash', '=', hash(state))
+        .where('used_at', 'is', null)
+        .where('expires_at', '>', now)
+        .returning(['company_id', 'display_name', 'user_id'])
+        .executeTakeFirst(),
+    );
+    return row === undefined
+      ? undefined
+      : { companyId: row.company_id, displayName: row.display_name, userId: row.user_id };
   }
 }

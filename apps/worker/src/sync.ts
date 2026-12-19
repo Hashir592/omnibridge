@@ -2,6 +2,7 @@ import type { Logger } from '@omnibridge/logger';
 import {
   AuthFailed,
   EgressRefused,
+  GovernorHeld,
   ProviderParserError,
   runIncrementalSync,
   type SyncPorts,
@@ -12,6 +13,9 @@ import type { ChannelOrder } from '@omnibridge/provider-kit';
 import { PermanentJobError, type PhasedHandler, type SyncStreamName } from '@omnibridge/queue';
 
 type Payload = { stream: SyncStreamName };
+
+/** What a poll did; `waiting`: the governor held its first call, so nothing was read. */
+export type SyncPollResult = SyncResult | { skipped: 'waiting' };
 
 /** Builds a stream when a job needs it: app secrets (client ids) are read then, not at boot. */
 export type StreamFactory = () => Promise<SyncStream<ChannelOrder>>;
@@ -26,7 +30,7 @@ export function syncPollHandler(deps: {
   ports: SyncPorts;
   streams: Readonly<Partial<Record<SyncStreamName, StreamFactory>>>;
   logger: Logger;
-}): PhasedHandler<Payload, SyncResult> {
+}): PhasedHandler<Payload, SyncPollResult> {
   return {
     prepare: async (job) => {
       const channelAccountId = job.envelope.channel_account_id;
@@ -40,6 +44,11 @@ export function syncPollHandler(deps: {
           channelAccountId,
         });
       } catch (err) {
+        // AMZ-9: Amazon's orders are polled every 2 minutes, more often than its bucket refills,
+        // so a held poll is normal and not retried: the next one reads from the same cursor.
+        if (err instanceof GovernorHeld && stream.provider === 'amazon') {
+          return { skipped: 'waiting' as const };
+        }
         if (err instanceof ProviderParserError) {
           // INT-5: provider, parser, version and field path; never a value.
           deps.logger.error(

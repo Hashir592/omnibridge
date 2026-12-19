@@ -130,28 +130,51 @@ export class AmazonAccountRepository {
     }
   }
 
-  /** AMZ-6 (6): the first call proved the token: the UK marketplace is there, the seller is right. */
-  async confirm(ctx: TenantContext, channelAccountId: string, at: Date): Promise<void> {
-    await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql`UPDATE app.amazon_accounts
+  /**
+   * AMZ-6 (6): the first call proved the token: the UK marketplace is there, the seller is right.
+   * Only the authorisation that call checked is confirmed: false when the seller authorised again
+   * meanwhile (that one has its own first call), or the account's data is gone.
+   */
+  async confirm(
+    ctx: TenantContext,
+    channelAccountId: string,
+    at: Date,
+    authorisedAt: Date,
+  ): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<object>`UPDATE app.amazon_accounts
              SET checked_at = ${at}, uk_confirmed_at = coalesce(uk_confirmed_at, ${at})
            WHERE workspace_id = ${ctx.workspaceId}::uuid
-             AND channel_account_id = ${channelAccountId}::uuid`.execute(trx),
+             AND channel_account_id = ${channelAccountId}::uuid
+             AND authorised_at = ${authorisedAt}
+             AND checked_at IS NULL
+             AND deleted_at IS NULL
+             AND selling_partner_id IS NOT NULL
+         RETURNING 1`.execute(trx),
     );
+    return rows.length > 0;
   }
 
   /**
    * AMZ-7: the token is not the seller's whose ID came back with it. An account that was never
-   * confirmed gives the ID up, so a made-up return cannot keep the real seller out.
+   * confirmed gives the ID up, so a made-up return cannot keep the real seller out. Like
+   * `confirm`, only for the authorisation that was checked: false when a newer one came meanwhile.
    */
-  async refuseSeller(ctx: TenantContext, channelAccountId: string): Promise<void> {
-    await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql`UPDATE app.amazon_accounts
+  async refuseSeller(
+    ctx: TenantContext,
+    channelAccountId: string,
+    authorisedAt: Date,
+  ): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<object>`UPDATE app.amazon_accounts
              SET checked_at = NULL,
                  selling_partner_id =
                    CASE WHEN uk_confirmed_at IS NULL THEN NULL ELSE selling_partner_id END
            WHERE workspace_id = ${ctx.workspaceId}::uuid
-             AND channel_account_id = ${channelAccountId}::uuid`.execute(trx),
+             AND channel_account_id = ${channelAccountId}::uuid
+             AND authorised_at = ${authorisedAt}
+         RETURNING 1`.execute(trx),
     );
+    return rows.length > 0;
   }
 }

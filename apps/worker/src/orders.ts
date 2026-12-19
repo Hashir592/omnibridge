@@ -197,16 +197,27 @@ export function ordersOrphanSweepHandler(deps: {
   };
 }
 
-/** The order stream of each sales channel (Amazon's arrives with its seller ID in M18). */
+/** The order stream of each sales channel. */
 const ORDER_STREAMS: Partial<Record<Connection['provider'], SyncStreamName>> = {
+  amazon: 'amazon.orders',
   ebay: 'ebay.orders',
   website: 'website.orders',
 };
 
-/** The 5-minute slot of a time, for the poll keys (CAP-6: new orders within 5 minutes). */
+/** The slot of a time, for the poll keys: one poll per account per slot. */
+function slotOf(at: Date, minutes: number): string {
+  const ms = minutes * 60_000;
+  return new Date(Math.floor(at.getTime() / ms) * ms).toISOString().slice(0, 16);
+}
+
+/** eBay's 5-minute slot (EBAY-6, CAP-6: new orders within 5 minutes). */
 export function pollSlot(at: Date): string {
-  const slot = Math.floor(at.getTime() / (5 * 60_000)) * 5 * 60_000;
-  return new Date(slot).toISOString().slice(0, 16);
+  return slotOf(at, 5);
+}
+
+/** Amazon's 2-minute slot (PRD 3.1 "poll every 2 min per account", ADR-104 7). */
+export function amazonPollSlot(at: Date): string {
+  return slotOf(at, 2);
 }
 
 /**
@@ -228,8 +239,9 @@ export function websiteNightSlot(at: Date): string | undefined {
 }
 
 /**
- * orders.sync_accounts: one sync.poll per connected eBay account per 5-minute slot, and one per
- * website account per night (WEB-4).
+ * orders.sync_accounts: one sync.poll per connected Amazon account per 2-minute slot, per eBay
+ * account per 5-minute slot, and per website account per night (WEB-4). An Amazon account its
+ * first call has not confirmed is polled too, and its poll skips it (the gate, AMZ-6).
  */
 export function ordersSyncAccountsHandler(deps: {
   connections: { list(ctx: TenantContext, now: Date): Promise<readonly Connection[]> };
@@ -239,12 +251,14 @@ export function ordersSyncAccountsHandler(deps: {
   const now = deps.now ?? (() => new Date());
   return async ({ ctx }) => {
     const slot = pollSlot(now());
+    const amazonSlot = amazonPollSlot(now());
     const night = websiteNightSlot(now());
     let sent = 0;
     for (const account of await deps.connections.list(ctx, now())) {
       const stream = ORDER_STREAMS[account.provider];
       if (stream === undefined || account.status === 'disconnected') continue;
-      const key = account.provider === 'website' ? night : slot;
+      const key =
+        account.provider === 'website' ? night : account.provider === 'amazon' ? amazonSlot : slot;
       if (key === undefined) continue;
       await deps.queue.send(syncPollJob, {
         ctx,
@@ -258,7 +272,10 @@ export function ordersSyncAccountsHandler(deps: {
   };
 }
 
-/** Every 5 minutes: one orders.sync_accounts job per workspace. */
+/**
+ * Every 2 minutes and on each 5-minute mark: one orders.sync_accounts job per workspace, keyed by
+ * the minute of the run, so no run is taken for an earlier one.
+ */
 export async function sweepOrdersSync({
   directory,
   queue,
@@ -272,7 +289,7 @@ export async function sweepOrdersSync({
   for (const workspaceId of ids) {
     await queue.send(ordersSyncAccountsJob, {
       ctx: { workspaceId, companyIds: [] },
-      idempotencyKey: `orders.sync_accounts:${pollSlot(now)}`,
+      idempotencyKey: `orders.sync_accounts:${slotOf(now, 1)}`,
       payload: {},
     });
   }
