@@ -12,6 +12,7 @@ import {
   migrateMain,
   NotificationRepository,
   Tenancy,
+  withTenantTransaction,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
@@ -44,7 +45,8 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   let clock = T0;
   const A = randomUUID();
   const sent: { type: string; key: string; account?: string; payload: unknown }[] = [];
-  const raised: [string, Record<string, unknown>][] = [];
+  /** Raised notices: type and params, with the account they are about. */
+  const raised: [string, Record<string, unknown>, string][] = [];
   const queue = {
     send: <P>(def: JobDefinition, input: SendInput<P>) => {
       sent.push({
@@ -99,6 +101,10 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   const state = (id: string) => inA((c) => amazon.get(c, id, clock));
   const tokens = (id: string) =>
     inA((c) => credentials.read(c, id, 'amazon')).then((t) => (t === undefined ? 0 : 1));
+  /** What the watch did about this account only (the workspace holds the other tests' too). */
+  const notices = (id: string) =>
+    raised.filter(([, , record]) => record === id).map(([type, params]) => [type, params]);
+  const jobs = (id: string) => sent.filter((s) => s.account === id);
   const at = (days: number, hours = 0) => new Date(T0.getTime() + days * DAY + hours * 3_600_000);
 
   beforeAll(async () => {
@@ -120,7 +126,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
       store: new NotificationRepository(db.db),
       now: () => clock,
       onRaised: (_ctx, raise) => {
-        raised.push([raise.type.code, raise.params]);
+        raised.push([raise.type.code, raise.params, raise.record.id]);
         return Promise.resolve();
       },
     });
@@ -159,20 +165,20 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
       startedAt: marked,
       deletedAt: null,
     });
-    expect(raised).toEqual([['platform.amazon_reauth_needed', {}]]);
+    expect(notices(id)).toEqual([['platform.amazon_reauth_needed', {}]]);
     raised.length = 0;
     // Nothing more until day 1; each warning goes once, however often the watch runs.
     clock = at(0, 23);
     await watch();
-    expect(raised).toEqual([]);
+    expect(notices(id)).toEqual([]);
     for (const day of [1, 5, 9]) {
       clock = new Date(marked.getTime() + day * DAY + 3_600_000);
       await watch();
       await watch();
-      expect(raised).toEqual([['channel.deletion_scheduled', { day, days_left: 10 - day }]]);
+      expect(notices(id)).toEqual([['channel.deletion_scheduled', { day, days_left: 10 - day }]]);
       raised.length = 0;
     }
-    expect(sent).toEqual([]);
+    expect(jobs(id)).toEqual([]);
     expect(await tokens(id)).toBe(1);
 
     // Day 10: one amazon_revocation deletion of the account's buyer records, keyed by the
@@ -180,7 +186,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     clock = new Date(marked.getTime() + 10 * DAY + 60_000);
     await watch();
     await watch();
-    expect(sent).toEqual([
+    expect(jobs(id)).toEqual([
       {
         type: 'pii.delete',
         key: `amazon_revocation:${id}:${String(marked.getTime())}`,
@@ -195,7 +201,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     expect(after?.deletion).toEqual({ cause: 'revoked', startedAt: marked, deletedAt: clock });
     expect(after?.sellingPartnerId).toBeNull();
     expect(await tokens(id)).toBe(0);
-    expect(raised).toEqual([]);
+    expect(notices(id)).toEqual([]);
   });
 
   it('[AT-11][AMZ-8][AMZ-13] re-authorising before day 10 stops the clock: no more warnings, nothing deleted', async () => {
@@ -205,7 +211,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     await watch();
     clock = at(1, 1);
     await watch();
-    expect(raised.map(([type]) => type)).toEqual([
+    expect(notices(id).map(([type]) => type)).toEqual([
       'platform.amazon_reauth_needed',
       'channel.deletion_scheduled',
     ]);
@@ -220,8 +226,9 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     }
     expect((await state(id))?.deletion).toBeNull();
     expect((await state(id))?.sellingPartnerId).toBe(account.sellingPartnerId);
-    expect(raised).toEqual([]);
-    expect(sent).toEqual([]);
+    expect(notices(id)).toEqual([]);
+    // Nothing deleted; idle since day 3, the account only gets its weekly keepalive (AMZ-11).
+    expect(new Set(jobs(id).map((s) => s.type))).toEqual(new Set(['amazon.keepalive']));
     expect(await tokens(id)).toBe(1);
   });
 
@@ -238,13 +245,61 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
       deletedAt: null,
     });
     // Disconnected by an admin: no platform alert, only the warnings and the day-10 deletion.
-    expect(raised.map(([type]) => type)).toEqual(['channel.deletion_scheduled']);
+    expect(notices(id).map(([type]) => type)).toEqual(['channel.deletion_scheduled']);
     clock = new Date(disconnected.getTime() + 10 * DAY);
     await watch();
-    expect(sent.map((s) => [s.type, s.key])).toEqual([
+    expect(jobs(id).map((s) => [s.type, s.key])).toEqual([
       ['pii.delete', `amazon_revocation:${id}:${String(disconnected.getTime())}`],
     ]);
     // A second Disconnect after the deletion starts nothing.
     expect(await inA((c) => amazon.startDeletion(c, id, 'disconnected', clock))).toBe(false);
+  });
+
+  it('[AMZ-11][AMZ-12] an account in use: a keepalive after 7 idle days, once a week; the 330-day warning until it is authorised again', async () => {
+    const { id, account } = await connect();
+    await inA((c) => connections.recordSuccess(c, id, T0));
+    clock = at(6, 23);
+    await watch();
+    expect(jobs(id)).toEqual([]);
+    clock = at(7);
+    await watch();
+    clock = at(7, 5);
+    await watch();
+    // The same key both times: the queue keeps one job.
+    expect(new Set(jobs(id).map((s) => `${s.type} ${s.key}`)).size).toBe(1);
+    expect(jobs(id).map((s) => s.type)).toEqual(['amazon.keepalive', 'amazon.keepalive']);
+    // A call succeeded: nothing for another 7 days.
+    await inA((c) => connections.recordSuccess(c, id, clock));
+    sent.length = 0;
+    clock = at(13);
+    await watch();
+    expect(jobs(id)).toEqual([]);
+
+    expect(notices(id)).toEqual([]);
+    clock = at(330);
+    await inA((c) => connections.recordSuccess(c, id, clock));
+    await watch();
+    await watch();
+    expect(notices(id)).toEqual([
+      ['channel.auth_expiring', {}],
+      ['channel.auth_expiring', {}],
+    ]);
+    const open = await inA((c) =>
+      withTenantTransaction(db.db, c, (trx) =>
+        trx
+          .selectFrom('app.notifications')
+          .select(['version', 'resolved_at'])
+          .where('type', '=', 'channel.auth_expiring')
+          .where('record_id', '=', id)
+          .execute(),
+      ),
+    );
+    // One notice, raised once: the second watch changed nothing an admin would see again.
+    expect(open).toEqual([{ version: '1', resolved_at: null }]);
+    raised.length = 0;
+    await inA((c) => amazon.authorise(c, account, clock));
+    clock = at(331);
+    await watch();
+    expect(notices(id)).toEqual([]);
   });
 });

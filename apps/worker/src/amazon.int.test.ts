@@ -39,7 +39,7 @@ import {
 } from '@omnibridge/queue';
 import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { amazonFirstCallHandler, gateAmazonAccounts } from './amazon.ts';
+import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
 import { listingsDiscoverHandler } from './catalogue.ts';
 import { outboundOperations } from './outbound.ts';
 import { syncPollHandler } from './sync.ts';
@@ -565,5 +565,29 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
     });
     expect(await again.send()).toEqual({ sent: true });
     expect(governed).toEqual(['amazon:orders.confirmShipment']);
+  });
+
+  it('[AMZ-11][AMZ-12] the weekly keepalive makes one cheap call and records it; a revoked token marks the account at once', async () => {
+    const keepalive = () =>
+      amazonKeepaliveHandler({ ports: gated(), adapter: () => Promise.resolve(adapter()), logger });
+    const { id, refresh } = await connect();
+    // Not confirmed yet: nothing is called.
+    expect(await keepalive().prepare(job('amazon.keepalive', id, {}))).toEqual({
+      skipped: 'disconnected',
+    });
+    expect(governed).toEqual([]);
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    governed.length = 0;
+    ports.tokens.invalidate(id);
+    expect(await keepalive().prepare(job('amazon.keepalive', id, {}))).toEqual({ kept: true });
+    expect(governed).toEqual(['amazon:lwa.token', 'amazon:sellers.getMarketplaceParticipations']);
+    expect((await inA((c) => connections.get(c, id, NOW)))?.lastSuccessAt).toEqual(NOW);
+
+    ports.tokens.invalidate(id);
+    scenarios.set('amazon', refresh.reveal(), 'invalid_grant');
+    await expect(keepalive().prepare(job('amazon.keepalive', id, {}))).rejects.toThrow(
+      'provider.auth_failed',
+    );
+    expect((await inA((c) => connections.get(c, id, NOW)))?.needsReauthAt).toEqual(NOW);
   });
 });
