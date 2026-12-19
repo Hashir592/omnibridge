@@ -7,6 +7,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15 (M06 waits on the client's legal details).
 - **M16 Finance I** is accepted (ADR-103): #224 and #225. S4 reviews it now, together with T-2201 and T-0323, because it is in the first deploy.
 - **Before the first release tag (ADR-103):** T-2201 (S3, high) is merged (#228, #229). T-0323 (S2, high) is in review (#230): the shell reads that session data. The tag is cut once S4 has passed all three.
+- **Review (S4, 19 Dec):** M16, T-2201 and T-0323 APPROVED for the first release tag (ADR-103); one Minor for S2, F-T0323-01. `docs/reviews/M16-T2201-T0323-findings.md`.
 - **Next for S3: M18 Amazon core, T-1801 (critical, ADR-104)**, Hashir's go given on 15 Dec. Contract PR first, then T-0324 for S2. M17 waits on FA-17, M13 on DPD's official spec.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
 - **S2:** T-0324 next; still left are ADR-096's gaps and the eBay screens. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens (mock-ups show in dev only): a module that lands adds its screen there. Real-stack test: `tests/e2e/shell.spec.ts`, with a demo child in the dev seed.
