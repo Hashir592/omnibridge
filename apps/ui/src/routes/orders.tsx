@@ -30,6 +30,7 @@ import {
   NotSameBuyerDialog,
   type RowGroup,
 } from '../components/sameBuyer.tsx';
+import { PageHeader } from '../components/Card.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { DatePicker } from '../kit/DatePicker.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
@@ -52,7 +53,7 @@ import { cn } from '../lib/cn.ts';
 import { todayLondon } from '../lib/dates.ts';
 import { daysFromToday, formatDate, formatInt, formatTime, overdueText } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
-import type { Channel, Company } from '../mocks/types.ts';
+import type { Channel, Company } from '../app/types.ts';
 import {
   TRACKING_STATE,
   buyerSearch,
@@ -130,7 +131,7 @@ function orderColumns(
     {
       id: 'channel',
       header: 'Channel',
-      width: 150,
+      width: 'minmax(150px,190px)',
       cell: (o) => {
         const c = company(o.company_id);
         return (
@@ -139,14 +140,19 @@ function orderColumns(
             {o.channel_account_name === null ? (
               <span className="truncate text-xs text-ink-muted">Another company’s account</span>
             ) : (
-              c && <CompanyBadge company={c} full />
+              c && <CompanyBadge company={c} />
             )}
           </span>
         );
       },
     },
     { id: 'status', header: 'Status', width: 136, cell: (o) => <StatusChip status={o.status} /> },
-    { id: 'shipBy', header: 'Ship by', width: 132, cell: (o) => <ShipBy o={o} /> },
+    {
+      id: 'shipBy',
+      header: 'Ship by',
+      width: 'minmax(132px,160px)',
+      cell: (o) => <ShipBy o={o} />,
+    },
     {
       id: 'total',
       header: 'Total',
@@ -173,7 +179,7 @@ function orderColumns(
     {
       id: 'flags',
       header: 'Flags',
-      width: 'minmax(104px,1fr)',
+      width: 'minmax(136px,1fr)',
       optional: true,
       cell: (o) =>
         o.rowGroup?.index === 0 && o.rowGroup.hidden > 0 ? (
@@ -376,47 +382,48 @@ function Orders() {
   };
 
   return (
-    <div className="flex h-full flex-col px-4 pt-2 pb-3 lg:px-6">
-      <div className="flex items-center gap-3">
-        <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.015em]">Orders</h1>
-        <div className="ml-auto flex items-center gap-2">
-          <Link
-            to="/orders/returns"
-            className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover"
-          >
-            <RotateCcw className="size-4 text-ink-muted" aria-hidden />
-            Returns and refunds
-          </Link>
-          <button
-            onClick={() => void exportCsv()}
-            disabled={exporting || buyer !== null}
-            aria-busy={exporting}
-            className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover disabled:opacity-60"
-            title={
-              buyer
-                ? 'Clear the buyer search to export: the CSV has no customer details to search by'
-                : 'The CSV never includes customer details'
-            }
-          >
-            <Download className="size-4 text-ink-muted" aria-hidden />
-            {exporting ? 'Exporting…' : 'Export CSV'}
-          </button>
-        </div>
-      </div>
-
-      <div className="mt-4">
-        <ViewTabs
-          label="Order views"
-          value={view}
-          onChange={(v) => {
-            setSearch({ view: v === 'all' ? undefined : v, status: undefined });
-          }}
-          tabs={VIEWS.map((v) => {
-            const c = buyer ? undefined : counts.data?.[v.id];
-            return c ? { ...v, alarm: v.id === 'overdue' || v.id === 'attention', count: c } : v;
-          })}
-        />
-      </div>
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
+      <PageHeader
+        title="Orders"
+        views={
+          <ViewTabs
+            label="Order views"
+            value={view}
+            onChange={(v) => {
+              setSearch({ view: v === 'all' ? undefined : v, status: undefined });
+            }}
+            tabs={VIEWS.map((v) => {
+              const c = buyer ? undefined : counts.data?.[v.id];
+              return c ? { ...v, alarm: v.id === 'overdue' || v.id === 'attention', count: c } : v;
+            })}
+          />
+        }
+        actions={
+          <>
+            <Link
+              to="/orders/returns"
+              className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover"
+            >
+              <RotateCcw className="size-4 text-ink-muted" aria-hidden />
+              Returns and refunds
+            </Link>
+            <button
+              onClick={() => void exportCsv()}
+              disabled={exporting || buyer !== null}
+              aria-busy={exporting}
+              className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3.5 text-13 font-medium shadow-card hover:bg-hover disabled:opacity-60"
+              title={
+                buyer
+                  ? 'Clear the buyer search to export: the CSV has no customer details to search by'
+                  : 'The CSV never includes customer details'
+              }
+            >
+              <Download className="size-4 text-ink-muted" aria-hidden />
+              {exporting ? 'Exporting…' : 'Export CSV'}
+            </button>
+          </>
+        }
+      />
 
       <ListToolbar
         bulk={
@@ -492,7 +499,7 @@ function Orders() {
           }}
         />
         {!search.placed && (
-          <span className="flex items-center gap-2 text-13 text-ink-muted">
+          <span className="flex items-center gap-2 text-13 text-ink-muted max-md:flex-wrap">
             Placed
             <DatePicker
               className="w-36"

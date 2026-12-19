@@ -106,7 +106,7 @@ function Reconcile() {
   ];
 
   return (
-    <div className="flex h-full flex-col px-4 pt-3 pb-3 lg:px-6">
+    <div className="flex h-full flex-col px-4 py-2 lg:px-6">
       <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.015em]">Reconcile labels</h1>
       <p className="mt-0.5 text-13 text-ink-muted">
         Labels to check with the carrier by hand. Mark each one checked once it is settled.

@@ -6,7 +6,7 @@ import type { ErasureRequest, ErasureRequestCreated } from '../auth/api.ts';
 import { pinsOneBuyer } from '../lib/pinsOneBuyer.ts';
 import { handlers } from './handlers.ts';
 import { MOCK_JOB_MS, resetPrivacyMock } from './privacy.ts';
-import { setPersona } from './session.ts';
+import { setPersona } from '../app/persona.ts';
 
 // The mock stands in for the T-0404 routes in the T-0308 screens, so it must behave as the
 // server does: admin only, masked matches, a one-month due date, one confirmation, the outcome

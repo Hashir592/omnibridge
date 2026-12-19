@@ -5,25 +5,19 @@ import { Link, Outlet, useNavigate } from '@tanstack/react-router';
 import { Check, ChevronsUpDown, Menu as MenuIcon, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
-import { NAV, type NavItem } from '../app/nav.ts';
+import mark from '../assets/mark.webp';
+import { visibleNav, type NavItem } from '../app/nav.ts';
+import { shippingApi } from '../auth/api.ts';
 import { cn } from '../lib/cn.ts';
-import { formatInt } from '../lib/format.ts';
-import { mockApi } from '../mocks/api.ts';
+import { formatCount } from '../lib/format.ts';
 import { CompanySwatch } from './badges.tsx';
+import { AccountMenu, UserLabel } from './AccountMenu.tsx';
 import { IncidentLine } from './IncidentLine.tsx';
 import { NotificationBell } from './NotificationPanel.tsx';
 
 function useVisibleNav(): { main: NavItem[]; admin: NavItem[] } {
   const { session } = useAppState();
-  return useMemo(() => {
-    if (!session) return { main: [], admin: [] };
-    const tabs = new Set<string>(session.tabs);
-    return {
-      // PERM-3: a child sees only the tabs the admin ticked; admin-only tabs need admin (PERM-4).
-      main: NAV.filter((n) => !n.adminOnly && tabs.has(n.key)),
-      admin: session.user.isAdmin ? NAV.filter((n) => n.adminOnly) : [],
-    };
-  }, [session]);
+  return useMemo(() => visibleNav(session), [session]);
 }
 
 const popup =
@@ -109,11 +103,13 @@ function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: (
   const { main, admin } = useVisibleNav();
   const { session, persona, companyId } = useAppState();
   const { data } = useQuery({
-    queryKey: ['order-counts', persona, companyId],
-    queryFn: () => mockApi.orders({ company: companyId, view: 'awaiting', cursor: 0 }),
-    enabled: !!session,
+    // Under the desk's key, so buying a label refreshes the badge with the desk.
+    queryKey: ['shipping', 'desk', 'count', persona, companyId],
+    queryFn: () =>
+      shippingApi.desk({ company_id: companyId === 'all' ? undefined : companyId, limit: 20 }),
+    enabled: !!session?.tabs.includes('shipping'),
   });
-  const awaiting = data?.counts.awaiting;
+  const awaiting = data?.counts.all;
 
   const item = (n: NavItem) => {
     const Icon = n.icon;
@@ -134,9 +130,9 @@ function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: (
           {n.key === 'shipping' && awaiting !== undefined && (
             <span
               className="num rounded-full bg-white/12 px-1.5 text-[11px] leading-[18px] font-medium text-white"
-              aria-label={`${String(awaiting)} awaiting dispatch`}
+              aria-label={`${formatCount(awaiting)} awaiting dispatch`}
             >
-              {formatInt(awaiting)}
+              {formatCount(awaiting)}
             </span>
           )}
         </Link>
@@ -152,7 +148,7 @@ function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: (
           aria-hidden
           className="grid size-8 shrink-0 place-items-center rounded-[8px] bg-white"
         >
-          <img src="/brand/mark.webp" alt="" width={24} height={24} className="size-6" />
+          <img src={mark} alt="" width={24} height={24} className="size-6" />
         </span>
         <span className="min-w-0">
           <span className="block text-[15px] leading-5 font-semibold tracking-[-0.01em]">
@@ -172,41 +168,13 @@ function Sidebar({ className, onNavigate }: { className?: string; onNavigate?: (
           </>
         )}
       </nav>
-      {import.meta.env.DEV ? <PersonaMenu /> : <SignedInUser />}
+      {import.meta.env.DEV ? <PersonaMenu /> : <AccountMenu />}
       {import.meta.env.DEV && persona === 'packer' && (
         <p className="px-4 pb-3 text-xs text-side-muted">
           Viewing as a child user: 3 tabs, 2 companies.
         </p>
       )}
     </aside>
-  );
-}
-
-/** Avatar, name and role (PERM-1: Admin or Child), shared by both sidebar footers. */
-function UserLabel({ user }: { user: { initials: string; name: string; isAdmin: boolean } }) {
-  return (
-    <>
-      <span className="grid size-7 shrink-0 place-items-center rounded-full bg-white/12 text-xs font-semibold text-white">
-        {user.initials}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-13 font-medium">{user.name}</span>
-        <span className="block truncate text-xs text-side-muted">
-          {user.isAdmin ? 'Admin' : 'Child'}
-        </span>
-      </span>
-    </>
-  );
-}
-
-/** The signed-in user, without the mock persona switcher (production builds, F-M03-end-03). */
-function SignedInUser() {
-  const { session } = useAppState();
-  if (!session) return null;
-  return (
-    <div className="mx-2 mb-2 flex items-center gap-2.5 px-2 py-2">
-      <UserLabel user={session.user} />
-    </div>
   );
 }
 
@@ -426,7 +394,7 @@ function CommandPalette({
             })}
             {results.length === 0 && (
               <li className="px-2 py-3 text-sm text-ink-muted">
-                No page called “{q}”. Order and SKU search arrives with the Orders module.
+                No page called “{q}”. To find an order or a SKU, use the search on its own page.
               </li>
             )}
           </ul>

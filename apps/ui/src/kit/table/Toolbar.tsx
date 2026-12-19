@@ -10,10 +10,32 @@ const popup =
 const menuItem =
   'flex h-8 cursor-default items-center gap-2 rounded-[6px] px-2 outline-none select-none data-[highlighted]:bg-hover';
 
-/** The 56 px strip above a table. Shows the bulk bar in the same slot when rows are selected, so nothing shifts. */
-export function ListToolbar({ bulk, children }: { bulk?: ReactNode; children: ReactNode }) {
+/**
+ * The strip above a table: the views, then search and filters on the same line. The filters move to
+ * a line of their own when both do not fit, and wrap rather than overlap on a tablet or a phone. The
+ * bulk bar covers the filters while rows are selected; they keep their space, so nothing shifts.
+ */
+export function ListToolbar({
+  views,
+  bulk,
+  children,
+}: {
+  views?: ReactNode;
+  bulk?: ReactNode;
+  children?: ReactNode;
+}) {
   return (
-    <div className="flex h-14 shrink-0 items-center gap-2 py-2.5">{bulk ? bulk : children}</div>
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 py-2">
+      {views && <div className="max-w-full min-w-0 shrink-0">{views}</div>}
+      {children && (
+        <div className="relative max-w-full min-w-0 grow">
+          <div className={cn('flex min-h-9 flex-wrap items-center gap-2', !!bulk && 'invisible')}>
+            {children}
+          </div>
+          {bulk && <div className="absolute inset-0 flex items-start">{bulk}</div>}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -109,7 +131,7 @@ export function SearchBox({
   maxLength?: number;
 }) {
   return (
-    <label className="relative flex h-9 w-full max-w-64 items-center">
+    <label className="relative flex h-9 w-64 max-w-64 min-w-0 grow basis-24 items-center">
       <span className="sr-only">{label}</span>
       <Search className="pointer-events-none absolute left-2.5 size-4 text-ink-muted" aria-hidden />
       <input
@@ -297,7 +319,7 @@ export function BulkBar({
     <div
       role="region"
       aria-label="Bulk actions"
-      className="flex h-full flex-1 items-center gap-3 rounded-ctl bg-side pr-1.5 pl-3.5 text-white shadow-pop"
+      className="flex h-9 flex-1 items-center gap-3 rounded-ctl bg-side pr-1.5 pl-3.5 text-white shadow-pop"
     >
       <span className="num text-13 font-medium text-white">{formatInt(count)} selected</span>
       {pageRows > count && (

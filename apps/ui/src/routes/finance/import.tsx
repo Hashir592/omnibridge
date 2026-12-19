@@ -302,8 +302,7 @@ export function ExpenseImportPage() {
     <TabGate tab="finance">
       <div className="h-full overflow-y-auto">
         <div className="px-4 pt-2 pb-12 lg:px-6">
-          <PageHeader title="Finance" />
-          <FinanceNav />
+          <PageHeader title="Finance" nav={<FinanceNav />} />
           <Link
             to="/finance/expenses"
             className="mt-3 -ml-1 inline-flex h-8 items-center gap-1 rounded-ctl px-1 text-13 text-ink-muted hover:text-ink"

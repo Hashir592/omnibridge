@@ -1,9 +1,11 @@
 import type { Keyring } from '@omnibridge/crypto';
 import {
   AuthStore,
+  MemberAccessRepository,
   MembershipRepository,
   Tenancy,
   UserRepository,
+  type Access,
   type MainDbHandle,
 } from '@omnibridge/db';
 import type { Passwords } from './passwords.ts';
@@ -38,6 +40,50 @@ export const DEV_ONLY_DEMO_USER = {
   ],
 } as const;
 
+/**
+ * DEV ONLY. A child user beside the demo admin (T-0323): some tabs and two of the three launch
+ * companies, so localhost and the e2e test show what a child sees. Home is ticked although it is
+ * not built, because a ticked tab that is not built must not show. Synthetic, like the admin.
+ */
+export const DEV_ONLY_DEMO_CHILD = {
+  id: '5eed0000-0000-4000-8000-0000000000d2',
+  email: 'demo.child@example.test',
+  name: 'Demo Child',
+  /** DEV ONLY password. */
+  password: 'DEV ONLY lantern harbour 2026',
+  /** DEV ONLY TOTP secret. */
+  totpSecret: Buffer.from('DEV-ONLY-TOTP-CHILD!', 'utf8'),
+  /** DEV ONLY recovery codes. */
+  recoveryCodes: [
+    'DEVA-KIDS-AAAA-AAAA',
+    'DEVB-KIDS-BBBB-BBBB',
+    'DEVC-KIDS-CCCC-CCCC',
+    'DEVD-KIDS-DDDD-DDDD',
+    'DEVE-KIDS-EEEE-EEEE',
+    'DEVF-KIDS-FFFF-FFFF',
+    'DEVG-KIDS-GGGG-GGGG',
+    'DEVH-KIDS-HHHH-HHHH',
+    'DEVJ-KIDS-JJJJ-JJJJ',
+    'DEVK-KIDS-KKKK-KKKK',
+  ],
+  access: {
+    role: 'member',
+    tabs: ['home', 'orders', 'stock-catalogue', 'finance'],
+    companyIds: ['5eed0000-0000-4000-8000-0000000000c1', '5eed0000-0000-4000-8000-0000000000c2'],
+  },
+} as const;
+
+interface DemoUser {
+  readonly id: string;
+  readonly email: string;
+  readonly name: string;
+  readonly password: string;
+  readonly totpSecret: Buffer;
+  readonly recoveryCodes: readonly string[];
+  /** A child's ticks; left out for the admin, who sees everything (PERM-2). */
+  readonly access?: Access;
+}
+
 /** The seed refuses to run unless OB_ENV is dev or test (S1, ADR-050). */
 export function refuseOutsideDev(env: Readonly<Record<string, string | undefined>>): void {
   if (env.OB_ENV !== 'dev' && env.OB_ENV !== 'test') {
@@ -49,8 +95,8 @@ export function refuseOutsideDev(env: Readonly<Record<string, string | undefined
 export const DEV_ONLY_TOTP_BASE32 = base32(DEV_ONLY_DEMO_USER.totpSecret);
 
 /**
- * Adds the DEV ONLY demo user to a workspace as its admin, with a password and confirmed MFA.
- * Running it again changes nothing.
+ * Adds a DEV ONLY demo user to a workspace, the admin unless another is named, with a password and
+ * confirmed MFA. Running it again changes nothing.
  */
 export async function seedDemoUser(deps: {
   db: MainDbHandle['db'];
@@ -59,9 +105,10 @@ export async function seedDemoUser(deps: {
   hmacKey: Buffer;
   passwords: Passwords;
   now?: Date;
+  user?: DemoUser;
 }): Promise<{ created: boolean }> {
   const store = new AuthStore(deps.db);
-  const demo = DEV_ONLY_DEMO_USER;
+  const demo: DemoUser = deps.user ?? DEV_ONLY_DEMO_USER;
   // Read through auth_user, not the sign-in lookup: ob_ops never sees a password hash (ADR-051).
   if ((await store.user(demo.id))?.passwordSetAt != null) return { created: false };
   const now = deps.now ?? new Date();
@@ -78,10 +125,20 @@ export async function seedDemoUser(deps: {
         });
       }
       if ((await new MembershipRepository(deps.db).roleOf(ctx)) === undefined) {
-        await new MembershipRepository(deps.db).add(ctx, { userId: demo.id, role: 'admin' });
+        await new MembershipRepository(deps.db).add(ctx, {
+          userId: demo.id,
+          role: demo.access?.role ?? 'admin',
+        });
       }
     },
   );
+  const { access } = demo;
+  if (access !== undefined) {
+    // In the workspace context: the ticked companies must be visible to the write.
+    await new Tenancy(deps.db).runWorkspace({ workspaceId: deps.workspaceId }, (ctx) =>
+      new MemberAccessRepository(deps.db).set(ctx, demo.id, access),
+    );
+  }
   await store.setPassword(demo.id, await deps.passwords.hash(demo.password), setAt);
   const key = await new PlatformKeys(store, deps.keyring).current();
   await store.setPendingTotp(demo.id, key.encrypt(demo.totpSecret, totpAad(demo.id)), key.version);

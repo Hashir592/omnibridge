@@ -4,15 +4,13 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 import { authApi } from '../auth/api.ts';
 import { Button, buttonClass } from '../kit/Button.tsx';
 import type { Incident, SessionInfo } from '../auth/shapes.ts';
-import { mockApi } from '../mocks/api.ts';
-import { getPersona, setPersona as setMockPersona, type Persona } from '../mocks/session.ts';
-import type { Company, Session } from '../mocks/types.ts';
+import { getPersona, setPersona as setMockPersona, type Persona } from './persona.ts';
+import { permittedCompany, sessionFrom } from './session-data.ts';
+import type { Company, Session } from './types.ts';
 
 /**
- * The session as the screens read it. Who the user is, which workspace the session is in, their
- * role there and the workspace's module toggles come from the real GET /auth/session (ADR-062),
- * the one source for them. Tabs, companies and channel accounts still come from the mock data
- * until their real routes exist.
+ * The session as the screens read it. All of it comes from GET /auth/session (ADR-062, ADR-103):
+ * the user, the workspace and its modules, and the tabs, companies and accounts they may see.
  */
 export type AppSession = Session & { modules: SessionInfo['modules']; userId: string };
 
@@ -49,14 +47,6 @@ export async function readSession() {
   return r;
 }
 
-const initials = (name: string) =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
-
 /**
  * Reads GET /auth/session on load. Entering the app after any sign-in step or a workspace switch
  * drops every cached query first (useEnterApp), so it is read again then too.
@@ -65,7 +55,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [persona, setPersonaState] = useState<Persona>(getPersona());
-  const [companyId, setCompanyId] = useState('all');
+  const [chosen, setCompanyId] = useState('all');
   const auth = useQuery({
     queryKey: ['auth-session', persona],
     queryFn: readSession,
@@ -74,11 +64,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     // Read again every minute, so a new incident banner reaches open tabs (PLAT-2). A failed read
     // throws, so the last good answer stays in place; only a 401 ends the session.
     refetchInterval: 60_000,
-  });
-  const { data } = useQuery({
-    queryKey: ['session', persona],
-    queryFn: mockApi.session,
-    staleTime: Infinity,
   });
   const info = auth.data?.ok ? (auth.data.body as SessionInfo) : undefined;
 
@@ -91,21 +76,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     else if (info?.platform && !info.workspace) void navigate({ to: '/platform' });
   }, [auth.data, info, navigate]);
 
-  const session = useMemo<AppSession | undefined>(() => {
-    if (!data || !info?.workspace || info.next) return undefined;
-    return {
-      ...data,
-      user: {
-        name: info.user.name,
-        email: info.user.email,
-        initials: initials(info.user.name),
-        isAdmin: info.workspace.role === 'admin',
-      },
-      workspace: info.workspace.name,
-      modules: info.modules,
-      userId: info.user.id,
-    };
-  }, [data, info]);
+  const session = useMemo<AppSession | undefined>(() => sessionFrom(info), [info]);
+  // The session is read again every minute, so a company can go while it is chosen.
+  const companyId = permittedCompany(chosen, session);
 
   const value = useMemo<AppState>(
     () => ({

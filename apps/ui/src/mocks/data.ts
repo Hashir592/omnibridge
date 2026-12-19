@@ -30,9 +30,9 @@ const int = (lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
 const digits = (n: number) => Array.from({ length: n }, () => int(0, 9)).join('');
 
 export const companies: Company[] = [
-  { id: 'co_1', tradingName: 'Northfield Trading', code: 'NFT', hue: 'indigo' },
-  { id: 'co_2', tradingName: 'Harbour Goods', code: 'HBG', hue: 'violet' },
-  { id: 'co_3', tradingName: 'Kestrel Home', code: 'KSH', hue: 'olive' },
+  { id: 'co_1', tradingName: 'Northfield Trading', badgeColour: '#4b5bb0' },
+  { id: 'co_2', tradingName: 'Harbour Goods', badgeColour: '#7357b0' },
+  { id: 'co_3', tradingName: 'Kestrel Home', badgeColour: '#7a7a2e' },
 ];
 
 export const channelAccounts: ChannelAccount[] = [

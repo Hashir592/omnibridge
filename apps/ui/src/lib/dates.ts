@@ -11,6 +11,19 @@ export function todayLondon(now = new Date()): string {
   return londonDay.format(now);
 }
 
+const londonHour = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/London',
+  hour: '2-digit',
+  hourCycle: 'h23',
+});
+
+/** The instant a London calendar day begins, as UTC ISO: 23:00 the day before in summer time. */
+export function londonDayStart(iso: string): string {
+  const midnight = toTime(iso);
+  const ahead = Number(londonHour.format(new Date(midnight)));
+  return new Date(midnight - ahead * 3_600_000).toISOString();
+}
+
 /** '2026-10-19' → '19/10/2026'. */
 export function formatUkDate(iso: string): string {
   const [y, m, d] = iso.split('-');

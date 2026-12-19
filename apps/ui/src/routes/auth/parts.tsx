@@ -1,9 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Check, Circle, Clock } from 'lucide-react';
+import { useState } from 'react';
+import { authApi } from '../../auth/api.ts';
 import { Field, Input } from '../../kit/Field.tsx';
 import { cn } from '../../lib/cn.ts';
 import { PASSWORD_RULES } from '../../auth/shapes.ts';
+import { authLink } from './layout.tsx';
 
 /** A 6-digit authenticator code. Keeps digits only; the phone keyboard shows numbers. */
 export function CodeField({
@@ -122,4 +125,46 @@ export function useEnterApp() {
     qc.removeQueries();
     await navigate({ to });
   };
+}
+
+/** Ends the session on this device, forgets everything cached and opens the sign-in page. */
+export function useSignOut() {
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  return async (everywhere = false): Promise<boolean> => {
+    const r = await (everywhere ? authApi.signOutEverywhere() : authApi.signOut()).catch(
+      () => undefined,
+    );
+    // 401: the session had already ended, which is what was asked for.
+    if (!r || (!r.ok && r.status !== 401)) return false;
+    await navigate({ to: '/sign-in' });
+    qc.clear();
+    return true;
+  };
+}
+
+/** "Sign out" under a sign-in step that has no shell around it. */
+export function SignOutLink() {
+  const signOut = useSignOut();
+  const [failed, setFailed] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className={authLink}
+        onClick={() => {
+          void signOut().then((ok) => {
+            setFailed(!ok);
+          });
+        }}
+      >
+        Sign out
+      </button>
+      {failed && (
+        <span role="alert" className="ml-3 text-danger">
+          You are still signed in. Try again.
+        </span>
+      )}
+    </>
+  );
 }

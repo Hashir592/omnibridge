@@ -3,7 +3,7 @@
  * the workspace picker. Every state-changing call carries the CSRF token (SEC-1): the server sets
  * the `__Host-ob_csrf` cookie and the SPA echoes it in `x-csrf-token`.
  */
-import { createApiClient, type components } from '@omnibridge/contract/client';
+import { createApiClient, type components, type paths } from '@omnibridge/contract/client';
 import type {
   InviteInfo,
   MfaConfirmResult,
@@ -323,6 +323,21 @@ export const authApi = {
         headers: await csrfHeaders(),
       }),
     ),
+  /**
+   * USR-3. 422 names the field: `currentPassword` when it is wrong, else `password` with the failed
+   * rule. On success every session ends, this one too: sign in again with the new password.
+   */
+  changePassword: async (currentPassword: string, password: string) =>
+    reply<never>(
+      api.POST('/auth/password/change', {
+        body: { currentPassword, password },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  signOut: async () => reply<never>(api.POST('/auth/sign-out', { headers: await csrfHeaders() })),
+  /** USR-6: ends every session of this user, on every device. */
+  signOutEverywhere: async () =>
+    reply<never>(api.POST('/auth/sign-out-all', { headers: await csrfHeaders() })),
   terms: () => reply<TermsInfo>(api.GET('/auth/terms')),
   acceptTerms: async (version: string) =>
     reply<TermsAccepted>(
@@ -1366,4 +1381,27 @@ export const financeApi = {
         headers: await csrfHeaders(),
       }),
     ),
+};
+
+/* ---------- audit log (AUD-4): admin only, read only ---------- */
+
+export type AuditEvent = components['schemas']['AuditEvent'];
+export type AuditFilter = Omit<
+  NonNullable<paths['/audit-events']['get']['parameters']['query']>,
+  'cursor' | 'limit'
+>;
+export type AuditAction = NonNullable<AuditFilter['action']>;
+export type AuditEntityType = NonNullable<AuditFilter['entity_type']>;
+
+export const auditApi = {
+  /** Newest first. The route pages by cursor and gives no total. */
+  list: (q: AuditFilter, cursor: string | undefined, limit = 50) =>
+    read<{ items: AuditEvent[]; next_cursor: string | null }>(
+      api.GET('/audit-events', {
+        params: { query: { ...q, limit, ...(cursor === undefined ? {} : { cursor }) } },
+      }),
+    ),
+  /** The matching events as CSV; the export is itself audited. 400 when too many match. */
+  exportCsv: (q: AuditFilter) =>
+    reply<Blob>(api.GET('/audit-events/export', { params: { query: q }, parseAs: 'blob' })),
 };

@@ -337,7 +337,7 @@ const problem = (status: number, code: string, detail?: string) =>
     { status, headers: { 'content-type': 'application/problem+json' } },
   );
 const BUNDLE_REFUSED = 'A bundle has no stock of its own: move its component instead.';
-const hasTab = () => currentSession().tabs.includes('stock');
+const hasTab = () => currentSession().tabs.includes('stock-catalogue');
 
 function paged<T>(rows: T[], p: URLSearchParams) {
   const limit = [20, 50, 100].includes(Number(p.get('limit'))) ? Number(p.get('limit')) : 50;

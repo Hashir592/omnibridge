@@ -16,7 +16,7 @@ import { VAT_NAME, VAT_TYPES, formatRate, ratesOn } from './rules.ts';
 
 export function VatRatesPage() {
   return (
-    <TabGate tab="stock">
+    <TabGate tab="stock-catalogue">
       <VatRates />
     </TabGate>
   );
@@ -60,6 +60,7 @@ function VatRates() {
       <div className="px-4 pt-2 pb-12 lg:px-6">
         <PageHeader
           title="Stock & Catalogue"
+          nav={<SectionNav />}
           actions={
             admin ? (
               <Button
@@ -74,7 +75,6 @@ function VatRates() {
             ) : undefined
           }
         />
-        <SectionNav />
         <Card className="mt-4 max-w-3xl">
           {rates.isError ? (
             <ErrorState

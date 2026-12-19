@@ -1,3 +1,4 @@
+import { isShown } from '../app/nav.ts';
 import type { Notification } from '../auth/api.ts';
 import { formatInt } from './format.ts';
 
@@ -38,8 +39,15 @@ const BY_TYPE: Record<string, NotificationTarget> = {
   'pii.erasure_failed': { to: '/users/buyer-data' },
 };
 
-/** A platform notice (no tab) belongs to the console. */
-export function targetOf(n: Pick<Notification, 'type' | 'tab'>): NotificationTarget {
+/**
+ * A platform notice (no tab) belongs to the console. A notice about a screen that is not built yet
+ * stays in the notification centre, so its link never leads nowhere.
+ */
+export function targetOf(
+  n: Pick<Notification, 'type' | 'tab'>,
+  mockups?: boolean,
+): NotificationTarget {
+  if (n.tab !== null && !isShown(n.tab, mockups)) return { to: '/notifications' };
   return BY_TYPE[n.type] ?? { to: n.tab === null ? '/platform' : (TAB_PATH[n.tab] ?? '/') };
 }
 

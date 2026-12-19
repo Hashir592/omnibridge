@@ -79,7 +79,7 @@ const screens = [
     path: '/settings?section=notifications',
     ready: 'Always on for admins',
   },
-  { name: 'my account', path: '/settings?section=security', ready: 'Where you are signed in' },
+  { name: 'my account', path: '/settings?section=security', ready: 'Signed-in devices' },
 ] as const;
 
 for (const s of screens) {
@@ -92,7 +92,7 @@ for (const s of screens) {
   });
 }
 
-test('[NFR-8] password change has no serious accessibility issues and submits by keyboard', async ({
+test('[USR-3] password change by keyboard: the wrong current password, then signed out', async ({
   page,
 }) => {
   await open(page, '/sign-in/password-change', 'Current password');
@@ -102,7 +102,43 @@ test('[NFR-8] password change has no serious accessibility issues and submits by
   await page.keyboard.type('Harbour-Lamp-River-42');
   await page.getByLabel('Confirm new password').fill('Harbour-Lamp-River-42');
   await page.keyboard.press('Enter');
+  await expect(page.getByText('This is not your current password')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Password changed' })).toHaveCount(0);
+  await page.getByLabel('Current password').fill('synthetic demo only');
+  await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { name: 'Password changed' })).toBeVisible();
+  // Every session ended, this one too (USR-3): the next step is to sign in.
+  await page.getByRole('link', { name: 'Go to sign in' }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test('[USR-6] sign out everywhere really ends this session', async ({ page }) => {
+  await open(page, '/settings?section=security', 'Signed-in devices');
+  await page.getByRole('button', { name: 'Sign out everywhere' }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Sign out everywhere' }).click();
+  await expect(page).toHaveURL(/\/sign-in$/);
+  // Back in the app there is no session: the sign-in page opens again.
+  await page.evaluate(() => {
+    history.pushState({}, '', '/settings');
+    dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/sign-in$/);
+});
+
+test('[AUD-4] the audit log filters, pages and opens one entry in full', async ({ page }) => {
+  await open(page, '/audit-log', 'Before → after');
+  await expect(page.getByRole('status').filter({ hasText: 'shown' })).toHaveText('50 shown');
+  await page.getByRole('button', { name: 'Show more' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'shown' })).toHaveText('100 shown');
+  await page.getByRole('combobox', { name: 'Action' }).fill('cost');
+  await page.getByRole('option', { name: 'Cost price changed' }).click();
+  await expect(page).toHaveURL(/action=cogs\.changed/);
+  await page.getByRole('button', { name: 'Cost price changed' }).first().click();
+  await expect(page.getByRole('dialog')).toContainText('£3.85 → £4.10');
+  await expectNoSeriousA11yIssues(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page).toHaveURL(/\/audit-log$/);
 });
 
 test('[NFR-8] the notification panel opens, lists alerts and closes by keyboard', async ({

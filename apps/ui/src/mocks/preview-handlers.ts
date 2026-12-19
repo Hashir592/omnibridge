@@ -5,9 +5,9 @@
  */
 import { HttpResponse, http } from 'msw/http';
 import { adsOverview } from './ads.ts';
-import { connections, userHandlers } from './admin.ts';
+import { userHandlers } from './admin.ts';
 import { privacyHandlers } from './privacy.ts';
-import { auditPage } from './audit.ts';
+import { auditHandlers } from './audit.ts';
 import { pnl, vatFor } from './finance.ts';
 import { forecastPage } from './forecast.ts';
 import { amazonHealth, ebayHealth } from './health.ts';
@@ -24,7 +24,7 @@ import {
 } from './inbox.ts';
 import { notificationHandlers } from './notifications.ts';
 import { profitSummary } from './profit.ts';
-import { channelOn, currentSession } from './session.ts';
+import { currentSession } from './session.ts';
 import { skuDetail, skuPage } from './stock.ts';
 import { notes, reminders } from './tools.ts';
 import type { Tab } from './types.ts';
@@ -42,18 +42,18 @@ const params = (request: Request) => new URL(request.url).searchParams;
 
 export const previewHandlers = [
   http.get('*/api/mock/stock/skus', ({ request }) => {
-    const allowed = gate('stock');
+    const allowed = gate('stock-catalogue');
     return allowed ? HttpResponse.json(skuPage(allowed, params(request))) : forbidden();
   }),
   http.get('*/api/mock/stock/skus/:id', ({ params: p }) => {
-    const allowed = gate('stock');
+    const allowed = gate('stock-catalogue');
     if (!allowed) return forbidden();
     const d = skuDetail(allowed, String(p.id));
     return d ? HttpResponse.json(d) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
   }),
 
   http.get('*/api/mock/sales-profit', ({ request }) => {
-    const allowed = gate('sales_profit');
+    const allowed = gate('sales-profit');
     return allowed ? HttpResponse.json(profitSummary(allowed, params(request))) : forbidden();
   }),
 
@@ -69,13 +69,13 @@ export const previewHandlers = [
   }),
 
   http.get('*/api/mock/account-health/amazon', ({ request }) => {
-    const allowed = gate('account_health');
+    const allowed = gate('account-health');
     return allowed
       ? HttpResponse.json(amazonHealth(allowed, params(request).get('company')))
       : forbidden();
   }),
   http.get('*/api/mock/account-health/ebay', ({ request }) => {
-    const allowed = gate('account_health');
+    const allowed = gate('account-health');
     return allowed
       ? HttpResponse.json(ebayHealth(allowed, params(request).get('company')))
       : forbidden();
@@ -83,44 +83,29 @@ export const previewHandlers = [
 
   // Wave 2
   http.get('*/api/mock/customer-service/conversations', ({ request }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     return allowed ? HttpResponse.json(conversations(allowed, params(request))) : forbidden();
   }),
   // Message bodies are buyer PII (CS-2): every read is logged, as for order detail (ORD-5).
   http.get('*/api/mock/customer-service/conversations/:id', ({ params: p }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     if (!allowed) return forbidden();
     const t = thread(allowed, String(p.id));
     return t ? HttpResponse.json(t) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
   }),
   // C6 (CS-6): Amazon buyer messages, one inbox per Amazon account. Bodies are buyer PII.
   http.get('*/api/mock/customer-service/amazon/conversations', ({ request }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     return allowed ? HttpResponse.json(amazonConversations(allowed, params(request))) : forbidden();
   }),
   http.get('*/api/mock/customer-service/amazon/conversations/:id', ({ params: p }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     if (!allowed) return forbidden();
     const t = amazonThread(allowed, String(p.id));
     return t ? HttpResponse.json(t) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
   }),
-  // C6 setup check: Amazon relays a test message to the account's inbound address.
-  http.post('*/api/mock/connections/:id/buyer-messages/test', async ({ params: p }) => {
-    if (!gate('admin')) return forbidden();
-    await new Promise((r) => setTimeout(r, 900));
-    const c = connections.find((x) => x.id === String(p.id));
-    if (!c?.buyerMessages) return HttpResponse.json({ code: 'not_found' }, { status: 404 });
-    return HttpResponse.json(
-      c.buyerMessages.lastTest === 'failed'
-        ? {
-            ok: false,
-            detail: 'No test message arrived within 2 minutes. Check step 1 in Seller Central.',
-          }
-        : { ok: true, receivedAt: new Date().toISOString() },
-    );
-  }),
   http.post('*/api/mock/customer-service/conversations/:id', async ({ params: p, request }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     if (!allowed) return forbidden();
     const patch = (await request.json()) as ConversationPatch;
     return patchConversation(allowed, String(p.id), patch)
@@ -130,7 +115,7 @@ export const previewHandlers = [
   http.post(
     '*/api/mock/customer-service/amazon/conversations/:id',
     async ({ params: p, request }) => {
-      const allowed = gate('customer_service');
+      const allowed = gate('customer-service');
       if (!allowed) return forbidden();
       const patch = (await request.json()) as ConversationPatch;
       return patchAmazonConversation(allowed, String(p.id), patch)
@@ -139,13 +124,13 @@ export const previewHandlers = [
     },
   ),
   http.get('*/api/mock/customer-service/feedback', ({ request }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     return allowed
       ? HttpResponse.json(feedback(allowed, params(request).get('company')))
       : forbidden();
   }),
   http.get('*/api/mock/customer-service/review-requests', ({ request }) => {
-    const allowed = gate('customer_service');
+    const allowed = gate('customer-service');
     return allowed
       ? HttpResponse.json(reviewRequests(allowed, params(request).get('company')))
       : forbidden();
@@ -161,19 +146,12 @@ export const previewHandlers = [
     gate('reminders') ? HttpResponse.json(reminders) : forbidden(),
   ),
   http.get('*/api/mock/notes', () => (gate('notes') ? HttpResponse.json(notes) : forbidden())),
-  http.get('*/api/mock/audit-log', ({ request }) =>
-    gate('admin') ? HttpResponse.json(auditPage(params(request))) : forbidden(),
-  ),
-
+  // The real audit routes (AUD-4, T-0323).
+  ...auditHandlers,
   // The real route since T-0204 (GET /users); the mock answers it for the preview.
   ...userHandlers,
   // The real notification routes (T-0501, T-0502): the bell, the centre and the email choices.
   ...notificationHandlers,
   // The real T-0404 routes (erasure and access requests), the certificate and GET /jobs/:id.
   ...privacyHandlers,
-  http.get('*/api/mock/connections', () =>
-    gate('admin')
-      ? HttpResponse.json(connections.filter((c) => !c.channel || channelOn(c.channel)))
-      : forbidden(),
-  ),
 ];
