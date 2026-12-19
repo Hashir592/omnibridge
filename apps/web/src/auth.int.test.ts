@@ -3,6 +3,7 @@ import { TABS } from '@omnibridge/contract';
 import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
+  AmazonAppCount,
   AppSecretStore,
   AuditLog,
   AuthStore,
@@ -183,6 +184,10 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       platform: {
         console: new PlatformConsole(main.db),
         secrets: new AppSecretStore(main.db, platformKeys),
+        amazonApp: {
+          count: new AmazonAppCount(main.db),
+          secrets: new AppSecretStore(main.db, platformKeys),
+        },
         queue: {
           send: (def, input) => {
             consoleJobs.push({
@@ -1769,6 +1774,38 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     expect(within.body).not.toContain(value);
     const sooner = await op.send('GET', '/api/platform/credential-expiry?within_days=5');
     expect(sooner.json()).toEqual({ items: [] });
+    await server.close();
+  });
+
+  it('[PLAT-2][AMZ-2][AMZ-10] the console shows Amazon authorisations out of 25 and the LWA secret dates, never a value', async () => {
+    const server = app(service());
+    const { b: m } = await signedIn(server, await makeUser());
+    expect((await m.send('GET', '/api/platform/amazon-app')).statusCode).toBe(403);
+    const { b: op } = await operatorSignedIn(server);
+    expect((await op.send('POST', '/api/auth/platform')).statusCode).toBe(204);
+    const value = `SECRETMARK-${randomUUID()}`;
+    expect(
+      (
+        await op.send('PUT', '/api/platform/app-secrets/amazon.lwa_client_secret/current', {
+          value,
+        })
+      ).statusCode,
+    ).toBe(204);
+    const res = await op.send('GET', '/api/platform/amazon-app');
+    expect(res.statusCode).toBe(200);
+    expect(res.body).not.toContain(value);
+    const day = (n: number) => new Date(clock.getTime() + n * 86_400_000).toISOString();
+    expect(res.json()).toEqual({
+      authorisations: { used: expect.any(Number) as number, limit: 25, warn_at: 20 },
+      lwa_secret: {
+        current: {
+          set_at: clock.toISOString(),
+          expires_at: day(180),
+          reminders_at: [day(150), day(165), day(173)],
+        },
+        next: null,
+      },
+    });
     await server.close();
   });
 

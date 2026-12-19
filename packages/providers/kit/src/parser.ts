@@ -94,7 +94,9 @@ export function parseEach<T>(
         out.push(parser.parse(raw));
       } catch (err) {
         if (!(err instanceof ProviderParserError)) throw err;
-        const reason: SetAsideReason = /(^|\.)currency$/.test(err.path) ? 'not_gbp' : 'unreadable';
+        const reason: SetAsideReason = /(^|\.)currency(Code)?$/.test(err.path)
+          ? 'not_gbp'
+          : 'unreadable';
         setAside.push({ externalId, reason });
       }
     }

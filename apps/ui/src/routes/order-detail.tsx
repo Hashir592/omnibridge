@@ -808,6 +808,14 @@ function Shipping({ d }: { d: OrderDetail }) {
           </dd>
         </div>
       </dl>
+      {d.provider === 'amazon' && !d.flags.includes('fba') && (
+        // AMZ-14: own Evri or DPD labels are not covered by Amazon's Buy Shipping claims (an FBA
+        // order is Amazon's to ship).
+        <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
+          Labels bought here have no Amazon Buy Shipping claims protection. Tracking is sent to
+          Amazon for you.
+        </p>
+      )}
       <OrderLabels orderRef={d.order_ref} shipments={d.shipments} />
       <TrackingPushes orderId={d.id} />
     </Card>

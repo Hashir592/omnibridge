@@ -4,6 +4,8 @@ import { loadKeyring } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AmazonAccountRepository,
+  AmazonAppCount,
   BulkConfirmationRepository,
   ChannelAccountRepository,
   OutboundWriteRepository,
@@ -52,6 +54,7 @@ import {
   shippingDispatchPorts,
   QUEUE_SCHEMA,
   listingMappedJob,
+  amazonFirstCallJob,
   listingsDiscoverJob,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
@@ -229,6 +232,9 @@ const app = buildWebApp({
             ? { mocksPublicUrl: process.env.PROVIDER_MOCKS_PUBLIC_URL }
             : {}),
           ...(process.env.EBAY_RUNAME ? { ebayRuName: process.env.EBAY_RUNAME } : {}),
+          ...(process.env.AMAZON_APPLICATION_ID
+            ? { amazonApplicationId: process.env.AMAZON_APPLICATION_ID }
+            : {}),
           secrets: (name) => secrets.get(name),
         }),
         states: new OAuthStateRepository(main.db),
@@ -246,6 +252,19 @@ const app = buildWebApp({
             ctx,
             channelAccountId,
             idempotencyKey: `listings.discover:connect:${channelAccountId}:${String(at.getTime())}`,
+            payload: {},
+          });
+        },
+      },
+      // Connecting an Amazon seller (T-1801): the worker makes the first call.
+      amazon: {
+        accounts: new AmazonAccountRepository(main.db, { environment: mode }),
+        channelAccounts: new ChannelAccountRepository(main.db),
+        firstCall: async (ctx, channelAccountId, at) => {
+          await queue.send(amazonFirstCallJob, {
+            ctx,
+            channelAccountId,
+            idempotencyKey: `amazon.first_call:${channelAccountId}:${String(at.getTime())}`,
             payload: {},
           });
         },
@@ -289,7 +308,11 @@ const app = buildWebApp({
             seenAt,
           ),
       },
-      disconnect: { listings: catalogue, stock: stockEngine },
+      disconnect: {
+        listings: catalogue,
+        stock: stockEngine,
+        amazon: new AmazonAccountRepository(main.db, { environment: mode }),
+      },
       logger,
     };
   })(),
@@ -370,6 +393,11 @@ const app = buildWebApp({
     })(),
     // App secrets (PLAT-4): sealed under the platform data key, which secrets_kek wraps.
     secrets: new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring)),
+    // PLAT-2, AMZ-2, AMZ-10: authorisations out of 25 and the LWA secret's dates.
+    amazonApp: {
+      count: new AmazonAppCount(main.db),
+      secrets: new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring)),
+    },
     jobs: new JobAdmin({
       boss,
       types: JOBS.map((def) => def.type),

@@ -59,6 +59,10 @@ export function buildMockServer(logger: Logger, scenarios: ScenarioStore = new S
         request.params.provider === 'amazon' ? 'spapi_oauth_code' : 'code',
         `mock-code-${randomUUID()}`,
       );
+      // AMZ-6 (4): Amazon names the seller who agreed. Always the same synthetic one here.
+      if (request.params.provider === 'amazon') {
+        back.searchParams.set('selling_partner_id', 'A1MOCKSELLER01');
+      }
       back.searchParams.set('state', state);
       return reply.redirect(back.href, 302);
     },

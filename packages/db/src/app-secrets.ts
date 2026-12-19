@@ -1,3 +1,4 @@
+import { AMAZON_SECRET_DAYS } from '@omnibridge/core';
 import type { FieldAad } from '@omnibridge/crypto';
 import { Secret } from '@omnibridge/crypto';
 import { sql, type Kysely } from 'kysely';
@@ -30,8 +31,8 @@ export function isAppSecretName(name: string): name is AppSecretName {
   return KNOWN.has(name);
 }
 
-/** AMZ-10: Amazon's LWA client secret expires this long after it is set. */
-export const LWA_SECRET_LIFETIME_DAYS = 180;
+/** AMZ-10: Amazon's LWA client secret expires this long after it is set (one value, in core). */
+export const LWA_SECRET_LIFETIME_DAYS = AMAZON_SECRET_DAYS;
 
 /** What the console sees of one secret: when each slot was set, never the value. */
 export interface AppSecretStatus {
@@ -97,6 +98,14 @@ export class AppSecretStore {
       this.#db,
     );
     return rows[0]?.ok === true;
+  }
+
+  /** When one slot was set, without its value (AMZ-10's reminders); undefined when not set. */
+  async setAt(name: AppSecretName, slot: AppSecretSlot = 'current'): Promise<Date | undefined> {
+    if (!isAppSecretName(name)) throw new Error('Unknown app secret');
+    const { rows } = await sql<{ set_at: Date }>`
+      SELECT set_at FROM app.app_secret_read(${name}, ${slot})`.execute(this.#db);
+    return rows[0]?.set_at;
   }
 
   /** The value of one slot, or undefined when it is not set. */

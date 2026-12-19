@@ -67,6 +67,8 @@ export async function startPlatformJobs({
   runFinance,
   runEbayHourly,
   watchEbayTermination,
+  watchAmazon,
+  watchAmazonApp,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send'>;
@@ -94,6 +96,10 @@ export async function startPlatformJobs({
   runFinance: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one ebay.hourly job per workspace (EBAY-8), hourly. */
   runEbayHourly: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1801: one amazon.watch job per workspace (AMZ-12, AMZ-13), hourly. */
+  watchAmazon: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1801: the Amazon app's own limits (AMZ-2, AMZ-10), daily. */
+  watchAmazonApp: () => Promise<{ reminders: number; used: number }>;
   /** T-1503: the eBay termination's 10 days (EBAY-11), hourly. */
   watchEbayTermination: (directory: {
     listIds(): Promise<string[]>;
@@ -143,6 +149,12 @@ export async function startPlatformJobs({
       },
       'ebay.hourly-sweep': async () => {
         await runEbayHourly(directory);
+      },
+      'amazon.watch-sweep': async () => {
+        await watchAmazon(directory);
+      },
+      'amazon.app-watch': async () => {
+        await watchAmazonApp();
       },
       'ebay.termination-watch': async () => {
         const { overdue } = await watchEbayTermination(directory);

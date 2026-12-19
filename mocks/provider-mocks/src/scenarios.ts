@@ -19,8 +19,19 @@ export const SCENARIOS = [
   'ebay_cap_exhausted',
   /** Evri: a label cannot be printed now (403, for example delivered). */
   'not_printable',
-  /** Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate. */
+  /**
+   * Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate.
+   * Amazon: the shipment confirmation is kept but its answer is lost (502).
+   */
   'lost_answer',
+  /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
+  'no_uk_marketplace',
+  /** Amazon: the token is not the claimed seller's own; their listings answer 403 (AMZ-7). */
+  'seller_mismatch',
+  /** Amazon: the listings report ends FATAL. */
+  'report_fatal',
+  /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
+  'feed_fatal',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
@@ -149,7 +160,7 @@ export const MOCK_ORDERS = [
 ] as const;
 
 /** The VAT-inclusive total of a mock order (line plus shipping), as a decimal string. */
-export function mockOrderTotal(o: (typeof MOCK_ORDERS)[number]): string {
+export function mockOrderTotal(o: { lineTotal: string; shipping: string }): string {
   // Integer pence by text, never a float (FIN-1), even in a mock.
   const pence = (v: string) => {
     const [whole = '0', fraction = ''] = v.split('.');

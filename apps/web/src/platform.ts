@@ -24,6 +24,7 @@ import {
   type JobAdmin,
   type JobQueue,
 } from '@omnibridge/queue';
+import type { AmazonAppOptions } from './amazon.ts';
 import type { Handlers } from './contract.ts';
 
 export interface PlatformOptions {
@@ -59,6 +60,8 @@ export interface PlatformOptions {
   };
   /** The app secrets store (T-0505, PLAT-4); without it those routes answer 503. */
   secrets?: Pick<AppSecretStore, 'list' | 'set' | 'promote'>;
+  /** PLAT-2 (T-1801): the Amazon app's authorisations and secret dates; else 503. */
+  amazonApp?: AmazonAppOptions;
   /** The queue as the console sees it; without it the job routes answer 503. */
   jobs?: Pick<JobAdmin, 'overview' | 'deadLetters' | 'redrive' | 'lastHeartbeat'>;
   /** Queues the workspace.close job in the archive's own transaction. */

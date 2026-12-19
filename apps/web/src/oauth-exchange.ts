@@ -76,6 +76,11 @@ export function createOAuthFlows(options: {
   mocksPublicUrl?: string;
   /** eBay's RuName names the redirect in production; the mocks take the URL itself. */
   ebayRuName?: string;
+  /**
+   * AMZ-6 (2): the app's ID on Amazon's consent page (AMAZON_APPLICATION_ID, a public value from the
+   * Solution Provider Portal). It is not the login client's ID. Without it nothing can connect.
+   */
+  amazonApplicationId?: string;
   secrets: SecretReader;
 }): OAuthFlows {
   const http = new ProviderHttp({
@@ -100,8 +105,13 @@ export function createOAuthFlows(options: {
         page.searchParams.set('response_type', 'code');
         page.searchParams.set('scope', EBAY_USER_SCOPES.join(' '));
       } else {
-        page.searchParams.set('application_id', (await need('amazon.lwa_client_id')).reveal());
+        const applicationId =
+          options.mode === 'mock' ? 'mock-amazon-application' : options.amazonApplicationId;
+        if (applicationId === undefined) return undefined;
+        page.searchParams.set('application_id', applicationId);
         page.searchParams.set('redirect_uri', redirectUri);
+        // AMZ-2: the app stays in Draft, so Amazon wants its beta consent flow.
+        page.searchParams.set('version', 'beta');
       }
       page.searchParams.set('state', state);
       return page.href;
@@ -121,7 +131,6 @@ export function createOAuthFlows(options: {
           http,
           clientId: await need('amazon.lwa_client_id'),
           clientSecret: await need('amazon.lwa_client_secret'),
-          sellerId: '',
         }).exchangeCode(code);
       }
       throw new OAuthNotConfigured();

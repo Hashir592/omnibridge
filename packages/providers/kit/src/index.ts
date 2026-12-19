@@ -6,6 +6,7 @@
 export { BUYER_FIELDS, SET_ASIDE_REASONS } from './adapters.ts';
 export {
   GbpAmount,
+  GbpCodeAmount,
   GbpDiscount,
   GbpSignedAmount,
   PenceAmount,
@@ -51,8 +52,10 @@ export {
 export {
   AuthFailed,
   EgressRefused,
+  GovernorHeld,
   isProviderError,
   ProviderParserError,
+  ProviderPending,
   ProviderRejected,
   ProviderUnavailable,
   providerErrorCode,
@@ -78,7 +81,12 @@ export { readJson, retryAfterMs } from './respond.ts';
 export { runIncrementalSync, type SyncPorts, type SyncResult, type SyncStream } from './sync.ts';
 export { runListingScan, type ListingScan, type ScanResult } from './scan.ts';
 export { AccessTokenCache } from './tokens.ts';
-export { passThroughGovernor, type CallInput, type ProviderGovernor } from './governor.ts';
+export {
+  passThroughGovernor,
+  type CallInput,
+  type ProviderGovernor,
+  type RunOptions,
+} from './governor.ts';
 export {
   MAX_DEFER_MS,
   MAX_SEND_ATTEMPTS,
@@ -88,6 +96,7 @@ export {
   type OutboundOperation,
   type OutboundPorts,
   type OutboundResult,
+  type OutboundSend,
   type OutboundWriteView,
 } from './outbound.ts';
 // The carrier and website backoff and cap are a subpath of their own,

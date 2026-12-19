@@ -176,14 +176,14 @@ export const workspaceCloseJob = defineJob({
 });
 
 /** The incremental sync streams (INT-8); each adds its name here with its module. */
-export const SYNC_STREAMS = ['ebay.orders', 'website.orders'] as const;
+export const SYNC_STREAMS = ['ebay.orders', 'website.orders', 'amazon.orders'] as const;
 export type SyncStreamName = (typeof SYNC_STREAMS)[number];
 
 /**
  * One incremental poll of one account and stream (T-0701: INT-2, INT-8): the job → governor →
  * parser → cursor path. Polls of one account run one at a time, in order. A parser failure ends
- * the job at once (PermanentJobError, INT-5). The order streams are sent every 5 minutes by
- * `orders.sync_accounts` (M10, CAP-6).
+ * the job at once (PermanentJobError, INT-5). The order streams are sent by
+ * `orders.sync_accounts`: Amazon's every 2 minutes, eBay's every 5 (M10, T-1801, CAP-6).
  */
 export const syncPollJob = defineJob({
   type: 'sync.poll',
@@ -221,6 +221,19 @@ export const listingsDiscoverJob = defineJob({
   serialPerAccount: true,
   retry: { limit: 4, delaySeconds: 120, backoff: true, maxDelaySeconds: 3_600 },
   expireInSeconds: 1_800,
+});
+
+/**
+ * AMZ-6 (6): the first call after a seller authorised (marketplace participations): it proves the
+ * token and the seller ID and confirms the UK marketplace, then starts the first sync. Once per
+ * authorisation; it runs again on a lost answer.
+ */
+export const amazonFirstCallJob = defineJob({
+  type: 'amazon.first_call',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 8, delaySeconds: 30, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 300,
 });
 
 /** CAT-5: the daily fan-out inside one workspace: one listings.discover job per sales account. */
@@ -349,6 +362,43 @@ export const ebayHourlySweepJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * T-1801 (AMZ-11 to AMZ-13): one workspace's Amazon accounts, hourly: a revoked one starts its
+ * 10-day clock, admins are warned on days 1, 5 and 9, and day 10 queues its deletion run.
+ */
+export const amazonWatchJob = defineJob({
+  type: 'amazon.watch',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 300, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 600,
+});
+
+/**
+ * AMZ-11: one cheap call for an Amazon account with no successful call in 7 days, so Amazon never
+ * deletes its unused keys (90 days). Queued by amazon.watch, weekly per account.
+ */
+export const amazonKeepaliveJob = defineJob({
+  type: 'amazon.keepalive',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 5, delaySeconds: 300, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/** AMZ-2, AMZ-10: the Amazon app's own limits, daily: authorisations at 20, secret reminders. */
+export const amazonAppWatchJob = definePlatformJob({
+  type: 'amazon.app-watch',
+  cron: '45 7 * * *',
+  heavy: false,
+});
+
+/** Hourly: one amazon.watch job per workspace. */
+export const amazonWatchSweepJob = definePlatformJob({
+  type: 'amazon.watch-sweep',
+  cron: '23 * * * *',
+  heavy: false,
+});
+
 /** EBAY-5: one workspace's refresh tokens against their end dates, daily. */
 export const tokenWatchJob = defineJob({
   type: 'connections.token_watch',
@@ -429,6 +479,9 @@ export const JOBS: readonly JobDefinition[] = [
   outboundSendJob,
   outboundRecoverJob,
   listingMappedJob,
+  amazonFirstCallJob,
+  amazonWatchJob,
+  amazonKeepaliveJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,
@@ -519,10 +572,13 @@ export const listingsDiscoverSweepJob = definePlatformJob({
   heavy: true,
 });
 
-/** M10 (CAP-6): one orders.sync_accounts job per workspace every 5 minutes. Light. */
+/**
+ * M10, T-1801 (CAP-6): one orders.sync_accounts job per workspace every 2 minutes, and on each
+ * 5-minute mark too, so every eBay slot starts on time. Light.
+ */
 export const ordersSyncSweepJob = definePlatformJob({
   type: 'orders.sync-sweep',
-  cron: '*/5 * * * *',
+  cron: '*/2,5,15,25,35,45,55 * * * *',
   heavy: false,
 });
 
@@ -554,4 +610,6 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ebayHourlySweepJob,
   ebayTerminationWatchJob,
   financeDailySweepJob,
+  amazonWatchSweepJob,
+  amazonAppWatchJob,
 ];

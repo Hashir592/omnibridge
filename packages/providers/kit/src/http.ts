@@ -10,12 +10,22 @@ import { EgressRefused, ProviderUnavailable } from './errors.ts';
 type Hosts = Readonly<Partial<Record<Provider, Readonly<Record<string, string>>>>>;
 const HOSTS: Readonly<Record<'sandbox' | 'live', Hosts>> = {
   sandbox: {
-    amazon: { api: 'sandbox.sellingpartnerapi-eu.amazon.com', lwa: 'api.amazon.com' },
+    amazon: {
+      api: 'sandbox.sellingpartnerapi-eu.amazon.com',
+      lwa: 'api.amazon.com',
+      documents: 'tortuga-prod-eu.s3-eu-west-1.amazonaws.com',
+    },
     amazon_ads: { api: 'advertising-api-test.amazon.com', lwa: 'api.amazon.co.uk' },
     ebay: { api: 'api.sandbox.ebay.com' },
   },
   live: {
-    amazon: { api: 'sellingpartnerapi-eu.amazon.com', lwa: 'api.amazon.com' },
+    amazon: {
+      api: 'sellingpartnerapi-eu.amazon.com',
+      lwa: 'api.amazon.com',
+      // Where report and feed documents are fetched from. Not in Amazon's API model, so it is on the
+      // verify-live list: a document anywhere else is refused, loudly, until its host is added here.
+      documents: 'tortuga-prod-eu.s3-eu-west-1.amazonaws.com',
+    },
     amazon_ads: { api: 'advertising-api-eu.amazon.com', lwa: 'api.amazon.co.uk' },
     ebay: { api: 'api.ebay.com' },
     // EVRI-1: the Evri Business Accounts (myHermes) API.
@@ -53,6 +63,8 @@ export interface ProviderRequest {
   method?: string;
   headers?: Record<string, string>;
   body?: string;
+  /** For a large file read as a stream: the limit covers the whole download, not just the start. */
+  timeoutMs?: number;
 }
 
 /** The one HTTP client provider adapters use: allowlisted hosts only, no redirects, a timeout. */
@@ -116,7 +128,7 @@ export class ProviderHttp {
         ...(req.headers === undefined ? {} : { headers: req.headers }),
         ...(req.body === undefined ? {} : { body: req.body }),
         redirect: 'manual',
-        signal: AbortSignal.timeout(this.#timeoutMs),
+        signal: AbortSignal.timeout(req.timeoutMs ?? this.#timeoutMs),
       });
     } catch {
       // A refused connection, a reset or the timeout: retry later. The cause is dropped, as it

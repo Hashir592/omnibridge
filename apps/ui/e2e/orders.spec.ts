@@ -122,6 +122,42 @@ test('[ORD-6] a cancelled order says its customer details were deleted', async (
   await expect(page.getByRole('button', { name: 'Show full details' })).toHaveCount(0);
 });
 
+test('[AMZ-14] an Amazon order says own labels have no Buy Shipping protection; FBA and other orders do not', async ({
+  page,
+}) => {
+  await page.goto('/orders');
+  await expect(page.getByText('of 500 orders')).toBeVisible();
+  const find = (provider: string, fba: boolean) =>
+    page.evaluate(
+      async ([p, f]) => {
+        // FBA orders are few in the mock data: look through every page of 100.
+        for (let n = 1; n <= 5; n += 1) {
+          const r = await fetch(`/api/orders?limit=100&page=${String(n)}`);
+          const body = (await r.json()) as {
+            items: Array<{ id: string; provider: string; flags: string[] }>;
+          };
+          const hit = body.items.find((o) => o.provider === p && o.flags.includes('fba') === f);
+          if (hit !== undefined) return hit.id;
+        }
+        return '';
+      },
+      [provider, fba] as const,
+    );
+  const note = /no Amazon Buy Shipping claims protection/;
+  const amazon = await find('amazon', false);
+  const byAmazon = await find('amazon', true);
+  const ebay = await find('ebay', false);
+  expect([amazon, byAmazon, ebay]).not.toContain('');
+  await page.goto(`/orders/${amazon}`);
+  await expect(page.getByText(note)).toBeVisible();
+  // Amazon ships an FBA order itself: no label is bought here, and nothing is sent.
+  for (const other of [byAmazon, ebay]) {
+    await page.goto(`/orders/${other}`);
+    await expect(page.getByRole('heading', { name: 'Shipping', level: 2 })).toBeVisible();
+    await expect(page.getByText(note)).toHaveCount(0);
+  }
+});
+
 test('[ORD-6] internal notes save, with the no-customer-details warning', async ({ page }) => {
   await page.goto('/orders/ord_0494');
   await expect(page.getByText('Do not store customer details here.')).toBeVisible();

@@ -45,5 +45,10 @@ export const GbpSignedAmount = z
   .object({ value: z.string().regex(SIGNED, 'money amount'), currency: z.literal('GBP') })
   .transform((a) => signedPence(a.value));
 
+/** Amazon's `{ amount, currencyCode }`, where either sign is valid: GBP only, as pence. */
+export const GbpCodeAmount = z
+  .object({ amount: z.string().regex(SIGNED, 'money amount'), currencyCode: z.literal('GBP') })
+  .transform((a) => signedPence(a.amount));
+
 /** eBay's amount for a discount: GBP only, its size. */
 export const GbpDiscount = GbpSignedAmount.transform((v) => Math.abs(v));

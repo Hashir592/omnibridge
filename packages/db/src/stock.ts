@@ -21,7 +21,7 @@ import { withBoundTenant, withTenantTransaction } from './tenant.ts';
  */
 
 /** The channels M09 writes stock to. Amazon joins with its seller ID in M18. */
-const PUSHED: readonly ChannelProvider[] = ['ebay', 'website'];
+const PUSHED: readonly ChannelProvider[] = ['ebay', 'website', 'amazon'];
 
 export type StockRefusal =
   | 'not_found'
@@ -240,6 +240,27 @@ export const EBAY_BATCH_PERCENT = 50;
 /** The most listings one eBay stock call carries (bulkUpdatePriceQuantity; ReviseInventoryStatus). */
 const EBAY_BATCH_MAX = { 'ebay.stock_push': 25, 'ebay.trading_stock_push': 4 } as const;
 
+/**
+ * T-1801 (ADR-104 4): an Amazon stock write waits this long, so the account's other changes join
+ * it: up to 20 levels are sent one patchListingsItem each, more as one JSON_LISTINGS_FEED.
+ */
+export const AMAZON_DEBOUNCE_MS = 30_000;
+
+/** The most levels one Amazon stock write (one feed) carries; the rest start a write of their own. */
+export const AMAZON_BATCH_MAX = 500;
+
+/** How a waiting write of this operation is joined: its most levels and its wait. */
+const batching = (operation: string): { max: number; windowMs: number } =>
+  operation === 'amazon.stock_push'
+    ? { max: AMAZON_BATCH_MAX, windowMs: AMAZON_DEBOUNCE_MS }
+    : {
+        max:
+          operation === 'ebay.trading_stock_push'
+            ? EBAY_BATCH_MAX['ebay.trading_stock_push']
+            : EBAY_BATCH_MAX['ebay.stock_push'],
+        windowMs: EBAY_DEBOUNCE_MS,
+      };
+
 /** A stock write's payload: one level per listing it carries. */
 interface LevelsPayload {
   levels: { sku: string; quantity: number }[];
@@ -431,12 +452,21 @@ export class StockEngine {
     });
   }
 
-  /** A refund with "return to stock": on hand up (INV-3). */
+  /**
+   * A refund with "return to stock": on hand up (INV-3). Never for a line Amazon shipped: its unit
+   * goes back to Amazon's shelf (INV-9, ADR-082 3).
+   */
   async returnToStock(
     ctx: TenantContext,
     move: { refundLineId: string; listingId: string; quantity: number; companyId?: string | null },
   ): Promise<{ applied: boolean }> {
     return this.#tx(ctx, async (trx, ctx) => {
+      const { rows: byAmazon } = await sql`
+        SELECT 1 FROM app.refund_lines rl
+          JOIN app.order_lines l ON l.workspace_id = rl.workspace_id AND l.id = rl.order_line_id
+         WHERE rl.workspace_id = ${ctx.workspaceId}::uuid
+           AND rl.id = ${move.refundLineId}::uuid AND l.fba`.execute(trx);
+      if (byAmazon.length > 0) return { applied: false };
       const sku = await this.#listingSku(trx, ctx, move.listingId);
       if (sku === undefined) return { applied: false };
       const now = this.#now();
@@ -1756,9 +1786,11 @@ export class StockEngine {
       const replaced =
         t.pending_write_id === null ? null : await cancelPending(trx, ctx, t.pending_write_id, now);
       // T-1503 (PS-040 6): with the day's budget past half, join a waiting write of the account.
+      // T-1801 (ADR-104 4): an Amazon change always does, so many at once go as one feed.
       if (
-        t.provider === 'ebay' &&
-        (await this.#tight(trx, trading ? 'trading' : 'sell.inventory', now))
+        t.provider === 'amazon' ||
+        (t.provider === 'ebay' &&
+          (await this.#tight(trx, trading ? 'trading' : 'sell.inventory', now)))
       ) {
         const joined = await joinWaiting(trx, ctx, t, operation, level, now);
         if (joined !== undefined) {
@@ -1777,11 +1809,12 @@ export class StockEngine {
         // EBAY-9: an eBay write waits a minute, so the changes inside it make one revision (a
         // newer target cancels the write still waiting, above).
         // A replaced write keeps its own time, so a busy listing is never pushed back for ever.
-        ...(t.provider === 'ebay'
+        // T-1801: an Amazon write waits half a minute, so the account's other changes join it.
+        ...(t.provider === 'ebay' || t.provider === 'amazon'
           ? {
               notBefore: new Date(
                 Math.min(
-                  now.getTime() + EBAY_DEBOUNCE_MS,
+                  now.getTime() + (t.provider === 'ebay' ? EBAY_DEBOUNCE_MS : AMAZON_DEBOUNCE_MS),
                   replaced?.getTime() ?? Number.POSITIVE_INFINITY,
                 ),
               ),
@@ -1974,6 +2007,7 @@ function pushResult(r: {
 /**
  * T-1503: sets a listing's level in a waiting write it shares with other listings. False when
  * the write is no longer waiting, or carries this listing alone (the caller replaces it then).
+ * A write the provider is processing (an Amazon feed, INV-8) is not waiting: it is never changed.
  */
 async function setLevel(
   trx: Transaction<MainDb>,
@@ -1992,7 +2026,7 @@ async function setLevel(
                       AND lw.listing_id = ${listingId}::uuid) AS carries
       FROM app.outbound_writes w
      WHERE w.workspace_id = ${ctx.workspaceId}::uuid AND w.id = ${writeId}::uuid
-       AND w.state = 'pending'
+       AND w.state = 'pending' AND w.progress IS NULL
      FOR UPDATE OF w`.execute(trx);
   const row = rows[0];
   if (row === undefined || !row.shared || !row.carries) return false;
@@ -2027,6 +2061,7 @@ const busyListing = (
  * one not yet tried and with room for it, so one call carries both. Undefined when none waits.
  * F-M15-T1503-01: only a write still inside its debounce minute, none of whose listings is on
  * hold or at 200 revisions today, is joined; such a listing itself is never joined to one.
+ * T-1801: an Amazon write is joined inside its half minute, up to AMAZON_BATCH_MAX levels.
  */
 async function joinWaiting(
   trx: Transaction<MainDb>,
@@ -2036,10 +2071,7 @@ async function joinWaiting(
   level: { sku: string; quantity: number },
   now: Date,
 ): Promise<string | undefined> {
-  const max =
-    operation === 'ebay.trading_stock_push'
-      ? EBAY_BATCH_MAX['ebay.trading_stock_push']
-      : EBAY_BATCH_MAX['ebay.stock_push'];
+  const { max, windowMs } = batching(operation);
   const { rows: own } = await sql<{ busy: boolean }>`
     SELECT ${busyListing(ctx.workspaceId, sql.raw('l'), now)} AS busy FROM app.listings l
      WHERE l.workspace_id = ${ctx.workspaceId}::uuid AND l.id = ${t.id}::uuid`.execute(trx);
@@ -2049,8 +2081,8 @@ async function joinWaiting(
      WHERE w.workspace_id = ${ctx.workspaceId}::uuid
        AND w.channel_account_id = ${t.channel_account_id}::uuid
        AND w.operation = ${operation} AND w.state = 'pending' AND w.paused_reason IS NULL
-       AND w.attempts = 0 AND w.next_attempt_at > ${now}
-       AND w.next_attempt_at <= ${new Date(now.getTime() + EBAY_DEBOUNCE_MS)}
+       AND w.attempts = 0 AND w.progress IS NULL AND w.next_attempt_at > ${now}
+       AND w.next_attempt_at <= ${new Date(now.getTime() + windowMs)}
        AND jsonb_array_length(w.payload -> 'levels') < ${max}
        AND NOT EXISTS (
              SELECT 1 FROM app.listing_writes lw
@@ -2088,9 +2120,10 @@ async function leaveWrite(
       FROM app.outbound_writes w
       JOIN app.listings l ON l.workspace_id = w.workspace_id AND l.id = ${listingId}::uuid
      WHERE w.workspace_id = ${ctx.workspaceId}::uuid AND w.id = ${writeId}::uuid
-       AND w.state = 'pending'
+       AND w.state = 'pending' AND w.progress IS NULL
      FOR UPDATE OF w`.execute(trx);
   const row = rows[0];
+  // Gone, or the provider has it already (INV-8): there is nothing left to take back.
   if (row === undefined) return;
   if (!row.shared) {
     await cancelPending(trx, ctx, writeId, now);
@@ -2116,7 +2149,7 @@ async function cancelPending(
   const { rows } = await sql<{ next_attempt_at: Date | null }>`
     UPDATE app.outbound_writes SET state = 'cancelled', updated_at = ${now}
      WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${writeId}::uuid
-       AND state = 'pending'
+       AND state = 'pending' AND progress IS NULL
     RETURNING next_attempt_at`.execute(trx);
   return rows[0]?.next_attempt_at ?? null;
 }

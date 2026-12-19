@@ -138,6 +138,8 @@ export function orderIngestStream(
       return out;
 
       async function vaultFirst(order: ChannelOrder): Promise<NonNullable<ChannelOrder['pii']>> {
+        // INV-9, ADR-104 (3): Amazon ships an FBA order, so its buyer is never kept here at all.
+        if (order.fba === true) return { kind: 'none' };
         // Settled already (a record, a deletion, a refusal or a cancellation): a deleted record is
         // never brought back by a later poll.
         const stored = orders.get(order.externalId);
@@ -458,7 +460,7 @@ export function websiteChannelOrder(o: WebsiteOrder): ChannelOrder {
     shippingPence: o.shippingGross,
     totalPence: o.totalGross ?? null,
     shipToCountry: a.country,
-    fba: false,
+    fba: null,
     cancelRequested: false,
     lines: o.lines.map((l) => ({
       lineId: l.externalLineId,

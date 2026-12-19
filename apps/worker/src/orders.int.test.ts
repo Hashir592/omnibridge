@@ -198,6 +198,15 @@ describe('order ingest across the PII boundary (T-1001)', () => {
     await Promise.all([main.container.stop(), pii.container.stop()]);
   }, 120_000);
 
+  it('[INV-9][DP-5] an FBA order is stored with no vault record and no buyer anywhere', async () => {
+    const fba = channelOrder({ fba: true });
+    const [ready] = await poll([fba]);
+    expect(ready).toMatchObject({ buyer: null, pii: { kind: 'none' } });
+    await poll([{ ...fba, state: 'dispatched', updatedAt: new Date(), dispatchedAt: new Date() }]);
+    expect(await orderRow(fba.externalId)).toMatchObject({ pii_ref: null, pii_deleted_at: null });
+    expect(await vaultRows(`${account}:${fba.externalId}`)).toEqual([]);
+  });
+
   it('[ORD-4][AT-9] vault first: one buyer record per order, db-main keeps the ref only', async () => {
     const o = channelOrder();
     const ready = await poll([o]);
