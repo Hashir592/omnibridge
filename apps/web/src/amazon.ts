@@ -316,6 +316,8 @@ export function amazonHandlers(
             ] as const) {
               await o.oauth.notifier.resolve(ctx, type, record);
             }
+            // AMZ-12: the platform admins' notice clears with the workspace's.
+            await o.oauth.notifier.resolvePlatform(ctx, 'platform.amazon_reauth_needed', record);
             await o.oauth.audit.record(ctx, {
               action: taken.fresh === undefined ? 'connection.reauthorised' : 'connection.added',
               actor: { kind: 'user', userId },

@@ -66,7 +66,7 @@ export interface ConnectionOptions {
     /** The public tenancy for the OAuth return, which has no session (SameSite=Strict). */
     tenancy: TenantRunner;
     audit: Pick<AuditLog, 'record'>;
-    notifier: Pick<Notifier, 'resolve'>;
+    notifier: Pick<Notifier, 'resolve' | 'resolvePlatform'>;
     /** https://app.example: the provider sends the browser back under it. */
     appOrigin: string;
     /** CAT-5: queues the first listing discovery of a newly connected account (T-0801). */
