@@ -347,7 +347,9 @@ export async function runOutboundSend(
     const retry = op.beforeRetry;
     if (retry !== undefined && write.attempts > 0) {
       await admit(retry.api);
-      const done = await ports.governor.run(call(retry.api), () => retry.check(access, payload));
+      const done = await ports.governor.run(call(retry.api), () => retry.check(access, payload), {
+        beforeRetry: () => admit(retry.api),
+      });
       if (done !== undefined) return done;
     }
     await admit(op.api);
@@ -358,7 +360,9 @@ export async function runOutboundSend(
       if (!revision.ok) throw new RevisionHeld(revision.until);
       revisionTaken = true;
     }
-    return ports.governor.run(call(op.api), () => op.send(access, payload, { id: write.id }));
+    return ports.governor.run(call(op.api), () => op.send(access, payload, { id: write.id }), {
+      beforeRetry: () => admit(op.api),
+    });
   };
   const recordCalls = async (ctx: TenantContext) => {
     for (const [api, n] of calls) {

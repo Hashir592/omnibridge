@@ -66,11 +66,14 @@ export function createProviderGovernor(deps: {
       return { ok: true, usageRecorded: false };
     },
 
-    run(input, fn) {
+    run(input, fn, options) {
       if (input.provider === 'amazon') {
         return withAmazonBackoff(fn, {
           onRateLimit: (rate) =>
             deps.amazon.learn(ctxOf(input), input.channelAccountId, input.api, rate),
+          // RL-1, RL-5: each retry is admitted like the first call, so it takes a token from
+          // the seller's bucket and is counted; an empty bucket ends the retries.
+          ...(options?.beforeRetry === undefined ? {} : { beforeRetry: options.beforeRetry }),
         });
       }
       if ((CAPPED_PROVIDERS as readonly string[]).includes(input.provider)) {

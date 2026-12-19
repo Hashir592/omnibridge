@@ -94,7 +94,9 @@ export class AmazonBackoffSpent extends Error {
 
 /**
  * Runs `fn`, retrying a 429 (an error named RateLimited) with full jitter up to 8 attempts, then
- * throws AmazonBackoffSpent. Any other error is thrown at once.
+ * throws AmazonBackoffSpent. Any other error is thrown at once. `beforeRetry` runs before every
+ * retry, after the wait: the caller takes a token and counts the call there (RL-1, RL-5), and
+ * whatever it throws ends the retries with nothing sent.
  */
 export async function withAmazonBackoff<T>(
   fn: () => Promise<T>,
@@ -102,10 +104,12 @@ export async function withAmazonBackoff<T>(
     sleep?: (ms: number) => Promise<void>;
     random?: () => number;
     onRateLimit?: (limitPerSecond: number) => Promise<void> | void;
+    beforeRetry?: () => Promise<void>;
   } = {},
 ): Promise<T> {
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 0; attempt < AMAZON_BACKOFF.attempts; attempt += 1) {
+    if (attempt > 0) await options.beforeRetry?.();
     try {
       return await fn();
     } catch (err) {

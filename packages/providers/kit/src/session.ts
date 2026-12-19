@@ -117,7 +117,7 @@ export function callSession(
     await governed(api);
     return ports.governor === undefined
       ? fn(access)
-      : ports.governor.run(input(api), () => fn(access));
+      : ports.governor.run(input(api), () => fn(access), { beforeRetry: () => governed(api) });
   };
   const recordCalls = async (ctx: TenantContext, options?: { clear: true }) => {
     for (const [api, n] of calls) {
