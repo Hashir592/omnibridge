@@ -9,6 +9,8 @@ import { loadKeyring } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AmazonAccountRepository,
+  AmazonAppCount,
   AmazonBucketRepository,
   EbayBudgetRepository,
   EbayRateLimitRepository,
@@ -54,6 +56,7 @@ import { Mailer } from '@omnibridge/mail';
 import { EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { AmazonGovernor } from '@omnibridge/governor-amazon';
 import { EbayGovernor } from '@omnibridge/governor-ebay';
+import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-amazon';
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
 import { createWebsiteAdapter, websiteOrderStream } from '@omnibridge/provider-website';
@@ -69,6 +72,7 @@ import {
   queueMetrics,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
+import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
 import { auditRetentionHandler } from './audit-retention.ts';
 import {
   listingMappedHandler,
@@ -111,6 +115,8 @@ import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from 
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
+import { watchAmazonApp } from './amazon-app.ts';
+import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
 import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
@@ -245,10 +251,20 @@ const ebayAdapter = async () =>
     clientId: await appSecret('ebay.client_id'),
     clientSecret: await appSecret('ebay.client_secret'),
   });
+// T-1801: Amazon's LWA app, read when a job needs it. An adapter is made per job: a listings scan
+// keeps its report download open on it for that run only.
+const amazonAdapter = async () =>
+  createAmazonAdapter({
+    http: providerHttp,
+    clientId: await appSecret('amazon.lwa_client_id'),
+    clientSecret: await appSecret('amazon.lwa_client_secret'),
+  });
+const amazonAccounts = new AmazonAccountRepository(handlerDb.db, { environment: providerMode });
 const syncPorts = {
   governor: providerGovernor,
   tenancy: new Tenancy(handlerDb.db),
-  accounts: connections,
+  // AMZ-6: an Amazon account is read only once its first call has confirmed it.
+  accounts: gateAmazonAccounts(connections, amazonAccounts),
   credentials: new AccountCredentials(
     handlerDb.db,
     new CredentialRepository({ keyring: secretsKeyring, logger: log, environment: providerMode }),
@@ -369,6 +385,7 @@ await registerHandlers(queue, {
     ports: syncPorts,
     streams: {
       'ebay.orders': async () => ebayOrderStream(await ebayAdapter(), orderStream),
+      'amazon.orders': async () => amazonOrderStream(await amazonAdapter(), orderStream),
       'website.orders': async () => websiteOrderStream(await websiteAdapter(), orderStream),
     },
     logger: log,
@@ -384,6 +401,16 @@ await registerHandlers(queue, {
     operations: outboundOperations({
       ebay: ebayAdapter,
       website: websiteAdapter,
+      // T-1801 (ADR-104 4): the seller the account authorised, read when its write is sent.
+      amazon: {
+        adapter: amazonAdapter,
+        sellerId: async (workspaceId, accountId) =>
+          (
+            await syncPorts.tenancy.runWorkspace({ workspaceId }, (ctx) =>
+              amazonAccounts.get(ctx, accountId, new Date()),
+            )
+          )?.sellingPartnerId ?? undefined,
+      },
     }),
     // INV-8: a settled stock write records what was sent, or sets Sync failed. TRK-2: a tracking
     // push the channel took resolves its order's 4-hour alert.
@@ -391,6 +418,30 @@ await registerHandlers(queue, {
       await stockEngine.recordPushResult(ctx, writeId);
       await shipping.trackingSettled(ctx, writeId);
     },
+    logger: log,
+  }),
+  // T-1801 (AMZ-6, AMZ-7): the first call after an Amazon seller authorises. Its own ports are not
+  // gated: this job is what opens the gate.
+  'amazon.first_call': amazonFirstCallHandler({
+    ports: { ...syncPorts, accounts: connections },
+    amazon: amazonAccounts,
+    credentials: syncPorts.credentials,
+    adapter: amazonAdapter,
+    queue,
+    logger: log,
+  }),
+  // T-1801 (AMZ-11): one call a week for an Amazon account that made none, through the gate.
+  'amazon.keepalive': amazonKeepaliveHandler({
+    ports: syncPorts,
+    adapter: amazonAdapter,
+    logger: log,
+  }),
+  // T-1801 (AMZ-12, AMZ-13, AT-11): the revoked and disconnected Amazon accounts' 10 days.
+  'amazon.watch': amazonWatchHandler({
+    amazon: amazonAccounts,
+    credentials: syncPorts.credentials,
+    notifier,
+    queue,
     logger: log,
   }),
   'outbound.recover': outboundRecoverHandler({
@@ -413,7 +464,7 @@ await registerHandlers(queue, {
   }),
   'listings.discover': listingsDiscoverHandler({
     ports: syncPorts,
-    adapters: { ebay: ebayAdapter },
+    adapters: { ebay: ebayAdapter, amazon: amazonAdapter },
     catalogue: catalogueRepo,
     queue,
     // C7.3 and INV-7: ended listings lose their manual settings; the nightly scan reconciles.
@@ -516,6 +567,16 @@ const closePlatformJobs = await startPlatformJobs({
   runFinance: (directory) => sweepFinanceDaily({ directory, queue }),
   // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
+  // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
+  watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
+  // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily.
+  watchAmazonApp: () =>
+    watchAmazonApp({
+      secrets: appSecrets,
+      count: new AmazonAppCount(handlerDb.db),
+      notifier,
+      now: new Date(),
+    }),
   // T-1503: the eBay termination's 10 days, hourly (EBAY-11).
   watchEbayTermination: (directory) =>
     watchEbayTermination({

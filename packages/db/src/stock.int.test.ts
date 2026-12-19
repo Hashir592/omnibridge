@@ -335,6 +335,124 @@ describe('stock engine (T-0901)', () => {
     expect((await queued(w)).length).toBe(after.length);
   });
 
+  /** T-1801: a merchant-fulfilled Amazon account, with one listing per SKU code given. */
+  const amazonMfn = async (w: World, codes: readonly string[]) => {
+    const account = randomUUID();
+    await withTenantTransaction(db, w.ctx, async (trx) => {
+      await trx
+        .insertInto('app.channel_accounts')
+        .values({
+          id: account,
+          workspace_id: w.ctx.workspaceId,
+          company_id: w.company,
+          provider: 'amazon',
+          display_name: 'amazon mfn',
+        })
+        .execute();
+    });
+    const { autoMapped } = await catalogue.upsertDiscovered(
+      w.ctx,
+      account,
+      'amazon',
+      codes.map((code) => ({
+        externalSku: code,
+        externalId: `ASIN-${code}`,
+        title: null,
+        fulfilment: 'mfn' as const,
+        inventoryApi: null,
+        quantity: null,
+      })),
+      clock,
+    );
+    return { account, listings: autoMapped.map((m) => m.listingId) };
+  };
+  /** The account's open writes: operation, levels, when due and what the provider said so far. */
+  const amazonWrites = async (w: World, account: string) => {
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{
+        id: string;
+        operation: string;
+        state: string;
+        payload: { levels: { sku: string; quantity: number }[] };
+        next_attempt_at: Date | null;
+      }>`
+        SELECT id, operation, state, payload, next_attempt_at FROM app.outbound_writes
+         WHERE workspace_id = ${w.ctx.workspaceId}::uuid
+           AND channel_account_id = ${account}::uuid
+         ORDER BY created_at, id`.execute(trx),
+    );
+    return rows;
+  };
+
+  it('[AT-4][INV-4][INV-9] T-1801: a sale elsewhere lowers the Amazon MFN quantity, in a write that waits 30 seconds for others to join; FBA gets none', async () => {
+    const w = await world(10, 'AMZ-AT4-1');
+    const mfn = await amazonMfn(w, ['AMZ-AT4-1']);
+    await sendAll(w);
+    await sell(w, w.listings.ebay1, 1);
+    const open = (await amazonWrites(w, mfn.account)).filter((r) => r.state === 'pending');
+    expect(open).toEqual([
+      {
+        id: expect.any(String) as string,
+        operation: 'amazon.stock_push',
+        state: 'pending',
+        payload: { levels: [{ sku: 'AMZ-AT4-1', quantity: 9 }] },
+        next_attempt_at: new Date(clock.getTime() + 30_000),
+      },
+    ]);
+    // INV-9: the FBA listing of the same SKU is never written.
+    expect(await amazonWrites(w, w.accounts.amazon)).toEqual([]);
+  });
+
+  it('[INV-4][INV-8] T-1801 (ADR-104 4): an Amazon account’s changes join one waiting write, so more than 20 at once go as one; a write Amazon is processing is never changed', async () => {
+    const w = await world(0, 'AMZ-MANY-00');
+    const codes = Array.from({ length: 25 }, (_, i) => `AMZ-MANY-${String(i).padStart(2, '0')}`);
+    const skus = [w.sku];
+    for (const code of codes.slice(1)) {
+      skus.push(
+        await catalogue.createSku(
+          w.ctx,
+          { sku: code, title: code, shortDescription: code, weightG: 1, vatType: 'standard' },
+          null,
+          clock,
+        ),
+      );
+    }
+    const mfn = await amazonMfn(w, codes);
+    for (const sku of skus) {
+      await engine().stockIn(w.ctx, sku, { quantity: 5, clientRef: randomUUID(), userId: null });
+    }
+    const open = (await amazonWrites(w, mfn.account)).filter((r) => r.state === 'pending');
+    expect(open).toHaveLength(1);
+    expect(open[0]?.payload.levels.map((l) => l.sku).sort()).toEqual(codes);
+    expect(open[0]?.payload.levels.every((l) => l.quantity === 5)).toBe(true);
+    // Amazon took it as a feed and is processing it: the write is Amazon's now.
+    const feed = open[0]?.id ?? '';
+    await withTenantTransaction(db, w.ctx, async (trx) => {
+      await sql`UPDATE app.outbound_writes SET progress = '{"feed_id":"MOCK-FEED-1"}'
+                 WHERE workspace_id = ${w.ctx.workspaceId}::uuid AND id = ${feed}::uuid`.execute(
+        trx,
+      );
+    });
+    await sell(w, mfn.listings[0] ?? '', 1);
+    await engine().stockIn(w.ctx, skus[1] ?? '', {
+      quantity: 1,
+      clientRef: randomUUID(),
+      userId: null,
+    });
+    const after = await amazonWrites(w, mfn.account);
+    const kept = after.find((r) => r.id === feed);
+    expect(kept?.state).toBe('pending');
+    expect(kept?.payload.levels.find((l) => l.sku === codes[0])?.quantity).toBe(5);
+    // The newer quantities wait in a write of their own, joined together.
+    const newer = after.filter((r) => r.id !== feed && r.state === 'pending');
+    expect(newer.map((r) => r.payload.levels)).toEqual([
+      [
+        { sku: codes[0], quantity: 4 },
+        { sku: codes[1], quantity: 6 },
+      ],
+    ]);
+  });
+
   it('[INV-4] one write per listing: a newer target cancels the write still waiting', async () => {
     const w = await world(10);
     await sell(w, w.listings.ebay1, 1);

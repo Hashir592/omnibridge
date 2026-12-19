@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   AccountCredentials,
+  AmazonAccountRepository,
   AuditLog,
   CatalogueRepository,
   ChannelAccountRepository,
@@ -74,6 +75,7 @@ describe('website connector setup (T-1101)', () => {
               return Promise.resolve();
             },
           },
+          amazon: new AmazonAccountRepository(db.db),
         },
         logger,
       },
@@ -366,5 +368,43 @@ describe('website connector setup (T-1101)', () => {
     expect((await call('POST', `/api/connections/${ebay}/disconnect`, as(A, admin))).status).toBe(
       200,
     );
+  });
+
+  it('[AMZ-13][ADR-104 6] Disconnect on an Amazon account starts its 10-day clock once; a repeat keeps the date', async () => {
+    const id = await tenancy.runWorkspace({ workspaceId: A }, async (c) => {
+      const created = await new ChannelAccountRepository(db.db).create(c, {
+        companyId: company,
+        provider: 'amazon',
+        displayName: 'Amazon UK',
+      });
+      const seller = `A${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`;
+      await new AmazonAccountRepository(db.db).authorise(
+        c,
+        { channelAccountId: created, companyId: company, sellingPartnerId: seller },
+        new Date(),
+      );
+      return created;
+    });
+    const clock = () =>
+      root.query<{ cause: string | null; started: Date | null }>(
+        `SELECT deletion_cause AS cause, deletion_started_at AS started
+           FROM app.amazon_accounts WHERE channel_account_id = $1`,
+        [id],
+      );
+    const url = `/api/connections/${id}/disconnect`;
+    expect((await call('POST', url, as(A, child))).status).toBe(403);
+    expect((await clock()).rows).toEqual([{ cause: null, started: null }]);
+    expect((await call('POST', url, as(A, admin))).status).toBe(200);
+    const first = (await clock()).rows[0];
+    expect(first?.cause).toBe('disconnected');
+    expect(first?.started).toBeInstanceOf(Date);
+    expect((await call('POST', url, as(A, admin))).status).toBe(200);
+    expect((await clock()).rows).toEqual([first]);
+    // Another provider's Disconnect has no Amazon clock to start.
+    const others = await root.query(
+      `SELECT 1 FROM app.amazon_accounts WHERE channel_account_id = $1`,
+      [ebay],
+    );
+    expect(others.rowCount).toBe(0);
   });
 });

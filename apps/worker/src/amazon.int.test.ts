@@ -1,0 +1,593 @@
+import { randomUUID } from 'node:crypto';
+import { Notifier, type TenantContext } from '@omnibridge/core';
+import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
+import {
+  AccountCredentials,
+  AmazonAccountRepository,
+  CatalogueRepository,
+  ChannelAccountRepository,
+  CompanyRepository,
+  ConnectionRepository,
+  createMainDb,
+  CredentialRepository,
+  migrateMain,
+  NotificationRepository,
+  OutboundWriteRepository,
+  SyncCursorRepository,
+  Tenancy,
+  withTenantTransaction,
+  WorkspaceRepository,
+  type MainDbHandle,
+} from '@omnibridge/db';
+import { createLogger } from '@omnibridge/logger';
+import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-amazon';
+import {
+  AccessTokenCache,
+  ProviderHttp,
+  runOutboundSend,
+  type ChannelOrder,
+  type ProviderGovernor,
+  type SyncPorts,
+} from '@omnibridge/provider-kit';
+import { buildMockServer, ScenarioStore } from '@omnibridge/provider-mocks';
+import {
+  GovernorWait,
+  type JobDefinition,
+  type PreparingJob,
+  type SendInput,
+  type SyncStreamName,
+} from '@omnibridge/queue';
+import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
+import { listingsDiscoverHandler } from './catalogue.ts';
+import { outboundOperations } from './outbound.ts';
+import { syncPollHandler } from './sync.ts';
+
+const logger = createLogger({ service: 'test', version: '0', level: 'silent' });
+const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' };
+const NOW = new Date('2026-11-21T03:15:00.000Z');
+
+/**
+ * T-1801 in the worker, against the Amazon mock: the first call after connecting (AMZ-6, AMZ-7),
+ * nothing read from an account before it passes, the listings report (CAT-5), and the order
+ * stream, where an FBA order keeps no buyer (INV-9).
+ */
+describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
+  let cluster: RoleCluster;
+  let db: MainDbHandle;
+  let tenancy: Tenancy;
+  let http: ProviderHttp;
+  let ports: Omit<SyncPorts, 'cursors'>;
+  let cursors: SyncCursorRepository;
+  let connections: ConnectionRepository;
+  let credentials: AccountCredentials;
+  let amazon: AmazonAccountRepository;
+  let catalogue: CatalogueRepository;
+  let company = '';
+  const scenarios = new ScenarioStore();
+  const mock = buildMockServer(
+    createLogger({ service: 'mock', version: '0', level: 'silent' }),
+    scenarios,
+  );
+  const A = randomUUID();
+  const sent: { type: string; key: string; account?: string; payload: unknown }[] = [];
+  const governed: string[] = [];
+  /** When set, the governor holds every call until then. */
+  let heldUntil: Date | undefined;
+  const queue = {
+    send: <P>(def: JobDefinition, input: SendInput<P>) => {
+      sent.push({
+        type: def.type,
+        key: input.idempotencyKey,
+        ...(input.channelAccountId === undefined ? {} : { account: input.channelAccountId }),
+        payload: input.payload,
+      });
+      return Promise.resolve({ id: randomUUID(), created: true });
+    },
+  };
+  const governor: ProviderGovernor = {
+    admit: (input) => {
+      if (heldUntil !== undefined) return Promise.resolve({ ok: false, retryAt: heldUntil });
+      governed.push(`${input.provider}:${input.api}`);
+      return Promise.resolve({ ok: true, usageRecorded: false });
+    },
+    run: (_input, fn) => fn(),
+  };
+  const inA = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
+    tenancy.runWorkspace({ workspaceId: A }, fn);
+  const job = <P>(type: string, account: string, payload: P): PreparingJob<P> => ({
+    jobId: randomUUID(),
+    envelope: {
+      workspace_id: A,
+      channel_account_id: account,
+      idempotency_key: randomUUID(),
+      attempt: 1,
+      type,
+      payload,
+    },
+    payload,
+    attempt: 1,
+    progress: () => Promise.resolve(),
+  });
+  const adapter = () =>
+    createAmazonAdapter({
+      http,
+      clientId: new Secret('synthetic-client-id'),
+      clientSecret: new Secret('synthetic-client-secret'),
+      pageSize: 2,
+    });
+  const firstCall = () =>
+    amazonFirstCallHandler({
+      ports,
+      amazon,
+      credentials,
+      adapter: () => Promise.resolve(adapter()),
+      queue,
+      logger,
+    });
+  /** The ports every Amazon read uses in main.ts: an unchecked account reads as disconnected. */
+  const gated = () => ({ ...ports, accounts: gateAmazonAccounts(connections, amazon) });
+
+  /** A connected Amazon account, its token stored and its seller authorised, not yet checked. */
+  const connect = async () => {
+    const id = await inA((c) =>
+      new ChannelAccountRepository(db.db).create(c, {
+        companyId: company,
+        provider: 'amazon',
+        displayName: 'Amazon UK',
+      }),
+    );
+    const refresh = new Secret(`${TOKEN_MARKER}${randomUUID()}`);
+    await inA((c) => credentials.replace(c, id, 'amazon', refresh));
+    const seller = `A${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`;
+    await inA((c) =>
+      amazon.authorise(
+        c,
+        { channelAccountId: id, companyId: company, sellingPartnerId: seller },
+        NOW,
+      ),
+    );
+    return { id, refresh, seller };
+  };
+  const lastError = async (id: string) =>
+    (await inA((c) => connections.get(c, id, NOW)))?.lastError?.code ?? null;
+
+  beforeAll(async () => {
+    cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_worker']);
+    await migrateMain(cluster.connection('ob_owner'));
+    db = createMainDb({ ...cluster.connection('ob_worker'), max: 4 });
+    tenancy = new Tenancy(db.db);
+    catalogue = new CatalogueRepository(db.db);
+    cursors = new SyncCursorRepository(db.db);
+    amazon = new AmazonAccountRepository(db.db, { environment: 'mock' });
+    http = new ProviderHttp({
+      mode: 'mock',
+      mocksUrl: await mock.listen({ host: '127.0.0.1', port: 0 }),
+    });
+    const keyring = parseKeyring('secrets', generateKekLine(1));
+    connections = new ConnectionRepository(db.db, { environment: 'mock' });
+    credentials = new AccountCredentials(
+      db.db,
+      new CredentialRepository({ keyring, logger, environment: 'mock' }),
+    );
+    ports = {
+      tenancy,
+      accounts: connections,
+      credentials,
+      health: connections,
+      notifier: new Notifier({ store: new NotificationRepository(db.db) }),
+      tokens: new AccessTokenCache(),
+      governor,
+      now: () => NOW,
+    };
+    await tenancy.run({ workspaceId: A, companyIds: [] }, (c) =>
+      new WorkspaceRepository(db.db).create(c, { name: 'Amazon worker test' }),
+    );
+    company = await inA((c) =>
+      new CompanyRepository(db.db).create(c, {
+        legalName: 'Amz Ltd',
+        tradingName: 'Amz',
+        registeredAddress: address,
+      }),
+    );
+    await inA((c) =>
+      catalogue.createSku(
+        c,
+        {
+          sku: 'MOCK-SKU-1',
+          title: 'MOCK-SKU-1',
+          shortDescription: 'MOCK-SKU-1',
+          weightG: 1,
+          vatType: 'standard',
+        },
+        null,
+        NOW,
+      ),
+    );
+  });
+
+  beforeEach(() => {
+    sent.length = 0;
+    governed.length = 0;
+    heldUntil = undefined;
+    scenarios.clear();
+  });
+
+  afterAll(async () => {
+    await mock.close();
+    await db.destroy();
+    await cluster.container.stop();
+  });
+
+  it('[AMZ-6][AMZ-7] the first call confirms the UK marketplace and the seller, then starts the first sync jobs once', async () => {
+    const { id } = await connect();
+    expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
+      checked: 'confirmed',
+    });
+    expect(governed).toEqual([
+      'amazon:lwa.token',
+      'amazon:sellers.getMarketplaceParticipations',
+      'amazon:listings.searchListingsItems',
+    ]);
+    const row = await inA((c) => amazon.get(c, id, NOW));
+    expect(row?.checkedAt).toEqual(NOW);
+    expect(row?.ukConfirmedAt).toEqual(NOW);
+    expect(sent.map((s) => [s.type, s.account, s.payload])).toEqual([
+      ['listings.discover', id, {}],
+      ['sync.poll', id, { stream: 'amazon.orders' }],
+    ]);
+    // A retry (say the queue failed after the confirmation) calls nobody, and sends the same jobs
+    // under the same keys, so the queue keeps one of each.
+    const first = sent.map((s) => s.key);
+    sent.length = 0;
+    governed.length = 0;
+    expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
+      skipped: 'checked',
+    });
+    expect(governed).toEqual([]);
+    expect(sent.map((s) => s.key)).toEqual(first);
+  });
+
+  it('[AMZ-6] a seller with no UK marketplace is not confirmed, and the account says why', async () => {
+    const { id, refresh } = await connect();
+    scenarios.set('amazon', refresh.reveal(), 'no_uk_marketplace');
+    expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
+      checked: 'no_uk_marketplace',
+    });
+    expect((await inA((c) => amazon.get(c, id, NOW)))?.checkedAt).toBeNull();
+    expect(await lastError(id)).toBe('amazon.no_uk_marketplace');
+    expect(sent).toEqual([]);
+  });
+
+  it('[AMZ-7] a token that is not the claimed seller’s own is removed, and the seller ID is given up', async () => {
+    const { id, refresh } = await connect();
+    scenarios.set('amazon', refresh.reveal(), 'seller_mismatch');
+    expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
+      checked: 'seller_mismatch',
+    });
+    const row = await inA((c) => amazon.get(c, id, NOW));
+    expect(row?.checkedAt).toBeNull();
+    expect(row?.sellingPartnerId).toBeNull();
+    expect(await inA((c) => credentials.read(c, id, 'amazon'))).toBeUndefined();
+    expect(await lastError(id)).toBe('amazon.seller_mismatch');
+    expect(sent).toEqual([]);
+  });
+
+  it('[AMZ-6][RL-1] a governor hold before the first call waits for the governor; nothing is recorded against the account', async () => {
+    const { id } = await connect();
+    heldUntil = new Date(NOW.getTime() + 90_000);
+    const err = await firstCall()
+      .prepare(job('amazon.first_call', id, {}))
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(GovernorWait);
+    expect((err as GovernorWait).until).toEqual(heldUntil);
+    expect(await lastError(id)).toBeNull();
+  });
+
+  it('[AMZ-6] nothing is read from an account the first call has not confirmed', async () => {
+    const { id } = await connect();
+    const discover = listingsDiscoverHandler({
+      ports: gated(),
+      adapters: { amazon: () => Promise.resolve(adapter()) },
+      catalogue,
+      queue,
+      logger,
+    });
+    expect(await discover.prepare(job('listings.discover', id, {}))).toEqual({
+      skipped: 'disconnected',
+    });
+    const poll = syncPollHandler({
+      ports: { ...gated(), cursors },
+      streams: {
+        'amazon.orders': () =>
+          Promise.resolve(amazonOrderStream(adapter(), { sink: () => Promise.resolve() })),
+      },
+      logger,
+    });
+    const stream: SyncStreamName = 'amazon.orders';
+    expect(await poll.prepare(job('sync.poll', id, { stream }))).toEqual({
+      skipped: 'disconnected',
+    });
+    expect(governed).toEqual([]);
+  });
+
+  it('[CAT-5][INV-9] discovery asks for the listings report, waits for it through the queue, then stores its rows', async () => {
+    const { id } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    sent.length = 0;
+    governed.length = 0;
+    const discover = listingsDiscoverHandler({
+      ports: gated(),
+      adapters: { amazon: () => Promise.resolve(adapter()) },
+      catalogue,
+      queue,
+      logger,
+    });
+    const run = () => discover.prepare(job('listings.discover', id, {})).catch((e: unknown) => e);
+    // Asked for: Amazon builds it, so the job comes back a minute later, not at once.
+    const asked = await run();
+    expect(asked).toBeInstanceOf(GovernorWait);
+    expect((asked as GovernorWait).until).toEqual(new Date(NOW.getTime() + 60_000));
+    // Still being built.
+    expect(await run()).toBeInstanceOf(GovernorWait);
+    // Ready: the document is read and the scan concludes in the same run.
+    expect(await run()).toEqual({ pages: 2, listings: 4, complete: true, concluded: true });
+    // The first call's access token is still good: no new one is asked for.
+    expect(governed).toEqual([
+      'amazon:reports.createReport',
+      'amazon:reports.getReport',
+      'amazon:reports.getReport',
+      'amazon:reports.getReportDocument',
+    ]);
+    // No job was queued to go on at once while the report was being built.
+    expect(sent.filter((s) => s.type === 'listings.discover')).toEqual([]);
+    const listed = await inA((c) =>
+      catalogue.listListings(c, { channelAccountId: id, offset: 0, limit: 50 }, 100),
+    );
+    const bySku = new Map(listed.items.map((l) => [l.externalSku, l]));
+    expect(bySku.get('MOCK-SKU-1')?.masterSku?.sku).toBe('MOCK-SKU-1');
+    expect(bySku.get('MOCK-SKU-1')?.fulfilment).toBe('mfn');
+    expect(bySku.get('MOCK-SKU-1-FBA')?.fulfilment).toBe('fba');
+    expect(bySku.get('MOCK-UNMATCHED-1')?.masterSku).toBeNull();
+  });
+
+  it('[CAT-5] a FATAL report starts the next scan from a new report, never a page it skipped', async () => {
+    const { id, refresh } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    const discover = listingsDiscoverHandler({
+      ports: gated(),
+      adapters: { amazon: () => Promise.resolve(adapter()) },
+      catalogue,
+      queue,
+      logger,
+    });
+    const run = () => discover.prepare(job('listings.discover', id, {})).catch((e: unknown) => e);
+    expect(await run()).toBeInstanceOf(GovernorWait);
+    scenarios.set('amazon', refresh.reveal(), 'report_fatal');
+    expect(await run()).toMatchObject({ name: 'ProviderRejected', code: 'report_failed' });
+    scenarios.clear();
+    governed.length = 0;
+    expect(await run()).toBeInstanceOf(GovernorWait);
+    expect(governed).toEqual(['amazon:reports.createReport']);
+  });
+
+  it('[INV-9][ORD-4] the order stream reads every page; the FBA order reaches the sink with no buyer', async () => {
+    const { id } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    governed.length = 0;
+    const received: ChannelOrder[] = [];
+    const poll = syncPollHandler({
+      ports: { ...gated(), cursors },
+      streams: {
+        'amazon.orders': () =>
+          Promise.resolve(
+            amazonOrderStream(adapter(), {
+              sink: (_ctx, _id, items) => {
+                received.push(...items);
+                return Promise.resolve();
+              },
+            }),
+          ),
+      },
+      logger,
+    });
+    const stream: SyncStreamName = 'amazon.orders';
+    expect(await poll.prepare(job('sync.poll', id, { stream }))).toMatchObject({ fetched: 4 });
+    expect(governed.filter((g) => g === 'amazon:orders.searchOrders')).toHaveLength(2);
+    expect(received.map((o) => [o.externalId, o.fba, o.buyer === null])).toEqual([
+      ['MOCK-1001', false, false],
+      ['MOCK-1002', false, false],
+      ['MOCK-1003', false, false],
+      ['MOCK-2001', true, true],
+    ]);
+  });
+
+  it('[AMZ-9][RL-1] an order poll the governor holds is skipped: the next 2-minute poll reads it, and nothing is an error', async () => {
+    const { id } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    heldUntil = new Date(NOW.getTime() + 30_000);
+    const poll = syncPollHandler({
+      ports: { ...gated(), cursors },
+      streams: {
+        'amazon.orders': () =>
+          Promise.resolve(amazonOrderStream(adapter(), { sink: () => Promise.resolve() })),
+      },
+      logger,
+    });
+    const stream: SyncStreamName = 'amazon.orders';
+    expect(await poll.prepare(job('sync.poll', id, { stream }))).toEqual({ skipped: 'waiting' });
+    expect(await lastError(id)).toBeNull();
+  });
+
+  /** T-1801 (ADR-104 4): an Amazon stock write through the outbound path, against the mock. */
+  const stockWrite = (levels: { sku: string; quantity: number }[]) =>
+    amazonWrite('amazon.stock_push', { levels });
+  const amazonWrite = async (operation: string, payload: Record<string, unknown>) => {
+    const { id, seller, refresh } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    const writes = new OutboundWriteRepository(db.db);
+    const write = await inA((c) =>
+      writes.insert(
+        c,
+        {
+          channelAccountId: id,
+          provider: 'amazon',
+          operation,
+          urgent: false,
+          idempotencyKey: `${operation}:${randomUUID()}`,
+          payload,
+        },
+        NOW,
+      ),
+    );
+    const dispatched: (Date | undefined)[] = [];
+    const sellers: string[] = [];
+    const operations = outboundOperations({
+      ebay: () => Promise.reject(new Error('not eBay')),
+      website: () => Promise.reject(new Error('not the website')),
+      amazon: {
+        adapter: () => Promise.resolve(adapter()),
+        sellerId: async (workspaceId, accountId) => {
+          const row = await tenancy.runWorkspace({ workspaceId }, (c) =>
+            amazon.get(c, accountId, NOW),
+          );
+          sellers.push(row?.sellingPartnerId ?? '');
+          return row?.sellingPartnerId ?? undefined;
+        },
+      },
+      now: () => NOW,
+    });
+    governed.length = 0;
+    const send = () =>
+      runOutboundSend(
+        {
+          ...gated(),
+          governor,
+          now: () => NOW,
+          writes,
+          dispatch: (_c, _w, _seq, startAfter) => {
+            dispatched.push(startAfter);
+            return Promise.resolve();
+          },
+        },
+        operations,
+        { workspaceId: A, writeId: write.id },
+      );
+    const row = () => inA((c) => writes.get(c, write.id));
+    const result = async () => {
+      const found = await withTenantTransaction(db.db, { workspaceId: A, companyIds: [] }, (trx) =>
+        trx
+          .selectFrom('app.outbound_writes')
+          .select('result')
+          .where('workspace_id', '=', A)
+          .where('id', '=', write.id)
+          .executeTakeFirstOrThrow(),
+      );
+      return found.result;
+    };
+    return { send, row, result, dispatched, sellers, seller, refresh };
+  };
+
+  it('[INV-8][RL-1] an Amazon stock write of up to 20 levels is one patchListingsItem per SKU, each admitted, with a result per SKU', async () => {
+    const w = await stockWrite([
+      { sku: 'MOCK-SKU-1', quantity: 3 },
+      { sku: 'MOCK-BAD-1', quantity: 2 },
+    ]);
+    expect(await w.send()).toEqual({ sent: true });
+    // The access token from the first call is still good: no token call.
+    expect(governed).toEqual([
+      'amazon:listings.patchListingsItem',
+      'amazon:listings.patchListingsItem',
+    ]);
+    // The seller the account authorised, read at send time: never one carried in the payload.
+    expect(w.sellers).toEqual([w.seller]);
+    expect(await w.result()).toEqual({
+      accepted: ['MOCK-SKU-1'],
+      refused: [{ sku: 'MOCK-BAD-1', code: 'amazon.4000001' }],
+    });
+  });
+
+  it('[INV-8][AMZ-9] more than 20 levels go as one JSON_LISTINGS_FEED: the write waits while Amazon processes it, with no attempt spent, then settles per SKU', async () => {
+    const levels = [
+      ...Array.from({ length: 22 }, (_, i) => ({ sku: `MOCK-FEED-${String(i)}`, quantity: i })),
+      { sku: 'MOCK-BAD-9', quantity: 1 },
+    ];
+    const w = await stockWrite(levels);
+    expect(await w.send()).toEqual({ deferred: 'pending' });
+    expect(governed).toEqual([
+      'amazon:feeds.createFeedDocument',
+      'amazon:feeds.upload',
+      'amazon:feeds.createFeed',
+    ]);
+    expect(await w.row()).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+      progress: { feed_id: expect.stringMatching(/^MOCK-FEED-\d+$/) as string },
+    });
+    expect(w.dispatched).toEqual([new Date(NOW.getTime() + 60_000)]);
+    // Still processing: asked again a minute later, nothing sent again.
+    governed.length = 0;
+    expect(await w.send()).toEqual({ deferred: 'pending' });
+    expect(governed).toEqual(['amazon:feeds.getFeed']);
+    expect(await w.send()).toEqual({ sent: true });
+    expect(await w.result()).toEqual({
+      accepted: levels.slice(0, 22).map((l) => l.sku),
+      refused: [{ sku: 'MOCK-BAD-9', code: 'amazon.4000001' }],
+    });
+    expect((await w.row())?.attempts).toBe(1);
+  });
+
+  it('[TRK-1][TRK-2][AMZ-14] a label’s tracking is confirmed on Amazon once; after a lost answer the retry finds the package and sends nothing again', async () => {
+    const shipment = {
+      orderId: '202-0000000-0000001',
+      packageReferenceId: '1234',
+      items: [{ orderItemId: 'MOCK-ITEM-1', quantity: 1 }],
+      trackingNumber: 'H00MOCK000000001',
+      carrier: 'evri',
+      shippedAt: NOW.toISOString(),
+    };
+    const w = await amazonWrite('amazon.shipment_confirmation', shipment);
+    scenarios.set('amazon', w.refresh.reveal(), 'lost_answer', 1);
+    // Amazon kept it, but the answer was lost: a retry at TRK-2's first step, a minute later.
+    expect(await w.send()).toEqual({ deferred: 'retry' });
+    expect(governed).toEqual(['amazon:orders.confirmShipment']);
+    expect(w.dispatched).toEqual([new Date(NOW.getTime() + 60_000)]);
+    governed.length = 0;
+    expect(await w.send()).toEqual({ sent: true });
+    // The order's packages hold it already: read once, never confirmed a second time.
+    expect(governed).toEqual(['amazon:orders.getOrder']);
+    expect(await w.result()).toEqual({ confirmed: true });
+
+    const again = await amazonWrite('amazon.shipment_confirmation', {
+      ...shipment,
+      orderId: '202-0000000-0000002',
+    });
+    expect(await again.send()).toEqual({ sent: true });
+    expect(governed).toEqual(['amazon:orders.confirmShipment']);
+  });
+
+  it('[AMZ-11][AMZ-12] the weekly keepalive makes one cheap call and records it; a revoked token marks the account at once', async () => {
+    const keepalive = () =>
+      amazonKeepaliveHandler({ ports: gated(), adapter: () => Promise.resolve(adapter()), logger });
+    const { id, refresh } = await connect();
+    // Not confirmed yet: nothing is called.
+    expect(await keepalive().prepare(job('amazon.keepalive', id, {}))).toEqual({
+      skipped: 'disconnected',
+    });
+    expect(governed).toEqual([]);
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    governed.length = 0;
+    ports.tokens.invalidate(id);
+    expect(await keepalive().prepare(job('amazon.keepalive', id, {}))).toEqual({ kept: true });
+    expect(governed).toEqual(['amazon:lwa.token', 'amazon:sellers.getMarketplaceParticipations']);
+    expect((await inA((c) => connections.get(c, id, NOW)))?.lastSuccessAt).toEqual(NOW);
+
+    ports.tokens.invalidate(id);
+    scenarios.set('amazon', refresh.reveal(), 'invalid_grant');
+    await expect(keepalive().prepare(job('amazon.keepalive', id, {}))).rejects.toThrow(
+      'provider.auth_failed',
+    );
+    expect((await inA((c) => connections.get(c, id, NOW)))?.needsReauthAt).toEqual(NOW);
+  });
+});

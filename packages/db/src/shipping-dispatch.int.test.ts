@@ -149,7 +149,7 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     over: {
       company?: string;
       account?: string;
-      provider?: 'ebay' | 'website';
+      provider?: 'ebay' | 'website' | 'amazon';
       listing?: string;
       quantities?: number[];
       placedAt?: Date;
@@ -650,6 +650,57 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect(await orderRow(o.id)).toEqual({ status: 'dispatched', dispatched_at: channelDate });
     expect(await levels(w)).toEqual({ onHand: 48, reserved: 0 });
     expect(await movements(o.lines[0]?.id ?? '')).toEqual(['reserve', 'dispatch']);
+  });
+
+  it('[TRK-1][AMZ-14] T-1801: an Amazon order’s label queues its shipment confirmation: its order item IDs, the tracking number, the carrier and one package reference', async () => {
+    clock = T0;
+    const w = await world();
+    const amazonA = randomUUID();
+    await root.query(
+      `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
+       VALUES ($1, $2, $3, 'amazon', 'amazon')`,
+      [amazonA, w.workspaceId, w.a],
+    );
+    const { autoMapped } = await catalogue.upsertDiscovered(
+      w.all,
+      amazonA,
+      'amazon',
+      [
+        {
+          externalSku: 'MOCK-SKU-1',
+          externalId: 'B0MOCK0001',
+          title: null,
+          fulfilment: 'mfn',
+          inventoryApi: null,
+          quantity: null,
+        },
+      ],
+      clock,
+    );
+    const amz = await order(w, {
+      account: amazonA,
+      provider: 'amazon',
+      listing: autoMapped[0]?.listingId ?? '',
+      quantities: [2, 1],
+    });
+    const shipmentId = (await buy(w, amz)).shipmentId;
+    await answer(w, shipmentId);
+    const list = await pushes(shipmentId);
+    expect(list.map((p) => [p.operation, p.state, p.payload])).toEqual([
+      [
+        'amazon.shipment_confirmation',
+        'pending',
+        {
+          orderId: amz.ref,
+          // Positive and numeric, as Amazon asks; the same on every attempt of this push.
+          packageReferenceId: expect.stringMatching(/^[1-9][0-9]{0,9}$/) as string,
+          items: amz.lines.map((l, i) => ({ orderItemId: l.ext, quantity: i === 0 ? 2 : 1 })),
+          trackingNumber: expect.stringMatching(/^H00MOCK/) as string,
+          carrier: 'evri',
+          shippedAt: T0.toISOString(),
+        },
+      ],
+    ]);
   });
 
   it('[SHP-4][SHP-5][INV-3] an order the channel reports shipped inside the tracking hold cannot be voided back', async () => {

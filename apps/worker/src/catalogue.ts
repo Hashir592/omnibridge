@@ -2,9 +2,11 @@ import { londonDate, type TenantContext } from '@omnibridge/core';
 import type { CatalogueRepository, Connection, MappingChange } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import { sendMappingChanged } from '@omnibridge/order-ingest';
+import { AMAZON_APIS } from '@omnibridge/provider-amazon';
 import {
   AuthFailed,
   EgressRefused,
+  GovernorHeld,
   ProviderParserError,
   runListingScan,
   type ChannelAdapter,
@@ -12,6 +14,7 @@ import {
   type SyncPorts,
 } from '@omnibridge/provider-kit';
 import {
+  GovernorWait,
   listingsDiscoverAccountsJob,
   listingsDiscoverJob,
   PermanentJobError,
@@ -68,22 +71,35 @@ export const DISCOVERY_MAX_RUN_MS = 25 * 60_000;
 /** Builds an adapter when a job needs it: app secrets are read then, not at boot. */
 export type DiscoveryAdapters = Partial<
   Record<
-    'ebay',
+    ScannedProvider,
     () => Promise<
       Pick<ChannelAdapter, 'authenticate' | 'listListings'> & {
-        /** EBAY-7: the API each page is counted under (Trading's pages as Trading). */
+        /**
+         * The API each page is counted under: EBAY-7 Trading's pages as Trading; Amazon's report
+         * steps as their own operations.
+         */
         listingsApi?(page: string | undefined): string;
+        /** Amazon: stops a report download the scan did not read to its end. */
+        close?(): Promise<void>;
       }
     >
   >
 >;
 
+/** The sales channels whose listings are read (CAT-5). */
+type ScannedProvider = 'ebay' | 'amazon';
+
 /**
  * The channels with a listing read. A website has none (WEB-4): it sends its products itself
  * (WEB-3 `POST /products`), and that call reconciles them.
  */
-const SCAN_APIS: Record<'ebay', { api: string; authApi?: string }> = {
+const SCAN_APIS: Record<
+  ScannedProvider,
+  { api: string; authApi?: string; restartWhenRefused?: boolean }
+> = {
   ebay: { api: 'sell.inventory', authApi: 'identity.user_token' },
+  // A report Amazon could not build is never read again: the next scan asks for a new one.
+  amazon: { api: AMAZON_APIS.createReport, authApi: AMAZON_APIS.lwa, restartWhenRefused: true },
 };
 
 /**
@@ -120,7 +136,7 @@ export function listingsDiscoverHandler(deps: {
       );
       if (account === undefined) return { skipped: 'disconnected' };
       const provider = account.provider;
-      if (provider !== 'ebay') return { skipped: 'disconnected' };
+      if (provider !== 'ebay' && provider !== 'amazon') return { skipped: 'disconnected' };
       const factory = deps.adapters[provider];
       if (factory === undefined) return { skipped: 'disconnected' };
       const adapter = await factory();
@@ -171,6 +187,11 @@ export function listingsDiscoverHandler(deps: {
             deadline: new Date(now().getTime() + (deps.maxRunMs ?? DISCOVERY_MAX_RUN_MS)),
           },
         );
+        // CAT-5: the provider is still preparing the next page (Amazon's report): the same job
+        // comes back then, and goes on from the page this run stopped at.
+        if ('pages' in result && result.waitMs !== undefined) {
+          throw new GovernorWait(new Date(now().getTime() + result.waitMs));
+        }
         // T-1503: stopped part-way (its deadline or page cap): the next run goes on from where
         // this one stopped, queued now rather than at tomorrow's scan.
         if ('pages' in result && !result.complete) {
@@ -197,6 +218,9 @@ export function listingsDiscoverHandler(deps: {
         }
         return result;
       } catch (err) {
+        if (err instanceof GovernorWait) throw err;
+        // AMZ-9: an empty Amazon bucket is a wait, not a failure: the scan goes on when it refills.
+        if (err instanceof GovernorHeld && provider === 'amazon') throw new GovernorWait(err.until);
         if (err instanceof ProviderParserError) {
           deps.logger.error(
             {
@@ -215,17 +239,19 @@ export function listingsDiscoverHandler(deps: {
         if (err instanceof EgressRefused) throw new PermanentJobError('provider.egress_refused');
         if (err instanceof AuthFailed) throw new PermanentJobError('provider.auth_failed');
         throw err;
+      } finally {
+        await adapter.close?.();
       }
     },
     commit: (_job, result) => Promise.resolve(result),
   };
 }
 
-/** The sales channels discovery reads (Amazon joins with its seller id in M18). */
-const DISCOVERED: readonly Connection['provider'][] = ['ebay'];
+/** The sales channels discovery reads. */
+const DISCOVERED: readonly Connection['provider'][] = ['ebay', 'amazon'];
 
 /**
- * listings.discover_accounts: one listings.discover job per connected eBay account of
+ * listings.discover_accounts: one listings.discover job per connected eBay and Amazon account of
  * the workspace, once per London day (CAT-5 "daily").
  */
 export function listingsDiscoverAccountsHandler(deps: {

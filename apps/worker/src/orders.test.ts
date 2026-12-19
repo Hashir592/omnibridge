@@ -8,6 +8,7 @@ import {
   ordersOrphanSweepHandler,
   ordersPiiExpiryHandler,
   ordersSyncAccountsHandler,
+  sweepOrdersSync,
 } from './orders.ts';
 
 const job = { workspaceId: 'w', channelAccountId: 'a' };
@@ -47,8 +48,8 @@ const stored = (over: Partial<StoredOrderPii> = {}): StoredOrderPii => ({
   ...over,
 });
 
-/** What the vault-first step asked the vault, for one order db-main already holds. */
-async function asked(o: ChannelOrder, known: StoredOrderPii) {
+/** What the vault-first step asked the vault, for one order (`known`: what db-main holds of it). */
+async function asked(o: ChannelOrder, known?: StoredOrderPii) {
   const calls: string[] = [];
   const stream = orderIngestStream({
     tenancy: {
@@ -58,7 +59,7 @@ async function asked(o: ChannelOrder, known: StoredOrderPii) {
     ingest: {
       piiState: () =>
         Promise.resolve({
-          orders: new Map([[o.externalId, known]]),
+          orders: new Map(known === undefined ? [] : [[o.externalId, known]]),
           provider: 'ebay' as const,
           retentionDays: 25,
         }),
@@ -249,7 +250,62 @@ describe('the vault-first step for a stored order (ORD-4)', () => {
   });
 });
 
+describe('the vault-first step for an FBA order (INV-9, ADR-104 3)', () => {
+  it('[INV-9][DP-5] an FBA order asks the vault for nothing and drops its buyer, new or stored', async () => {
+    const fba = (over: Partial<ChannelOrder> = {}) => order({ fba: true, ...over });
+    const none = { calls: [], kind: 'none', buyer: null };
+    expect(await asked(fba())).toEqual(none);
+    expect(await asked(fba({ state: 'dispatched', dispatchedAt: at }))).toEqual(none);
+    expect(await asked(fba(), stored({ settled: false, piiRef: null, live: false }))).toEqual(none);
+    expect(await asked(fba(), stored())).toEqual(none);
+    // The same order fulfilled by the merchant does get its record.
+    expect(await asked(order({ placedAt: new Date(), updatedAt: new Date() }))).toEqual({
+      calls: ['ingest'],
+      kind: 'stored',
+      buyer: null,
+    });
+  });
+});
+
 describe('the order polls of each account (CAP-6, WEB-4)', () => {
+  it('[CAP-6][AMZ-9] Amazon is read every 2 minutes and eBay every 5; an unconfirmed account is not', async () => {
+    const keys: string[] = [];
+    const run = (now: string) =>
+      ordersSyncAccountsHandler({
+        connections: {
+          list: () =>
+            Promise.resolve([
+              { id: 'A', provider: 'amazon', status: 'active' },
+              { id: 'E', provider: 'ebay', status: 'active' },
+              { id: 'X', provider: 'amazon', status: 'disconnected' },
+            ] as never),
+        },
+        queue: {
+          send: (_job, input) => {
+            keys.push(input.idempotencyKey);
+            return Promise.resolve({ id: 'j', created: true });
+          },
+        },
+        now: () => new Date(now),
+      })({ ctx: { workspaceId: 'w', companyIds: [] } } as never);
+    for (const at of ['10:00', '10:02', '10:04', '10:05', '10:06']) {
+      await run(`2026-12-19T${at}:00Z`);
+    }
+    expect(keys).toEqual([
+      'sync.poll:amazon.orders:A:2026-12-19T10:00',
+      'sync.poll:ebay.orders:E:2026-12-19T10:00',
+      'sync.poll:amazon.orders:A:2026-12-19T10:02',
+      'sync.poll:ebay.orders:E:2026-12-19T10:00',
+      'sync.poll:amazon.orders:A:2026-12-19T10:04',
+      'sync.poll:ebay.orders:E:2026-12-19T10:00',
+      // 10:05 is eBay's next slot and still Amazon's 10:04 one: that poll is not sent twice.
+      'sync.poll:amazon.orders:A:2026-12-19T10:04',
+      'sync.poll:ebay.orders:E:2026-12-19T10:05',
+      'sync.poll:amazon.orders:A:2026-12-19T10:06',
+      'sync.poll:ebay.orders:E:2026-12-19T10:05',
+    ]);
+  });
+
   it('[WEB-4][CAP-6] eBay is read every 5 minutes; a website once a night, from 02:00 London time', async () => {
     const keys: string[] = [];
     const run = (now: string) =>
@@ -281,6 +337,25 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
       'sync.poll:website.orders:W:2026-11-28',
       'sync.poll:ebay.orders:E:2026-11-28T23:50',
       'sync.poll:website.orders:W:2026-11-28',
+    ]);
+  });
+
+  it('[CAP-6] each sweep run sends its own fan-out: a 5-minute key would drop the 2-minute runs', async () => {
+    const keys: string[] = [];
+    const queue = {
+      send: (_job: unknown, input: { idempotencyKey: string }) => {
+        keys.push(input.idempotencyKey);
+        return Promise.resolve({ id: 'j', created: true });
+      },
+    };
+    const directory = { listIds: () => Promise.resolve(['w']) };
+    for (const at of ['10:00', '10:02', '10:04']) {
+      await sweepOrdersSync({ directory, queue, now: new Date(`2026-12-19T${at}:30Z`) });
+    }
+    expect(keys).toEqual([
+      'orders.sync_accounts:2026-12-19T10:00',
+      'orders.sync_accounts:2026-12-19T10:02',
+      'orders.sync_accounts:2026-12-19T10:04',
     ]);
   });
 });

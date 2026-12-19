@@ -190,7 +190,8 @@ describe('order ingest (T-1001)', () => {
     shipping: p(300),
     channelTotal: null,
     shipToCountry: 'GB',
-    fba: false,
+    // eBay gives no fulfilment: the listing decides (INV-9).
+    fba: null,
     cancelRequested: false,
     lines: [
       { lineId: 'L1', sku: 'STD-1', quantity: 1, title: 'Standard', linePrice: p(1200) },
@@ -904,6 +905,185 @@ describe('order ingest (T-1001)', () => {
     );
     expect(line).toEqual({ fba: true, master_sku_id: sku });
     expect(await orderRow(w, o.externalId)).toMatchObject({ fba: true });
+  });
+
+  // ---- INV-9 (F-M10-end-23, ADR-082 3): an FBA line moves no stock at all ------------------------
+
+  /** What an FBA sale must leave alone: the stock row, its movements and the Oversold flag. */
+  const untouched = async (w: World, sku: string, externalId: string) => {
+    const row = await orderRow(w, externalId);
+    expect(await movements(w, row?.id)).toEqual([]);
+    expect(await level(w, sku)).toEqual({ on_hand: '10', reserved: '0' });
+    expect(row).toMatchObject({ fba: true, oversold: false });
+    return row;
+  };
+  const fulfilment = (w: World, listingId: string, value: 'fba' | 'mfn') =>
+    q(w, sql<object>`UPDATE app.listings SET fulfilment = ${value} WHERE id = ${listingId}::uuid`);
+
+  it('[INV-9][INV-3][INV-6] an FBA order moves no stock: placed, dispatched, cancelled, or first seen shipped', async () => {
+    const w = await world();
+    oversold.length = 0;
+    const lines = [line('L1', 'STD-1', 50, 60000n)];
+    // 50 units against 10 on hand: a merchant order would be Oversold.
+    const placed = order({ fba: true, lines });
+    await ingest.apply(w.ctx, w.account, [placed]);
+    await untouched(w, w.std, placed.externalId);
+    await ingest.apply(w.ctx, w.account, [shippedOn(placed)]);
+    const row = await untouched(w, w.std, placed.externalId);
+    expect(row).toMatchObject({ status: 'dispatched' });
+    const cancelled = order({ fba: true, lines });
+    await ingest.apply(w.ctx, w.account, [cancelled]);
+    await ingest.apply(w.ctx, w.account, [
+      { ...cancelled, state: 'cancelled', updatedAt: new Date('2026-11-10T10:00:00Z') },
+    ]);
+    await untouched(w, w.std, cancelled.externalId);
+    const shipped = shippedOn(order({ fba: true, lines }));
+    await ingest.apply(w.ctx, w.account, [shipped]);
+    await untouched(w, w.std, shipped.externalId);
+    expect(oversold).toEqual([]);
+  });
+
+  it('[INV-9][VAT-3] an FBA order keeps its VAT, cost snapshot and refunds like any other', async () => {
+    const w = await world();
+    const o = order({ fba: true });
+    const twin = order();
+    await ingest.apply(w.ctx, w.account, [o, twin]);
+    const refund = {
+      refunds: [
+        {
+          refundId: 'R1',
+          refundedAt: new Date('2026-11-12T09:00:00Z'),
+          amount: p(1200),
+          lines: [{ lineId: 'L1', quantity: 1, amount: p(1200) }],
+        },
+      ],
+    };
+    await ingest.apply(w.ctx, w.account, [
+      { ...shippedOn(o), ...refund },
+      { ...shippedOn(twin), ...refund },
+    ]);
+    const of = async (x: IncomingOrder) => {
+      const id = (await orderRow(w, x.externalId))?.id;
+      const snapshots = await q<object>(
+        w,
+        sql`SELECT line_no, vat_type, vat_rate_bp, vat_pence, cogs_pence, master_sku_id
+              FROM app.order_lines WHERE order_id = ${String(id)}::uuid ORDER BY line_no`,
+      );
+      return { snapshots, totals: await totals(w, id) };
+    };
+    expect(await of(o)).toEqual(await of(twin));
+    expect((await of(o)).totals.length).toBeGreaterThan(0);
+  });
+
+  it('[INV-9][CAT-6] an FBA order on an unmapped listing is never back-filled, before or after it ships', async () => {
+    const w = await world();
+    const sku = await lateItem(w);
+    const waiting = lateOrder({ fba: true }, 2);
+    const gone = shippedOn(lateOrder({ fba: true }, 2));
+    await ingest.apply(w.ctx, w.account, [waiting, gone]);
+    // Discovery has not seen the listing as FBA: the order's own word is enough.
+    const listingId = (await discover(w)).autoMapped[0]?.listingId ?? '';
+    expect(await mapped(w, { listingId, masterSkuId: sku })).toEqual({ filled: 2 });
+    for (const o of [waiting, gone]) {
+      const row = await untouched(w, sku, o.externalId);
+      expect(row).toMatchObject({ unmapped: false });
+    }
+    await ingest.apply(w.ctx, w.account, [shippedOn(waiting)]);
+    await untouched(w, sku, waiting.externalId);
+  });
+
+  it('[INV-9] when the channel does not say, the listing decides, at ingest and on back-fill', async () => {
+    const w = await world();
+    await fulfilment(w, w.listings.std, 'fba');
+    const o = order({ lines: [line('L1', 'STD-1', 1, 1200n)] });
+    await ingest.apply(w.ctx, w.account, [o]);
+    await ingest.apply(w.ctx, w.account, [shippedOn(o)]);
+    await untouched(w, w.std, o.externalId);
+    const sku = await lateItem(w);
+    const late = lateOrder();
+    await ingest.apply(w.ctx, w.account, [late]);
+    const listingId = (await discover(w)).autoMapped[0]?.listingId ?? '';
+    await fulfilment(w, listingId, 'fba');
+    await mapped(w, { listingId, masterSkuId: sku });
+    await untouched(w, sku, late.externalId);
+  });
+
+  it('[INV-9][INV-3] a merchant order moves stock even when discovery last saw its listing as FBA', async () => {
+    const w = await world();
+    await fulfilment(w, w.listings.std, 'fba');
+    const o = order({ fba: false, lines: [line('L1', 'STD-1', 2, 2400n)] });
+    await ingest.apply(w.ctx, w.account, [o]);
+    expect(await orderRow(w, o.externalId)).toMatchObject({ fba: false });
+    expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '2' });
+    const sku = await lateItem(w);
+    const late = lateOrder({ fba: false });
+    await ingest.apply(w.ctx, w.account, [late]);
+    const listingId = (await discover(w)).autoMapped[0]?.listingId ?? '';
+    await fulfilment(w, listingId, 'fba');
+    await mapped(w, { listingId, masterSkuId: sku });
+    expect(await orderRow(w, late.externalId)).toMatchObject({ fba: false });
+    expect(await level(w, sku)).toEqual({ on_hand: '10', reserved: '1' });
+  });
+
+  it('[INV-9] a listing switched to FBA later still ships and releases what it had reserved', async () => {
+    const w = await world();
+    const ships = order({ fba: false, lines: [line('L1', 'STD-1', 1, 1200n)] });
+    const cancels = order({ fba: false, lines: [line('L1', 'STD-1', 3, 3600n)] });
+    await ingest.apply(w.ctx, w.account, [ships, cancels]);
+    expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '4' });
+    await fulfilment(w, w.listings.std, 'fba');
+    await ingest.apply(w.ctx, w.account, [
+      shippedOn(ships),
+      { ...cancels, state: 'cancelled', updatedAt: new Date('2026-11-10T10:00:00Z') },
+    ]);
+    expect(await level(w, w.std)).toEqual({ on_hand: '9', reserved: '0' });
+  });
+
+  it('[INV-9] an unpaid FBA order whose lines change still moves nothing', async () => {
+    const w = await world();
+    const o = pending({ fba: true, lines: [line('L1', 'STD-1', 1, 1200n)] });
+    await ingest.apply(w.ctx, w.account, [o]);
+    await ingest.apply(w.ctx, w.account, [
+      next(o, 1, { lines: [line('L1', 'STD-1', 4, 4800n), line('L2', 'ZERO-1', 2, 1200n)] }),
+    ]);
+    await untouched(w, w.std, o.externalId);
+    expect(await level(w, w.zero)).toEqual({ on_hand: '10', reserved: '0' });
+  });
+
+  it('[INV-9][INV-3] a returned FBA unit never goes back on the shelf', async () => {
+    const w = await world();
+    const refund = (o: IncomingOrder): IncomingOrder => ({
+      ...shippedOn(o),
+      refunds: [
+        {
+          refundId: 'R1',
+          refundedAt: new Date('2026-11-12T09:00:00Z'),
+          amount: p(1200),
+          lines: [{ lineId: 'L1', quantity: 1, amount: p(1200) }],
+        },
+      ],
+    });
+    const back = async (o: IncomingOrder) => {
+      await ingest.apply(w.ctx, w.account, [o]);
+      await ingest.apply(w.ctx, w.account, [refund(o)]);
+      const [rl] = await q<{ id: string }>(
+        w,
+        sql`SELECT rl.id FROM app.refund_lines rl
+              JOIN app.refunds r ON r.workspace_id = rl.workspace_id AND r.id = rl.refund_id
+              JOIN app.orders o ON o.workspace_id = r.workspace_id AND o.id = r.order_id
+             WHERE o.external_order_id = ${o.externalId}`,
+      );
+      return stock.returnToStock(w.ctx, {
+        refundLineId: rl?.id ?? '',
+        listingId: w.listings.std,
+        quantity: 1,
+      });
+    };
+    const lines = [line('L1', 'STD-1', 1, 1200n)];
+    expect(await back(order({ fba: true, lines }))).toEqual({ applied: false });
+    expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '0' });
+    expect(await back(order({ lines }))).toEqual({ applied: true });
+    expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '0' });
   });
 
   it('[INV-6][CAT-6] an order that has already shipped is never flagged Oversold by the back-fill', async () => {

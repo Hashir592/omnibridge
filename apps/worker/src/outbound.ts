@@ -1,6 +1,10 @@
 import type { TenantContext } from '@omnibridge/core';
 import type { Logger } from '@omnibridge/logger';
+import { AMAZON_BATCH_MAX } from '@omnibridge/db';
+import { AMAZON_APIS, type AmazonAdapter } from '@omnibridge/provider-amazon';
 import {
+  ProviderPending,
+  ProviderRejected,
   runOutboundSend,
   TRACKING_RETRY,
   type AccessToken,
@@ -40,6 +44,61 @@ const Shipment = z
   .strict();
 
 type StockAdapter = Pick<ChannelAdapter, 'authenticate' | 'pushStock'>;
+
+/** ADR-104 4: an Amazon stock write, as many levels as the stock engine joined into it. */
+const AmazonStockPush = z
+  .object({
+    levels: z
+      .array(z.object({ sku: z.string().min(1).max(200), quantity: z.number().int().min(0) }))
+      .min(1)
+      .max(AMAZON_BATCH_MAX),
+  })
+  .strict();
+
+/** What the attempt that sent the feed kept: Amazon's feed ID and when (IDs only, 7a). */
+const FeedProgress = z
+  .object({ feed_id: z.string().min(1).max(200), submitted_at: z.iso.datetime() })
+  .strict();
+
+/** ADR-104 4: up to this many levels go one patchListingsItem each; more go as one feed. */
+export const AMAZON_PATCH_MAX = 20;
+/** How long after sending a feed, or finding it still processing, it is looked at again. */
+export const AMAZON_FEED_CHECK_MS = 60_000;
+/** A feed Amazon has not finished after this long is given up: every SKU is Sync failed (INV-8). */
+export const AMAZON_FEED_PATIENCE_MS = 2 * 60 * 60_000;
+
+/** The Amazon calls the outbound path makes. */
+export type AmazonWrites = Pick<
+  AmazonAdapter,
+  | 'authenticate'
+  | 'patchQuantity'
+  | 'submitStockFeed'
+  | 'stockFeedResult'
+  | 'confirmShipment'
+  | 'shipmentConfirmed'
+>;
+
+/**
+ * TRK-1 (T-1801): an Amazon shipment confirmation: the order, its package reference, the order
+ * items this label carries, the tracking number, the carrier and when (IDs and numbers only, 7a).
+ */
+const ShipmentConfirmation = z
+  .object({
+    orderId: z.string().min(1).max(200),
+    packageReferenceId: z.string().regex(/^[1-9][0-9]{0,18}$/),
+    items: z
+      .array(
+        z
+          .object({ orderItemId: z.string().min(1).max(200), quantity: z.number().int().min(1) })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
+    trackingNumber: z.string().min(1).max(100),
+    carrier: z.enum(['evri', 'dpd']),
+    shippedAt: z.iso.datetime(),
+  })
+  .strict();
 
 /** EBAY-7: a stock write to listings Trading manages: item ID, and SKU for a variation. */
 const TradingStockPush = z
@@ -130,8 +189,67 @@ function stockPush(
     payload: StockPush,
     authenticate: async (credential) => (await adapter()).authenticate(credential),
     send: async (token, payload, write) => {
-      const result = await (await adapter()).pushStock(token, payload.levels, write?.id);
+      const result = await (await adapter()).pushStock(token, payload.levels, write.id);
       return stockResult(result);
+    },
+  };
+}
+
+/**
+ * T-1801 (ADR-104 4, INV-8): an Amazon stock write, merchant-fulfilled listings only (the stock
+ * engine never queues an FBA one). Up to 20 levels go one patchListingsItem each; more go as one
+ * JSON_LISTINGS_FEED, which Amazon processes over some minutes: the write then waits, with no
+ * attempt spent, and is looked at every minute until Amazon has a result per SKU. Every call is
+ * admitted and counted on its own (RL-1, RL-5). A send whose answer was lost sends the same
+ * quantities again, which changes nothing on Amazon.
+ */
+function amazonStockPush(
+  amazon: NonNullable<Parameters<typeof outboundOperations>[0]['amazon']>,
+  now: () => Date,
+): OutboundOperation<z.infer<typeof AmazonStockPush>> {
+  const later = () => new Date(now().getTime() + AMAZON_FEED_CHECK_MS);
+  return {
+    operation: 'amazon.stock_push',
+    provider: 'amazon',
+    api: AMAZON_APIS.listings,
+    authApi: AMAZON_APIS.lwa,
+    governsCalls: true,
+    payload: AmazonStockPush,
+    authenticate: async (credential) => (await amazon.adapter()).authenticate(credential),
+    send: async (token, payload, write) => {
+      const adapter = await amazon.adapter();
+      const sellerId = await amazon.sellerId(write.workspaceId, write.channelAccountId);
+      // The gate lets no write through for an account without its seller; never guess one.
+      if (sellerId === undefined) throw new ProviderRejected('amazon', 'amazon.no_seller');
+      const sent = write.progress === null ? undefined : FeedProgress.parse(write.progress);
+      if (sent === undefined && payload.levels.length <= AMAZON_PATCH_MAX) {
+        const accepted: string[] = [];
+        const refused: { sku: string; code: string }[] = [];
+        for (const level of payload.levels) {
+          const out = await write.call(AMAZON_APIS.listings, () =>
+            adapter.patchQuantity(token, sellerId, level),
+          );
+          if ('accepted' in out) accepted.push(level.sku);
+          else refused.push({ sku: level.sku, code: out.refused });
+        }
+        return { accepted, refused };
+      }
+      if (sent === undefined) {
+        const feedId = await adapter.submitStockFeed(token, sellerId, payload.levels, write.call);
+        throw new ProviderPending('amazon', later(), {
+          feed_id: feedId,
+          submitted_at: now().toISOString(),
+        });
+      }
+      const out = await adapter.stockFeedResult(token, sent.feed_id, payload.levels, write.call);
+      if (!('processing' in out)) return stockResult(out);
+      if (now().getTime() - Date.parse(sent.submitted_at) < AMAZON_FEED_PATIENCE_MS) {
+        throw new ProviderPending('amazon', later(), sent);
+      }
+      return stockResult({
+        accepted: [],
+        refused: payload.levels.map((l) => ({ sku: l.sku, code: 'amazon.feed_timeout' })),
+      });
     },
   };
 }
@@ -143,10 +261,49 @@ function stockPush(
 export function outboundOperations(adapters: {
   ebay: () => Promise<EbayWrites>;
   website: () => Promise<WebsiteAdapter>;
+  amazon?: {
+    adapter: () => Promise<AmazonWrites>;
+    /** The seller the account authorised (AMZ-7), read when the write is sent. */
+    sellerId(workspaceId: string, channelAccountId: string): Promise<string | undefined>;
+  };
+  now?: () => Date;
 }): Readonly<Record<string, OutboundOperation<unknown>>> {
+  const now = adapters.now ?? (() => new Date());
+  const amazon = adapters.amazon;
   // WEB-5: website writes retry from 1 minute up to 24 hours, then dead-letter with one alert.
   const website = { retry: WEBSITE_RETRY, deadLetterAlert: 'website.delivery_failed' };
   return {
+    ...(amazon === undefined
+      ? {}
+      : {
+          'amazon.stock_push': amazonStockPush(amazon, now),
+          // TRK-1, AMZ-14: a label's tracking on Amazon, through TRK-2's schedule; then the dead
+          // letter an admin can re-send. Own labels have no Buy Shipping cover, so it must arrive.
+          'amazon.shipment_confirmation': {
+            operation: 'amazon.shipment_confirmation',
+            provider: 'amazon',
+            api: AMAZON_APIS.confirmShipment,
+            authApi: AMAZON_APIS.lwa,
+            retry: TRACKING_RETRY,
+            payload: ShipmentConfirmation,
+            authenticate: async (credential) => (await amazon.adapter()).authenticate(credential),
+            // ADR-090 (2): after a lost answer Amazon may hold the package already; the order's
+            // packages say so, and it is never confirmed twice.
+            beforeRetry: {
+              api: AMAZON_APIS.getOrder,
+              check: async (token, payload) =>
+                (await (
+                  await amazon.adapter()
+                ).shipmentConfirmed(token, payload.orderId, payload.trackingNumber))
+                  ? { confirmed: true }
+                  : undefined,
+            },
+            send: async (token, payload) => {
+              await (await amazon.adapter()).confirmShipment(token, payload);
+              return { confirmed: true };
+            },
+          } satisfies OutboundOperation<z.infer<typeof ShipmentConfirmation>>,
+        }),
     // EBAY-9: every eBay stock write is a revision of its listing, counted before the send.
     'ebay.stock_push': stockPush('ebay.stock_push', 'ebay', 'sell.inventory', adapters.ebay, {
       authApi: 'identity.user_token',
@@ -213,7 +370,7 @@ export function outboundOperations(adapters: {
       send: async (token, payload, write) => {
         await (
           await adapters.website()
-        ).pushShipment(token, payload.externalOrderId, payload.shipment, write?.id ?? '');
+        ).pushShipment(token, payload.externalOrderId, payload.shipment, write.id);
         return { accepted: 1 };
       },
     } satisfies OutboundOperation<z.infer<typeof Shipment>>,

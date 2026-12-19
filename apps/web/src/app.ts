@@ -245,6 +245,14 @@ export function buildWebApp({
     crossOriginEmbedderPolicy: false,
   });
 
+  // AMZ-5: the Amazon login and return pages send no referrer, whatever they answer.
+  app.addHook('onRequest', (request, reply, done) => {
+    if (request.url.startsWith('/connect/amazon/')) {
+      void reply.header('referrer-policy', 'no-referrer');
+    }
+    done();
+  });
+
   function needTenancy(): TenantRunner {
     if (tenancy === undefined) throw new ApiError({ status: 503, code: 'service_unavailable' });
     return tenancy;
@@ -270,7 +278,12 @@ export function buildWebApp({
     ...notificationHandlers(notifications),
     ...platformHandlers(platform),
     ...connectionHandlers(connections),
-    ...amazonHandlers(),
+    ...amazonHandlers(
+      connections?.amazon === undefined
+        ? undefined
+        : { ...connections, amazon: connections.amazon },
+      platform?.amazonApp,
+    ),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),
     ...ordersHandlers(orders),

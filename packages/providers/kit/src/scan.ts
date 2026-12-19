@@ -1,6 +1,7 @@
 import type { Provider, TenantContext } from '@omnibridge/core';
 import type { Secret } from '@omnibridge/crypto';
 import type { AccessToken, ListingInfo, Page } from './adapters.ts';
+import { ProviderRejected } from './errors.ts';
 import { callSession } from './session.ts';
 import type { SyncPorts } from './sync.ts';
 
@@ -16,6 +17,8 @@ export interface ListingScan {
   apiOf?(page: string | undefined): string;
   /** The API name of the token call; `auth` when left out. */
   readonly authApi?: string;
+  /** A page the provider refuses never works again (a failed report): the next run starts over. */
+  readonly restartWhenRefused?: boolean;
   authenticate(credential: Secret): Promise<AccessToken>;
   fetchPage(token: AccessToken, page?: string): Promise<Page<ListingInfo>>;
   /** Stores one page in its own short transaction (upsert by account and external SKU). */
@@ -50,7 +53,14 @@ export interface ListingScan {
 
 export type ScanResult =
   | { skipped: 'disconnected' }
-  | { pages: number; listings: number; complete: boolean; concluded: boolean };
+  | {
+      pages: number;
+      listings: number;
+      complete: boolean;
+      concluded: boolean;
+      /** The provider is still preparing the next page: run again this much later. */
+      waitMs?: number;
+    };
 
 /**
  * Reads every page of an account's listings (CAT-5) through the governor, with short transactions
@@ -99,6 +109,7 @@ export async function runListingScan(
     let page: string | undefined = start.page;
     let pages = 0;
     let listings = 0;
+    let waitMs: number | undefined;
     do {
       const result: Page<ListingInfo> = await session.call(
         scan.apiOf?.(page) ?? scan.api,
@@ -107,13 +118,17 @@ export async function runListingScan(
       pages += 1;
       listings += result.items.length;
       await ports.tenancy.runWorkspace(actor, async (ctx) => {
-        await scan.sinkPage(ctx, accountId, result.items, startedAt);
+        if (result.items.length > 0) {
+          await scan.sinkPage(ctx, accountId, result.items, startedAt);
+        }
         await scan.progress?.(ctx, accountId, startedAt, result.next);
         await session.recordCalls(ctx, { clear: true });
       });
       page = result.next;
+      waitMs = result.waitMs;
     } while (
       page !== undefined &&
+      waitMs === undefined &&
       pages < MAX_SCAN_PAGES &&
       (job.deadline === undefined || now().getTime() < job.deadline.getTime())
     );
@@ -125,9 +140,20 @@ export async function runListingScan(
       if (complete && listings > 0) concluded = await scan.complete(ctx, accountId, startedAt);
       await session.succeeded(ctx);
     });
-    return { pages, listings, complete, concluded };
+    return {
+      pages,
+      listings,
+      complete,
+      concluded,
+      ...(waitMs === undefined ? {} : { waitMs }),
+    };
   } catch (err) {
-    await ports.tenancy.runWorkspace(actor, (ctx) => session.failed(ctx, err));
+    await ports.tenancy.runWorkspace(actor, async (ctx) => {
+      if (scan.restartWhenRefused === true && err instanceof ProviderRejected) {
+        await scan.progress?.(ctx, accountId, startedAt, undefined);
+      }
+      await session.failed(ctx, err);
+    });
     await session.reportParser(err);
     throw err;
   }

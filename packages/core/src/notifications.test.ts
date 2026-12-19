@@ -19,9 +19,10 @@ describe('notification types', () => {
     // website delivery alert (WEB-5); 37 with T-1201's full group (ADR-087) and changed address
     // after a label (ADR-081); 38 with T-1202's order not dispatched in 30 days (PRD 7.3); 39 with
     // T-1501's order cancelled after dispatch (ADR-090 6); 40 with its revision alert at 200 (EBAY-9); 41 with the 30-day token warning (EBAY-5); 42 with the too-large eBay deletion notice; 43 with T-1503's
-    // overdue eBay termination (EBAY-11).
-    expect(NOTIFICATION_TYPES).toHaveLength(43);
-    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(43);
+    // overdue eBay termination (EBAY-11); 44 with T-1801's Amazon re-authorisation notice for
+    // platform admins (AMZ-12).
+    expect(NOTIFICATION_TYPES).toHaveLength(44);
+    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(44);
     expect(NOTIFICATION_TYPES.map((t) => t.code)).toEqual(
       expect.arrayContaining([
         'inventory.allocation_used_up',
@@ -49,6 +50,7 @@ describe('notification types', () => {
       'ebay.public_key_throttled',
       'ebay.termination_overdue',
       'platform.amazon_auth_limit',
+      'platform.amazon_reauth_needed',
       'platform.amazon_secret_rotation',
       'platform.report_failure',
       'security.canary_read',

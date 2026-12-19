@@ -1,16 +1,25 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 18 Dec 2026 by S2 (T-0323).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 19 Dec 2026 by S3 (T-1801).
 
 ## Now
 
-- **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15 (M06 waits on the client's legal details).
-- **M16 Finance I** is accepted (ADR-103): #224 and #225. S4 reviews it now, together with T-2201 and T-0323, because it is in the first deploy.
-- **Before the first release tag (ADR-103):** T-2201 (S3, high) is merged (#228, #229). T-0323 (S2, high) is merged (#230, list layout #232): the shell reads that session data. The tag is cut once S4 has passed all three.
-- **Review (S4, 19 Dec):** M16, T-2201 and T-0323 APPROVED for the first release tag (ADR-103); one Minor for S2, F-T0323-01. `docs/reviews/M16-T2201-T0323-findings.md`.
-- **Next for S3: M18 Amazon core, T-1801 (critical, ADR-104)**, Hashir's go given on 15 Dec. Contract PR first, then T-0324 for S2. M17 waits on FA-17, M13 on DPD's official spec.
+- **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15, M16 (M06 waits on the client's legal details).
+- **First release tag (ADR-103):** M16, T-2201 and T-0323 (#230, #232) merged and approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`; F-T0323-01 waits for S2's next BUILT change.
+- **M18 Amazon core, T-1801 (critical, ADR-104):** built; status `review`. Contract #231 merged; the implementation PR merges itself when CI is green. Then S4 reviews that PR alone and S5 checks it. M17 waits on FA-17, M13 on DPD's official spec.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
-- **S2:** T-0324 next; still left are ADR-096's gaps and the eBay screens. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens (mock-ups show in dev only): a module that lands adds its screen there. Real-stack test: `tests/e2e/shell.spec.ts`, with a demo child in the dev seed.
+- **S2:** T-0324 (Amazon screens) next; still left are ADR-096's gaps and the eBay screens. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`.
+
+## M18 in short (what later modules use)
+
+- **Tables:** `amazon_accounts` and `amazon_connect_states` (0080); `outbound_writes.progress` (0083); `amazon_accounts.deletion_warned` (0084). The seller ID is unique across the database (AMZ-7).
+- **Gate:** `gateAmazonAccounts` (worker): an Amazon account reads as disconnected until its first call (`amazon.first_call`) confirms it, and once its clock runs or its data is gone.
+- **Calls:** adapter `packages/providers/amazon/src/adapter.ts`, operations in `apis.ts`. Orders v2026-01-01 every 2 minutes (`amazon.orders`); listings report `GET_MERCHANT_LISTINGS_ALL_DATA`; FBA stores no buyer and moves no stock.
+- **Governor:** per seller and operation; each retry after a 429 takes a token (`beforeRetry` in the kit's `governor.run`); 8 spent attempts become a provider rate limit.
+- **Stock:** `amazon.stock_push` waits 30 s and joins pending writes (max 500); up to 20 go as patches, more as one feed (`ProviderPending`, checked every minute for 2 hours).
+- **Tracking:** `amazon.shipment_confirmation` (v0 confirmShipment) on TRK-2's schedule; `getOrder` PACKAGES before a retry.
+- **Deletion:** hourly `amazon.watch`: a revoked account's clock starts from `needs_reauth_at`; Disconnect starts it in web; warnings days 1, 5, 9; day 10 `requestDeletion('amazon_revocation', channel_account)` with tokens and seller ID removed. It also queues `amazon.keepalive` (7 idle days) and raises the 330-day warning.
+- **Platform:** daily `amazon.app-watch`: LWA secret reminders (150, 165, 173) and 20 of 25 authorisations. `getAmazonApp` in the console. Runbook and verify-live list: `docs/ops/runbooks/amazon.md`.
 
 ## T-2201 in short (what later modules use)
 
@@ -39,7 +48,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 
 - **Labels:** `ShippingRepository` (`packages/db/src/shipping.ts`). A request locks orders by id and writes shipment and parcels before any carrier call; the worker's `labels.create` buys each parcel once (EVRI-3). Label files are in pii-vault only (`LabelStore`), merged on download.
 - **Dispatch:** `settle` dispatches on label when `auto_dispatch_on_label` (stock once per line, `dispatched_at`, the expiry job), then queues one push per member, held `tracking_hold_minutes`. Ports: `shippingDispatchPorts` (`packages/queue`), passed by worker and web.
-- **Tracking:** `ebay.shipping_fulfilment` and `website.shipment`, both on `TRACKING_RETRY` (kit). Amazon's push comes with M18 (`trackingPush` in shipping.ts returns none for Amazon today). `shipping.watch` every 10 minutes: 4-hour alert, 30-day warning.
+- **Tracking:** `ebay.shipping_fulfilment` and `website.shipment`, both on `TRACKING_RETRY` (kit). Amazon's is M18's `amazon.shipment_confirmation`. `shipping.watch` every 10 minutes: 4-hour alert, 30-day warning.
 - **Void:** before any push was tried it undoes the dispatch (`StockEngine.reverseDispatch`, the FA-10 void move); after, 409 `tracking_sent`.
 - **Partial (SHP-8):** eBay only, `shipment_orders.line_ids`. Rules: `matchShippingRule` (core) on the masked outward code.
 
@@ -55,23 +64,14 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 ## M10 in short (what later modules use)
 
 - **Ingest:** `OrderIngest.apply(ctx, account, orders)` (`packages/db/src/orders.ts`) runs in the sync transaction, after the vault-first `prepare` (`apps/worker/src/orders.ts`, `orderIngestStream`). Streams: `ebay.orders` every 5 minutes, `website.orders` nightly (`orders.sync-sweep`).
-- **PII:**
-  - one vault record per order, subject `<channel_account_id>:<external_order_id>` (`orders.pii_subject`);
-  - a record is written only once the order is paid and has a delivery address;
-  - expiry: dispatch or delivery + 25 days, never past placement + 90 (`piiExpiryDate`, at ingest and in `orders.pii_expiry`, journalled); `effectiveDispatch()` is the one dispatch date;
-  - an address the channel corrects before dispatch replaces the record in place (`/v1/replace`, worker only), and so does a newer block met by a repeat ingest; masks never overwrite;
-  - a stand-in dispatch date is marked `dispatch_estimated`; the first real date replaces it once and the deletion date is worked out again;
-  - cancellation calls `requestDeletion`; the nightly `orders.orphan-sweep` expires orphan records older than a day; eBay deletion entries are in `vault.ebay_deleted_buyers` (vault-wide, 180 days).
+- **PII:** one vault record per paid order with an address, subject `<channel_account_id>:<external_order_id>`; expiry dispatch or delivery + 25 days, never past placement + 90 (`piiExpiryDate`, `effectiveDispatch()`); a corrected address replaces the record in place (`/v1/replace`); a stand-in dispatch date is `dispatch_estimated` until the real one; cancellation calls `requestDeletion`; the nightly `orders.orphan-sweep` expires orphans; eBay deletion entries are in `vault.ebay_deleted_buyers`.
 - **Status:** the FA-10 table is in `packages/core/src/order-status.ts`. M12's label and dispatch moves (label_created, the void back to awaiting_dispatch) go through `nextOrderStatus`.
 - **VAT:** `computeOrderVat` / `computeRefundVat` (`packages/core/src/vat.ts`); append-only `app.vat_ledger` rows (sale, refund, adjustment) with `group_key`, `tax_point_date` and `period_date` (`vatPeriodDate()`, the hook for filed periods in the VAT quarters module).
 - **Snapshots:** `order_lines` vat_type, vat_rate_bp, cogs_pence and master_sku_id are write-once (trigger). A provisional line counts at `provisional_rate_bp`.
 - **Amounts (ADR-081 1 to 3):** until payment, a newer update replaces amounts and line prices, and a changed line is closed (`removed_at`) and a new one added; after payment nothing changes (0056 triggers) and `orders.amounts_differ` marks a late change, a channel total that differs or a refund above the order. Every read leaves closed lines out.
 - **Sync:** `runIncrementalSync` stores 25 orders a transaction. Lock order everywhere: orders by id, then stock rows by component id (`StockEngine.lockFor`), then the rest; listings `FOR NO KEY UPDATE`.
 - **Stock:** reserve, release and dispatch run with the order line id. `stock_moves` is false for orders placed before the account was connected; `stock_push_held_since` holds a new account's writes until a clean reconciliation.
-- **Reads and groups:** `OrderReads` (`packages/db/src/order-reads.ts`) handles the list, detail, returns, export and groups.
-  - `orders.group_recompute` makes one batched `vault.match` call, then calls `applyGroups`; it is queued once a minute per account at most, and only when an order joins or leaves the ones that can group;
-  - the list pages through `orders_placed`; search is by prefix on the `search_*` columns (0059, 0060);
-  - M12's Ship together locks the members of `order_groups` and re-checks them.
+- **Reads and groups:** `OrderReads` (`packages/db/src/order-reads.ts`): list, detail, returns, export and groups. `orders.group_recompute` makes one batched `vault.match` call, then `applyGroups`, at most once a minute per account; the list pages through `orders_placed`, searched by prefix (0059, 0060); Ship together locks and re-checks `order_groups`.
 
 ## M07 to M09 in short
 
@@ -86,9 +86,9 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 
 ## Follow-ups noted (for S1 to place)
 
-- **From M07 to M10:** Amazon 429 metering and CS-6 (M18); credentials environment index (M22); settings route for `group_midnight_grace_hours`; return-to-stock flag on refunds; Amazon orders and returns report (M18); a visible flag for a channel total that does not add up.
+- **From M07 to M10:** CS-6 and the Amazon returns report (later M18 task); credentials environment index (M22); settings route for `group_midnight_grace_hours`; return-to-stock flag on refunds; a visible flag for a channel total that does not add up.
 - **M15 leftovers:** the eBay endpoint's token and keyset into app secrets.
-- **M18:** LWA rotation reminders. **M21:** platform-audit read route.
+- **M21:** platform-audit read route. **M22:** the Amazon verify-live list in `docs/ops/runbooks/amazon.md`.
 - **M22 (backups):** apply `infra/backup/b2.md`; nightly `backup.sh` and `retention.sh`; the 6-hourly `main-6h.sh` and 15-minute journal timers; pin restic by digest on `ob_backup`; backup-age alert. Check eBay's live carrier code for Evri.
 
 ## Rules in force

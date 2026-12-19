@@ -50,8 +50,11 @@ export const AmazonDeletionCauseSchema = z
 
 export const AmazonConnectionSchema = z
   .object({
-    /** Amazon's public ID of the seller. One seller belongs to one workspace (AMZ-7). */
-    selling_partner_id: z.string(),
+    /**
+     * Amazon's public ID of the seller. One seller belongs to one workspace (AMZ-7). Null once the
+     * account's data is deleted, or when the first call showed that the seller was another one.
+     */
+    selling_partner_id: z.string().nullable(),
     /** When the seller last authorised OmniBridge. */
     authorised_at: At,
     /** AMZ-12: 330 days after that, when the warning to re-authorise goes out. */

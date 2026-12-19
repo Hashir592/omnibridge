@@ -60,7 +60,8 @@ export interface IncomingOrder {
   /** What the buyer paid as the channel states it; null when it states no total. */
   channelTotal: Pence | null;
   shipToCountry: string | null;
-  fba: boolean;
+  /** INV-9: who ships it: true is Fulfilled by Amazon, false the merchant, null when the channel gives none. */
+  fba: boolean | null;
   /** The buyer has asked to cancel and the channel has not decided yet (never grouped). */
   cancelRequested: boolean;
   lines: readonly {
@@ -236,6 +237,7 @@ interface OrderRow {
   stock_moves: boolean;
   amounts_differ: AmountsDiffer[];
   fba: boolean;
+  channel_fba: boolean | null;
   cancel_requested: boolean;
 }
 
@@ -276,6 +278,7 @@ interface LineRow {
   vat_rate_bp: string | null;
   provisional_rate_bp: string;
   stored_unmapped: boolean;
+  fba: boolean;
 }
 
 interface Snapshot {
@@ -290,7 +293,7 @@ const ORDER_COLUMNS = sql`id, company_id, status, raw_status, pii_subject, pii_r
   paid_at, ship_by, dispatched_at, dispatch_estimated, delivered_at, cancelled_at, source_updated_at,
   to_char(tax_point_date, 'YYYY-MM-DD') AS tax_point_date, discount_pence, shipping_pence,
   gross_pence, vat_recorded_at, stock_moves, amounts_differ, fba,
-  cancel_requested`;
+  channel_fba, cancel_requested`;
 
 /** VAT-3 needs discount <= goods; a channel discount beyond the goods comes off the shipping. */
 function amountsOf(o: Pick<IncomingOrder, 'lines' | 'discount' | 'shipping'>) {
@@ -315,6 +318,8 @@ interface ResolvedLine {
   line: IncomingLine;
   listing: { id: string; master_sku_id: string | null; fulfilment: string | null } | undefined;
   snap: Snapshot | undefined;
+  /** INV-9: Amazon ships this line, so it moves no stock. */
+  fba: boolean;
 }
 
 interface Account {
@@ -575,6 +580,7 @@ export class OrderIngest implements UnmappedDemand {
     const skus = new Set<string>();
     const moving: string[] = [];
     for (const o of orders) {
+      if (o.fba === true) continue;
       const existing = stored.get(o.externalId);
       const ships = o.dispatchedAt !== null || o.state === 'dispatched' || o.state === 'delivered';
       if (existing === undefined) {
@@ -615,6 +621,7 @@ export class OrderIngest implements UnmappedDemand {
     accountId: string,
     lines: readonly IncomingLine[],
     day: string,
+    channelFba: boolean | null,
   ): Promise<ResolvedLine[]> {
     const resolved: ResolvedLine[] = [];
     for (const line of lines) {
@@ -632,7 +639,9 @@ export class OrderIngest implements UnmappedDemand {
         listing?.master_sku_id === null || listing === undefined
           ? undefined
           : await this.#snapshot(ctx, listing.master_sku_id, day);
-      resolved.push({ line, listing, snap });
+      // INV-9 (ADR-082 3): the channel's own word on the order, or the listing's when it gives none.
+      const fba = channelFba ?? listing?.fulfilment === 'fba';
+      resolved.push({ line, listing, snap, fba });
     }
     return resolved;
   }
@@ -642,7 +651,7 @@ export class OrderIngest implements UnmappedDemand {
     ctx: TenantContext,
     order: { id: string; companyId: string },
     lineNo: number,
-    { line, listing, snap }: ResolvedLine,
+    { line, listing, snap, fba }: ResolvedLine,
     share: OrderVat['lines'][number] | undefined,
     defaultRate: number,
   ): Promise<string> {
@@ -660,7 +669,7 @@ export class OrderIngest implements UnmappedDemand {
               ${line.linePrice}, ${share?.discount ?? 0n}, ${share?.shipping ?? 0n},
               ${share?.vat ?? 0n}, ${snap?.masterSkuId ?? null}::uuid, ${snap?.vatType ?? null},
               ${snap?.rateBp ?? null}, ${snap?.cogs ?? null}, ${defaultRate},
-              ${snap === undefined ? null : now}, ${listing?.fulfilment === 'fba'},
+              ${snap === undefined ? null : now}, ${fba},
               ${listing?.master_sku_id == null}, ${now})`.execute(trx);
     return lineId;
   }
@@ -675,7 +684,7 @@ export class OrderIngest implements UnmappedDemand {
     const now = this.#now();
     const id = randomUUID();
     const day = londonDate(o.placedAt);
-    const resolved = await this.#resolve(trx, ctx, account.id, o.lines, day);
+    const resolved = await this.#resolve(trx, ctx, account.id, o.lines, day, o.fba);
     const { goods, discount, shipping } = amountsOf(o);
     const vat = computeOrderVat({
       lines: resolved.map((r) => ({
@@ -696,7 +705,7 @@ export class OrderIngest implements UnmappedDemand {
     const piiRef = o.pii.kind === 'stored' ? o.pii.piiRef : null;
     const piiDeletedAt = o.pii.kind === 'refused' ? now : null;
     const unmapped = resolved.some((r) => r.listing?.master_sku_id == null);
-    const fba = o.fba || resolved.some((r) => r.listing?.fulfilment === 'fba');
+    const fba = o.fba ?? resolved.some((r) => r.fba);
 
     await sql`
       INSERT INTO app.orders
@@ -705,7 +714,7 @@ export class OrderIngest implements UnmappedDemand {
          dispatched_at, dispatch_estimated, channel_shipped_at, delivered_at, cancelled_at,
          source_updated_at,
          tax_point_date, goods_pence, discount_pence, shipping_pence, gross_pence, vat_pence, ship_to_country,
-         unmapped, fba, cancel_requested, stock_moves, amounts_differ, created_at, updated_at)
+         unmapped, fba, channel_fba, cancel_requested, stock_moves, amounts_differ, created_at, updated_at)
       VALUES (${ctx.workspaceId}::uuid, ${id}::uuid, ${account.company_id}::uuid, ${account.provider},
               ${account.provider}, ${account.id}::uuid, ${o.externalId},
               ${piiSubject(account.id, o.externalId)}, ${piiRef}::uuid, ${piiDeletedAt}, ${status},
@@ -713,7 +722,7 @@ export class OrderIngest implements UnmappedDemand {
               ${dispatchedAt !== null && o.dispatchedAt === null},
               ${CHANNEL_SHIPPED.includes(o.state) ? now : null}::timestamptz, ${o.deliveredAt}, ${status === 'cancelled' ? (o.cancelledAt ?? now) : null},
               ${o.updatedAt}, ${day}::date, ${goods}, ${discount}, ${shipping}, ${vat.gross},
-              ${vat.vat}, ${o.shipToCountry}, ${unmapped}, ${fba}, ${o.cancelRequested}, ${stockMoves},
+              ${vat.vat}, ${o.shipToCountry}, ${unmapped}, ${fba}, ${o.fba}, ${o.cancelRequested}, ${stockMoves},
               ${sql.val(mismatch ? ['channel_total'] : [])}::text[], ${now}, ${now})`.execute(trx);
 
     const lineIds: string[] = [];
@@ -727,8 +736,8 @@ export class OrderIngest implements UnmappedDemand {
     // INV-3: stock moves from the order's own lines, each keyed by the line (FA-10 point 2).
     if (stockMoves && this.#stock !== undefined && status !== 'cancelled') {
       const shipped = SHIPPED.includes(status);
-      for (const [index, { line, listing }] of resolved.entries()) {
-        if (listing === undefined) continue;
+      for (const [index, { line, listing, fba: byAmazon }] of resolved.entries()) {
+        if (listing === undefined || byAmazon) continue;
         const move = {
           orderLineId: lineIds[index] ?? '',
           listingId: listing.id,
@@ -851,11 +860,18 @@ export class OrderIngest implements UnmappedDemand {
         }
         let lineNo = await this.#lastLineNo(trx, ctx, existing.id);
         const at = { id: existing.id, companyId: existing.company_id };
-        for (const r of await this.#resolve(trx, ctx, accountId, added, existing.tax_point_date)) {
+        for (const r of await this.#resolve(
+          trx,
+          ctx,
+          accountId,
+          added,
+          existing.tax_point_date,
+          existing.channel_fba,
+        )) {
           lineNo += 1;
           const id = await this.#insertLine(trx, ctx, at, lineNo, r, undefined, defaultRate);
           if (!existing.stock_moves || this.#stock === undefined) continue;
-          if (r.listing === undefined || o.state === 'cancelled') continue;
+          if (r.listing === undefined || r.fba || o.state === 'cancelled') continue;
           const reserved = await this.#stock.reserve(ctx, {
             orderLineId: id,
             listingId: r.listing.id,
@@ -873,7 +889,7 @@ export class OrderIngest implements UnmappedDemand {
           UPDATE app.orders o
              SET goods_pence = ${want.goods}, discount_pence = ${want.discount},
                  shipping_pence = ${want.shipping}, gross_pence = ${vat.gross},
-                 oversold = l.oversold, fba = ${o.fba} OR l.fba
+                 oversold = l.oversold, fba = coalesce(o.channel_fba, l.fba)
             FROM (SELECT bool_or(x.oversold) AS oversold, bool_or(x.fba) AS fba
                     FROM app.order_lines x
                    WHERE x.workspace_id = ${ctx.workspaceId}::uuid
@@ -981,7 +997,7 @@ export class OrderIngest implements UnmappedDemand {
         existing.dispatched_at === null && dispatchedAt !== null && next !== 'cancelled';
       if (cancelledNow || shippedNow) {
         for (const line of await this.#lines(trx, ctx, existing.id)) {
-          if (line.listing_id === null) continue;
+          if (line.listing_id === null || line.fba) continue;
           const move = {
             orderLineId: line.id,
             listingId: line.listing_id,
@@ -1128,7 +1144,7 @@ export class OrderIngest implements UnmappedDemand {
   async #lines(trx: Transaction<MainDb>, ctx: TenantContext, orderId: string): Promise<LineRow[]> {
     const { rows } = await sql<LineRow>`
       SELECT id, line_no, external_line_id, external_sku, listing_id, quantity, line_gross_pence,
-             vat_type, vat_rate_bp, provisional_rate_bp, stored_unmapped
+             vat_type, vat_rate_bp, provisional_rate_bp, stored_unmapped, fba
         FROM app.order_lines
        WHERE workspace_id = ${ctx.workspaceId}::uuid AND order_id = ${orderId}::uuid
          AND removed_at IS NULL
@@ -1332,7 +1348,8 @@ export class OrderIngest implements UnmappedDemand {
   async #link(trx: Transaction<MainDb>, ctx: TenantContext, listingId: string): Promise<void> {
     const { rows } = await sql<{ order_id: string; fba: boolean }>`
       UPDATE app.order_lines l
-         SET listing_id = li.id, fba = (li.fulfilment IS NOT DISTINCT FROM 'fba')
+         SET listing_id = li.id,
+             fba = coalesce(o.channel_fba, li.fulfilment IS NOT DISTINCT FROM 'fba')
         FROM app.orders o, app.listings li
        WHERE l.workspace_id = ${ctx.workspaceId}::uuid AND l.listing_id IS NULL
          AND l.vat_type IS NULL AND l.removed_at IS NULL AND l.external_sku = li.external_sku
@@ -1406,7 +1423,7 @@ export class OrderIngest implements UnmappedDemand {
           shipping: pence(big(row.shipping_pence)),
           channelTotal: null,
           shipToCountry: null,
-          fba: row.fba,
+          fba: row.channel_fba,
           cancelRequested: row.cancel_requested,
           lines: [],
           refunds: refunds.map((r) => ({
@@ -1518,7 +1535,7 @@ export class OrderIngest implements UnmappedDemand {
           FROM app.order_lines l
           JOIN app.orders o ON o.workspace_id = l.workspace_id AND o.id = l.order_id
          WHERE l.workspace_id = ${ctx.workspaceId}::uuid AND l.listing_id = ${listingId}::uuid
-           AND l.stored_unmapped AND l.removed_at IS NULL
+           AND l.stored_unmapped AND l.removed_at IS NULL AND NOT l.fba
            AND o.stock_moves AND o.status <> 'cancelled'
          ORDER BY o.placed_at, o.id, l.line_no`.execute(trx);
       return rows.map((r) => ({

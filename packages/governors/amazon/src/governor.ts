@@ -7,22 +7,30 @@ import type { TenantContext } from '@omnibridge/core';
 
 /**
  * SP-API usage plans per operation (requests per second and burst), from the operation pages of
- * the Selling Partner API docs. x-amzn-RateLimit-Limit overrides a rate when Amazon sends it.
+ * Amazon's own API models (selling-partner-api-models). x-amzn-RateLimit-Limit overrides a rate when Amazon sends it.
  */
 export const AMAZON_OPERATION_LIMITS: Readonly<Record<string, { rate: number; burst: number }>> = {
-  'orders.getOrders': { rate: 0.0167, burst: 20 },
+  'sellers.getMarketplaceParticipations': { rate: 0.016, burst: 15 },
+  'orders.searchOrders': { rate: 0.0056, burst: 20 },
   'orders.getOrder': { rate: 0.5, burst: 30 },
-  'orders.getOrderItems': { rate: 0.5, burst: 30 },
-  'listings.getListingsItem': { rate: 5, burst: 10 },
-  'listings.patchListingsItem': { rate: 5, burst: 10 },
+  'orders.confirmShipment': { rate: 2, burst: 10 },
+  'listings.searchListingsItems': { rate: 5, burst: 5 },
+  'listings.patchListingsItem': { rate: 5, burst: 5 },
+  'feeds.createFeedDocument': { rate: 0.5, burst: 15 },
   'feeds.createFeed': { rate: 0.0083, burst: 15 },
+  'feeds.getFeed': { rate: 2, burst: 15 },
+  'feeds.getFeedDocument': { rate: 0.0222, burst: 10 },
   'reports.createReport': { rate: 0.0167, burst: 15 },
-  'tokens.createRestrictedDataToken': { rate: 1, burst: 10 },
+  'reports.getReport': { rate: 2, burst: 15 },
+  'reports.getReportDocument': { rate: 0.0167, burst: 15 },
 };
 /** An operation not listed yet gets a cautious plan until its own is added. */
 const UNKNOWN = { rate: 0.5, burst: 1 };
-/** Login with Amazon token calls: not SP-API operations, no usage plan. */
-const UNMETERED = new Set(['lwa.token', 'auth']);
+/**
+ * Not SP-API operations, so no usage plan: Login with Amazon, rows of an open document, and a feed
+ * uploaded to or its result read from the link Amazon signed.
+ */
+const UNMETERED = new Set(['lwa.token', 'auth', 'reports.rows', 'feeds.upload', 'feeds.download']);
 
 export const AMAZON_BACKOFF = { baseMs: 1_000, maxMs: 60_000, attempts: 8 } as const;
 
@@ -90,7 +98,9 @@ export class AmazonBackoffSpent extends Error {
 
 /**
  * Runs `fn`, retrying a 429 (an error named RateLimited) with full jitter up to 8 attempts, then
- * throws AmazonBackoffSpent. Any other error is thrown at once.
+ * throws AmazonBackoffSpent. Any other error is thrown at once. `beforeRetry` runs before every
+ * retry, after the wait: the caller takes a token and counts the call there (RL-1, RL-5), and
+ * whatever it throws ends the retries with nothing sent.
  */
 export async function withAmazonBackoff<T>(
   fn: () => Promise<T>,
@@ -98,10 +108,12 @@ export async function withAmazonBackoff<T>(
     sleep?: (ms: number) => Promise<void>;
     random?: () => number;
     onRateLimit?: (limitPerSecond: number) => Promise<void> | void;
+    beforeRetry?: () => Promise<void>;
   } = {},
 ): Promise<T> {
   const sleep = options.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 0; attempt < AMAZON_BACKOFF.attempts; attempt += 1) {
+    if (attempt > 0) await options.beforeRetry?.();
     try {
       return await fn();
     } catch (err) {

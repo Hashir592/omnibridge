@@ -356,7 +356,7 @@ function ebayOrder(o: EbayOrder): ChannelOrder {
     shipToCountry:
       o.fulfillmentStartInstructions?.[0]?.shippingStep?.shipTo?.contactAddress?.countryCode ??
       null,
-    fba: false,
+    fba: null,
     cancelRequested: OPEN_CANCEL_STATES.includes(o.cancelStatus?.cancelState ?? ''),
     lines: o.lineItems.map((l) => ({
       lineId: l.lineItemId,

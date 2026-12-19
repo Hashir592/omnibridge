@@ -360,20 +360,28 @@ interface MemberLine {
 }
 
 /**
+ * T-1801 (TRK-1): Amazon's package reference for a shipment: positive and numeric, as
+ * confirmShipment asks, unique within the order, and the same on every attempt of the push.
+ */
+const packageReference = (shipmentId: string) =>
+  String(Number.parseInt(shipmentId.replaceAll('-', '').slice(0, 8), 16) + 1);
+
+/**
  * TRK-1: the member's push on its own channel, IDs and numbers only (invariant 7a): eBay's
  * shipping fulfilment names its line items (SHP-8); the website's shipment call (ADR-088 5) has
- * none. Amazon's arrives with M18.
+ * none; Amazon's shipment confirmation (T-1801) names its order items and one package.
  */
 function trackingPush(
   m: Pick<Member, 'provider' | 'orderRef'>,
   lines: readonly MemberLine[],
   shipment: {
+    id: string;
     carrier: 'evri' | 'dpd';
     service: string;
     barcodes: readonly string[];
     shippedAt: Date;
   },
-): { operation: string; payload: Record<string, unknown> } | null {
+): { operation: string; payload: Record<string, unknown> } {
   if (m.provider === 'ebay') {
     return {
       operation: 'ebay.shipping_fulfilment',
@@ -400,7 +408,18 @@ function trackingPush(
       },
     };
   }
-  return null;
+  // AMZ-14: own labels get no Buy Shipping protection, so this push must arrive (the loop, 3.8).
+  return {
+    operation: 'amazon.shipment_confirmation',
+    payload: {
+      orderId: m.orderRef,
+      packageReferenceId: packageReference(shipment.id),
+      items: lines.map((l) => ({ orderItemId: l.externalLineId, quantity: l.quantity })),
+      trackingNumber: shipment.barcodes[0],
+      carrier: shipment.carrier,
+      shippedAt: shipment.shippedAt.toISOString(),
+    },
+  };
 }
 
 interface PushRow {
@@ -2043,13 +2062,12 @@ export class ShippingRepository {
     for (const m of ready) {
       if (m.trackingWriteId !== null || barcodes.length === 0) continue;
       const push = trackingPush(m, lines.get(m.orderId) ?? [], {
+        id: shipmentId,
         carrier: shipment.provider,
         service: shipment.service_code,
         barcodes,
         shippedAt: labelledAt,
       });
-      // Amazon's shipment confirmation arrives with M18.
-      if (push === null) continue;
       const { id } = await ports.tracking.enqueue(ctx, {
         channelAccountId: m.channelAccountId,
         provider: m.provider,

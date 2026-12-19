@@ -1,7 +1,12 @@
 import { CAPPED_PROVIDERS, providerDay, type Notifier, type TenantContext } from '@omnibridge/core';
-import { AmazonGovernor, withAmazonBackoff } from '@omnibridge/governor-amazon';
+import {
+  AMAZON_BACKOFF,
+  AmazonBackoffSpent,
+  AmazonGovernor,
+  withAmazonBackoff,
+} from '@omnibridge/governor-amazon';
 import { EbayGovernor } from '@omnibridge/governor-ebay';
-import type { CallInput, ProviderGovernor } from '@omnibridge/provider-kit';
+import { RateLimited, type CallInput, type ProviderGovernor } from '@omnibridge/provider-kit';
 import {
   carrierBackoff,
   withCarrierSlot,
@@ -66,11 +71,21 @@ export function createProviderGovernor(deps: {
       return { ok: true, usageRecorded: false };
     },
 
-    run(input, fn) {
+    run(input, fn, options) {
       if (input.provider === 'amazon') {
         return withAmazonBackoff(fn, {
           onRateLimit: (rate) =>
             deps.amazon.learn(ctxOf(input), input.channelAccountId, input.api, rate),
+          // RL-1, RL-5: each retry is admitted like the first call, so it takes a token from
+          // the seller's bucket and is counted; an empty bucket ends the retries.
+          ...(options?.beforeRetry === undefined ? {} : { beforeRetry: options.beforeRetry }),
+        }).catch((err: unknown) => {
+          // AMZ-9: 8 attempts were rate-limited: the work is requeued, as a rate limit of the
+          // provider (a write spends one attempt and waits; a read is tried again later).
+          if (err instanceof AmazonBackoffSpent) {
+            throw new RateLimited('amazon', { retryAfterMs: AMAZON_BACKOFF.maxMs });
+          }
+          throw err;
         });
       }
       if ((CAPPED_PROVIDERS as readonly string[]).includes(input.provider)) {

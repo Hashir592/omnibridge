@@ -2,15 +2,18 @@ import { ProviderHttp } from '@omnibridge/provider-kit';
 import { z } from 'zod';
 
 /**
- * Amazon SP-API adapter (INT-1). `createAmazonAdapter` is the M07 adapter; the T-0101 stub below
+ * Amazon SP-API adapter (INT-1). `createAmazonAdapter` is the adapter (M18); the T-0101 stub below
  * stays for its walking-skeleton test and now calls through the provider HTTP client.
  */
 export {
-  AMAZON_APIS,
   createAmazonAdapter,
-  UK_MARKETPLACE_ID,
+  type AmazonAdapter,
   type AmazonAdapterOptions,
+  type AmazonShipment,
+  type GovernedCall,
 } from './adapter.ts';
+export { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
+export { amazonOrderStream, parseAmazonOrderPage } from './orders.ts';
 
 /** Versioned response parser (ARCHITECTURE.md §6.5): unknown fields are ignored. */
 const PingResponseV1 = z.object({ ok: z.literal(true), provider: z.literal('amazon') });

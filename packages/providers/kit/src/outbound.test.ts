@@ -3,7 +3,13 @@ import { Secret } from '@omnibridge/crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { AccessToken } from './adapters.ts';
-import { AuthFailed, ProviderRejected, ProviderUnavailable, RateLimited } from './errors.ts';
+import {
+  AuthFailed,
+  ProviderPending,
+  ProviderRejected,
+  ProviderUnavailable,
+  RateLimited,
+} from './errors.ts';
 import { passThroughGovernor, type ProviderGovernor } from './governor.ts';
 import {
   MAX_DEFER_MS,
@@ -27,7 +33,11 @@ interface Row {
   attempts: number;
   dispatchSeq: number;
   lastError?: string;
+  /** What the provider told an earlier attempt about a write it is still working on. */
+  progress: Record<string, unknown> | null;
 }
+
+type Levels = { levels: { sku: string; quantity: number }[] };
 
 /** In-memory ports with the db repositories' contracts, and a provider that counts its sends. */
 function harness(
@@ -43,11 +53,19 @@ function harness(
     /** Shared by several harnesses: one worker's token cache. */
     tokens?: AccessTokenCache;
     authenticate?: () => Promise<AccessToken>;
+    /** Replaces parts of the operation (its own send, or that it governs its own calls). */
+    custom?: Partial<Pick<OutboundOperation<Levels>, 'send' | 'governsCalls'>>;
   } = {},
 ) {
   const provider = options.website === true ? 'website' : 'ebay';
   const operation = `${provider}.stock_push`;
-  const row: Row = { state: 'pending', pausedReason: null, attempts: 0, dispatchSeq: 0 };
+  const row: Row = {
+    state: 'pending',
+    pausedReason: null,
+    attempts: 0,
+    dispatchSeq: 0,
+    progress: null,
+  };
   const switches = { maintenance: false, paused: false };
   const sent: unknown[] = [];
   const dispatched: { seq: number; startAfter: Date | undefined }[] = [];
@@ -80,9 +98,10 @@ function harness(
         })),
     send: (...[, payload, write]) => {
       sent.push(payload);
-      keys.push(write?.id);
+      keys.push(write.id);
       return options.send?.() ?? Promise.resolve({ accepted: payload.levels.length });
     },
+    ...options.custom,
   };
   const ports: OutboundPorts = {
     tenancy: { runWorkspace: (_a, fn) => fn(ctx) },
@@ -97,6 +116,7 @@ function harness(
           payload: { levels: [{ sku: 'MOCK-SKU-1', quantity: 3 }] },
           state: row.state,
           attempts: row.attempts,
+          progress: row.progress,
         }),
       gate: () => Promise.resolve({ ...switches }),
       pause: (_c, _id, reason) => {
@@ -115,6 +135,7 @@ function harness(
         row.attempts += input.attempted ? 1 : 0;
         row.dispatchSeq += 1;
         if (input.errorCode !== undefined) row.lastError = input.errorCode;
+        if (input.progress !== undefined) row.progress = input.progress;
         return Promise.resolve({ dispatchSeq: row.dispatchSeq, attempts: row.attempts });
       },
       sent: () => {
@@ -384,6 +405,109 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     });
     expect(await reserved.run()).toEqual({ sent: true });
     expect(reserved.usage).toEqual([]);
+  });
+
+  it('[RL-1][RL-5] a write the governor retries after a 429 takes a token for each retry, and each is counted', async () => {
+    let failures = 2;
+    const admitted: string[] = [];
+    const h = harness({
+      send: () => {
+        if (failures > 0) {
+          failures -= 1;
+          return Promise.reject(new RateLimited('ebay', {}));
+        }
+        return Promise.resolve({ accepted: 1 });
+      },
+      governor: {
+        admit: (input) => {
+          admitted.push(input.api);
+          return Promise.resolve({ ok: true, usageRecorded: false });
+        },
+        run: async (_input, fn, options) => {
+          for (let attempt = 0; ; attempt += 1) {
+            if (attempt > 0) await options?.beforeRetry?.();
+            try {
+              return await fn();
+            } catch (err) {
+              if (!(err instanceof RateLimited) || attempt >= 5) throw err;
+            }
+          }
+        },
+      },
+    });
+    expect(await h.run()).toEqual({ sent: true });
+    expect(admitted).toEqual(['auth', 'sell.inventory', 'sell.inventory', 'sell.inventory']);
+    expect(h.usage).toEqual([
+      { api: 'auth', calls: 1 },
+      { api: 'sell.inventory', calls: 3 },
+    ]);
+  });
+
+  it('[INV-8][AMZ-9] a write the provider is still working on waits with no attempt spent, keeps its progress, and settles with the result', async () => {
+    const seen: unknown[] = [];
+    let checks = 0;
+    const later = new Date(NOW.getTime() + 60_000);
+    const h = harness({
+      custom: {
+        send: (...[, , write]) => {
+          seen.push(write.progress);
+          if (write.progress === null) {
+            return Promise.reject(new ProviderPending('ebay', later, { feed_id: 'MOCK-FEED-1' }));
+          }
+          checks += 1;
+          if (checks < 2) return Promise.reject(new ProviderPending('ebay', later, write.progress));
+          return Promise.resolve({ accepted: ['MOCK-SKU-1'], refused: [] });
+        },
+      },
+    });
+    expect(await h.run()).toEqual({ deferred: 'pending' });
+    expect(h.row).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+      progress: { feed_id: 'MOCK-FEED-1' },
+    });
+    expect(h.dispatched.at(-1)?.startAfter).toEqual(later);
+    expect(await h.run()).toEqual({ deferred: 'pending' });
+    expect(await h.run()).toEqual({ sent: true });
+    expect(seen).toEqual([null, { feed_id: 'MOCK-FEED-1' }, { feed_id: 'MOCK-FEED-1' }]);
+    expect(h.row).toMatchObject({ state: 'sent', attempts: 1 });
+  });
+
+  it('[RL-1][RL-5] a write that makes several calls has each admitted and counted under its own API; an empty bucket part way waits', async () => {
+    const admitted: string[] = [];
+    let refuse = '';
+    const governor: ProviderGovernor = {
+      admit: (input) => {
+        admitted.push(input.api);
+        return Promise.resolve(
+          input.api === refuse
+            ? { ok: false, retryAt: new Date(NOW.getTime() + 120_000) }
+            : { ok: true, usageRecorded: false },
+        );
+      },
+      run: (_input, fn) => fn(),
+    };
+    const custom: Partial<OutboundOperation<Levels>> = {
+      governsCalls: true,
+      send: async (...[, payload, write]) => {
+        await write.call('feeds.createFeedDocument', () => Promise.resolve('doc'));
+        await write.call('feeds.createFeed', () => Promise.resolve('feed'));
+        return { accepted: payload.levels.map((l) => l.sku), refused: [] };
+      },
+    };
+    const h = harness({ governor, custom });
+    expect(await h.run()).toEqual({ sent: true });
+    // The write's own API is never admitted for a call it does not make.
+    expect(admitted).toEqual(['auth', 'feeds.createFeedDocument', 'feeds.createFeed']);
+    expect(h.usage).toEqual([
+      { api: 'auth', calls: 1 },
+      { api: 'feeds.createFeedDocument', calls: 1 },
+      { api: 'feeds.createFeed', calls: 1 },
+    ]);
+    refuse = 'feeds.createFeed';
+    const held = harness({ governor, custom });
+    expect(await held.run()).toEqual({ deferred: 'rate_limit' });
+    expect(held.row).toMatchObject({ state: 'pending', attempts: 0 });
   });
 
   it('[INT-2] a rejection is final at once, with its stable code', async () => {

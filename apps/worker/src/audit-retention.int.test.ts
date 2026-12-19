@@ -215,8 +215,12 @@ describe('audit retention job (AUD-3)', () => {
         expect.objectContaining({ name: 'outbound.recover-sweep', cron: '*/10 * * * *' }),
         // T-0801: daily listing discovery (CAT-5), in the heavy window.
         expect.objectContaining({ name: 'listings.discover-sweep', cron: '15 3 * * *' }),
-        // T-1001: order polls every 5 minutes (CAP-6) and the nightly orphan sweep (FA-10).
-        expect.objectContaining({ name: 'orders.sync-sweep', cron: '*/5 * * * *' }),
+        // T-1001, T-1801: order polls every 2 minutes for Amazon and every 5 for eBay (CAP-6),
+        // and the nightly orphan sweep (FA-10).
+        expect.objectContaining({
+          name: 'orders.sync-sweep',
+          cron: '*/2,5,15,25,35,45,55 * * * *',
+        }),
         expect.objectContaining({ name: 'orders.orphan-sweep', cron: '40 3 * * *' }),
         // T-1202: the tracking alert and the 30-day warning (TRK-2, PRD 7.3), every ten minutes.
         expect.objectContaining({ name: 'shipping.watch-sweep', cron: '*/10 * * * *' }),

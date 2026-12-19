@@ -2995,7 +2995,7 @@ export interface components {
       previous_token_until: string | null;
       /** Format: date-time */
       reauthorise_by: string;
-      selling_partner_id: string;
+      selling_partner_id: string | null;
       uk_confirmed_at: string | null;
     };
     AmazonConnectionInput: {
@@ -3012,7 +3012,7 @@ export interface components {
       previous_token_until: string | null;
       /** Format: date-time */
       reauthorise_by: string;
-      selling_partner_id: string;
+      selling_partner_id: string | null;
       uk_confirmed_at: string | null;
     };
     AmazonConnectStart: {

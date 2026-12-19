@@ -32,6 +32,13 @@ export { createQueues } from './queue-schema.ts';
 export { Tenancy, withTenantTransaction } from './tenant.ts';
 export { JobLeaseRepository } from './job-leases.ts';
 export { FileRepository } from './files.ts';
+export {
+  AmazonAccountRepository,
+  AmazonAppCount,
+  SellerAlreadyConnected,
+  type AmazonAccount,
+  type AmazonWatchedAccount,
+} from './amazon.ts';
 export { ChannelAccountCompanyLocked, LastAdmin, WorkspaceLimitReached } from './errors.ts';
 export {
   setWorkspaceModule,
@@ -147,6 +154,7 @@ export {
   OAUTH_STATE_TTL_MS,
   OAuthStateRepository,
   oauthStateWorkspace,
+  type TakenNewAccountState,
   type TakenOAuthState,
 } from './oauth-states.ts';
 export {
@@ -195,6 +203,8 @@ export {
   type VatTypeEntry,
 } from './catalogue.ts';
 export {
+  AMAZON_BATCH_MAX,
+  AMAZON_DEBOUNCE_MS,
   StockEngine,
   StockRefused,
   type AllocationChange,

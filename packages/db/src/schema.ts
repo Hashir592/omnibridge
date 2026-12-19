@@ -195,6 +195,18 @@ export interface OAuthStatesTable {
   used_at: Date | null;
 }
 
+/** AMZ-6 (1): a state that starts a new Amazon account (0080). */
+export interface AmazonConnectStatesTable {
+  workspace_id: string;
+  state_hash: Buffer;
+  company_id: string;
+  display_name: string;
+  user_id: string;
+  created_at: Date;
+  expires_at: Date;
+  used_at: Date | null;
+}
+
 export interface UsersTable {
   id: string;
   email: string;
@@ -356,6 +368,8 @@ export interface OutboundWritesTable {
   claimed_at: Date | null;
   last_error_code: string | null;
   result: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+  /** INV-8: what the provider said of a write it is still working on (an Amazon feed ID). */
+  progress: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
   created_at: Date;
   updated_at: Date;
   sent_at: Date | null;
@@ -492,6 +506,7 @@ export interface MainDb {
   'app.api_usage_daily': ApiUsageDailyTable;
   'app.sync_cursors': SyncCursorsTable;
   'app.oauth_states': OAuthStatesTable;
+  'app.amazon_connect_states': AmazonConnectStatesTable;
   'app.outbound_writes': OutboundWritesTable;
   'app.bulk_confirmations': BulkConfirmationsTable;
   'app.amazon_rate_buckets': AmazonRateBucketsTable;
