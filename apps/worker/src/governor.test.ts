@@ -3,7 +3,7 @@ import { AmazonGovernor, type AmazonBucketStore } from '@omnibridge/governor-ama
 import { EbayGovernor, type EbayBudgetStore } from '@omnibridge/governor-ebay';
 import { RateLimited, type CallInput } from '@omnibridge/provider-kit';
 import type { SlotLimiter } from '@omnibridge/provider-kit/carrier';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createProviderGovernor } from './governor.ts';
 
 const WS = '00000000-0000-4000-8000-000000000001';
@@ -83,6 +83,52 @@ describe('the worker governor (RL-1, RL-2, RL-4, EBAY-8)', () => {
     });
     expect(result).toBe('ok');
     expect(g.rates).toEqual([{ operation: 'listings.patchListingsItem', rate: 2 }]);
+  });
+
+  it('[RL-1][AMZ-9] in a 429 storm no call passes the seller bucket: each retry takes a token, and an empty bucket stops them', async () => {
+    let tokens = 3;
+    const store: AmazonBucketStore = {
+      take: () => {
+        if (tokens === 0) return Promise.resolve({ ok: false, waitMs: 30_000 });
+        tokens -= 1;
+        return Promise.resolve({ ok: true });
+      },
+      setRate: () => Promise.resolve(),
+    };
+    const now = new Date('2026-12-19T12:00:00.000Z');
+    const amazon = new AmazonGovernor(store, () => now);
+    const g = createProviderGovernor({
+      amazon,
+      ebay: new EbayGovernor({ reserve: () => Promise.reject(new Error('not eBay')) }, {}),
+      limiter: { acquire: () => Promise.reject(new Error('no')), release: () => Promise.resolve() },
+      notifier: { raisePlatform: () => Promise.reject(new Error('no')) },
+      now: () => now,
+    });
+    const input = call('amazon', 'orders.searchOrders');
+    const admit = async () => {
+      const decision = await g.admit(input);
+      if (!decision.ok) throw new Error(`held until ${decision.retryAt.toISOString()}`);
+    };
+    // No waiting in the test: full jitter with a random of 0 waits 0 ms.
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    let sent = 0;
+    try {
+      await admit();
+      await expect(
+        g.run(
+          input,
+          () => {
+            sent += 1;
+            return Promise.reject(new RateLimited('amazon', {}));
+          },
+          { beforeRetry: admit },
+        ),
+      ).rejects.toThrow('held until 2026-12-19T12:00:30.000Z');
+    } finally {
+      random.mockRestore();
+    }
+    expect(sent).toBe(3);
+    expect(tokens).toBe(0);
   });
 
   it("[EBAY-8] the 80% notice is keyed by eBay's US Pacific day, once", async () => {

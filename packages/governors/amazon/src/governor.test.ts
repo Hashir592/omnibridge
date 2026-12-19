@@ -70,6 +70,43 @@ describe('Amazon governor (RL-1, AMZ-9)', () => {
     ).rejects.toThrow('boom');
   });
 
+  it('[RL-1][AMZ-9] every retry after a 429 first takes its own token; a refusal ends the retries at once', async () => {
+    const order: string[] = [];
+    let failures = 2;
+    const result = await withAmazonBackoff(
+      () => {
+        order.push('call');
+        if (failures > 0) {
+          failures -= 1;
+          return Promise.reject(Object.assign(new Error('429'), { name: 'RateLimited' }));
+        }
+        return Promise.resolve('ok');
+      },
+      {
+        sleep: () => Promise.resolve(),
+        beforeRetry: () => {
+          order.push('token');
+          return Promise.resolve();
+        },
+      },
+    );
+    expect(result).toBe('ok');
+    expect(order).toEqual(['call', 'token', 'call', 'token', 'call']);
+    // The bucket is empty: the retry is not sent, and the refusal is what the caller sees.
+    const empty = new Error('bucket empty');
+    let calls = 0;
+    await expect(
+      withAmazonBackoff(
+        () => {
+          calls += 1;
+          return Promise.reject(Object.assign(new Error('429'), { name: 'RateLimited' }));
+        },
+        { sleep: () => Promise.resolve(), beforeRetry: () => Promise.reject(empty) },
+      ),
+    ).rejects.toBe(empty);
+    expect(calls).toBe(1);
+  });
+
   it('[RL-1] buckets are per seller and operation, with the documented rate; an unknown operation is limited too', async () => {
     const takes: { operation: string; rate: number; burst: number }[] = [];
     const store: AmazonBucketStore = {

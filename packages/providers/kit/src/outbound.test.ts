@@ -386,6 +386,42 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     expect(reserved.usage).toEqual([]);
   });
 
+  it('[RL-1][RL-5] a write the governor retries after a 429 takes a token for each retry, and each is counted', async () => {
+    let failures = 2;
+    const admitted: string[] = [];
+    const h = harness({
+      send: () => {
+        if (failures > 0) {
+          failures -= 1;
+          return Promise.reject(new RateLimited('ebay', {}));
+        }
+        return Promise.resolve({ accepted: 1 });
+      },
+      governor: {
+        admit: (input) => {
+          admitted.push(input.api);
+          return Promise.resolve({ ok: true, usageRecorded: false });
+        },
+        run: async (_input, fn, options) => {
+          for (let attempt = 0; ; attempt += 1) {
+            if (attempt > 0) await options?.beforeRetry?.();
+            try {
+              return await fn();
+            } catch (err) {
+              if (!(err instanceof RateLimited) || attempt >= 5) throw err;
+            }
+          }
+        },
+      },
+    });
+    expect(await h.run()).toEqual({ sent: true });
+    expect(admitted).toEqual(['auth', 'sell.inventory', 'sell.inventory', 'sell.inventory']);
+    expect(h.usage).toEqual([
+      { api: 'auth', calls: 1 },
+      { api: 'sell.inventory', calls: 3 },
+    ]);
+  });
+
   it('[INT-2] a rejection is final at once, with its stable code', async () => {
     const h = harness({ send: () => Promise.reject(new ProviderRejected('ebay', 'ebay.25001')) });
     expect(await h.run()).toEqual({ failed: 'provider.rejected' });

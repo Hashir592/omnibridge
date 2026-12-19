@@ -3,7 +3,7 @@ import { Secret } from '@omnibridge/crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { CursorState } from './cursor.ts';
-import { AuthFailed, GovernorHeld, ProviderRejected } from './errors.ts';
+import { AuthFailed, GovernorHeld, ProviderRejected, RateLimited } from './errors.ts';
 import { defineParser } from './parser.ts';
 import { runIncrementalSync, type SyncPorts, type SyncStream } from './sync.ts';
 import { AccessTokenCache } from './tokens.ts';
@@ -463,6 +463,56 @@ describe('incremental sync: job, governor, parser and cursor (INT-1, INT-5, INT-
     await runIncrementalSync(h.ports, s, job);
     expect(order).toEqual(['governor:auth', 'governor:sell.fulfillment', 'fetch']);
   });
+  it('[RL-1][RL-5] each retry the governor makes after a 429 is admitted and counted like the first call', async () => {
+    const h = harness(new Date('2026-11-21T12:00:00.000Z'));
+    const admitted: string[] = [];
+    let budget = 3;
+    h.ports.governor = {
+      admit: (input) => {
+        admitted.push(input.api);
+        if (input.api !== 'auth') budget -= 1;
+        return Promise.resolve(
+          budget >= 0
+            ? { ok: true, usageRecorded: false }
+            : { ok: false, retryAt: new Date('2026-11-21T12:01:00.000Z') },
+        );
+      },
+      // A governor that retries 429s, as Amazon's does: before each retry, its hook.
+      run: async (_input, fn, options) => {
+        for (let attempt = 0; ; attempt += 1) {
+          if (attempt > 0) await options?.beforeRetry?.();
+          try {
+            return await fn();
+          } catch (err) {
+            if (!(err instanceof RateLimited) || attempt >= 5) throw err;
+          }
+        }
+      },
+    };
+    let rateLimited = 2;
+    const s = stream(() => {
+      if (rateLimited > 0) {
+        rateLimited -= 1;
+        return new RateLimited('ebay', {});
+      }
+      return [];
+    }, []);
+    await runIncrementalSync(h.ports, s, job);
+    expect(admitted).toEqual(['auth', 'sell.fulfillment', 'sell.fulfillment', 'sell.fulfillment']);
+    expect(h.calls).toEqual([1, 3]);
+    // Out of tokens part way through the retries: nothing more is sent, and the run waits.
+    const held = harness(new Date('2026-11-21T12:00:00.000Z'));
+    held.ports.governor = h.ports.governor;
+    budget = 1;
+    let sent = 0;
+    const storm = stream(() => {
+      sent += 1;
+      return new RateLimited('ebay', {});
+    }, []);
+    await expect(runIncrementalSync(held.ports, storm, job)).rejects.toBeInstanceOf(GovernorHeld);
+    expect(sent).toBe(1);
+  });
+
   it('[INT-2] a governor that says wait stops the run before anything is sent, as a rate limit, and is not an account error', async () => {
     const h = harness(new Date('2026-11-21T12:00:00.000Z'));
     let fetched = false;

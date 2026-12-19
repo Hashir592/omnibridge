@@ -18,7 +18,16 @@ export interface ProviderGovernor {
   admit(
     input: CallInput,
   ): Promise<{ ok: true; usageRecorded: boolean } | { ok: false; retryAt: Date }>;
-  run<T>(input: CallInput, fn: () => Promise<T>): Promise<T>;
+  /**
+   * `beforeRetry` is the caller's admit for one more call: a governor that sends the call again
+   * (Amazon's 429 backoff) awaits it before each retry, so every retry takes its own token and is
+   * counted (RL-1, RL-5). When it throws (the bucket is empty), no retry is sent.
+   */
+  run<T>(input: CallInput, fn: () => Promise<T>, options?: RunOptions): Promise<T>;
+}
+
+export interface RunOptions {
+  beforeRetry?: () => Promise<void>;
 }
 
 /** Lets every call through: for tests of the path alone. */

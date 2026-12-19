@@ -80,7 +80,12 @@ export { readJson, retryAfterMs } from './respond.ts';
 export { runIncrementalSync, type SyncPorts, type SyncResult, type SyncStream } from './sync.ts';
 export { runListingScan, type ListingScan, type ScanResult } from './scan.ts';
 export { AccessTokenCache } from './tokens.ts';
-export { passThroughGovernor, type CallInput, type ProviderGovernor } from './governor.ts';
+export {
+  passThroughGovernor,
+  type CallInput,
+  type ProviderGovernor,
+  type RunOptions,
+} from './governor.ts';
 export {
   MAX_DEFER_MS,
   MAX_SEND_ATTEMPTS,
