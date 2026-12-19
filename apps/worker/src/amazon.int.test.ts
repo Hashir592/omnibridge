@@ -421,8 +421,10 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
   });
 
   /** T-1801 (ADR-104 4): an Amazon stock write through the outbound path, against the mock. */
-  const stockWrite = async (levels: { sku: string; quantity: number }[]) => {
-    const { id, seller } = await connect();
+  const stockWrite = (levels: { sku: string; quantity: number }[]) =>
+    amazonWrite('amazon.stock_push', { levels });
+  const amazonWrite = async (operation: string, payload: Record<string, unknown>) => {
+    const { id, seller, refresh } = await connect();
     await firstCall().prepare(job('amazon.first_call', id, {}));
     const writes = new OutboundWriteRepository(db.db);
     const write = await inA((c) =>
@@ -431,10 +433,10 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
         {
           channelAccountId: id,
           provider: 'amazon',
-          operation: 'amazon.stock_push',
+          operation,
           urgent: false,
-          idempotencyKey: `stock:${randomUUID()}`,
-          payload: { levels },
+          idempotencyKey: `${operation}:${randomUUID()}`,
+          payload,
         },
         NOW,
       ),
@@ -484,7 +486,7 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
       );
       return found.result;
     };
-    return { send, row, result, dispatched, sellers, seller };
+    return { send, row, result, dispatched, sellers, seller, refresh };
   };
 
   it('[INV-8][RL-1] an Amazon stock write of up to 20 levels is one patchListingsItem per SKU, each admitted, with a result per SKU', async () => {
@@ -534,5 +536,34 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
       refused: [{ sku: 'MOCK-BAD-9', code: 'amazon.4000001' }],
     });
     expect((await w.row())?.attempts).toBe(1);
+  });
+
+  it('[TRK-1][TRK-2][AMZ-14] a label’s tracking is confirmed on Amazon once; after a lost answer the retry finds the package and sends nothing again', async () => {
+    const shipment = {
+      orderId: '202-0000000-0000001',
+      packageReferenceId: '1234',
+      items: [{ orderItemId: 'MOCK-ITEM-1', quantity: 1 }],
+      trackingNumber: 'H00MOCK000000001',
+      carrier: 'evri',
+      shippedAt: NOW.toISOString(),
+    };
+    const w = await amazonWrite('amazon.shipment_confirmation', shipment);
+    scenarios.set('amazon', w.refresh.reveal(), 'lost_answer', 1);
+    // Amazon kept it, but the answer was lost: a retry at TRK-2's first step, a minute later.
+    expect(await w.send()).toEqual({ deferred: 'retry' });
+    expect(governed).toEqual(['amazon:orders.confirmShipment']);
+    expect(w.dispatched).toEqual([new Date(NOW.getTime() + 60_000)]);
+    governed.length = 0;
+    expect(await w.send()).toEqual({ sent: true });
+    // The order's packages hold it already: read once, never confirmed a second time.
+    expect(governed).toEqual(['amazon:orders.getOrder']);
+    expect(await w.result()).toEqual({ confirmed: true });
+
+    const again = await amazonWrite('amazon.shipment_confirmation', {
+      ...shipment,
+      orderId: '202-0000000-0000002',
+    });
+    expect(await again.send()).toEqual({ sent: true });
+    expect(governed).toEqual(['amazon:orders.confirmShipment']);
   });
 });
