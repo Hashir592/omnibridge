@@ -55,6 +55,7 @@ export {
   GovernorHeld,
   isProviderError,
   ProviderParserError,
+  ProviderPending,
   ProviderRejected,
   ProviderUnavailable,
   providerErrorCode,
@@ -95,6 +96,7 @@ export {
   type OutboundOperation,
   type OutboundPorts,
   type OutboundResult,
+  type OutboundSend,
   type OutboundWriteView,
 } from './outbound.ts';
 // The carrier and website backoff and cap are a subpath of their own,

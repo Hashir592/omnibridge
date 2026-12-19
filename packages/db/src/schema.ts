@@ -368,6 +368,8 @@ export interface OutboundWritesTable {
   claimed_at: Date | null;
   last_error_code: string | null;
   result: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
+  /** INV-8: what the provider said of a write it is still working on (an Amazon feed ID). */
+  progress: ColumnType<Record<string, unknown> | null, string | null | undefined, string | null>;
   created_at: Date;
   updated_at: Date;
   sent_at: Date | null;

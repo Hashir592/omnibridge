@@ -13,4 +13,12 @@ export const AMAZON_APIS = {
   getReportDocument: 'reports.getReportDocument',
   /** The next rows of a report document that is already open: not an SP-API call. */
   reportRows: 'reports.rows',
+  createFeedDocument: 'feeds.createFeedDocument',
+  /** The feed's contents, to the link Amazon signed: not an SP-API call. */
+  uploadFeed: 'feeds.upload',
+  createFeed: 'feeds.createFeed',
+  getFeed: 'feeds.getFeed',
+  getFeedDocument: 'feeds.getFeedDocument',
+  /** The processing report, from the link Amazon signed: not an SP-API call. */
+  downloadFeedResult: 'feeds.download',
 } as const;

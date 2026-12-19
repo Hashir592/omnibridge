@@ -28,7 +28,16 @@ import {
  * - Reports 2021-06-30: POST reports { reportType, marketplaceIds } answers 202 { reportId };
  *   GET reports/{id} { processingStatus, reportDocumentId? }; GET documents/{id} { url,
  *   compressionAlgorithm? }. The document link is presigned for another host and takes no token.
+ * - Feeds 2021-06-30: POST documents { contentType } answers 201 { feedDocumentId, url }; the
+ *   contents go by PUT to that presigned link; POST feeds { feedType, marketplaceIds,
+ *   inputFeedDocumentId } answers 202 { feedId }; GET feeds/{id} { processingStatus,
+ *   resultFeedDocumentId? }; GET documents/{id} { url, compressionAlgorithm? }.
+ * - JSON_LISTINGS_FEED and its processing report (version 2.0): messages { messageId, sku,
+ *   operationType, productType, patches }; the report's issues { messageId, code, severity }.
  * - Amazon Ads (amazon_ads): the same LWA grants; GET v2/profiles; PUT sp/campaigns (v3).
+ *
+ * A SKU starting MOCK-BAD is refused, by a patch and in a feed, as Amazon refuses a SKU it does not
+ * hold for the seller.
  */
 export function lwaToken(app: MockApp, scenarios: ScenarioStore, provider: MockProvider) {
   app.post(`/${provider}/auth/o2/token`, (request, reply) => {
@@ -184,6 +193,34 @@ function listingsReport(): Buffer {
   return gzipSync([header.join('\t'), ...rows, ''].join('\n'));
 }
 
+const refusedSku = (sku: string) => sku.startsWith('MOCK-BAD');
+
+/** The processing report of a JSON_LISTINGS_FEED: an error for each message it refused. */
+function feedResult(feedId: string, feed: { messages?: { messageId?: number; sku?: string }[] }) {
+  const messages = feed.messages ?? [];
+  const issues = messages
+    .filter((m) => refusedSku(m.sku ?? ''))
+    .map((m) => ({
+      messageId: m.messageId,
+      code: '4000001',
+      severity: 'ERROR',
+      message: 'SKU not found',
+    }));
+  return gzipSync(
+    JSON.stringify({
+      header: { sellerId: 'A1MOCKSELLER01', version: '2.0', feedId },
+      issues,
+      summary: {
+        errors: issues.length,
+        warnings: 0,
+        messagesProcessed: messages.length,
+        messagesAccepted: messages.length - issues.length,
+        messagesInvalid: issues.length,
+      },
+    }),
+  );
+}
+
 export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
   lwaToken(app, scenarios, 'amazon');
 
@@ -249,6 +286,14 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
     '/amazon/listings/2021-08-01/items/:sellerId/:sku',
     (request, reply) => {
       if (spApiAccount(scenarios, request, reply, '5') === undefined) return reply;
+      if (refusedSku(request.params.sku)) {
+        return {
+          sku: request.params.sku,
+          status: 'INVALID',
+          submissionId: 'mock-submission',
+          issues: [{ code: '4000001', message: 'SKU not found', severity: 'ERROR' }],
+        };
+      }
       return {
         sku: request.params.sku,
         status: 'ACCEPTED',
@@ -299,6 +344,90 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
       };
     },
   );
+  // Feeds: a document is uploaded to its presigned link, then a feed is made from it. Each feed is
+  // still being processed the first time it is asked about, then DONE with its processing report.
+  const uploads = new Map<string, { account: string; body: unknown }>();
+  const feeds = new Map<string, { account: string; asked: number; body: unknown }>();
+  let documents = 0;
+  app.post('/amazon/feeds/2021-06-30/documents', (request, reply) => {
+    const account = spApiAccount(scenarios, request, reply, '0.5');
+    if (account === undefined) return reply;
+    documents += 1;
+    const id = `MOCK-FEED-DOC-${String(documents)}`;
+    uploads.set(id, { account, body: undefined });
+    const host = request.headers.host ?? '127.0.0.1';
+    return reply.code(201).send({
+      feedDocumentId: id,
+      url: `http://${host}/amazon/_uploads/${encodeURIComponent(id)}`,
+    });
+  });
+  app.put<{ Params: { id: string } }>('/amazon/_uploads/:id', (request, reply) => {
+    const upload = uploads.get(request.params.id);
+    if (request.headers['x-amz-access-token'] !== undefined || upload === undefined) {
+      return reply.code(400).send('<Error><Code>InvalidArgument</Code></Error>');
+    }
+    upload.body = request.body;
+    return reply.code(200).send('');
+  });
+  app.post<{ Body: { feedType?: string; inputFeedDocumentId?: string } }>(
+    '/amazon/feeds/2021-06-30/feeds',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '0.0083');
+      if (account === undefined) return reply;
+      const upload = uploads.get(request.body.inputFeedDocumentId ?? '');
+      if (
+        upload?.account !== account ||
+        upload.body === undefined ||
+        request.body.feedType !== 'JSON_LISTINGS_FEED'
+      ) {
+        return reply.code(400).send({ errors: [{ code: 'InvalidInput', message: 'Invalid' }] });
+      }
+      const feedId = `MOCK-FEED-${String(feeds.size + 1)}`;
+      feeds.set(feedId, { account, asked: 0, body: upload.body });
+      return reply.code(202).send({ feedId });
+    },
+  );
+  app.get<{ Params: { id: string } }>('/amazon/feeds/2021-06-30/feeds/:id', (request, reply) => {
+    const account = spApiAccount(scenarios, request, reply, '2');
+    if (account === undefined) return reply;
+    const feed = feeds.get(request.params.id);
+    if (feed?.account !== account) {
+      return reply.code(404).send({ errors: [{ code: 'NotFound', message: 'Not found' }] });
+    }
+    feed.asked += 1;
+    const base = { feedId: request.params.id, feedType: 'JSON_LISTINGS_FEED' };
+    if (scenarios.on('amazon', account, 'feed_fatal'))
+      return { ...base, processingStatus: 'FATAL' };
+    if (feed.asked === 1) return { ...base, processingStatus: 'IN_PROGRESS' };
+    return {
+      ...base,
+      processingStatus: 'DONE',
+      resultFeedDocumentId: `RESULT-${request.params.id}`,
+    };
+  });
+  app.get<{ Params: { id: string } }>(
+    '/amazon/feeds/2021-06-30/documents/:id',
+    (request, reply) => {
+      if (spApiAccount(scenarios, request, reply, '0.0222') === undefined) return reply;
+      const host = request.headers.host ?? '127.0.0.1';
+      return {
+        feedDocumentId: request.params.id,
+        url: `http://${host}/amazon/_feed_results/${encodeURIComponent(request.params.id)}`,
+        compressionAlgorithm: 'GZIP',
+      };
+    },
+  );
+  app.get<{ Params: { id: string } }>('/amazon/_feed_results/:id', (request, reply) => {
+    const feedId = request.params.id.replace(/^RESULT-/, '');
+    const feed = feeds.get(feedId);
+    if (request.headers['x-amz-access-token'] !== undefined || feed === undefined) {
+      return reply.code(400).send('<Error><Code>InvalidArgument</Code></Error>');
+    }
+    return reply
+      .header('content-type', 'application/json')
+      .send(feedResult(feedId, feed.body as { messages?: { messageId?: number; sku?: string }[] }));
+  });
+
   // Amazon's presigned document host: the link is the permission, and an access token is refused.
   app.get('/amazon/_documents/:id', (request, reply) => {
     if (request.headers['x-amz-access-token'] !== undefined) {

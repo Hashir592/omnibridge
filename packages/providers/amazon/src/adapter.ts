@@ -91,6 +91,70 @@ const ListingsPatchV1 = defineParser(
   }),
 );
 
+const FeedDocumentCreatedV1 = defineParser(
+  'amazon',
+  'feed_document_created',
+  1,
+  z.object({ feedDocumentId: z.string().min(1).max(500), url: z.url() }),
+);
+
+const FeedCreatedV1 = defineParser(
+  'amazon',
+  'feed_created',
+  1,
+  z.object({ feedId: z.string().min(1).max(200) }),
+);
+
+const FeedV1 = defineParser(
+  'amazon',
+  'feed',
+  1,
+  z.object({
+    processingStatus: z.enum(['CANCELLED', 'DONE', 'FATAL', 'IN_PROGRESS', 'IN_QUEUE']),
+    resultFeedDocumentId: z.string().min(1).max(500).optional(),
+  }),
+);
+
+const FeedDocumentV1 = defineParser(
+  'amazon',
+  'feed_document',
+  1,
+  z.object({ url: z.url(), compressionAlgorithm: z.literal('GZIP').optional() }),
+);
+
+/**
+ * The JSON_LISTINGS_FEED processing report (version 2.0): an issue names the message it is about.
+ * [Verify in testing]: the models do not hold this schema; it is built from Amazon's documentation.
+ */
+const FeedResultV1 = defineParser(
+  'amazon',
+  'listings_feed_result',
+  1,
+  z.object({
+    issues: z
+      .array(
+        z.object({
+          messageId: z.number().int().min(1),
+          code: z.string().max(200),
+          severity: z.string().max(20),
+        }),
+      )
+      .optional(),
+  }),
+);
+
+/** A stable code from one of Amazon's issue codes (never its message). */
+const issueCode = (code: string) =>
+  `amazon.${
+    code
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, '_')
+      .slice(0, 40) || 'issue'
+  }`;
+
+/** One call of several, admitted by the governor and counted under its own API (RL-1, RL-5). */
+export type GovernedCall = <R>(api: string, fn: () => Promise<R>) => Promise<R>;
+
 export interface AmazonAdapterOptions {
   http: ProviderHttp;
   clientId: Secret;
@@ -123,7 +187,48 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
     listingsApi(page: string | undefined): string;
     /** Stops a report download a scan did not read to its end. */
     close(): Promise<void>;
+    /** ADR-104 4: one merchant-fulfilled listing's quantity, through patchListingsItem. */
+    patchQuantity(
+      access: AccessToken,
+      sellerId: string,
+      level: StockLevel,
+    ): Promise<{ accepted: true } | { refused: string }>;
+    /** ADR-104 4: many levels as one JSON_LISTINGS_FEED, each step through `call`; its feed ID. */
+    submitStockFeed(
+      access: AccessToken,
+      sellerId: string,
+      levels: readonly StockLevel[],
+      call: GovernedCall,
+    ): Promise<string>;
+    /** The feed's outcome: still processing, or a result per SKU (INV-8). */
+    stockFeedResult(
+      access: AccessToken,
+      feedId: string,
+      levels: readonly StockLevel[],
+      call: GovernedCall,
+    ): Promise<{ processing: true } | WriteResult>;
   };
+
+/** The merchant-fulfilled quantity of one listing (fulfillment_availability, DEFAULT channel). */
+const quantityPatch = (level: StockLevel) => ({
+  op: 'replace',
+  path: '/attributes/fulfillment_availability',
+  value: [{ fulfillment_channel_code: 'DEFAULT', quantity: level.quantity }],
+});
+
+/** A JSON_LISTINGS_FEED (version 2.0) of quantity patches: message n is the n-th level. */
+function listingsFeed(sellerId: string, levels: readonly StockLevel[]) {
+  return {
+    header: { sellerId, version: '2.0', issueLocale: 'en_GB' },
+    messages: levels.map((level, i) => ({
+      messageId: i + 1,
+      sku: level.sku,
+      operationType: 'PATCH',
+      productType: 'PRODUCT',
+      patches: [quantityPatch(level)],
+    })),
+  };
+}
 
 /** SP-API 429: `x-amzn-RateLimit-Limit` (requests per second) when Amazon sends it (AMZ-9). */
 async function spJson(res: Response): Promise<unknown> {
@@ -176,6 +281,24 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
     const was = open;
     open = undefined;
     await was?.report.close();
+  };
+
+  const patchQuantity: AmazonAdapter['patchQuantity'] = async (access, sellerId, level) => {
+    const url = new URL(
+      `listings/2021-08-01/items/${encodeURIComponent(sellerId)}/${encodeURIComponent(level.sku)}`,
+      api,
+    );
+    url.searchParams.set('marketplaceIds', UK_MARKETPLACE_ID);
+    const res = await options.http.request('amazon', {
+      url,
+      method: 'PATCH',
+      headers: { ...headers(access), 'content-type': 'application/json' },
+      body: JSON.stringify({ productType: 'PRODUCT', patches: [quantityPatch(level)] }),
+    });
+    const body = ListingsPatchV1.parse(await spJson(res));
+    return body.status === 'ACCEPTED'
+      ? { accepted: true }
+      : { refused: issueCode(body.issues?.[0]?.code ?? body.status) };
   };
 
   return {
@@ -302,36 +425,116 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
 
     close,
 
+    patchQuantity,
+
+    async submitStockFeed(access, sellerId, levels, call) {
+      const contentType = 'application/json; charset=UTF-8';
+      const document = await call(AMAZON_APIS.createFeedDocument, async () =>
+        FeedDocumentCreatedV1.parse(
+          await spJson(
+            await options.http.request('amazon', {
+              url: new URL('feeds/2021-06-30/documents', api),
+              method: 'POST',
+              headers: { ...headers(access), 'content-type': 'application/json' },
+              body: JSON.stringify({ contentType }),
+            }),
+          ),
+        ),
+      );
+      // To the link Amazon signed: our access token is not for that host and is never sent to it.
+      await call(AMAZON_APIS.uploadFeed, async () => {
+        const res = await options.http.request('amazon', {
+          url: document.url,
+          method: 'PUT',
+          headers: { 'content-type': contentType },
+          body: JSON.stringify(listingsFeed(sellerId, levels)),
+        });
+        await res.body?.cancel();
+        if (!res.ok) throw new ProviderUnavailable('amazon', res.status);
+      });
+      const { feedId } = await call(AMAZON_APIS.createFeed, async () =>
+        FeedCreatedV1.parse(
+          await spJson(
+            await options.http.request('amazon', {
+              url: new URL('feeds/2021-06-30/feeds', api),
+              method: 'POST',
+              headers: { ...headers(access), 'content-type': 'application/json' },
+              body: JSON.stringify({
+                feedType: 'JSON_LISTINGS_FEED',
+                marketplaceIds: [UK_MARKETPLACE_ID],
+                inputFeedDocumentId: document.feedDocumentId,
+              }),
+            }),
+          ),
+        ),
+      );
+      return feedId;
+    },
+
+    async stockFeedResult(access, feedId, levels, call) {
+      const feed = await call(AMAZON_APIS.getFeed, async () =>
+        FeedV1.parse(
+          await get(access, new URL(`feeds/2021-06-30/feeds/${encodeURIComponent(feedId)}`, api)),
+        ),
+      );
+      if (feed.processingStatus === 'IN_QUEUE' || feed.processingStatus === 'IN_PROGRESS') {
+        return { processing: true };
+      }
+      const all = (code: string): WriteResult => ({
+        accepted: [],
+        refused: levels.map((l) => ({ sku: l.sku, code })),
+      });
+      if (feed.processingStatus !== 'DONE') {
+        return all(`amazon.feed_${feed.processingStatus.toLowerCase()}`);
+      }
+      const resultId = feed.resultFeedDocumentId;
+      if (resultId === undefined) return all('amazon.feed_no_result');
+      const document = await call(AMAZON_APIS.getFeedDocument, async () =>
+        FeedDocumentV1.parse(
+          await get(
+            access,
+            new URL(`feeds/2021-06-30/documents/${encodeURIComponent(resultId)}`, api),
+          ),
+        ),
+      );
+      const report = await call(AMAZON_APIS.downloadFeedResult, async () => {
+        const res = await options.http.request('amazon', { url: document.url });
+        if (!res.ok || res.body === null) {
+          await res.body?.cancel();
+          throw new ProviderUnavailable('amazon', res.status);
+        }
+        const body =
+          document.compressionAlgorithm === 'GZIP'
+            ? new Response(res.body.pipeThrough(new DecompressionStream('gzip')))
+            : res;
+        return FeedResultV1.parse(await readJson('amazon', body));
+      });
+      // Message n is the n-th level (listingsFeed); an error on it refuses that SKU alone.
+      const refusedAt = new Map<number, string>();
+      for (const issue of report.issues ?? []) {
+        if (issue.severity.toUpperCase() === 'ERROR' && !refusedAt.has(issue.messageId)) {
+          refusedAt.set(issue.messageId, issueCode(issue.code));
+        }
+      }
+      const accepted: string[] = [];
+      const refused: { sku: string; code: string }[] = [];
+      levels.forEach((level, i) => {
+        const code = refusedAt.get(i + 1);
+        if (code === undefined) accepted.push(level.sku);
+        else refused.push({ sku: level.sku, code });
+      });
+      return { accepted, refused };
+    },
+
     async pushStock(access, levels: readonly StockLevel[]): Promise<WriteResult> {
-      if (options.sellerId === undefined) throw new Error('pushStock needs the seller ID');
-      const seller = encodeURIComponent(options.sellerId);
+      const sellerId = options.sellerId;
+      if (sellerId === undefined) throw new Error('pushStock needs the seller ID');
       const accepted: string[] = [];
       const refused: { sku: string; code: string }[] = [];
       for (const level of levels) {
-        const url = new URL(
-          `listings/2021-08-01/items/${seller}/${encodeURIComponent(level.sku)}`,
-          api,
-        );
-        url.searchParams.set('marketplaceIds', UK_MARKETPLACE_ID);
-        const res = await options.http.request('amazon', {
-          url,
-          method: 'PATCH',
-          headers: { ...headers(access), 'content-type': 'application/json' },
-          body: JSON.stringify({
-            productType: 'PRODUCT',
-            patches: [
-              {
-                op: 'replace',
-                path: '/attributes/fulfillment_availability',
-                value: [{ fulfillment_channel_code: 'DEFAULT', quantity: level.quantity }],
-              },
-            ],
-          }),
-        });
-        const body = ListingsPatchV1.parse(await spJson(res));
-        if (body.status === 'ACCEPTED') accepted.push(level.sku);
-        else
-          refused.push({ sku: level.sku, code: `amazon.${body.issues?.[0]?.code ?? body.status}` });
+        const out = await patchQuantity(access, sellerId, level);
+        if ('accepted' in out) accepted.push(level.sku);
+        else refused.push({ sku: level.sku, code: out.refused });
       }
       return { accepted, refused };
     },

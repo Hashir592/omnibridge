@@ -62,6 +62,25 @@ export class GovernorHeld extends RateLimited {
 }
 
 /**
+ * INV-8 (ADR-104 4): the provider has the write and is still working on it, such as an Amazon
+ * feed being processed. Not a failure: the write waits until `until` with no attempt spent, and
+ * its next attempt is given `progress` (IDs only, invariant 7a) to look up the outcome.
+ */
+export class ProviderPending extends Error {
+  readonly provider: Provider;
+  readonly until: Date;
+  readonly progress: Record<string, unknown>;
+
+  constructor(provider: Provider, until: Date, progress: Record<string, unknown>) {
+    super(`${provider} is still processing the write`);
+    this.name = 'ProviderPending';
+    this.provider = provider;
+    this.until = until;
+    this.progress = progress;
+  }
+}
+
+/**
  * RL-4: every one of the carrier or website account's slots is taken. A governor wait, not a
  * failure (ADR-079 2): the work is tried again at `until` and no attempt is spent. A job turns it
  * into the queue's GovernorWait; an outbound write is deferred unattempted.

@@ -27,6 +27,8 @@ export const SCENARIOS = [
   'seller_mismatch',
   /** Amazon: the listings report ends FATAL. */
   'report_fatal',
+  /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
+  'feed_fatal',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 

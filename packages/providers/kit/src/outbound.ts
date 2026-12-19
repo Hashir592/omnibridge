@@ -6,6 +6,7 @@ import {
   AuthFailed,
   isProviderError,
   ProviderParserError,
+  ProviderPending,
   providerErrorCode,
   ProviderUnavailable,
   RateLimited,
@@ -79,9 +80,26 @@ export interface OutboundOperation<P> {
   };
   /** EBAY-9: each listing the write carries is counted by `ports.revisions` before the send. */
   readonly revisionGuard?: boolean;
+  /**
+   * The send makes several calls (Amazon's per-SKU patches, a feed): it makes each one through
+   * `write.call`, which admits and counts it under its own API (RL-1, RL-5), and the path admits
+   * nothing under `api` itself.
+   */
+  readonly governsCalls?: boolean;
   authenticate(credential: Secret): Promise<AccessToken>;
-  /** `write.id` is the same on every attempt of one write: the receiver's idempotency key. */
-  send(token: AccessToken, payload: P, write?: { id: string }): Promise<Record<string, unknown>>;
+  send(token: AccessToken, payload: P, write: OutboundSend): Promise<Record<string, unknown>>;
+}
+
+/** What one attempt of a write knows besides its payload. */
+export interface OutboundSend {
+  /** The same on every attempt of one write: the receiver's idempotency key. */
+  id: string;
+  workspaceId: string;
+  channelAccountId: string;
+  /** What an earlier attempt learned from a ProviderPending (an Amazon feed ID); null before. */
+  progress: Record<string, unknown> | null;
+  /** One provider call, admitted by the governor and counted under `api` (RL-1, RL-5). */
+  call: <R>(api: string, fn: () => Promise<R>) => Promise<R>;
 }
 
 export interface OutboundWriteView {
@@ -93,6 +111,7 @@ export interface OutboundWriteView {
   payload: unknown;
   state: string;
   attempts: number;
+  progress: Record<string, unknown> | null;
 }
 
 /** db-main app.outbound_writes and the queue, each call in the given tenant context. */
@@ -114,7 +133,14 @@ export interface OutboundPorts {
     defer(
       ctx: TenantContext,
       id: string,
-      input: { until: Date; attempted: boolean; at: Date; errorCode?: string },
+      input: {
+        until: Date;
+        attempted: boolean;
+        at: Date;
+        errorCode?: string;
+        /** INV-8: kept for the next attempt of a write the provider is still working on. */
+        progress?: Record<string, unknown>;
+      },
     ): Promise<{ dispatchSeq: number; attempts: number }>;
     sent(ctx: TenantContext, id: string, result: Record<string, unknown>, at: Date): Promise<void>;
     fail(
@@ -155,7 +181,7 @@ export interface OutboundPorts {
 export type OutboundResult =
   | { sent: true }
   | { paused: 'kill_switch' | 'maintenance' }
-  | { deferred: 'rate_limit' | 'retry' | 'revision_hold' }
+  | { deferred: 'rate_limit' | 'retry' | 'revision_hold' | 'pending' }
   | { failed: string }
   | { skipped: string };
 
@@ -344,6 +370,16 @@ export async function runOutboundSend(
       if (until !== undefined) throw new RevisionHeld(until);
     }
     const access = await token();
+    const attempt: OutboundSend = {
+      id: write.id,
+      workspaceId: job.workspaceId,
+      channelAccountId: write.channelAccountId,
+      progress: write.progress,
+      call: async (api, fn) => {
+        await admit(api);
+        return ports.governor.run(call(api), fn, { beforeRetry: () => admit(api) });
+      },
+    };
     const retry = op.beforeRetry;
     if (retry !== undefined && write.attempts > 0) {
       await admit(retry.api);
@@ -352,6 +388,8 @@ export async function runOutboundSend(
       });
       if (done !== undefined) return done;
     }
+    // Each call the send makes is admitted and counted on its own, through `attempt.call`.
+    if (op.governsCalls === true) return op.send(access, payload, attempt);
     await admit(op.api);
     if (op.revisionGuard === true && revisions !== undefined && !revisionTaken) {
       const revision = await ports.tenancy.runWorkspace(actor, (ctx) =>
@@ -360,7 +398,7 @@ export async function runOutboundSend(
       if (!revision.ok) throw new RevisionHeld(revision.until);
       revisionTaken = true;
     }
-    return ports.governor.run(call(op.api), () => op.send(access, payload, { id: write.id }), {
+    return ports.governor.run(call(op.api), () => op.send(access, payload, attempt), {
       beforeRetry: () => admit(op.api),
     });
   };
@@ -396,6 +434,18 @@ export async function runOutboundSend(
         });
         await ports.dispatch(ctx, write, dispatchSeq, err.until);
         return { deferred: 'revision_hold' };
+      }
+      // INV-8: the provider has the write and is still working on it (an Amazon feed): it is
+      // looked at again then, with what it said, and no attempt is spent.
+      if (err instanceof ProviderPending) {
+        const { dispatchSeq } = await ports.writes.defer(ctx, write.id, {
+          until: err.until,
+          attempted: false,
+          at: now(),
+          progress: err.progress,
+        });
+        await ports.dispatch(ctx, write, dispatchSeq, err.until);
+        return { deferred: 'pending' };
       }
       // A governor's wait (an empty bucket, eBay's budget, RL-4's full slots): no attempt spent.
       if (err instanceof Wait || err instanceof SlotsFull) {

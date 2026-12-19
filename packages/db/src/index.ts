@@ -197,6 +197,8 @@ export {
   type VatTypeEntry,
 } from './catalogue.ts';
 export {
+  AMAZON_BATCH_MAX,
+  AMAZON_DEBOUNCE_MS,
   StockEngine,
   StockRefused,
   type AllocationChange,

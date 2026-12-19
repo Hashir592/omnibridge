@@ -140,6 +140,7 @@ describe('db-main roles and migrations', () => {
       '0080_amazon_accounts',
       '0081_usage_api_names',
       '0082_validate_usage_api_names',
+      '0083_outbound_progress',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

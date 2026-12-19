@@ -398,6 +398,16 @@ await registerHandlers(queue, {
     operations: outboundOperations({
       ebay: ebayAdapter,
       website: websiteAdapter,
+      // T-1801 (ADR-104 4): the seller the account authorised, read when its write is sent.
+      amazon: {
+        adapter: amazonAdapter,
+        sellerId: async (workspaceId, accountId) =>
+          (
+            await syncPorts.tenancy.runWorkspace({ workspaceId }, (ctx) =>
+              amazonAccounts.get(ctx, accountId, new Date()),
+            )
+          )?.sellingPartnerId ?? undefined,
+      },
     }),
     // INV-8: a settled stock write records what was sent, or sets Sync failed. TRK-2: a tracking
     // push the channel took resolves its order's 4-hour alert.

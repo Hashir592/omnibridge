@@ -25,8 +25,11 @@ export const AMAZON_OPERATION_LIMITS: Readonly<Record<string, { rate: number; bu
 };
 /** An operation not listed yet gets a cautious plan until its own is added. */
 const UNKNOWN = { rate: 0.5, burst: 1 };
-/** Not SP-API operations, so no usage plan: Login with Amazon, and rows of an open document. */
-const UNMETERED = new Set(['lwa.token', 'auth', 'reports.rows']);
+/**
+ * Not SP-API operations, so no usage plan: Login with Amazon, rows of an open document, and a feed
+ * uploaded to or its result read from the link Amazon signed.
+ */
+const UNMETERED = new Set(['lwa.token', 'auth', 'reports.rows', 'feeds.upload', 'feeds.download']);
 
 export const AMAZON_BACKOFF = { baseMs: 1_000, maxMs: 60_000, attempts: 8 } as const;
 

@@ -19,6 +19,8 @@ export interface OutboundWrite {
   attempts: number;
   dispatchSeq: number;
   claimedAt: Date | null;
+  /** INV-8: what the provider said of a write it is still working on; null otherwise. */
+  progress: Record<string, unknown> | null;
 }
 
 export interface NewOutboundWrite {
@@ -110,6 +112,7 @@ export class OutboundWriteRepository {
       attempts: Number(row.attempts),
       dispatchSeq: Number(row.dispatch_seq),
       claimedAt: row.claimed_at,
+      progress: row.progress,
     };
   }
 
@@ -227,7 +230,13 @@ export class OutboundWriteRepository {
   defer(
     ctx: TenantContext,
     id: string,
-    input: { until: Date; attempted: boolean; at: Date; errorCode?: string },
+    input: {
+      until: Date;
+      attempted: boolean;
+      at: Date;
+      errorCode?: string;
+      progress?: Record<string, unknown>;
+    },
   ): Promise<{ dispatchSeq: number; attempts: number }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const row = await trx
@@ -240,6 +249,7 @@ export class OutboundWriteRepository {
           ...(input.attempted ? { first_attempted_at: firstAttempt(input.at) } : {}),
           dispatch_seq: sql<number>`dispatch_seq + 1`,
           ...(input.errorCode === undefined ? {} : { last_error_code: input.errorCode }),
+          ...(input.progress === undefined ? {} : { progress: JSON.stringify(input.progress) }),
           updated_at: input.at,
         })
         .where('workspace_id', '=', ctx.workspaceId)

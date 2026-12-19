@@ -5,7 +5,12 @@ import { z } from 'zod';
  * Amazon SP-API adapter (INT-1). `createAmazonAdapter` is the adapter (M18); the T-0101 stub below
  * stays for its walking-skeleton test and now calls through the provider HTTP client.
  */
-export { createAmazonAdapter, type AmazonAdapter, type AmazonAdapterOptions } from './adapter.ts';
+export {
+  createAmazonAdapter,
+  type AmazonAdapter,
+  type AmazonAdapterOptions,
+  type GovernedCall,
+} from './adapter.ts';
 export { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
 export { amazonOrderStream, parseAmazonOrderPage } from './orders.ts';
 
