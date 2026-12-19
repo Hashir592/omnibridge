@@ -12,7 +12,8 @@ import { Button } from '../../kit/Button.tsx';
 import { Dialog } from '../../kit/Dialog.tsx';
 import { Field } from '../../kit/Field.tsx';
 import { useToast } from '../../kit/Toast.tsx';
-import { formatDateTime, formatInt } from '../../lib/format.ts';
+import { daysFromToday, formatDate, formatDateTime, formatInt } from '../../lib/format.ts';
+import { useAmazonConnection } from './amazon.tsx';
 import { websiteFormError } from './rules.ts';
 
 /*
@@ -445,6 +446,10 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const channel = c.provider === 'amazon' || c.provider === 'ebay' || c.provider === 'website';
+  // AMZ-13: a clock that already runs (revoked) is kept; Disconnect starts one only if none runs.
+  const running = useAmazonConnection(c).data?.deletion ?? null;
+  const left = running ? Math.max(0, daysFromToday(running.delete_at)) : 10;
+  const inDays = left === 0 ? 'today' : `in ${String(left)} day${left === 1 ? '' : 's'}`;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -460,7 +465,7 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
       title: `${c.display_name} disconnected`,
       description:
         c.provider === 'amazon'
-          ? 'Its data is deleted in 10 days unless you re-authorise it.'
+          ? `Its data is deleted ${inDays} unless you re-authorise it.`
           : ended > 0
             ? `${formatInt(ended)} listing${ended === 1 ? '' : 's'} ended. Its orders and records are kept.`
             : 'Its orders and records are kept.',
@@ -490,7 +495,8 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
         {c.provider === 'amazon' ? (
           // AMZ-13: disconnecting starts the 10-day deletion clock.
           <li>
-            In 10 days, all data from this Amazon account is deleted, except the records the law
+            All data from this Amazon account is deleted {inDays}
+            {running ? ` (${formatDate(running.delete_at)})` : ''}, except the records the law
             keeps, which hold no buyer details.
           </li>
         ) : (

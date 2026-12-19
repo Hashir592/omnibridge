@@ -139,6 +139,10 @@ describe('Amazon account details', () => {
     ).toBe(null);
     expect(amazonAuthoriseLabel({ status: 'active' }, null)).toBe(null);
     expect(amazonAuthoriseLabel({ status: 'needs_reauth' }, null)).toBe('Re-authorise');
+    expect(amazonAuthoriseLabel({ status: 'error' }, null, 'amazon.seller_mismatch')).toBe(
+      'Re-authorise',
+    );
+    expect(amazonAuthoriseLabel({ status: 'error' }, null, 'amazon.no_uk_marketplace')).toBe(null);
   });
 });
 

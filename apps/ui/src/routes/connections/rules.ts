@@ -185,10 +185,13 @@ export function amazonDeletionText(d: AmazonDeletion, daysLeft: number): string 
 export function amazonAuthoriseLabel(
   c: Pick<Connection, 'status'>,
   deletion: Pick<AmazonDeletion, 'deleted_at'> | null | undefined,
+  lastErrorCode?: string | null,
 ): string | null {
   if (deletion?.deleted_at) return null; // over: nothing left to stop (AMZ-13)
   if (deletion) return 'Re-authorise';
   if (c.status === 'needs_reauth') return 'Re-authorise';
+  // The first check removed a token that was not this seller's; the status is only `error`.
+  if (lastErrorCode === 'amazon.seller_mismatch') return 'Re-authorise';
   if (c.status === 'disconnected') return 'Connect again';
   return null;
 }

@@ -331,7 +331,10 @@ function AccountCard({
   });
   if (c.provider !== 'amazon') return <ConnectionCard {...props} />;
   return (
-    <ConnectionCard {...props} authoriseLabel={amazonAuthoriseLabel(c, a?.deletion)}>
+    <ConnectionCard
+      {...props}
+      authoriseLabel={amazonAuthoriseLabel(c, a?.deletion, detail.data?.last_error?.code)}
+    >
       {a && (
         <AmazonDetails
           a={a}

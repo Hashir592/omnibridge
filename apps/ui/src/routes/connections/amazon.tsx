@@ -133,15 +133,19 @@ export function ConnectAmazonDialog({
 }
 
 /** One Amazon account's dates and deletion clock, read once per card. */
-export function useAmazonConnection(c: Pick<Connection, 'id' | 'provider'>) {
+export function useAmazonConnection(c: Pick<Connection, 'id' | 'provider' | 'status'>) {
   return useQuery({
     queryKey: ['connection', c.id, 'amazon'],
     queryFn: () => amazonApi.get(c.id),
     enabled: c.provider === 'amazon',
     retry: (n, e) => !(e instanceof ConsoleError && e.status === 404) && n < 2,
     // AMZ-6 (6): the first check runs within about a minute of connecting; look again until then.
+    // A failed check leaves the status `error` (or needs_reauth): stop asking then.
     refetchInterval: (q) =>
-      q.state.data && q.state.data.uk_confirmed_at === null && q.state.data.deletion === null
+      c.status === 'active' &&
+      q.state.data &&
+      q.state.data.uk_confirmed_at === null &&
+      q.state.data.deletion === null
         ? 5_000
         : false,
   });
