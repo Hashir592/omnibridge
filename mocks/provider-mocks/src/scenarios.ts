@@ -19,7 +19,10 @@ export const SCENARIOS = [
   'ebay_cap_exhausted',
   /** Evri: a label cannot be printed now (403, for example delivered). */
   'not_printable',
-  /** Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate. */
+  /**
+   * Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate.
+   * Amazon: the shipment confirmation is kept but its answer is lost (502).
+   */
   'lost_answer',
   /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
   'no_uk_marketplace',

@@ -6,6 +6,8 @@ export const AMAZON_APIS = {
   lwa: 'lwa.token',
   participations: 'sellers.getMarketplaceParticipations',
   orders: 'orders.searchOrders',
+  getOrder: 'orders.getOrder',
+  confirmShipment: 'orders.confirmShipment',
   listingsSearch: 'listings.searchListingsItems',
   listings: 'listings.patchListingsItem',
   createReport: 'reports.createReport',

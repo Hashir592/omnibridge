@@ -28,6 +28,11 @@ import {
  * - Reports 2021-06-30: POST reports { reportType, marketplaceIds } answers 202 { reportId };
  *   GET reports/{id} { processingStatus, reportDocumentId? }; GET documents/{id} { url,
  *   compressionAlgorithm? }. The document link is presigned for another host and takes no token.
+ * - Orders v0 confirmShipment: POST orders/v0/orders/{orderId}/shipmentConfirmation
+ *   { marketplaceId, packageDetail: { packageReferenceId, carrierCode, trackingNumber, shipDate,
+ *   orderItems: [{ orderItemId, quantity }] } } answers 204. Orders 2026-01-01 getOrder:
+ *   GET orders/2026-01-01/orders/{orderId}?includedData=PACKAGES { order: { orderId, packages[] } }.
+ *   lost_answer: the confirmation is kept and the answer is a 502, as a lost answer would be.
  * - Feeds 2021-06-30: POST documents { contentType } answers 201 { feedDocumentId, url }; the
  *   contents go by PUT to that presigned link; POST feeds { feedType, marketplaceIds,
  *   inputFeedDocumentId } answers 202 { feedId }; GET feeds/{id} { processingStatus,
@@ -257,6 +262,64 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
     const next = from + size < all.length ? String(from + size) : undefined;
     return { orders, ...(next === undefined ? {} : { pagination: { nextToken: next } }) };
   });
+
+  // TRK-1: shipment confirmations kept per seller and order, as getOrder's packages.
+  const shipped = new Map<string, { packageReferenceId: string; trackingNumber: string }[]>();
+  app.post<{
+    Params: { orderId: string };
+    Body: {
+      marketplaceId?: string;
+      packageDetail?: {
+        packageReferenceId?: string;
+        carrierCode?: string;
+        trackingNumber?: string;
+        shipDate?: string;
+        orderItems?: { orderItemId?: string; quantity?: number }[];
+      };
+    };
+  }>('/amazon/orders/v0/orders/:orderId/shipmentConfirmation', (request, reply) => {
+    const account = spApiAccount(scenarios, request, reply, '2');
+    if (account === undefined) return reply;
+    const p = request.body.packageDetail;
+    if (
+      request.body.marketplaceId !== UK ||
+      p?.trackingNumber === undefined ||
+      p.packageReferenceId === undefined ||
+      !/^[1-9][0-9]*$/.test(p.packageReferenceId) ||
+      p.carrierCode === undefined ||
+      p.shipDate === undefined ||
+      (p.orderItems ?? []).length === 0
+    ) {
+      return reply.code(400).send({ errors: [{ code: 'InvalidInput', message: 'Invalid' }] });
+    }
+    const key = `${account}:${request.params.orderId}`;
+    shipped.set(key, [
+      ...(shipped.get(key) ?? []),
+      { packageReferenceId: p.packageReferenceId, trackingNumber: p.trackingNumber },
+    ]);
+    if (scenarios.take('amazon', account, 'lost_answer')) {
+      return reply.code(502).send({ errors: [{ code: 'InternalFailure', message: 'Lost' }] });
+    }
+    return reply.code(204).send();
+  });
+  app.get<{ Params: { orderId: string } }>(
+    '/amazon/orders/2026-01-01/orders/:orderId',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '0.5');
+      if (account === undefined) return reply;
+      const packages = shipped.get(`${account}:${request.params.orderId}`) ?? [];
+      return {
+        order: {
+          orderId: request.params.orderId,
+          packages: packages.map((p) => ({
+            ...p,
+            carrier: 'Evri',
+            packageStatus: { status: 'SHIPPED' },
+          })),
+        },
+      };
+    },
+  );
 
   // CAT-5: searchListingsItems. The first call reads one item to prove the token is the seller's.
   app.get<{ Params: { sellerId: string } }>(

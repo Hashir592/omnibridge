@@ -9,6 +9,7 @@ export {
   createAmazonAdapter,
   type AmazonAdapter,
   type AmazonAdapterOptions,
+  type AmazonShipment,
   type GovernedCall,
 } from './adapter.ts';
 export { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';

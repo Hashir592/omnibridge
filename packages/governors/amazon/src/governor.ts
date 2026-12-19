@@ -12,6 +12,7 @@ import type { TenantContext } from '@omnibridge/core';
 export const AMAZON_OPERATION_LIMITS: Readonly<Record<string, { rate: number; burst: number }>> = {
   'sellers.getMarketplaceParticipations': { rate: 0.016, burst: 15 },
   'orders.searchOrders': { rate: 0.0056, burst: 20 },
+  'orders.getOrder': { rate: 0.5, burst: 30 },
   'orders.confirmShipment': { rate: 2, burst: 10 },
   'listings.searchListingsItems': { rate: 5, burst: 5 },
   'listings.patchListingsItem': { rate: 5, burst: 5 },

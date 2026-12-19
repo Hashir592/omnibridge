@@ -70,8 +70,35 @@ export const AMAZON_FEED_PATIENCE_MS = 2 * 60 * 60_000;
 /** The Amazon calls the outbound path makes. */
 export type AmazonWrites = Pick<
   AmazonAdapter,
-  'authenticate' | 'patchQuantity' | 'submitStockFeed' | 'stockFeedResult'
+  | 'authenticate'
+  | 'patchQuantity'
+  | 'submitStockFeed'
+  | 'stockFeedResult'
+  | 'confirmShipment'
+  | 'shipmentConfirmed'
 >;
+
+/**
+ * TRK-1 (T-1801): an Amazon shipment confirmation: the order, its package reference, the order
+ * items this label carries, the tracking number, the carrier and when (IDs and numbers only, 7a).
+ */
+const ShipmentConfirmation = z
+  .object({
+    orderId: z.string().min(1).max(200),
+    packageReferenceId: z.string().regex(/^[1-9][0-9]{0,18}$/),
+    items: z
+      .array(
+        z
+          .object({ orderItemId: z.string().min(1).max(200), quantity: z.number().int().min(1) })
+          .strict(),
+      )
+      .min(1)
+      .max(500),
+    trackingNumber: z.string().min(1).max(100),
+    carrier: z.enum(['evri', 'dpd']),
+    shippedAt: z.iso.datetime(),
+  })
+  .strict();
 
 /** EBAY-7: a stock write to listings Trading manages: item ID, and SKU for a variation. */
 const TradingStockPush = z
@@ -246,7 +273,37 @@ export function outboundOperations(adapters: {
   // WEB-5: website writes retry from 1 minute up to 24 hours, then dead-letter with one alert.
   const website = { retry: WEBSITE_RETRY, deadLetterAlert: 'website.delivery_failed' };
   return {
-    ...(amazon === undefined ? {} : { 'amazon.stock_push': amazonStockPush(amazon, now) }),
+    ...(amazon === undefined
+      ? {}
+      : {
+          'amazon.stock_push': amazonStockPush(amazon, now),
+          // TRK-1, AMZ-14: a label's tracking on Amazon, through TRK-2's schedule; then the dead
+          // letter an admin can re-send. Own labels have no Buy Shipping cover, so it must arrive.
+          'amazon.shipment_confirmation': {
+            operation: 'amazon.shipment_confirmation',
+            provider: 'amazon',
+            api: AMAZON_APIS.confirmShipment,
+            authApi: AMAZON_APIS.lwa,
+            retry: TRACKING_RETRY,
+            payload: ShipmentConfirmation,
+            authenticate: async (credential) => (await amazon.adapter()).authenticate(credential),
+            // ADR-090 (2): after a lost answer Amazon may hold the package already; the order's
+            // packages say so, and it is never confirmed twice.
+            beforeRetry: {
+              api: AMAZON_APIS.getOrder,
+              check: async (token, payload) =>
+                (await (
+                  await amazon.adapter()
+                ).shipmentConfirmed(token, payload.orderId, payload.trackingNumber))
+                  ? { confirmed: true }
+                  : undefined,
+            },
+            send: async (token, payload) => {
+              await (await amazon.adapter()).confirmShipment(token, payload);
+              return { confirmed: true };
+            },
+          } satisfies OutboundOperation<z.infer<typeof ShipmentConfirmation>>,
+        }),
     // EBAY-9: every eBay stock write is a revision of its listing, counted before the send.
     'ebay.stock_push': stockPush('ebay.stock_push', 'ebay', 'sell.inventory', adapters.ebay, {
       authApi: 'identity.user_token',

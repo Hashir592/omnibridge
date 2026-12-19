@@ -143,6 +143,34 @@ const FeedResultV1 = defineParser(
   }),
 );
 
+/** getOrder with PACKAGES only: what was confirmed shipped, and nothing about the buyer. */
+const OrderPackagesV1 = defineParser(
+  'amazon',
+  'order_packages',
+  1,
+  z.object({
+    order: z.object({
+      packages: z.array(z.object({ trackingNumber: z.string().max(200).optional() })).optional(),
+    }),
+  }),
+);
+
+/**
+ * Amazon's carrier codes for the two carriers OmniBridge ships with (TRK-1).
+ * [Verify in testing]: Amazon UK's list names them so.
+ */
+const CARRIER_CODES = { evri: 'Evri', dpd: 'DPD' } as const;
+
+/** One shipment confirmation (TRK-1): IDs and numbers only (invariant 7a). */
+export interface AmazonShipment {
+  orderId: string;
+  packageReferenceId: string;
+  items: readonly { orderItemId: string; quantity: number }[];
+  trackingNumber: string;
+  carrier: keyof typeof CARRIER_CODES;
+  shippedAt: string;
+}
+
 /** A stable code from one of Amazon's issue codes (never its message). */
 const issueCode = (code: string) =>
   `amazon.${
@@ -200,6 +228,14 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
       levels: readonly StockLevel[],
       call: GovernedCall,
     ): Promise<string>;
+    /** TRK-1: Orders v0 confirmShipment (no v2026 successor yet): one package, its tracking. */
+    confirmShipment(access: AccessToken, shipment: AmazonShipment): Promise<void>;
+    /** ADR-090 (2): whether the order already holds a package with this tracking number. */
+    shipmentConfirmed(
+      access: AccessToken,
+      orderId: string,
+      trackingNumber: string,
+    ): Promise<boolean>;
     /** The feed's outcome: still processing, or a result per SKU (INV-8). */
     stockFeedResult(
       access: AccessToken,
@@ -426,6 +462,37 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
     close,
 
     patchQuantity,
+
+    async confirmShipment(access, shipment) {
+      const id = encodeURIComponent(shipment.orderId);
+      const res = await options.http.request('amazon', {
+        url: new URL(`orders/v0/orders/${id}/shipmentConfirmation`, api),
+        method: 'POST',
+        headers: { ...headers(access), 'content-type': 'application/json' },
+        body: JSON.stringify({
+          marketplaceId: UK_MARKETPLACE_ID,
+          packageDetail: {
+            packageReferenceId: shipment.packageReferenceId,
+            carrierCode: CARRIER_CODES[shipment.carrier],
+            trackingNumber: shipment.trackingNumber,
+            shipDate: shipment.shippedAt,
+            orderItems: shipment.items.map((i) => ({
+              orderItemId: i.orderItemId,
+              quantity: i.quantity,
+            })),
+          },
+        }),
+      });
+      // 204 with no body; a refusal is read as any other answer.
+      await spJson(res);
+    },
+
+    async shipmentConfirmed(access, orderId, trackingNumber) {
+      const url = new URL(`orders/2026-01-01/orders/${encodeURIComponent(orderId)}`, api);
+      url.searchParams.set('includedData', 'PACKAGES');
+      const { order } = OrderPackagesV1.parse(await get(access, url));
+      return (order.packages ?? []).some((p) => p.trackingNumber === trackingNumber);
+    },
 
     async submitStockFeed(access, sellerId, levels, call) {
       const contentType = 'application/json; charset=UTF-8';
