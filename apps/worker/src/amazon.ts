@@ -28,6 +28,40 @@ const usable = (a: AmazonAccount | undefined): boolean =>
   a !== undefined && a.checkedAt !== null && a.sellingPartnerId !== null && a.deletion === null;
 
 /**
+ * A failed Amazon call in a worker job: the account's health first (an auth failure counts
+ * towards Needs re-authorisation, AMZ-12), then the job's outcome. Never returns.
+ */
+async function callFailed(
+  deps: { ports: Pick<SyncPorts, 'tenancy'>; logger: Logger },
+  session: ReturnType<typeof callSession>,
+  err: unknown,
+  ids: { workspaceId: string; channelAccountId: string },
+): Promise<never> {
+  await deps.ports.tenancy.runWorkspace({ workspaceId: ids.workspaceId }, (ctx) =>
+    session.failed(ctx, err),
+  );
+  await session.reportParser(err);
+  if (err instanceof GovernorHeld) throw new GovernorWait(err.until);
+  if (err instanceof ProviderParserError) {
+    deps.logger.error(
+      {
+        event: 'provider.parser_failed',
+        ...ids,
+        provider: err.provider,
+        parser: err.parser,
+        parserVersion: err.version,
+        fieldPath: err.path,
+      },
+      'provider answer failed its parser',
+    );
+    throw new PermanentJobError('provider.parser_failed');
+  }
+  if (err instanceof EgressRefused) throw new PermanentJobError('provider.egress_refused');
+  if (err instanceof AuthFailed) throw new PermanentJobError('provider.auth_failed');
+  throw err;
+}
+
+/**
  * AMZ-6 (6): nothing is read from an Amazon account until its first call has confirmed the UK
  * marketplace and the seller. Until then, and once its data is deleted, it reads as disconnected,
  * so syncs, scans and writes skip it as they skip a disconnected one.
@@ -130,27 +164,7 @@ export function amazonFirstCallHandler(deps: {
           );
         }
       } catch (err) {
-        await deps.ports.tenancy.runWorkspace(actor, (ctx) => session.failed(ctx, err));
-        await session.reportParser(err);
-        if (err instanceof GovernorHeld) throw new GovernorWait(err.until);
-        if (err instanceof ProviderParserError) {
-          deps.logger.error(
-            {
-              event: 'provider.parser_failed',
-              workspaceId,
-              channelAccountId: id,
-              provider: err.provider,
-              parser: err.parser,
-              parserVersion: err.version,
-              fieldPath: err.path,
-            },
-            'provider answer failed its parser',
-          );
-          throw new PermanentJobError('provider.parser_failed');
-        }
-        if (err instanceof EgressRefused) throw new PermanentJobError('provider.egress_refused');
-        if (err instanceof AuthFailed) throw new PermanentJobError('provider.auth_failed');
-        throw err;
+        return callFailed(deps, session, err, { workspaceId, channelAccountId: id });
       }
 
       return deps.ports.tenancy.runWorkspace(actor, async (ctx): Promise<FirstCallResult> => {
@@ -180,6 +194,55 @@ export function amazonFirstCallHandler(deps: {
         await startSync(ctx, id, start.authorisedAt);
         return { checked: 'confirmed' };
       });
+    },
+    commit: (_job, result) => Promise.resolve(result),
+  };
+}
+
+/**
+ * amazon.keepalive (AMZ-11): one marketplace participations call for an account that has made no
+ * successful call for 7 days, so Amazon never deletes its unused keys. Through the gated ports:
+ * an unconfirmed, revoked or deleted account is skipped. A refused token counts towards Needs
+ * re-authorisation as any call's would (AMZ-12).
+ */
+export function amazonKeepaliveHandler(deps: {
+  ports: Omit<SyncPorts, 'cursors'>;
+  adapter: () => Promise<Pick<AmazonAdapter, 'authenticate' | 'sellsInUk'>>;
+  logger: Logger;
+}): PhasedHandler<Record<string, never>, { kept: boolean } | { skipped: 'disconnected' }> {
+  const now = deps.ports.now ?? (() => new Date());
+  return {
+    prepare: async (job) => {
+      const id = job.envelope.channel_account_id;
+      if (id === undefined) throw new PermanentJobError('amazon.no_account');
+      const workspaceId = job.envelope.workspace_id;
+      const start = await deps.ports.tenancy.runWorkspace({ workspaceId }, async (ctx) => {
+        const account = await deps.ports.accounts.get(ctx, id, now());
+        if (account?.provider !== 'amazon' || account.status === 'disconnected') return undefined;
+        const credential = await deps.ports.credentials.read(ctx, id, 'amazon');
+        return credential === undefined ? undefined : { companyId: account.companyId, credential };
+      });
+      if (start === undefined) return { skipped: 'disconnected' };
+      const adapter = await deps.adapter();
+      const session = callSession(deps.ports, {
+        workspaceId,
+        channelAccountId: id,
+        companyId: start.companyId,
+        provider: 'amazon',
+        authApi: AMAZON_APIS.lwa,
+        credential: start.credential,
+        authenticate: (credential) => adapter.authenticate(credential),
+      });
+      let kept: boolean;
+      try {
+        kept = await session.call(AMAZON_APIS.participations, (access) =>
+          adapter.sellsInUk(access),
+        );
+      } catch (err) {
+        return callFailed(deps, session, err, { workspaceId, channelAccountId: id });
+      }
+      await deps.ports.tenancy.runWorkspace({ workspaceId }, (ctx) => session.succeeded(ctx));
+      return { kept };
     },
     commit: (_job, result) => Promise.resolve(result),
   };

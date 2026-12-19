@@ -294,3 +294,21 @@ export class AmazonAccountRepository {
     return rows.length > 0;
   }
 }
+
+/**
+ * AMZ-2 for the platform console and the platform watch: sellers authorised across every
+ * workspace, as a number only (no ID, no workspace), so no tenant context is involved.
+ */
+export class AmazonAppCount {
+  readonly #db: Kysely<MainDb>;
+
+  constructor(db: Kysely<MainDb>) {
+    this.#db = db;
+  }
+
+  async authorisationsUsed(): Promise<number> {
+    const { rows } = await sql<{ used: string }>`
+      SELECT app.amazon_authorisations() AS used`.execute(this.#db);
+    return Number(rows[0]?.used ?? 0);
+  }
+}

@@ -15,6 +15,13 @@ export const AMAZON_REAUTHORISE_DAYS = 330;
 export const AMAZON_DELETE_DAY = 10;
 export const AMAZON_DELETE_WARNING_DAYS = [1, 5, 9] as const;
 
+/** AMZ-10: the LWA client secret lasts 180 days; platform admins are reminded on these days. */
+export const AMAZON_SECRET_DAYS = 180;
+export const AMAZON_SECRET_REMINDER_DAYS = [150, 165, 173] as const;
+
+/** AMZ-11: an account with no successful call for this many days gets one keepalive call. */
+export const AMAZON_KEEPALIVE_DAYS = 7;
+
 /** Amazon's public ID of a seller, as it arrives on the consent return. */
 export const SELLING_PARTNER_ID = /^[A-Z0-9]{8,32}$/;
 
@@ -24,3 +31,8 @@ export const amazonReauthoriseBy = (authorisedAt: Date): Date =>
   after(authorisedAt, AMAZON_REAUTHORISE_DAYS);
 
 export const amazonDeleteAt = (startedAt: Date): Date => after(startedAt, AMAZON_DELETE_DAY);
+
+export const amazonSecretExpiresAt = (setAt: Date): Date => after(setAt, AMAZON_SECRET_DAYS);
+
+export const amazonSecretRemindersAt = (setAt: Date): Date[] =>
+  AMAZON_SECRET_REMINDER_DAYS.map((d) => after(setAt, d));

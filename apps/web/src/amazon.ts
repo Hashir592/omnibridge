@@ -1,8 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 import {
   AMAZON_AUTH_LIMIT,
+  AMAZON_AUTH_WARN_AT,
   amazonDeleteAt,
   amazonReauthoriseBy,
+  amazonSecretExpiresAt,
+  amazonSecretRemindersAt,
   ApiError,
   NotAMember,
   SELLING_PARTNER_ID,
@@ -14,6 +17,8 @@ import {
   SellerAlreadyConnected,
   WorkspaceLimitReached,
   type AmazonAccountRepository,
+  type AmazonAppCount,
+  type AppSecretStore,
   type ChannelAccountRepository,
   type OAuthStateRepository,
 } from '@omnibridge/db';
@@ -30,6 +35,12 @@ export interface AmazonConnectOptions {
    * worker makes it (invariant 15), and starts the first sync once it has proved the account.
    */
   firstCall(ctx: TenantContext, channelAccountId: string, at: Date): Promise<void>;
+}
+
+/** PLAT-2, AMZ-2, AMZ-10: what the console shows of the Amazon app. Counts and dates only. */
+export interface AmazonAppOptions {
+  count: Pick<AmazonAppCount, 'authorisationsUsed'>;
+  secrets: Pick<AppSecretStore, 'list'>;
 }
 
 type AmazonOAuth = Omit<ConnectionOptions['oauth'], 'states'> & {
@@ -122,16 +133,41 @@ export async function reauthoriseAmazon(
 }
 
 /** M18 Amazon core (T-1801): connecting a seller, and one account's Amazon details. */
-export function amazonHandlers(options?: AmazonOptions): Handlers<typeof amazonRoutes> {
+export function amazonHandlers(
+  options?: AmazonOptions,
+  app?: AmazonAppOptions,
+): Handlers<typeof amazonRoutes> {
   const unavailable = () =>
     Promise.reject(new ApiError({ status: 503, code: 'service_unavailable' }));
+  const getAmazonApp: Handlers<typeof amazonRoutes>['getAmazonApp'] = async ({ platform }) => {
+    if (app === undefined) return unavailable();
+    const used = await app.count.authorisationsUsed();
+    const lwa = (await app.secrets.list(platform.userId)).find(
+      (s) => s.name === 'amazon.lwa_client_secret',
+    );
+    const slot = (set: { setAt: Date } | null | undefined) =>
+      set === null || set === undefined
+        ? null
+        : {
+            set_at: set.setAt.toISOString(),
+            expires_at: amazonSecretExpiresAt(set.setAt).toISOString(),
+            reminders_at: amazonSecretRemindersAt(set.setAt).map((d) => d.toISOString()),
+          };
+    return {
+      status: 200,
+      body: {
+        authorisations: { used, limit: AMAZON_AUTH_LIMIT, warn_at: AMAZON_AUTH_WARN_AT },
+        lwa_secret: { current: slot(lwa?.current), next: slot(lwa?.next) },
+      },
+    };
+  };
   if (options === undefined) {
     return {
       connectAmazon: () => Promise.reject(notFound()),
       getAmazonConnection: () => Promise.reject(notFound()),
       amazonConnectLogin: unavailable,
       amazonConnectCallback: unavailable,
-      getAmazonApp: unavailable,
+      getAmazonApp,
     };
   }
   const o = options;
@@ -306,8 +342,7 @@ export function amazonHandlers(options?: AmazonOptions): Handlers<typeof amazonR
       }
     },
 
-    // The console's view of the Amazon app comes with the second half of T-1801.
-    getAmazonApp: unavailable,
+    getAmazonApp,
   };
 
   async function newAccount(

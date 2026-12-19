@@ -5,17 +5,26 @@
  * are told. Disconnect starts the same clock in web. Admins are warned on days 1, 5 and 9; on day
  * 10 the one deletion service deletes the account's buyer records (DEL-1 trigger 5), and its
  * tokens and seller ID go in the same transaction. Re-authorising before then stops the clock
- * (AmazonAccountRepository.authorise). IDs and counts only (invariant 7a).
+ * (AmazonAccountRepository.authorise). An account in use gets the 330-day warning (AMZ-12) and,
+ * when idle for 7 days, a keepalive call (AMZ-11). IDs and counts only (invariant 7a).
  */
 import {
   AMAZON_DELETE_DAY,
   AMAZON_DELETE_WARNING_DAYS,
+  AMAZON_KEEPALIVE_DAYS,
+  amazonReauthoriseBy,
   type Notifier,
   type TenantContext,
 } from '@omnibridge/core';
 import type { AmazonAccountRepository, AmazonWatchedAccount } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
-import { amazonWatchJob, requestDeletion, type JobHandler, type JobQueue } from '@omnibridge/queue';
+import {
+  amazonKeepaliveJob,
+  amazonWatchJob,
+  requestDeletion,
+  type JobHandler,
+  type JobQueue,
+} from '@omnibridge/queue';
 
 const DAY_MS = 86_400_000;
 
@@ -51,7 +60,10 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
           });
         }
       }
-      if (clock === null) continue;
+      if (clock === null) {
+        await working(ctx, a, at);
+        continue;
+      }
       const day = Math.floor((at.getTime() - clock.startedAt.getTime()) / DAY_MS);
       if (day >= AMAZON_DELETE_DAY) {
         if (await deleteData(ctx, a, clock.startedAt, at)) deleted += 1;
@@ -79,6 +91,32 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
     }
     return { started, deleted };
   };
+
+  /**
+   * An account in use. AMZ-12: 330 days after authorising, its admins are asked to authorise
+   * again (the notice stays open until they do; the return resolves it). AMZ-11: with no
+   * successful call for 7 days, one keepalive call this week (keyed by the week).
+   */
+  async function working(ctx: TenantContext, a: AmazonWatchedAccount, at: Date): Promise<void> {
+    if (a.needsReauthAt !== null) return;
+    if (at.getTime() >= amazonReauthoriseBy(a.authorisedAt).getTime()) {
+      await deps.notifier.raise(ctx, {
+        type: 'channel.auth_expiring',
+        record: { kind: 'channel_account', id: a.channelAccountId },
+        companyId: a.companyId,
+        channelAccountId: a.channelAccountId,
+      });
+    }
+    const idle = at.getTime() - (a.lastSuccessAt ?? a.authorisedAt).getTime();
+    if (idle < AMAZON_KEEPALIVE_DAYS * DAY_MS) return;
+    const week = Math.floor(at.getTime() / (AMAZON_KEEPALIVE_DAYS * DAY_MS));
+    await deps.queue.send(amazonKeepaliveJob, {
+      ctx,
+      channelAccountId: a.channelAccountId,
+      idempotencyKey: `amazon.keepalive:${a.channelAccountId}:${String(week)}`,
+      payload: {},
+    });
+  }
 
   /**
    * Day 10: the deletion run is queued in this transaction (it is seen only when the account is

@@ -34,6 +34,7 @@ export { JobLeaseRepository } from './job-leases.ts';
 export { FileRepository } from './files.ts';
 export {
   AmazonAccountRepository,
+  AmazonAppCount,
   SellerAlreadyConnected,
   type AmazonAccount,
   type AmazonWatchedAccount,

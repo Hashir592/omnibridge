@@ -10,6 +10,7 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonAppCount,
   AmazonBucketRepository,
   EbayBudgetRepository,
   EbayRateLimitRepository,
@@ -71,7 +72,7 @@ import {
   queueMetrics,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
-import { amazonFirstCallHandler, gateAmazonAccounts } from './amazon.ts';
+import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
 import { auditRetentionHandler } from './audit-retention.ts';
 import {
   listingMappedHandler,
@@ -114,6 +115,7 @@ import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from 
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
+import { watchAmazonApp } from './amazon-app.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
@@ -428,6 +430,12 @@ await registerHandlers(queue, {
     queue,
     logger: log,
   }),
+  // T-1801 (AMZ-11): one call a week for an Amazon account that made none, through the gate.
+  'amazon.keepalive': amazonKeepaliveHandler({
+    ports: syncPorts,
+    adapter: amazonAdapter,
+    logger: log,
+  }),
   // T-1801 (AMZ-12, AMZ-13, AT-11): the revoked and disconnected Amazon accounts' 10 days.
   'amazon.watch': amazonWatchHandler({
     amazon: amazonAccounts,
@@ -561,6 +569,14 @@ const closePlatformJobs = await startPlatformJobs({
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
   watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
+  // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily.
+  watchAmazonApp: () =>
+    watchAmazonApp({
+      secrets: appSecrets,
+      count: new AmazonAppCount(handlerDb.db),
+      notifier,
+      now: new Date(),
+    }),
   // T-1503: the eBay termination's 10 days, hourly (EBAY-11).
   watchEbayTermination: (directory) =>
     watchEbayTermination({

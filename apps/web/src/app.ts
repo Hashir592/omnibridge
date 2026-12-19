@@ -282,6 +282,7 @@ export function buildWebApp({
       connections?.amazon === undefined
         ? undefined
         : { ...connections, amazon: connections.amazon },
+      platform?.amazonApp,
     ),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),

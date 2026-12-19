@@ -373,6 +373,25 @@ export const amazonWatchJob = defineJob({
   expireInSeconds: 600,
 });
 
+/**
+ * AMZ-11: one cheap call for an Amazon account with no successful call in 7 days, so Amazon never
+ * deletes its unused keys (90 days). Queued by amazon.watch, weekly per account.
+ */
+export const amazonKeepaliveJob = defineJob({
+  type: 'amazon.keepalive',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 5, delaySeconds: 300, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/** AMZ-2, AMZ-10: the Amazon app's own limits, daily: authorisations at 20, secret reminders. */
+export const amazonAppWatchJob = definePlatformJob({
+  type: 'amazon.app-watch',
+  cron: '45 7 * * *',
+  heavy: false,
+});
+
 /** Hourly: one amazon.watch job per workspace. */
 export const amazonWatchSweepJob = definePlatformJob({
   type: 'amazon.watch-sweep',
@@ -462,6 +481,7 @@ export const JOBS: readonly JobDefinition[] = [
   listingMappedJob,
   amazonFirstCallJob,
   amazonWatchJob,
+  amazonKeepaliveJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,
@@ -591,4 +611,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ebayTerminationWatchJob,
   financeDailySweepJob,
   amazonWatchSweepJob,
+  amazonAppWatchJob,
 ];

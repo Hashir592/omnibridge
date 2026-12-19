@@ -5,6 +5,7 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonAppCount,
   BulkConfirmationRepository,
   ChannelAccountRepository,
   OutboundWriteRepository,
@@ -392,6 +393,11 @@ const app = buildWebApp({
     })(),
     // App secrets (PLAT-4): sealed under the platform data key, which secrets_kek wraps.
     secrets: new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring)),
+    // PLAT-2, AMZ-2, AMZ-10: authorisations out of 25 and the LWA secret's dates.
+    amazonApp: {
+      count: new AmazonAppCount(main.db),
+      secrets: new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring)),
+    },
     jobs: new JobAdmin({
       boss,
       types: JOBS.map((def) => def.type),

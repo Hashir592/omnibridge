@@ -101,6 +101,8 @@ export {
   ebayHourlySweepJob,
   amazonWatchJob,
   amazonWatchSweepJob,
+  amazonKeepaliveJob,
+  amazonAppWatchJob,
   ebayTerminateJob,
   ebayTerminationWatchJob,
   ordersSyncSweepJob,
