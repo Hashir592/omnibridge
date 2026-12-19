@@ -391,6 +391,20 @@ describe('connecting an Amazon seller (T-1801)', () => {
               checked_at = $2 WHERE channel_account_id = $1`,
       [account, clock],
     );
+    // The watch told platform admins too (AMZ-12); the return clears it with the rest.
+    await new Notifier({ store: new NotificationRepository(db.db) }).raisePlatform(null, {
+      type: 'platform.amazon_reauth_needed',
+      record: { kind: 'channel_account', id: account },
+    });
+    const platformNotice = async () =>
+      (
+        await root.query<{ open: boolean }>(
+          `SELECT resolved_at IS NULL AS open FROM app.platform_notifications
+            WHERE type = 'platform.amazon_reauth_needed' AND record_id = $1`,
+          [account],
+        )
+      ).rows;
+    expect(await platformNotice()).toEqual([{ open: true }]);
     const running = await details(a, account);
     expect(running.json()).toMatchObject({
       deletion: {
@@ -426,6 +440,7 @@ describe('connecting an Amazon seller (T-1801)', () => {
 
     const s = await again();
     expect(at(await arrive(await agree(s.consent, id), s.cookie))).toBe(`connected=${account}`);
+    expect(await platformNotice()).toEqual([{ open: false }]);
     expect(await token()).toEqual({ active: '1', kept: '1' });
     const shown = (await details(a, account)).json<{
       deletion: unknown;
