@@ -307,7 +307,11 @@ const app = buildWebApp({
             seenAt,
           ),
       },
-      disconnect: { listings: catalogue, stock: stockEngine },
+      disconnect: {
+        listings: catalogue,
+        stock: stockEngine,
+        amazon: new AmazonAccountRepository(main.db, { environment: mode }),
+      },
       logger,
     };
   })(),

@@ -1,6 +1,7 @@
 export {
   AMAZON_AUTH_LIMIT,
   AMAZON_AUTH_WARN_AT,
+  AMAZON_DELETE_DAY,
   AMAZON_DELETE_WARNING_DAYS,
   amazonDeleteAt,
   amazonReauthoriseBy,

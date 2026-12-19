@@ -32,7 +32,12 @@ export { createQueues } from './queue-schema.ts';
 export { Tenancy, withTenantTransaction } from './tenant.ts';
 export { JobLeaseRepository } from './job-leases.ts';
 export { FileRepository } from './files.ts';
-export { AmazonAccountRepository, SellerAlreadyConnected, type AmazonAccount } from './amazon.ts';
+export {
+  AmazonAccountRepository,
+  SellerAlreadyConnected,
+  type AmazonAccount,
+  type AmazonWatchedAccount,
+} from './amazon.ts';
 export { ChannelAccountCompanyLocked, LastAdmin, WorkspaceLimitReached } from './errors.ts';
 export {
   setWorkspaceModule,

@@ -17,6 +17,7 @@ import {
 import { Secret } from '@omnibridge/crypto';
 import type {
   AccountCredentials,
+  AmazonAccountRepository,
   AuditLog,
   CatalogueRepository,
   ChannelAccountRepository,
@@ -94,6 +95,8 @@ export interface WebsiteOptions {
   disconnect?: {
     listings: Pick<CatalogueRepository, 'endAll'>;
     stock: Pick<StockEngine, 'onListingsEnded'>;
+    /** AMZ-13 (ADR-104 6): a disconnected Amazon account's data goes on day 10. */
+    amazon?: Pick<AmazonAccountRepository, 'startDeletion'>;
   };
   logger: Logger;
   now?: () => Date;
@@ -448,6 +451,10 @@ export function websiteHandlers(options?: WebsiteOptions): Handlers<typeof websi
       const ended = await d.listings.endAll(tenant, id, now());
       if (ended.length > 0) await d.stock.onListingsEnded(tenant, ended);
       await o.credentials.removeAll(tenant, id);
+      // AMZ-13: the 10-day clock starts now, unless one runs already (it is never moved later).
+      if (before.provider === 'amazon') {
+        await d.amazon?.startDeletion(tenant, id, 'disconnected', now());
+      }
       if (archived) {
         await o.audit.record(tenant, {
           action: 'connection.removed',

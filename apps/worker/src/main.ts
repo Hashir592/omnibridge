@@ -114,6 +114,7 @@ import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from 
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
+import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
 import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
@@ -427,6 +428,14 @@ await registerHandlers(queue, {
     queue,
     logger: log,
   }),
+  // T-1801 (AMZ-12, AMZ-13, AT-11): the revoked and disconnected Amazon accounts' 10 days.
+  'amazon.watch': amazonWatchHandler({
+    amazon: amazonAccounts,
+    credentials: syncPorts.credentials,
+    notifier,
+    queue,
+    logger: log,
+  }),
   'outbound.recover': outboundRecoverHandler({
     outbound,
     maintenance: (ctx) => connections.maintenance(ctx),
@@ -550,6 +559,8 @@ const closePlatformJobs = await startPlatformJobs({
   runFinance: (directory) => sweepFinanceDaily({ directory, queue }),
   // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
+  // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
+  watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
   // T-1503: the eBay termination's 10 days, hourly (EBAY-11).
   watchEbayTermination: (directory) =>
     watchEbayTermination({

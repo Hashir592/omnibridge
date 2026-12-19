@@ -29,6 +29,19 @@ export interface AmazonAccount {
   deletion: { cause: 'revoked' | 'disconnected'; startedAt: Date; deletedAt: Date | null } | null;
 }
 
+/** What the hourly watch reads of each Amazon account of a workspace (AMZ-11 to AMZ-13). */
+export interface AmazonWatchedAccount {
+  channelAccountId: string;
+  companyId: string;
+  authorisedAt: Date;
+  /** AMZ-12: when the account was marked Needs re-authorisation; null while it works. */
+  needsReauthAt: Date | null;
+  lastSuccessAt: Date | null;
+  deletion: AmazonAccount['deletion'];
+  /** The last warning day sent of the running clock (1, 5 or 9), if any. */
+  deletionWarned: number | null;
+}
+
 /** app.amazon_accounts (T-1801): what Amazon needs beyond a channel account (ADR-104 2 and 6). */
 export class AmazonAccountRepository {
   readonly #db: Kysely<MainDb>;
@@ -117,7 +130,7 @@ export class AmazonAccountRepository {
           ON CONFLICT (workspace_id, channel_account_id) DO UPDATE
              SET selling_partner_id = EXCLUDED.selling_partner_id,
                  authorised_at = EXCLUDED.authorised_at, checked_at = NULL,
-                 deletion_cause = NULL, deletion_started_at = NULL
+                 deletion_cause = NULL, deletion_started_at = NULL, deletion_warned = NULL
            WHERE a.deleted_at IS NULL
              AND coalesce(a.selling_partner_id, EXCLUDED.selling_partner_id)
                  = EXCLUDED.selling_partner_id
@@ -173,6 +186,109 @@ export class AmazonAccountRepository {
            WHERE workspace_id = ${ctx.workspaceId}::uuid
              AND channel_account_id = ${channelAccountId}::uuid
              AND authorised_at = ${authorisedAt}
+         RETURNING 1`.execute(trx),
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * AMZ-13 (ADR-104 6): starts the account's 10-day clock, revoked or disconnected. A running or
+   * finished clock is kept as it is, so day 10 never moves later. False when nothing started.
+   */
+  async startDeletion(
+    ctx: TenantContext,
+    channelAccountId: string,
+    cause: 'revoked' | 'disconnected',
+    at: Date,
+  ): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<object>`UPDATE app.amazon_accounts
+             SET deletion_cause = ${cause}, deletion_started_at = ${at}, deletion_warned = NULL
+           WHERE workspace_id = ${ctx.workspaceId}::uuid
+             AND channel_account_id = ${channelAccountId}::uuid
+             AND deletion_started_at IS NULL
+         RETURNING 1`.execute(trx),
+    );
+    return rows.length > 0;
+  }
+
+  /** Every Amazon account of the workspace whose data is still held, for the hourly watch. */
+  async watched(ctx: TenantContext): Promise<AmazonWatchedAccount[]> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{
+        channel_account_id: string;
+        company_id: string;
+        authorised_at: Date;
+        needs_reauth_at: Date | null;
+        last_success_at: Date | null;
+        deletion_cause: 'revoked' | 'disconnected' | null;
+        deletion_started_at: Date | null;
+        deletion_warned: string | null;
+      }>`
+        SELECT a.channel_account_id, a.company_id, a.authorised_at, c.needs_reauth_at,
+               c.last_success_at, a.deletion_cause, a.deletion_started_at, a.deletion_warned
+          FROM app.amazon_accounts a
+          JOIN app.channel_accounts c
+            ON c.workspace_id = a.workspace_id AND c.id = a.channel_account_id
+         WHERE a.workspace_id = ${ctx.workspaceId}::uuid
+           AND a.deleted_at IS NULL
+         ORDER BY a.channel_account_id`.execute(trx),
+    );
+    return rows.map((r) => ({
+      channelAccountId: r.channel_account_id,
+      companyId: r.company_id,
+      authorisedAt: r.authorised_at,
+      needsReauthAt: r.needs_reauth_at,
+      lastSuccessAt: r.last_success_at,
+      deletion:
+        r.deletion_cause === null || r.deletion_started_at === null
+          ? null
+          : { cause: r.deletion_cause, startedAt: r.deletion_started_at, deletedAt: null },
+      deletionWarned: r.deletion_warned === null ? null : Number(r.deletion_warned),
+    }));
+  }
+
+  /**
+   * AT-11: the warning of this day of the clock that started at `startedAt` is being sent. False
+   * when it was sent already, or the clock was stopped or restarted meanwhile.
+   */
+  async markWarned(
+    ctx: TenantContext,
+    channelAccountId: string,
+    startedAt: Date,
+    day: 1 | 5 | 9,
+  ): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<object>`UPDATE app.amazon_accounts SET deletion_warned = ${day}
+           WHERE workspace_id = ${ctx.workspaceId}::uuid
+             AND channel_account_id = ${channelAccountId}::uuid
+             AND deletion_started_at = ${startedAt}
+             AND deleted_at IS NULL
+             AND coalesce(deletion_warned, 0) < ${day}
+         RETURNING 1`.execute(trx),
+    );
+    return rows.length > 0;
+  }
+
+  /**
+   * AMZ-13 day 10: the account's data is deleted (the caller queues the deletion run in the same
+   * transaction). The seller ID goes too, so the seller may connect again as a new account; the
+   * row stays, IDs and dates only, for the certificate (DEL-3). False when the clock was stopped
+   * or restarted meanwhile, or it was done already.
+   */
+  async markDeleted(
+    ctx: TenantContext,
+    channelAccountId: string,
+    startedAt: Date,
+    at: Date,
+  ): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<object>`UPDATE app.amazon_accounts
+             SET deleted_at = ${at}, selling_partner_id = NULL, checked_at = NULL
+           WHERE workspace_id = ${ctx.workspaceId}::uuid
+             AND channel_account_id = ${channelAccountId}::uuid
+             AND deletion_started_at = ${startedAt}
+             AND deleted_at IS NULL
          RETURNING 1`.execute(trx),
     );
     return rows.length > 0;

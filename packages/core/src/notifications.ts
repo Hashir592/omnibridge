@@ -283,6 +283,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'platform',
     'AMZ-10',
   ),
+  // AMZ-12: platform admins learn of a revoked Amazon account too (the record is its ID only).
+  t(
+    'platform.amazon_reauth_needed',
+    'Amazon account needs re-authorisation',
+    ['warning'],
+    ['derived'],
+    'platform',
+    'AMZ-12',
+  ),
   t(
     'platform.amazon_auth_limit',
     'Amazon authorisations at 20 of 25',

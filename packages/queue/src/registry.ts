@@ -362,6 +362,24 @@ export const ebayHourlySweepJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * T-1801 (AMZ-11 to AMZ-13): one workspace's Amazon accounts, hourly: a revoked one starts its
+ * 10-day clock, admins are warned on days 1, 5 and 9, and day 10 queues its deletion run.
+ */
+export const amazonWatchJob = defineJob({
+  type: 'amazon.watch',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 300, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 600,
+});
+
+/** Hourly: one amazon.watch job per workspace. */
+export const amazonWatchSweepJob = definePlatformJob({
+  type: 'amazon.watch-sweep',
+  cron: '23 * * * *',
+  heavy: false,
+});
+
 /** EBAY-5: one workspace's refresh tokens against their end dates, daily. */
 export const tokenWatchJob = defineJob({
   type: 'connections.token_watch',
@@ -443,6 +461,7 @@ export const JOBS: readonly JobDefinition[] = [
   outboundRecoverJob,
   listingMappedJob,
   amazonFirstCallJob,
+  amazonWatchJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,
@@ -571,4 +590,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ebayHourlySweepJob,
   ebayTerminationWatchJob,
   financeDailySweepJob,
+  amazonWatchSweepJob,
 ];

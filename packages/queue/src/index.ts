@@ -99,6 +99,8 @@ export {
   tokenWatchSweepJob,
   ebayHourlyJob,
   ebayHourlySweepJob,
+  amazonWatchJob,
+  amazonWatchSweepJob,
   ebayTerminateJob,
   ebayTerminationWatchJob,
   ordersSyncSweepJob,
