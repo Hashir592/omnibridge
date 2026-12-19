@@ -19,6 +19,7 @@ import {
 import { createLogger } from '@omnibridge/logger';
 import type { JobDefinition, SendInput } from '@omnibridge/queue';
 import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { amazonWatchHandler } from './amazon-watch.ts';
 
@@ -105,6 +106,21 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   const notices = (id: string) =>
     raised.filter(([, , record]) => record === id).map(([type, params]) => [type, params]);
   const jobs = (id: string) => sent.filter((s) => s.account === id);
+  /** Whether the platform admins' notice for this account is still open. */
+  const platformOpen = async (id: string) => {
+    const root = new pg.Client({ connectionString: cluster.container.getConnectionUri() });
+    await root.connect();
+    try {
+      const { rows } = await root.query<{ open: boolean }>(
+        `SELECT resolved_at IS NULL AS open FROM app.platform_notifications
+          WHERE type = 'platform.amazon_reauth_needed' AND record_id = $1`,
+        [id],
+      );
+      return rows.map((r) => r.open);
+    } finally {
+      await root.end();
+    }
+  };
   const at = (days: number, hours = 0) => new Date(T0.getTime() + days * DAY + hours * 3_600_000);
 
   beforeAll(async () => {
@@ -166,6 +182,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
       deletedAt: null,
     });
     expect(notices(id)).toEqual([['platform.amazon_reauth_needed', {}]]);
+    expect(await platformOpen(id)).toEqual([true]);
     raised.length = 0;
     // Nothing more until day 1; each warning goes once, however often the watch runs.
     clock = at(0, 23);
@@ -202,6 +219,8 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     expect(after?.sellingPartnerId).toBeNull();
     expect(await tokens(id)).toBe(0);
     expect(notices(id)).toEqual([]);
+    // Nothing is left to re-authorise: the platform admins' notice goes with the data.
+    expect(await platformOpen(id)).toEqual([false]);
   });
 
   it('[AT-11][AMZ-8][AMZ-13] re-authorising before day 10 stops the clock: no more warnings, nothing deleted', async () => {
