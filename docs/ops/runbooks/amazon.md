@@ -1,0 +1,94 @@
+# Amazon runbook (AMZ-1 to AMZ-14, T-1801)
+
+OmniBridge reads orders and listings from Amazon UK, sends stock and tracking, and deletes an account's data when it is revoked or disconnected. It calls the Selling Partner API (SP-API) in the EU region, marketplace `A1F83G8C2ARO7P`, only from the worker, through the Amazon governor (invariants 15 and 17). Development and CI call only the mock (`mocks/provider-mocks`). Amazon's API models are kept out of git, in `docs/private/specs/amazon/`, downloaded once.
+
+## Before go-live
+
+1. **The app.** One SP-API app in the Solution Provider Portal, in Draft (unlisted). Amazon allows an unlisted app 25 seller authorisations (AMZ-2). The console shows how many are used. Platform admins are warned at 20. List the app on the Appstore (3 to 4 weeks of review) before passing 25.
+2. **Roles, all in one submission (AMZ-3).** Adding a role later forces resubmission and every seller to authorise again. Check every operation below against Amazon's role-to-operation table before submitting.
+
+   | Role | What OmniBridge uses it for | Operations |
+   |---|---|---|
+   | Product Listing | Stock quantities (INV-8) | `listings.patchListingsItem`, `listings.searchListingsItems`, `feeds.*` (`JSON_LISTINGS_FEED`) |
+   | Inventory and Order Tracking | Orders, listings report, tracking | `orders.searchOrders`, `orders.getOrder`, `orders.confirmShipment`, `reports.*` (`GET_MERCHANT_LISTINGS_ALL_DATA`) |
+   | Direct-to-Consumer Shipping (Restricted) | Delivery name, address and phone for labels | the recipient data of `orders.searchOrders` |
+   | Finance and Accounting | Fees and settlements (M17) | not called yet |
+   | Buyer Solicitation | Review requests (Release 3) | not called yet |
+   | Selling Partner Insights | Account health and feedback (Release 3) | not called yet |
+   | Every role | The first call and the weekly keepalive | `sellers.getMarketplaceParticipations` |
+
+   Not requested: Buyer Communication (Amazon messaging is parked), Tax Invoicing and Tax Remittance. See the verify-live list for the one condition on Tax Invoicing.
+3. **Login and redirect pages (AMZ-5).** Register `https://app.omnibridge.co.uk/connect/amazon/login` and `https://app.omnibridge.co.uk/connect/amazon/callback` in the app. Both are HTTPS and send `Referrer-Policy: no-referrer`.
+4. **App credentials.** A platform admin enters the LWA client ID and secret in the console as `amazon.lwa_client_id` and `amazon.lwa_client_secret` (`docs/ops/secrets-register.md`). They are never written in the repo, a ticket, a log or chat.
+
+## The LWA client secret (AMZ-10)
+
+The secret expires 180 days after it is set. Rotation is manual, in the Solution Provider Portal.
+
+1. Platform admins are reminded on days 150, 165 and 173 (the `platform.amazon_secret_rotation` notices), and on every Amazon notice email. Rotate early in the week, never on a Friday.
+2. Generate the new secret in the portal. Amazon keeps the old one working for 7 days.
+3. Enter the new one in the console as `amazon.lwa_client_secret` **next**.
+4. Promote it to **current**. The reminders clear, and the new secret's 180 days start.
+
+## Connecting a seller (AMZ-4 to AMZ-8)
+
+1. Connections, then Connect Amazon. Choose the company and a name.
+2. The browser goes to Seller Central's consent page and back to OmniBridge.
+3. The first call checks that the seller sells in the UK and that the token is that seller's own. Nothing syncs until it passes.
+4. Then the listings report and the 2-minute order poll start.
+
+One seller account belongs to one workspace (AMZ-7). A second workspace is told only that the account is connected elsewhere. Re-authorising keeps the old token, inactive, for 7 days (AMZ-8).
+
+## "Needs re-authorisation" (AMZ-12)
+
+Amazon sends no revocation signal. An account is marked **Needs re-authorisation** when token refresh answers `invalid_grant`, or after 3 authorisation errors in an hour. Then:
+
+- workspace admins get `channel.auth_lost`, and platform admins get `platform.amazon_reauth_needed`;
+- within the hour, the account's 10-day deletion clock starts from the time it was marked (next section).
+
+Admins are also asked to authorise again 330 days after the last authorisation (`channel.auth_expiring`), because Amazon's documents disagree on the refresh token's lifetime.
+
+To fix it: open the account and choose Re-authorise. The notices clear, and so does the deletion clock.
+
+## Deletion after revocation or Disconnect (AMZ-13, DEL-1, DEL-3)
+
+Amazon requires an account's data to be deleted within 30 days of revocation or disconnection (DPP 1.7).
+
+1. **Day 0.** The account is marked Needs re-authorisation, or an admin disconnects it.
+2. **Days 1, 5 and 9.** Its admins get a warning (`channel.deletion_scheduled`). Each warning goes once.
+3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the same transaction, the account's tokens and seller ID are removed.
+4. **By day 24.** Main-database backups keep 14 days, so every copy is gone (P-013).
+
+After that:
+- an admin can download the account's deletion certificate (DEL-3);
+- the seller can connect again only as a new account.
+
+Re-authorising before day 10 stops the clock. What stays is the statutory finance subset, with no PII: the order records and their VAT and money snapshots.
+
+If a deletion run fails after its retries, it waits in the dead-letter queue (console, Jobs). Fix the cause and re-send it. The run ID comes from the job's key, so a re-sent run is the same run.
+
+## Keepalive (AMZ-11)
+
+An account with no successful call for 7 days gets one `sellers.getMarketplaceParticipations` call, at most once a week. Accounts that poll every 2 minutes never need one.
+
+## Stock and tracking
+
+- **Stock (INV-8).** Up to 20 SKUs at once go as one `patchListingsItem` each. More go as one `JSON_LISTINGS_FEED`, checked every minute for up to 2 hours. Each SKU gets its own result. If Amazon has not finished after 2 hours, every SKU of the feed fails as `amazon.feed_timeout`. Only merchant-fulfilled (MFN) listings are pushed. FBA moves no stock and stores no buyer (INV-9).
+- **Tracking (TRK-1, AMZ-14).** A label on an Amazon order queues one `confirmShipment` with its order items and one package reference, on TRK-2's schedule. Before a retry, the order's packages are read (`getOrder` with PACKAGES only), so a lost answer never confirms twice. Own Evri and DPD labels get no Buy Shipping claims protection, and the order page says so.
+
+## Verify live (M22)
+
+Check each item against the live Amazon sandbox or production before go-live, then update the code and this list.
+
+1. **Tax Invoicing (AMZ-3).** Check that the recipient name comes with the shipping address under Direct-to-Consumer Shipping alone. If not, add Tax Invoicing before the role submission goes.
+2. **Role-to-operation table (AMZ-3).** Check every operation in the table above.
+3. **Document host.** Feed uploads, report documents and feed results use links signed for `tortuga-prod-eu.s3-eu-west-1.amazonaws.com` (the egress list in `packages/providers/kit/src/http.ts`). Check that UK documents use no other host.
+4. **The listings feed (INV-8).** Check the `JSON_LISTINGS_FEED` message (header version 2.0, `issueLocale` en_GB) and the processing report. The report's schema is not in the models; the parser was built from Amazon's documents (`FeedResultV1`).
+5. **The seller check (AMZ-7).** Check that `searchListingsItems` with another seller's ID refuses the token, as the first call expects.
+6. **Order totals (ORD-3, VAT).** Check that Amazon UK's order amounts include VAT, as the ingest assumes.
+7. **Delivery fields.** Check the v2026-01-01 recipient fields (name, address lines, phone) as read for labels.
+8. **Carrier codes (TRK-1).** Check that `confirmShipment` accepts `Evri` and `DPD` as carrier codes on Amazon UK, and that it still accepts v0 confirmations for MFN orders.
+9. **Package read-back (ADR-090 2).** Check that `getOrder` with `includedData=PACKAGES` returns a confirmed package's tracking number at once, as the lost-answer check expects.
+10. **Rate limits (RL-1, AMZ-9).** Check each operation's rate and burst against the `x-amzn-RateLimit-Limit` header. OmniBridge learns the rate from that header only on a 429.
+11. **Refresh-token lifetime (AMZ-12).** Confirm it, so the 330-day warning can be kept or dropped.
+12. **Unused keys (AMZ-11).** Confirm which keys Amazon deletes after 90 days unused, and that one weekly call keeps them.
