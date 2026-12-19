@@ -21,6 +21,12 @@ export const SCENARIOS = [
   'not_printable',
   /** Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate. */
   'lost_answer',
+  /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
+  'no_uk_marketplace',
+  /** Amazon: the token is not the claimed seller's own; their listings answer 403 (AMZ-7). */
+  'seller_mismatch',
+  /** Amazon: the listings report ends FATAL. */
+  'report_fatal',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
