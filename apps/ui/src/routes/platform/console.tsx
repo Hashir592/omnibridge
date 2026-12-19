@@ -14,6 +14,7 @@ import { ErrorState } from '../../kit/states.tsx';
 import { AuthFrame, Notice } from '../auth/layout.tsx';
 import { HealthSection, JobsSection } from './operations.tsx';
 import { IncidentSection, FlagsSection, MaintenanceSection } from './settings.tsx';
+import { AmazonAppSection } from './amazon.tsx';
 import { SecretsSection } from './secrets.tsx';
 import { EbayTerminationSection } from './termination.tsx';
 import type { Section } from './rules.ts';
@@ -167,7 +168,16 @@ function Console({ info }: { info: SessionInfo }) {
               { value: 'credentials', label: 'Credentials', content: <CredentialsSection /> },
               { value: 'health', label: 'Health', content: <HealthSection /> },
               { value: 'incident', label: 'Incident banner', content: <IncidentSection /> },
-              { value: 'secrets', label: 'App secrets', content: <SecretsSection /> },
+              {
+                value: 'secrets',
+                label: 'App secrets',
+                content: (
+                  <div className="flex flex-col gap-5">
+                    <AmazonAppSection />
+                    <SecretsSection />
+                  </div>
+                ),
+              },
               { value: 'maintenance', label: 'Maintenance', content: <MaintenanceSection /> },
               { value: 'flags', label: 'Flags', content: <FlagsSection /> },
               {

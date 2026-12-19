@@ -81,6 +81,7 @@ export function ConnectionCard({
   busy,
   actions,
   children,
+  authoriseLabel,
 }: {
   c: Connection;
   company: CompanyName | undefined;
@@ -90,12 +91,22 @@ export function ConnectionCard({
   busy: boolean;
   /** More footer buttons, before Details. */
   actions?: ReactNode;
-  /** Provider extras below the details, such as Amazon's buyer messages setup. */
+  /** Provider extras below the details, such as Amazon's dates and deletion clock. */
   children?: ReactNode;
+  /** The Re-authorise button's words, or null to hide it; by default `canAuthorise` decides. */
+  authoriseLabel?: string | null | undefined;
 }) {
   const [asking, setAsking] = useState(false);
   const s = STATUS[c.status];
   const paused = c.kill_switch.paused;
+  const reauth =
+    authoriseLabel !== undefined
+      ? authoriseLabel
+      : canAuthorise(c)
+        ? c.status === 'disconnected'
+          ? 'Connect again'
+          : 'Re-authorise'
+        : null;
 
   return (
     <Card
@@ -180,7 +191,7 @@ export function ConnectionCard({
         <Button size="sm" icon={<PanelRight />} onClick={onDetails}>
           Details
         </Button>
-        {canAuthorise(c) && (
+        {reauth !== null && (
           <Button
             size="sm"
             variant="primary"
@@ -188,7 +199,7 @@ export function ConnectionCard({
             disabled={busy}
             onClick={onAuthorise}
           >
-            {c.status === 'disconnected' ? 'Connect again' : 'Re-authorise'}
+            {reauth}
           </Button>
         )}
       </div>

@@ -12,7 +12,8 @@ import { Button } from '../../kit/Button.tsx';
 import { Dialog } from '../../kit/Dialog.tsx';
 import { Field } from '../../kit/Field.tsx';
 import { useToast } from '../../kit/Toast.tsx';
-import { formatDateTime, formatInt } from '../../lib/format.ts';
+import { daysFromToday, formatDate, formatDateTime, formatInt } from '../../lib/format.ts';
+import { useAmazonConnection } from './amazon.tsx';
 import { websiteFormError } from './rules.ts';
 
 /*
@@ -445,6 +446,10 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const channel = c.provider === 'amazon' || c.provider === 'ebay' || c.provider === 'website';
+  // AMZ-13: a clock that already runs (revoked) is kept; Disconnect starts one only if none runs.
+  const running = useAmazonConnection(c).data?.deletion ?? null;
+  const left = running ? Math.max(0, daysFromToday(running.delete_at)) : 10;
+  const inDays = left === 0 ? 'today' : `in ${String(left)} day${left === 1 ? '' : 's'}`;
   const go = async () => {
     setBusy(true);
     setError(null);
@@ -459,9 +464,11 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
     toast({
       title: `${c.display_name} disconnected`,
       description:
-        ended > 0
-          ? `${formatInt(ended)} listing${ended === 1 ? '' : 's'} ended. Its orders and records are kept.`
-          : 'Its orders and records are kept.',
+        c.provider === 'amazon'
+          ? `Its data is deleted ${inDays} unless you re-authorise it.`
+          : ended > 0
+            ? `${formatInt(ended)} listing${ended === 1 ? '' : 's'} ended. Its orders and records are kept.`
+            : 'Its orders and records are kept.',
       tone: 'success',
     });
     onClose();
@@ -485,9 +492,22 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
       <ul className="flex list-disc flex-col gap-1.5 pl-5 text-13">
         {channel && <li>Its listings in OmniBridge end.</li>}
         <li>Its automatic writes stop, and its sign-in details are deleted.</li>
-        <li>Its orders, stock history and VAT records are kept.</li>
+        {c.provider === 'amazon' ? (
+          // AMZ-13: disconnecting starts the 10-day deletion clock.
+          <li>
+            All data from this Amazon account is deleted {inDays}
+            {running ? ` (${formatDate(running.delete_at)})` : ''}, except the records the law
+            keeps, which hold no buyer details.
+          </li>
+        ) : (
+          <li>Its orders, stock history and VAT records are kept.</li>
+        )}
       </ul>
-      <p className="mt-3 text-13 text-ink-muted">You can connect it again later.</p>
+      <p className="mt-3 text-13 text-ink-muted">
+        {c.provider === 'amazon'
+          ? 'Re-authorise it before then to stop the deletion.'
+          : 'You can connect it again later.'}
+      </p>
       {error && (
         <div className="mt-3">
           <ErrorLine text={error} />

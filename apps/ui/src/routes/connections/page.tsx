@@ -1,7 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { FileText, Globe, PoundSterling, Settings2, Truck, Unplug } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import {
+  FileText,
+  Globe,
+  PoundSterling,
+  Settings2,
+  ShoppingCart,
+  Truck,
+  Unplug,
+} from 'lucide-react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { useCompanyNames } from '../../app/companies.ts';
 import { connectionsApi, type Connection } from '../../auth/api.ts';
@@ -14,9 +22,10 @@ import { Sheet } from '../../kit/Dialog.tsx';
 import { ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
+import { AmazonDetails, ConnectAmazonDialog, useAmazonConnection } from './amazon.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
-import { kindOf, oauthReturn, summary, type Kind } from './rules.ts';
+import { amazonAuthoriseLabel, kindOf, oauthReturn, summary, type Kind } from './rules.ts';
 
 export interface ConnectionsSearch {
   connected?: string;
@@ -52,6 +61,7 @@ function Connections() {
   // T-0319: website setup and Disconnect.
   const [dialog, setDialog] = useState<
     | { kind: 'connect-website' }
+    | { kind: 'connect-amazon' }
     | { kind: 'website'; c: Connection }
     | { kind: 'disconnect'; c: Connection }
     | null
@@ -125,6 +135,14 @@ function Connections() {
         <PageHeader
           actions={
             <>
+              <Button
+                icon={<ShoppingCart />}
+                onClick={() => {
+                  setDialog({ kind: 'connect-amazon' });
+                }}
+              >
+                Connect Amazon
+              </Button>
               {/* WEB-1: no website entry at all while the website connector is off. */}
               {session?.modules.website_connector && (
                 <Button
@@ -179,8 +197,9 @@ function Connections() {
                 <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
                   {group.map((c) => {
                     return (
-                      <ConnectionCard
+                      <AccountCard
                         key={c.id}
+                        onCertificate={() => void certificate({ id: c.id, name: c.display_name })}
                         c={c}
                         company={companyName(c.company_id)}
                         busy={
@@ -271,6 +290,7 @@ function Connections() {
         />
       )}
       {dialog?.kind === 'connect-website' && <ConnectWebsiteDialog onClose={closeDialog} />}
+      {dialog?.kind === 'connect-amazon' && <ConnectAmazonDialog onClose={closeDialog} />}
       {dialog?.kind === 'website' && <WebsiteSettingsDialog c={dialog.c} onClose={closeDialog} />}
       {dialog?.kind === 'disconnect' && <DisconnectDialog c={dialog.c} onClose={closeDialog} />}
       {costsFor && (
@@ -289,6 +309,40 @@ function Connections() {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * A card, with Amazon's own part for an Amazon account (T-0324): its dates, the first check and
+ * the deletion clock (AMZ-13), which also decide whether Re-authorise shows.
+ */
+function AccountCard({
+  onCertificate,
+  ...props
+}: ComponentProps<typeof ConnectionCard> & { onCertificate: () => void }) {
+  const { c } = props;
+  const amazon = useAmazonConnection(c);
+  const a = amazon.data;
+  // The first check's codes are on the connection's last error, which only the details carry.
+  const detail = useQuery({
+    queryKey: ['connection', c.id],
+    queryFn: () => connectionsApi.get(c.id),
+    enabled: c.provider === 'amazon' && c.status !== 'active',
+  });
+  if (c.provider !== 'amazon') return <ConnectionCard {...props} />;
+  return (
+    <ConnectionCard
+      {...props}
+      authoriseLabel={amazonAuthoriseLabel(c, a?.deletion, detail.data?.last_error?.code)}
+    >
+      {a && (
+        <AmazonDetails
+          a={a}
+          lastErrorCode={detail.data?.last_error?.code}
+          onCertificate={onCertificate}
+        />
+      )}
+    </ConnectionCard>
   );
 }
 

@@ -456,6 +456,23 @@ export const platformHandlers = [
     return new HttpResponse(null, { status: 204 });
   }),
 
+  // T-0324 (AMZ-2, AMZ-10): the LWA secret's dates follow its set-on date, 180 days, reminders on
+  // days 150, 165 and 173.
+  http.get('*/api/platform/amazon-app', () => {
+    const lwa = secrets.find((x) => x.name === 'amazon.lwa_client_secret');
+    const slot = (set: { set_at: string } | null | undefined) => {
+      if (!set) return null;
+      const at = (d: number) => new Date(Date.parse(set.set_at) + d * DAY).toISOString();
+      return { set_at: set.set_at, expires_at: at(180), reminders_at: [at(150), at(165), at(173)] };
+    };
+    return (
+      gate() ??
+      HttpResponse.json({
+        authorisations: { used: 21, limit: 25, warn_at: 20 },
+        lwa_secret: { current: slot(lwa?.current), next: slot(lwa?.next) },
+      })
+    );
+  }),
   http.get('*/api/platform/app-secrets', () => gate() ?? HttpResponse.json({ items: secrets })),
   http.put('*/api/platform/app-secrets/:name/:slot', ({ params }) => {
     const denied = gate();

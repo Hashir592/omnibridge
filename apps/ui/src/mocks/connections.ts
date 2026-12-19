@@ -5,6 +5,7 @@
  */
 import { HttpResponse, http } from 'msw/http';
 import type {
+  AmazonConnection,
   BulkAction,
   BulkPreview,
   Connection,
@@ -40,9 +41,26 @@ interface Seed {
   needsReauth: string | null;
   lastError: { code: string; at: string } | null;
   disconnected: boolean;
+  /** Amazon only (T-0324): the getAmazonConnection fields. */
+  amazon?: AmazonConnection;
 }
 
 const PROVIDER = { amazon: 'amazon', ebay: 'ebay', website: 'website' } as const;
+const DAY = 24 * HOUR;
+
+/** A synthetic seller ID per mock account; never a real one. */
+const seller = (n: number) => `A1EXAMPLE${String(n).padStart(5, '0')}`;
+
+function amazonOf(n: number, authorisedDaysAgo: number): AmazonConnection {
+  return {
+    selling_partner_id: seller(n),
+    authorised_at: ago(authorisedDaysAgo * DAY),
+    reauthorise_by: ago((authorisedDaysAgo - 330) * DAY),
+    previous_token_until: null,
+    uk_confirmed_at: ago((authorisedDaysAgo - 0.01) * DAY),
+    deletion: null,
+  };
+}
 
 let seeds: Seed[] = [];
 
@@ -66,6 +84,9 @@ export function resetConnectionsMock(): void {
         provider: PROVIDER[a.channel],
         display_name: a.name,
         company_id: a.companyId,
+        ...(a.channel === 'amazon'
+          ? { amazon: amazonOf(Number(a.id.replace(/\D/g, '')), 120) }
+          : {}),
         usage:
           a.channel === 'ebay'
             ? [
@@ -112,6 +133,21 @@ export function resetConnectionsMock(): void {
     lastError: { code: 'invalid_grant', at: ago(26 * HOUR) },
   });
   patch('ca_5', { paused_at: ago(3 * 24 * HOUR) });
+  // T-0324: one Amazon account near its 330-day date, one revoked with the clock on day 4.
+  for (const s of seeds.filter((x) => x.provider === 'amazon')) {
+    if (s.id === 'ca_1') s.amazon = amazonOf(1, 315);
+    if (s.id === 'ca_3' && s.amazon) {
+      s.amazon = {
+        ...s.amazon,
+        deletion: {
+          cause: 'revoked',
+          started_at: ago(3 * DAY),
+          delete_at: ago(-7 * DAY),
+          deleted_at: null,
+        },
+      };
+    }
+  }
 }
 resetConnectionsMock();
 
@@ -141,6 +177,19 @@ export function disconnectConnection(
   if (!s) return null;
   const first = !s.disconnected;
   s.disconnected = true;
+  // AMZ-13: Disconnect starts Amazon's 10-day deletion clock.
+  if (s.amazon && first && !s.amazon.deletion) {
+    const now = Date.now();
+    s.amazon = {
+      ...s.amazon,
+      deletion: {
+        cause: 'disconnected',
+        started_at: new Date(now).toISOString(),
+        delete_at: new Date(now + 10 * DAY).toISOString(),
+        deleted_at: null,
+      },
+    };
+  }
   return { connection: toConnection(s), first };
 }
 
@@ -253,6 +302,57 @@ export const connectionHandlers = [
     const s = inScope()?.find((x) => x.id === params.id);
     return s ? HttpResponse.json(toDetail(s)) : problem(404, 'not_found');
   }),
+  http.get('*/api/connections/:id/amazon', ({ params }) => {
+    const s = inScope()?.find((x) => x.id === params.id);
+    return s?.amazon ? HttpResponse.json(s.amazon) : problem(404, 'not_found');
+  }),
+  // AMZ-6: the mock "Amazon" agrees at once. The name "limit" shows the 409; "taken" shows the
+  // already_connected return (AMZ-7); "mismatch" shows the first check's seller mismatch.
+  http.post('*/api/connections/amazon', async ({ request }) => {
+    if (!inScope()) return problem(403, 'forbidden');
+    const body = (await request.json()) as { company_id: string; display_name: string };
+    const name = body.display_name.trim();
+    if (name === '' || name.length > 100) return problem(400, 'validation_failed');
+    if (/limit/i.test(name)) return problem(409, 'amazon_auth_limit');
+    if (/taken/i.test(name)) {
+      return HttpResponse.json({
+        redirect_url: `${location.origin}/connections?error=already_connected`,
+      });
+    }
+    const id = `ca_amz_${String(seeds.length + 1)}`;
+    const mismatch = /mismatch/i.test(name);
+    seeds = [
+      ...seeds,
+      {
+        id,
+        provider: 'amazon',
+        display_name: name,
+        company_id: body.company_id,
+        usage: [],
+        failures: 0,
+        lastSuccess: null,
+        paused_at: null,
+        needsReauth: mismatch ? new Date().toISOString() : null,
+        lastError: mismatch
+          ? { code: 'amazon.seller_mismatch', at: new Date().toISOString() }
+          : null,
+        disconnected: false,
+        amazon: {
+          ...amazonOf(seeds.length + 1, 0),
+          uk_confirmed_at: null,
+          ...(mismatch ? { selling_partner_id: null } : {}),
+        },
+      },
+    ];
+    // The first check confirms Amazon UK a few seconds later.
+    if (!mismatch) {
+      setTimeout(() => {
+        const s = seeds.find((x) => x.id === id);
+        if (s?.amazon) s.amazon = { ...s.amazon, uk_confirmed_at: new Date().toISOString() };
+      }, 8_000);
+    }
+    return HttpResponse.json({ redirect_url: `${location.origin}/connections?connected=${id}` });
+  }),
   http.put('*/api/connections/:id/kill-switch', async ({ params, request }) => {
     const s = inScope()?.find((x) => x.id === params.id);
     if (!s) return problem(404, 'not_found');
@@ -269,7 +369,20 @@ export const connectionHandlers = [
     s.needsReauth = null;
     s.failures = 0;
     s.lastError = null;
+    s.disconnected = false;
     s.lastSuccess = new Date().toISOString();
+    // AMZ-13: re-authorising stops the clock; AMZ-8 keeps the old token 7 days.
+    if (s.amazon) {
+      const now = Date.now();
+      s.amazon = {
+        ...s.amazon,
+        selling_partner_id: s.amazon.selling_partner_id ?? seller(seeds.indexOf(s) + 1),
+        authorised_at: new Date(now).toISOString(),
+        reauthorise_by: new Date(now + 330 * DAY).toISOString(),
+        previous_token_until: new Date(now + 7 * DAY).toISOString(),
+        deletion: null,
+      };
+    }
     return HttpResponse.json({
       redirect_url: `${location.origin}/connections?connected=${encodeURIComponent(s.id)}`,
     });

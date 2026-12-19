@@ -41,13 +41,30 @@ export type OAuthReturn = { ok: true; accountId: string } | { ok: false; text: s
  * The SPA may import only the typed client (ADR-004), which does not carry that list, so it is
  * mirrored here. Any other value gets the generic line.
  */
-type OAuthReturnError = 'access_denied' | 'state_invalid' | 'exchange_failed' | 'forbidden';
+type OAuthReturnError =
+  | 'access_denied'
+  | 'state_invalid'
+  | 'exchange_failed'
+  | 'forbidden'
+  | 'already_connected'
+  | 'account_mismatch'
+  | 'account_limit'
+  | 'start_in_app';
 
 const OAUTH_ERROR: Record<OAuthReturnError, string> = {
   access_denied: 'The provider was not given access. Nothing changed.',
   state_invalid: 'That sign-in link had expired or was already used. Start again.',
   exchange_failed: 'The provider did not finish the connection. Try again in a few minutes.',
   forbidden: 'You are no longer an admin of this workspace, so nothing was saved.',
+  // AMZ-7: says nothing about where the seller is connected.
+  already_connected:
+    'This Amazon account is already connected to OmniBridge. If it is in your list, use Re-authorise there.',
+  account_mismatch:
+    'You signed in to a different Amazon account from this one. Nothing changed. Sign in as this seller and try again.',
+  // TEN-10.
+  account_limit:
+    'Your workspace has all the channel accounts its plan allows. Remove an account or change the plan to free one.',
+  start_in_app: 'Connecting starts here. Press Connect Amazon on this page.',
 };
 
 const isOAuthError = (v: string): v is OAuthReturnError => Object.hasOwn(OAUTH_ERROR, v);
@@ -125,4 +142,56 @@ export function summary(statuses: Connection['status'][]): string {
   ].filter((x) => x !== false);
   if (parts.length > 0) return parts.join(', ');
   return statuses.length > 0 ? 'Every connection is working' : 'Nothing is connected yet';
+}
+
+/** AMZ-6: the 409 from Connect Amazon when every Amazon authorisation for the app is used (AMZ-2). */
+export const AMAZON_AUTH_LIMIT =
+  'OmniBridge cannot connect more Amazon accounts right now. Contact support.';
+
+/** Why Connect Amazon did not start, by status and problem code. */
+export function amazonConnectError(status: number, code: string | undefined): string {
+  if (status === 409 && code === 'amazon_auth_limit') return AMAZON_AUTH_LIMIT;
+  if (status === 400) return 'Give the account a name of 1 to 100 characters.';
+  if (status === 403) return 'You are no longer an admin of this workspace.';
+  return 'Connecting could not start. Try again.';
+}
+
+/** The connection's `last_error.code` values that the Amazon first check can leave (AMZ-6 (6)). */
+export const AMAZON_CHECK_ERROR: Record<string, string> = {
+  'amazon.no_uk_marketplace':
+    'This seller does not sell on Amazon UK, so nothing is read from the account.',
+  'amazon.seller_mismatch':
+    'The Amazon sign-in did not match the seller who came back, so its token was removed. Re-authorise as this seller.',
+};
+
+export interface AmazonDeletion {
+  cause: 'revoked' | 'disconnected';
+  delete_at: string;
+  deleted_at: string | null;
+}
+
+/**
+ * AMZ-13: the countdown in plain words. `daysLeft` is whole London days to `delete_at`; on the
+ * day itself the deletion runs that day.
+ */
+export function amazonDeletionText(d: AmazonDeletion, daysLeft: number): string {
+  const why =
+    d.cause === 'revoked' ? 'Amazon access was withdrawn' : 'The account was disconnected';
+  const when = daysLeft <= 0 ? 'today' : `in ${String(daysLeft)} day${daysLeft === 1 ? '' : 's'}`;
+  return `${why}. All data from this Amazon account is deleted ${when}, except the records the law keeps, which hold no buyer details. Re-authorise before then to stop it.`;
+}
+
+/** What Re-authorise is called on an Amazon card, or null when it is not offered. */
+export function amazonAuthoriseLabel(
+  c: Pick<Connection, 'status'>,
+  deletion: Pick<AmazonDeletion, 'deleted_at'> | null | undefined,
+  lastErrorCode?: string | null,
+): string | null {
+  if (deletion?.deleted_at) return null; // over: nothing left to stop (AMZ-13)
+  if (deletion) return 'Re-authorise';
+  if (c.status === 'needs_reauth') return 'Re-authorise';
+  // The first check removed a token that was not this seller's; the status is only `error`.
+  if (lastErrorCode === 'amazon.seller_mismatch') return 'Re-authorise';
+  if (c.status === 'disconnected') return 'Connect again';
+  return null;
 }
