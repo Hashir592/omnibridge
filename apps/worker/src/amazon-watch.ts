@@ -31,7 +31,7 @@ const DAY_MS = 86_400_000;
 export interface AmazonWatchDeps {
   amazon: Pick<AmazonAccountRepository, 'watched' | 'startDeletion' | 'markWarned' | 'markDeleted'>;
   credentials: { removeAll(ctx: TenantContext, channelAccountId: string): Promise<number> };
-  notifier: Pick<Notifier, 'raise' | 'resolve' | 'raisePlatform'>;
+  notifier: Pick<Notifier, 'raise' | 'resolve' | 'raisePlatform' | 'resolvePlatform'>;
   queue: Pick<JobQueue, 'send'>;
   logger: Logger;
   now?: () => Date;
@@ -136,10 +136,10 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
     });
     // The present token and the one kept inactive after re-authorising (AMZ-8).
     await deps.credentials.removeAll(ctx, a.channelAccountId);
-    await deps.notifier.resolve(ctx, 'channel.deletion_scheduled', {
-      kind: 'channel_account',
-      id: a.channelAccountId,
-    });
+    const record = { kind: 'channel_account', id: a.channelAccountId };
+    await deps.notifier.resolve(ctx, 'channel.deletion_scheduled', record);
+    // Nothing is left to re-authorise (AMZ-12): the platform admins' notice goes with the data.
+    await deps.notifier.resolvePlatform(ctx, 'platform.amazon_reauth_needed', record);
     return true;
   }
 }
