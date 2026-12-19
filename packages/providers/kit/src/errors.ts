@@ -49,6 +49,19 @@ export class RateLimited extends Error {
 }
 
 /**
+ * The rate governor said wait (INT-2): an empty Amazon bucket, or eBay's spent budget. Nothing was
+ * sent, and it is not the account's fault (INT-4).
+ */
+export class GovernorHeld extends RateLimited {
+  readonly until: Date;
+
+  constructor(provider: Provider, until: Date, options: { retryAfterMs: number; daily: boolean }) {
+    super(provider, options);
+    this.until = until;
+  }
+}
+
+/**
  * RL-4: every one of the carrier or website account's slots is taken. A governor wait, not a
  * failure (ADR-079 2): the work is tried again at `until` and no attempt is spent. A job turns it
  * into the queue's GovernorWait; an outbound write is deferred unattempted.

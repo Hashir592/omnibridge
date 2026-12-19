@@ -131,7 +131,6 @@ export function createOAuthFlows(options: {
           http,
           clientId: await need('amazon.lwa_client_id'),
           clientSecret: await need('amazon.lwa_client_secret'),
-          sellerId: '',
         }).exchangeCode(code);
       }
       throw new OAuthNotConfigured();

@@ -7,22 +7,26 @@ import type { TenantContext } from '@omnibridge/core';
 
 /**
  * SP-API usage plans per operation (requests per second and burst), from the operation pages of
- * the Selling Partner API docs. x-amzn-RateLimit-Limit overrides a rate when Amazon sends it.
+ * Amazon's own API models (selling-partner-api-models). x-amzn-RateLimit-Limit overrides a rate when Amazon sends it.
  */
 export const AMAZON_OPERATION_LIMITS: Readonly<Record<string, { rate: number; burst: number }>> = {
-  'orders.getOrders': { rate: 0.0167, burst: 20 },
-  'orders.getOrder': { rate: 0.5, burst: 30 },
-  'orders.getOrderItems': { rate: 0.5, burst: 30 },
-  'listings.getListingsItem': { rate: 5, burst: 10 },
-  'listings.patchListingsItem': { rate: 5, burst: 10 },
+  'sellers.getMarketplaceParticipations': { rate: 0.016, burst: 15 },
+  'orders.searchOrders': { rate: 0.0056, burst: 20 },
+  'orders.confirmShipment': { rate: 2, burst: 10 },
+  'listings.searchListingsItems': { rate: 5, burst: 5 },
+  'listings.patchListingsItem': { rate: 5, burst: 5 },
+  'feeds.createFeedDocument': { rate: 0.5, burst: 15 },
   'feeds.createFeed': { rate: 0.0083, burst: 15 },
+  'feeds.getFeed': { rate: 2, burst: 15 },
+  'feeds.getFeedDocument': { rate: 0.0222, burst: 10 },
   'reports.createReport': { rate: 0.0167, burst: 15 },
-  'tokens.createRestrictedDataToken': { rate: 1, burst: 10 },
+  'reports.getReport': { rate: 2, burst: 15 },
+  'reports.getReportDocument': { rate: 0.0167, burst: 15 },
 };
 /** An operation not listed yet gets a cautious plan until its own is added. */
 const UNKNOWN = { rate: 0.5, burst: 1 };
-/** Login with Amazon token calls: not SP-API operations, no usage plan. */
-const UNMETERED = new Set(['lwa.token', 'auth']);
+/** Not SP-API operations, so no usage plan: Login with Amazon, and rows of an open document. */
+const UNMETERED = new Set(['lwa.token', 'auth', 'reports.rows']);
 
 export const AMAZON_BACKOFF = { baseMs: 1_000, maxMs: 60_000, attempts: 8 } as const;
 

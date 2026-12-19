@@ -3,10 +3,10 @@ import type { Secret } from '@omnibridge/crypto';
 import type { AccessToken } from './adapters.ts';
 import {
   AuthFailed,
+  GovernorHeld,
   isProviderError,
   ProviderParserError,
   providerErrorCode,
-  RateLimited,
 } from './errors.ts';
 import type { ProviderGovernor } from './governor.ts';
 import { parserRecordKind } from './parser.ts';
@@ -89,8 +89,6 @@ export function callSession(
     api,
     urgent: false,
   });
-  // A governor's own wait: retried like a rate limit, but not the account's fault (INT-4).
-  let held: RateLimited | undefined;
   const governed = async (api: string) => {
     const decision = (await ports.governor?.admit(input(api))) ?? {
       ok: true,
@@ -98,11 +96,10 @@ export function callSession(
     };
     if (!decision.ok) {
       // INT-2: told to wait (an empty Amazon bucket, eBay's budget): nothing is sent this run.
-      held = new RateLimited(s.provider, {
+      throw new GovernorHeld(s.provider, decision.retryAt, {
         retryAfterMs: Math.max(0, decision.retryAt.getTime() - now().getTime()),
         daily: s.provider === 'ebay',
       });
-      throw held;
     }
     // eBay's reservation already wrote the usage row (RL-5): never count it twice.
     if (!decision.usageRecorded) calls.set(api, (calls.get(api) ?? 0) + 1);
@@ -171,7 +168,7 @@ export function callSession(
             channelAccountId: accountId,
           });
         }
-      } else if (isProviderError(err) && err !== held) {
+      } else if (isProviderError(err) && !(err instanceof GovernorHeld)) {
         // A provider failure only: a db-main error after a good call is not the account's fault.
         await ports.health.recordError(ctx, accountId, providerErrorCode(err), now());
       }

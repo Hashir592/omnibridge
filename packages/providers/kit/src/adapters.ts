@@ -36,6 +36,8 @@ export interface Page<T> {
   readonly next: string | undefined;
   /** The page's items that could not be read or stored; the sync counts them in one notice. */
   readonly setAside?: readonly SetAside[];
+  /** The provider is still preparing `next` (an Amazon report): ask for it again this much later. */
+  readonly waitMs?: number;
 }
 
 /** An order as the cursor sees it: IDs and quantities only. Buyer data goes to the vault (M10). */

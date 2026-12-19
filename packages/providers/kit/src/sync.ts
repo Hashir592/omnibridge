@@ -2,6 +2,7 @@ import type { Provider, TenantContext, TenantRunner } from '@omnibridge/core';
 import type { Secret } from '@omnibridge/crypto';
 import type { AccessToken, Page, SetAside, SetAsideReason } from './adapters.ts';
 import { applyPart, applyRun, pollSince, type CursorState, type SyncItem } from './cursor.ts';
+import { GovernorHeld, ProviderRejected } from './errors.ts';
 import { callSession, type CallSessionPorts } from './session.ts';
 
 /** The most pages one run reads; the rest wait for the next run (the cursor has moved on). */
@@ -157,9 +158,21 @@ export async function runIncrementalSync<T extends SyncItem>(
   try {
     let page: string | undefined = resume === null || resume.page === '' ? undefined : resume.page;
     for (let n = 0; n < MAX_PAGES; n += 1) {
-      const result: Page<T> = await session.call(stream.api, (access) =>
-        stream.fetchPage(access, since, page),
-      );
+      let result: Page<T>;
+      try {
+        result = await session.call(stream.api, (access) => stream.fetchPage(access, since, page));
+      } catch (err) {
+        // The governor is out of tokens part way: what was read is stored, and the next run goes on
+        // from this page. Thrown away, a first read longer than the burst would never end.
+        // With no page named there is nothing to go on from (the restart below): it must not end here.
+        if (err instanceof GovernorHeld && n > 0 && page !== undefined) break;
+        // A page kept from an earlier run that the provider no longer takes: from the first again.
+        if (err instanceof ProviderRejected && n === 0 && page !== undefined) {
+          page = undefined;
+          continue;
+        }
+        throw err;
+      }
       items.push(...result.items);
       setAside.push(...(result.setAside ?? []));
       page = result.next;

@@ -6,6 +6,7 @@
 export { BUYER_FIELDS, SET_ASIDE_REASONS } from './adapters.ts';
 export {
   GbpAmount,
+  GbpCodeAmount,
   GbpDiscount,
   GbpSignedAmount,
   PenceAmount,
@@ -51,6 +52,7 @@ export {
 export {
   AuthFailed,
   EgressRefused,
+  GovernorHeld,
   isProviderError,
   ProviderParserError,
   ProviderRejected,
