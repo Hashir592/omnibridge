@@ -104,11 +104,20 @@ const MOCK_FBA_ORDER = {
   buyer: 'PIIMARK-buyer-2001',
 } as const;
 
-type MockOrder = Omit<(typeof MOCK_ORDERS)[number], 'id' | 'sku'> & { id: string; sku: string };
+interface MockOrder {
+  id: string;
+  placedAt: string;
+  updatedAt: string;
+  sku: string;
+  quantity: number;
+  lineTotal: string;
+  shipping: string;
+  buyer: string;
+}
 
 /** A searchOrders order, VAT-inclusive as UK sellers see it. */
 function searchOrder(o: MockOrder, fba: boolean) {
-  const total = mockOrderTotal(o as (typeof MOCK_ORDERS)[number]);
+  const total = mockOrderTotal(o);
   return {
     orderId: o.id,
     createdTime: o.placedAt,

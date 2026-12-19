@@ -155,7 +155,7 @@ export const MOCK_ORDERS = [
 ] as const;
 
 /** The VAT-inclusive total of a mock order (line plus shipping), as a decimal string. */
-export function mockOrderTotal(o: (typeof MOCK_ORDERS)[number]): string {
+export function mockOrderTotal(o: { lineTotal: string; shipping: string }): string {
   // Integer pence by text, never a float (FIN-1), even in a mock.
   const pence = (v: string) => {
     const [whole = '0', fraction = ''] = v.split('.');
