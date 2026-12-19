@@ -57,7 +57,13 @@ describe('adapters against provider-mocks (INT-1)', () => {
 
   const ebay = () => createEbayAdapter({ http, clientId: id, clientSecret: secret, pageSize: 2 });
   const amazon = () =>
-    createAmazonAdapter({ http, clientId: id, clientSecret: secret, sellerId: 'MOCKSELLER' });
+    createAmazonAdapter({
+      http,
+      clientId: id,
+      clientSecret: secret,
+      sellerId: 'A1MOCKSELLER01',
+      pageSize: 2,
+    });
 
   it('[INT-1] eBay: token, the updated-since order read across pages, and the stock write', async () => {
     const adapter = ebay();
@@ -202,13 +208,30 @@ describe('adapters against provider-mocks (INT-1)', () => {
     await expect(adapter.ordersUpdatedSince(capToken, since)).resolves.toBeDefined();
   });
 
-  it('[INT-1] Amazon: LWA token, orders and the listings patch; a 429 storm carries the rate limit', async () => {
+  it('[INT-1][AMZ-9][INV-9] Amazon: LWA token, v2026 orders across pages, the listings patch; a 429 storm carries the rate limit', async () => {
     const adapter = amazon();
     const credential = account();
     const token = await adapter.authenticate(credential);
-    const orders = await adapter.ordersUpdatedSince(token, since);
-    expect(orders.items.map((o) => o.externalId)).toEqual(['MOCK-1002', 'MOCK-1003']);
-    expect(JSON.stringify(orders)).not.toContain('PIIMARK');
+    const first = await adapter.ordersUpdatedSince(token, since);
+    expect(first.items.map((o) => o.externalId)).toEqual(['MOCK-1002', 'MOCK-1003']);
+    expect(first.next).toBe('2');
+    const rest = await adapter.ordersUpdatedSince(token, since, first.next);
+    expect(rest.items.map((o) => o.externalId)).toEqual(['MOCK-2001']);
+    expect(rest.next).toBeUndefined();
+    const orders = [...first.items, ...rest.items];
+    expect(orders.map((o) => [o.fba, o.state, o.totalPence])).toEqual([
+      [false, 'awaiting_dispatch', 1998],
+      [false, 'awaiting_dispatch', 3999],
+      [true, 'dispatched', 1200],
+    ]);
+    // The seller ships their own orders: the buyer leaves the parser in `buyer` only, for
+    // pii-vault. Amazon ships the FBA one: nobody's details are kept (INV-9).
+    expect(JSON.stringify([first, rest].map(withoutBuyer))).not.toContain('PIIMARK');
+    expect(orders.map((o) => o.buyer?.name?.startsWith('PIIMARK') ?? null)).toEqual([
+      true,
+      true,
+      null,
+    ]);
     expect(await adapter.pushStock(token, [{ sku: 'MOCK-SKU-1', quantity: 2 }])).toEqual({
       accepted: ['MOCK-SKU-1'],
       refused: [],
@@ -216,11 +239,57 @@ describe('adapters against provider-mocks (INT-1)', () => {
     on('amazon', credential, 'rate_limit_storm');
     const err = await adapter.ordersUpdatedSince(token, since).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(RateLimited);
-    expect((err as RateLimited).limitPerSecond).toBe(0.0167);
+    expect((err as RateLimited).limitPerSecond).toBe(0.0056);
 
     const revoked = account();
     on('amazon', revoked, 'invalid_grant');
     await expect(adapter.authenticate(revoked)).rejects.toMatchObject({ revoked: true });
+  });
+
+  it('[AMZ-6][AMZ-7] Amazon first call: the seller sells in the UK and the token is that seller’s own', async () => {
+    const adapter = amazon();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    expect(await adapter.sellsInUk(token)).toBe(true);
+    expect(await adapter.isSeller(token, 'A1MOCKSELLER01')).toBe(true);
+    on('amazon', credential, 'no_uk_marketplace');
+    expect(await adapter.sellsInUk(token)).toBe(false);
+    on('amazon', credential, 'seller_mismatch');
+    expect(await adapter.isSeller(token, 'A1MOCKSELLER01')).toBe(false);
+  });
+
+  it('[CAT-5][INV-9] Amazon listings come from the listings report: create, wait, then rows from its gzip file', async () => {
+    const adapter = amazon();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    const created = await adapter.listListings(token);
+    expect(created).toMatchObject({ items: [], waitMs: 60_000 });
+    expect(created.next).toMatch(/^report:/);
+    expect(adapter.listingsApi(undefined)).toBe('reports.createReport');
+    expect(adapter.listingsApi(created.next)).toBe('reports.getReport');
+    // Amazon is still building it: the same page again, a minute later.
+    const waiting = await adapter.listListings(token, created.next);
+    expect(waiting).toMatchObject({ items: [], next: created.next, waitMs: 60_000 });
+    const ready = await adapter.listListings(token, created.next);
+    expect(ready.next).toMatch(/^rows:0:/);
+    expect(adapter.listingsApi(ready.next)).toBe('reports.getReportDocument');
+    // The mock refuses the download if our access token is sent to the document host.
+    const rows = await adapter.listListings(token, ready.next);
+    expect(rows.next).toBeUndefined();
+    expect(rows.items.map((l) => [l.externalSku, l.fulfilment, l.quantity])).toEqual([
+      ['MOCK-SKU-1', 'mfn', 5],
+      ['MOCK-SKU-2', 'mfn', 8],
+      ['MOCK-UNMATCHED-1', 'mfn', 1],
+      ['MOCK-SKU-1-FBA', 'fba', null],
+    ]);
+    await adapter.close();
+
+    on('amazon', credential, 'report_fatal');
+    const failed = await adapter.listListings(token);
+    await expect(adapter.listListings(token, failed.next)).rejects.toMatchObject({
+      name: 'ProviderRejected',
+      code: 'report_failed',
+    });
   });
 
   it('[RL-1] a 429 storm from the mock backs off with full jitter and recovers, learning the rate', async () => {
@@ -243,7 +312,7 @@ describe('adapters against provider-mocks (INT-1)', () => {
     expect(orders.items.map((o) => o.externalId)).toEqual(['MOCK-1002', 'MOCK-1003']);
     // Half of 1 s, 2 s and 4 s: full jitter under the growing cap.
     expect(waits).toEqual([500, 1_000, 2_000]);
-    expect(learned).toEqual([0.0167, 0.0167, 0.0167]);
+    expect(learned).toEqual([0.0056, 0.0056, 0.0056]);
   });
 
   it('[INT-1][EVRI-2][EVRI-3][EVRI-5] Evri: code exchange, parcels, labels by barcode, as its specification', async () => {
