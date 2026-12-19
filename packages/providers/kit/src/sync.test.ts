@@ -3,7 +3,7 @@ import { Secret } from '@omnibridge/crypto';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import type { CursorState } from './cursor.ts';
-import { AuthFailed } from './errors.ts';
+import { AuthFailed, GovernorHeld, ProviderRejected } from './errors.ts';
 import { defineParser } from './parser.ts';
 import { runIncrementalSync, type SyncPorts, type SyncStream } from './sync.ts';
 import { AccessTokenCache } from './tokens.ts';
@@ -482,5 +482,87 @@ describe('incremental sync: job, governor, parser and cursor (INT-1, INT-5, INT-
     expect(fetched).toBe(false);
     // Our own budget, not the account's fault: Connections does not show it as an error.
     expect(h.health.errors).toEqual([]);
+  });
+
+  it('[INT-8][RL-1] a governor that runs out part way keeps the pages already read, and the next run goes on', async () => {
+    const h = harness(new Date('2026-12-18T12:00:00.000Z'));
+    let tokens = 3;
+    h.ports.governor = {
+      admit: (input) => {
+        if (input.api === 'auth') return Promise.resolve({ ok: true, usageRecorded: false });
+        tokens -= 1;
+        return Promise.resolve(
+          tokens >= 0
+            ? { ok: true, usageRecorded: false }
+            : { ok: false, retryAt: new Date('2026-12-18T12:03:00.000Z') },
+        );
+      },
+      run: (_input, fn) => fn(),
+    };
+    const sink: Item[] = [];
+    const asked: (string | undefined)[] = [];
+    const s: SyncStream<Item> = {
+      ...stream(() => [], sink),
+      fetchPage: (_token, _since, page) => {
+        asked.push(page);
+        const n = Number(page ?? '0');
+        const at = new Date(Date.parse('2026-12-18T09:00:00.000Z') + n * 60_000);
+        return Promise.resolve({
+          items: [{ externalId: `O${String(n)}`, updatedAt: at }],
+          next: n < 4 ? String(n + 1) : undefined,
+        });
+      },
+    };
+    expect(await runIncrementalSync(h.ports, s, job)).toMatchObject({ fresh: 3, more: true });
+    expect(h.cursor().cursorAt).toBeNull();
+    tokens = 3;
+    expect(await runIncrementalSync(h.ports, s, job)).toMatchObject({ fresh: 2 });
+    expect(asked).toEqual([undefined, '1', '2', '3', '4']);
+    expect(sink.map((i) => i.externalId)).toEqual(['O0', 'O1', 'O2', 'O3', 'O4']);
+    expect(h.cursor()).toMatchObject({ resume: null, cursorAt: new Date('2026-12-18T09:04:00Z') });
+  });
+
+  it('[INT-8] a kept page the provider no longer takes starts again from the first, and skips nothing', async () => {
+    const h = harness(new Date('2026-12-18T12:00:00.000Z'));
+    const kept = { since: '2026-12-18T08:00:00.000Z', page: 'old', maxAt: '2026-12-18T11:00:00Z' };
+    await h.ports.cursors.save(
+      { workspaceId: WS, companyIds: [] },
+      ACCOUNT,
+      'x',
+      {
+        cursorAt: null,
+        overlap: [],
+        resume: kept,
+      },
+      new Date(),
+    );
+    let tokens = 1;
+    h.ports.governor = {
+      admit: (input) =>
+        Promise.resolve(
+          input.api === 'auth' || (tokens -= 1) >= 0
+            ? { ok: true, usageRecorded: false }
+            : { ok: false, retryAt: new Date('2026-12-18T12:03:00.000Z') },
+        ),
+      run: (_input, fn) => fn(),
+    };
+    const sink: Item[] = [];
+    const sinces: string[] = [];
+    const s: SyncStream<Item> = {
+      ...stream(() => [], sink),
+      fetchPage: (_token, since, page) => {
+        sinces.push(since.toISOString());
+        return page === 'old'
+          ? Promise.reject(new ProviderRejected('ebay', 'http_400'))
+          : Promise.resolve({ items: [item('A', '2026-12-18T10:00:00.000Z')], next: undefined });
+      },
+    };
+    // Out of tokens right after the refusal: the run must not count as finished.
+    await expect(runIncrementalSync(h.ports, s, job)).rejects.toBeInstanceOf(GovernorHeld);
+    expect(h.cursor().resume).toEqual(kept);
+    tokens = 5;
+    expect(await runIncrementalSync(h.ports, s, job)).toMatchObject({ fresh: 1 });
+    expect(new Set(sinces)).toEqual(new Set([kept.since]));
+    expect(sink.map((i) => i.externalId)).toEqual(['A']);
   });
 });

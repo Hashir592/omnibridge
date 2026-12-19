@@ -76,13 +76,13 @@ describe('Amazon governor (RL-1, AMZ-9)', () => {
       take: (_ctx, input) => {
         takes.push({ operation: input.operation, rate: input.rate, burst: input.burst });
         return Promise.resolve(
-          input.operation === 'orders.getOrders' ? { ok: false, waitMs: 59_880 } : { ok: true },
+          input.operation === 'orders.searchOrders' ? { ok: false, waitMs: 59_880 } : { ok: true },
         );
       },
       setRate: () => Promise.resolve(),
     };
     const governor = new AmazonGovernor(store);
-    expect(await governor.take(ctx, ACCOUNT, 'orders.getOrders')).toEqual({
+    expect(await governor.take(ctx, ACCOUNT, 'orders.searchOrders')).toEqual({
       ok: false,
       waitMs: 59_880,
     });
@@ -91,8 +91,8 @@ describe('Amazon governor (RL-1, AMZ-9)', () => {
     // LWA token calls are not SP-API operations: no bucket.
     expect(await governor.take(ctx, ACCOUNT, 'lwa.token')).toEqual({ ok: true });
     expect(takes).toEqual([
-      { operation: 'orders.getOrders', rate: 0.0167, burst: 20 },
-      { operation: 'listings.patchListingsItem', rate: 5, burst: 10 },
+      { operation: 'orders.searchOrders', rate: 0.0056, burst: 20 },
+      { operation: 'listings.patchListingsItem', rate: 5, burst: 5 },
       { operation: 'something.new', rate: 0.5, burst: 1 },
     ]);
   });
