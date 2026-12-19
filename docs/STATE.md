@@ -5,7 +5,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15, M16 (M06 waits on the client's legal details).
-- **First release tag (ADR-103):** M16, T-2201 and T-0323 approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`.
+- **First release tag (ADR-103):** M16, T-2201 and T-0323 (#230, #232) merged and approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`; F-T0323-01 waits for S2's next BUILT change.
 - **M18 Amazon core, T-1801 (critical, ADR-104):** built; status `review`. Contract #231 merged; the implementation PR merges itself when CI is green. Then S4 reviews that PR alone and S5 checks it. M17 waits on FA-17, M13 on DPD's official spec.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
 - **S2:** T-0324 (Amazon screens) next; still left are ADR-096's gaps and the eBay screens. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`.
