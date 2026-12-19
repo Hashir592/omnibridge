@@ -131,6 +131,25 @@ describe('the worker governor (RL-1, RL-2, RL-4, EBAY-8)', () => {
     expect(tokens).toBe(0);
   });
 
+  it('[AMZ-9] after 8 rate-limited attempts the work is requeued as a provider rate limit, which the outbound path and the sync know', async () => {
+    const g = governors(new Date('2026-12-19T12:00:00.000Z'));
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    let calls = 0;
+    try {
+      const err = await g.governor
+        .run(call('amazon', 'orders.searchOrders'), () => {
+          calls += 1;
+          return Promise.reject(new RateLimited('amazon', {}));
+        })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(RateLimited);
+      expect(err).toMatchObject({ provider: 'amazon', retryAfterMs: 60_000 });
+    } finally {
+      random.mockRestore();
+    }
+    expect(calls).toBe(8);
+  });
+
   it("[EBAY-8] the 80% notice is keyed by eBay's US Pacific day, once", async () => {
     // 07:00 UTC on 21 Nov is still 20 Nov in California.
     const g = governors(new Date('2026-11-21T07:00:00.000Z'));

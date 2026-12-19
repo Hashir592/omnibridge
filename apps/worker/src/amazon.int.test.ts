@@ -12,8 +12,10 @@ import {
   CredentialRepository,
   migrateMain,
   NotificationRepository,
+  OutboundWriteRepository,
   SyncCursorRepository,
   Tenancy,
+  withTenantTransaction,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
@@ -22,6 +24,7 @@ import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-ama
 import {
   AccessTokenCache,
   ProviderHttp,
+  runOutboundSend,
   type ChannelOrder,
   type ProviderGovernor,
   type SyncPorts,
@@ -38,6 +41,7 @@ import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/te
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { amazonFirstCallHandler, gateAmazonAccounts } from './amazon.ts';
 import { listingsDiscoverHandler } from './catalogue.ts';
+import { outboundOperations } from './outbound.ts';
 import { syncPollHandler } from './sync.ts';
 
 const logger = createLogger({ service: 'test', version: '0', level: 'silent' });
@@ -414,5 +418,121 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
     const stream: SyncStreamName = 'amazon.orders';
     expect(await poll.prepare(job('sync.poll', id, { stream }))).toEqual({ skipped: 'waiting' });
     expect(await lastError(id)).toBeNull();
+  });
+
+  /** T-1801 (ADR-104 4): an Amazon stock write through the outbound path, against the mock. */
+  const stockWrite = async (levels: { sku: string; quantity: number }[]) => {
+    const { id, seller } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    const writes = new OutboundWriteRepository(db.db);
+    const write = await inA((c) =>
+      writes.insert(
+        c,
+        {
+          channelAccountId: id,
+          provider: 'amazon',
+          operation: 'amazon.stock_push',
+          urgent: false,
+          idempotencyKey: `stock:${randomUUID()}`,
+          payload: { levels },
+        },
+        NOW,
+      ),
+    );
+    const dispatched: (Date | undefined)[] = [];
+    const sellers: string[] = [];
+    const operations = outboundOperations({
+      ebay: () => Promise.reject(new Error('not eBay')),
+      website: () => Promise.reject(new Error('not the website')),
+      amazon: {
+        adapter: () => Promise.resolve(adapter()),
+        sellerId: async (workspaceId, accountId) => {
+          const row = await tenancy.runWorkspace({ workspaceId }, (c) =>
+            amazon.get(c, accountId, NOW),
+          );
+          sellers.push(row?.sellingPartnerId ?? '');
+          return row?.sellingPartnerId ?? undefined;
+        },
+      },
+      now: () => NOW,
+    });
+    governed.length = 0;
+    const send = () =>
+      runOutboundSend(
+        {
+          ...gated(),
+          governor,
+          now: () => NOW,
+          writes,
+          dispatch: (_c, _w, _seq, startAfter) => {
+            dispatched.push(startAfter);
+            return Promise.resolve();
+          },
+        },
+        operations,
+        { workspaceId: A, writeId: write.id },
+      );
+    const row = () => inA((c) => writes.get(c, write.id));
+    const result = async () => {
+      const found = await withTenantTransaction(db.db, { workspaceId: A, companyIds: [] }, (trx) =>
+        trx
+          .selectFrom('app.outbound_writes')
+          .select('result')
+          .where('workspace_id', '=', A)
+          .where('id', '=', write.id)
+          .executeTakeFirstOrThrow(),
+      );
+      return found.result;
+    };
+    return { send, row, result, dispatched, sellers, seller };
+  };
+
+  it('[INV-8][RL-1] an Amazon stock write of up to 20 levels is one patchListingsItem per SKU, each admitted, with a result per SKU', async () => {
+    const w = await stockWrite([
+      { sku: 'MOCK-SKU-1', quantity: 3 },
+      { sku: 'MOCK-BAD-1', quantity: 2 },
+    ]);
+    expect(await w.send()).toEqual({ sent: true });
+    // The access token from the first call is still good: no token call.
+    expect(governed).toEqual([
+      'amazon:listings.patchListingsItem',
+      'amazon:listings.patchListingsItem',
+    ]);
+    // The seller the account authorised, read at send time: never one carried in the payload.
+    expect(w.sellers).toEqual([w.seller]);
+    expect(await w.result()).toEqual({
+      accepted: ['MOCK-SKU-1'],
+      refused: [{ sku: 'MOCK-BAD-1', code: 'amazon.4000001' }],
+    });
+  });
+
+  it('[INV-8][AMZ-9] more than 20 levels go as one JSON_LISTINGS_FEED: the write waits while Amazon processes it, with no attempt spent, then settles per SKU', async () => {
+    const levels = [
+      ...Array.from({ length: 22 }, (_, i) => ({ sku: `MOCK-FEED-${String(i)}`, quantity: i })),
+      { sku: 'MOCK-BAD-9', quantity: 1 },
+    ];
+    const w = await stockWrite(levels);
+    expect(await w.send()).toEqual({ deferred: 'pending' });
+    expect(governed).toEqual([
+      'amazon:feeds.createFeedDocument',
+      'amazon:feeds.upload',
+      'amazon:feeds.createFeed',
+    ]);
+    expect(await w.row()).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+      progress: { feed_id: expect.stringMatching(/^MOCK-FEED-\d+$/) as string },
+    });
+    expect(w.dispatched).toEqual([new Date(NOW.getTime() + 60_000)]);
+    // Still processing: asked again a minute later, nothing sent again.
+    governed.length = 0;
+    expect(await w.send()).toEqual({ deferred: 'pending' });
+    expect(governed).toEqual(['amazon:feeds.getFeed']);
+    expect(await w.send()).toEqual({ sent: true });
+    expect(await w.result()).toEqual({
+      accepted: levels.slice(0, 22).map((l) => l.sku),
+      refused: [{ sku: 'MOCK-BAD-9', code: 'amazon.4000001' }],
+    });
+    expect((await w.row())?.attempts).toBe(1);
   });
 });

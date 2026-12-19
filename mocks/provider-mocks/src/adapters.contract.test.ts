@@ -258,6 +258,52 @@ describe('adapters against provider-mocks (INT-1)', () => {
     expect(await adapter.isSeller(token, 'A1MOCKSELLER01')).toBe(false);
   });
 
+  it('[INV-8][AMZ-9] Amazon stock (ADR-104 4): one patch per SKU, or one JSON_LISTINGS_FEED with a result per SKU, each step through the governor', async () => {
+    const adapter = amazon();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    expect(
+      await adapter.patchQuantity(token, 'A1MOCKSELLER01', { sku: 'MOCK-SKU-1', quantity: 4 }),
+    ).toEqual({ accepted: true });
+    expect(
+      await adapter.patchQuantity(token, 'A1MOCKSELLER01', { sku: 'MOCK-BAD-1', quantity: 4 }),
+    ).toEqual({ refused: 'amazon.4000001' });
+
+    const steps: string[] = [];
+    const call = <R>(api: string, fn: () => Promise<R>) => {
+      steps.push(api);
+      return fn();
+    };
+    const levels = [
+      ...Array.from({ length: 22 }, (_, i) => ({ sku: `MOCK-FEED-SKU-${String(i)}`, quantity: i })),
+      { sku: 'MOCK-BAD-2', quantity: 1 },
+    ];
+    const feedId = await adapter.submitStockFeed(token, 'A1MOCKSELLER01', levels, call);
+    expect(feedId).toMatch(/^MOCK-FEED-\d+$/);
+    expect(steps).toEqual(['feeds.createFeedDocument', 'feeds.upload', 'feeds.createFeed']);
+    steps.length = 0;
+    // Amazon is still processing it the first time it is asked, then it is DONE.
+    expect(await adapter.stockFeedResult(token, feedId, levels, call)).toEqual({
+      processing: true,
+    });
+    expect(await adapter.stockFeedResult(token, feedId, levels, call)).toEqual({
+      accepted: levels.slice(0, 22).map((l) => l.sku),
+      refused: [{ sku: 'MOCK-BAD-2', code: 'amazon.4000001' }],
+    });
+    expect(steps).toEqual([
+      'feeds.getFeed',
+      'feeds.getFeed',
+      'feeds.getFeedDocument',
+      'feeds.download',
+    ]);
+    on('amazon', credential, 'feed_fatal');
+    const fatal = await adapter.submitStockFeed(token, 'A1MOCKSELLER01', levels, call);
+    expect(await adapter.stockFeedResult(token, fatal, levels, call)).toEqual({
+      accepted: [],
+      refused: levels.map((l) => ({ sku: l.sku, code: 'amazon.feed_fatal' })),
+    });
+  });
+
   it('[CAT-5][INV-9] Amazon listings come from the listings report: create, wait, then rows from its gzip file', async () => {
     const adapter = amazon();
     const credential = account();
