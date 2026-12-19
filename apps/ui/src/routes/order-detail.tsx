@@ -547,7 +547,9 @@ function Customer({ d }: { d: OrderDetail }) {
     return (
       <Card title="Customer">
         <p className="px-5 py-4 text-13 text-ink-muted">
-          No customer details are held for this order.
+          {d.flags.includes('fba')
+            ? 'Fulfilled by Amazon: buyer details are not kept here.'
+            : 'No customer details are held for this order.'}
         </p>
       </Card>
     );

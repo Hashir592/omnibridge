@@ -443,6 +443,8 @@ export const platformApi = {
   flags: () => read<PlatformFlags>(api.GET('/platform/flags')),
   setFlags: async (flags: { public_signup: boolean }) =>
     reply<PlatformFlags>(api.PUT('/platform/flags', { body: flags, headers: await csrfHeaders() })),
+  /** AMZ-2, AMZ-10: authorisations used and the LWA secret's dates; never a value. */
+  amazonApp: () => read<AmazonApp>(api.GET('/platform/amazon-app')),
   jobs: async () => (await read<{ items: QueueOverview[] }>(api.GET('/platform/jobs'))).items,
   deadLetters: async (limit = 50) =>
     (
@@ -558,6 +560,21 @@ export const connectionsApi = {
         headers: await csrfHeaders(),
       }),
     ),
+};
+
+/** M18 Amazon (T-1801 contract, T-0324 screens). */
+export type AmazonConnection = components['schemas']['AmazonConnection'];
+export type AmazonApp = components['schemas']['AmazonApp'];
+
+export const amazonApi = {
+  /** AMZ-6 (1): the consent page to send this tab to; 409 `amazon_auth_limit` (AMZ-2). */
+  connect: async (body: { company_id: string; display_name: string }) =>
+    reply<{ redirect_url: string }>(
+      api.POST('/connections/amazon', { body, headers: await csrfHeaders() }),
+    ),
+  /** 404 before the account was ever authorised. */
+  get: (accountId: string) =>
+    read<AmazonConnection>(api.GET('/connections/{accountId}/amazon', accountPath(accountId))),
 };
 
 /** SAFE-1: preview names every account; confirm sends the token only. */

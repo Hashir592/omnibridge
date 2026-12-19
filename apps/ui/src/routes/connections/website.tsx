@@ -459,9 +459,11 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
     toast({
       title: `${c.display_name} disconnected`,
       description:
-        ended > 0
-          ? `${formatInt(ended)} listing${ended === 1 ? '' : 's'} ended. Its orders and records are kept.`
-          : 'Its orders and records are kept.',
+        c.provider === 'amazon'
+          ? 'Its data is deleted in 10 days unless you re-authorise it.'
+          : ended > 0
+            ? `${formatInt(ended)} listing${ended === 1 ? '' : 's'} ended. Its orders and records are kept.`
+            : 'Its orders and records are kept.',
       tone: 'success',
     });
     onClose();
@@ -485,9 +487,21 @@ export function DisconnectDialog({ c, onClose }: { c: Connection; onClose: () =>
       <ul className="flex list-disc flex-col gap-1.5 pl-5 text-13">
         {channel && <li>Its listings in OmniBridge end.</li>}
         <li>Its automatic writes stop, and its sign-in details are deleted.</li>
-        <li>Its orders, stock history and VAT records are kept.</li>
+        {c.provider === 'amazon' ? (
+          // AMZ-13: disconnecting starts the 10-day deletion clock.
+          <li>
+            In 10 days, all data from this Amazon account is deleted, except the records the law
+            keeps, which hold no buyer details.
+          </li>
+        ) : (
+          <li>Its orders, stock history and VAT records are kept.</li>
+        )}
       </ul>
-      <p className="mt-3 text-13 text-ink-muted">You can connect it again later.</p>
+      <p className="mt-3 text-13 text-ink-muted">
+        {c.provider === 'amazon'
+          ? 'Re-authorise it before then to stop the deletion.'
+          : 'You can connect it again later.'}
+      </p>
       {error && (
         <div className="mt-3">
           <ErrorLine text={error} />
