@@ -11,6 +11,7 @@ import {
   RecurringRepository,
   AccessReviewRepository,
   AccountCredentials,
+  AmazonAppCount,
   AppSecretStore,
   AuditLog,
   AuthStore,
@@ -847,6 +848,14 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           main.db,
           new PlatformKeys(new AuthStore(main.db), parseKeyring('secrets', generateKekLine(1))),
         ),
+        // T-1801 (PLAT-2): authorisations out of 25 and the LWA secret dates; counts only.
+        amazonApp: {
+          count: new AmazonAppCount(main.db),
+          secrets: new AppSecretStore(
+            main.db,
+            new PlatformKeys(new AuthStore(main.db), parseKeyring('secrets', generateKekLine(1))),
+          ),
+        },
         jobs: {
           overview: () =>
             Promise.resolve([
@@ -1507,8 +1516,6 @@ ${MARKER}-SKU,99`,
       expected: {
         // T-1503: the walk starts the termination; it has not completed, so no certificate yet.
         getEbayTerminationCertificate: [409],
-        // T-1801 is still being built: the contract is in, the handler answers 503.
-        getAmazonApp: [503],
         // B already has an admin: an operator cannot make themselves a member of a live tenant.
         inviteFirstAdmin: [409],
         // The id is B's own workspace notification, not a platform notice.
