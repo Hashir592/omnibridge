@@ -37,6 +37,7 @@ You own OmniBridge's design system and screens: tokens, components, layout, the 
 - **Permissions:** never show a tab, tile or action the user's permissions hide. The server still enforces them; the UI simply mirrors the permission data. Combined view means the user's permitted companies only.
 - **PII:** show it only where the API returns it (order detail and shipping desk). Never cache PII in localStorage, sessionStorage or IndexedDB, and never send it to analytics (there is none). Notes and Reminders show the banner "Do not store customer details here".
 - **Signal labels:** marks such as Provisional, Estimate, Allocated estimate, data age and Native/Derived/Estimate must be visible wherever the PRD asks for them.
+- **Built screens (ADR-105):** a screen shows in production only when its key is in `BUILT` (`apps/ui/src/app/nav.ts`). The PR that puts a screen on its real routes adds its key there; the drift test (F-T0323-01) keeps the routes and `BUILT` in step.
 - **Visual standard:** no decorative animation and no third-party fonts or scripts loaded at runtime. Self-host fonts. The CSP is strict.
 
 ## Where you work: your own worktree
