@@ -325,6 +325,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - reactive governor
 - **Owns:** AMZ-1, AMZ-2, AMZ-3, AMZ-4, AMZ-5, AMZ-6, AMZ-7, AMZ-8, AMZ-9, AMZ-10, AMZ-11, AMZ-12, AMZ-13, AMZ-14, RL-1, HLT-1, HLT-6, HLT-7, CS-4, CS-5, CS-6, AT-11, AT-22, AT-28
 - **Cut (ADR-104):** T-1801 core now, in Release 2; health, feedback, returns, review requests and buyer messages later, in Release 3; finance reads with M17.
+- **Fixes (ADR-105):** T-1804 (critical) before the first tag. The M18 milestone review covers T-1801, T-1804, T-0324 and T-0326.
 - **Depends on:** M15 (the core no longer waits for M17).
 - **External gate:** none for building (mocks). Live checks wait for M22: developer profile and roles approved (architecture review).
 - **Before the gate:** an Amazon mock built from the official selling-partner-api-models. Each [Verify in testing] item becomes a verify-live task.
@@ -362,9 +363,9 @@ Everything else is high, normal or light. M21 is itself the final review.
   - buy and set up the servers: production netcup VPS 2000 G12.5 + failover IPv4, staging VPS 1000 G12.5
   - host bootstrap and hardening (WireGuard, SSH key + TOTP, nftables, auditd, AIDE, fail2ban, auto-updates)
   - shared `edge` project live with TLS and WAF; failover-IP egress for carriers and websites
-  - CI deploys: staging automatically, production blue/green on Hashir's approval
+  - CI deploys: staging automatically, production on Hashir's approval, restarted in place (FA-20)
   - backups switched from the local restic repository to B2 EU Central (hide-only keys, off-server prune)
-  - before the first tag: T-2201 and T-0323 merged and passed by S4 with M16 (ADR-103)
+  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804 and T-0326 merged, S4's M18 milestone APPROVED and S5's re-check clear (ADR-105)
   - host timer for the 15-minute tombstone-journal restic run, before go-live (ADR-068)
   - restore, before real data (ADR-083): the order re-read after a restore; the drill migrates the restored copies first (tested with a copy one migration behind) and tests an address corrected, and an order stored, after the backup; deleted-buyer journal files of their own, trimmed after 181 days; deleted-buyer key rotation; the drill fails when a deletion entry has no key; master-key rotation re-wraps `vault.vault_keys` (ADR-084)
   - S5's Release 1 checks (ADR-098 4): the edge body limit, no trusted_proxies on the edge Caddy, the console reached over the VPN only, one forged X-Forwarded-For test on the server

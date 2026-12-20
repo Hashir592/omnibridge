@@ -3078,6 +3078,54 @@
       "status": "review"
     },
     {
+      "id": "T-1804",
+      "module": "M18",
+      "session": "S3",
+      "title": "Before the first tag: the T-1801 review fixes, two private security items, company edit (ADR-105)",
+      "goal": "No seller ID can be held by a forged claim, both private security items are closed, Amazon stock writes never stall, and day 10 leaves only the statutory subset.",
+      "prd_ids": [
+        "AMZ-2",
+        "AMZ-7",
+        "AMZ-13",
+        "RL-1"
+      ],
+      "supports": [
+        "AMZ-6",
+        "AMZ-9",
+        "INV-8",
+        "EBAY-3",
+        "TEN-1",
+        "TEN-2",
+        "AT-1",
+        "AT-2",
+        "SEC-3",
+        "DEL-3"
+      ],
+      "scope": [
+        "CRITICAL (ADR-077): own PR, tests first, /code-review high, Hashir's go with the paste; S4 reviews it with T-0324 and T-0326 as the M18 milestone; S5 re-checks the two private items",
+        "Contract PR first: updateCompany (admin-only, company-scoped, audited: legal and trading name, company number, VAT number, registered address, colour; VQ-1's period and its confirmation come with M17); then the PASTE INTO SESSION 2 block for T-0326",
+        "S5-20261220-01 = F-M18-T1801-01, fixed once as the private notes require, with the authorisation count dropping back",
+        "S3-20261219-01 (private, ADR-074): as S3's private note proposes, and every other place that works the same way",
+        "F-M18-T1801-02 by S4's option (a): SKUs already answered are kept in progress and never sent again; F-M18-T1801-03: the route walker reaches the real Amazon handlers with an Amazon account in workspace B",
+        "PS-044 (1) as ADR-105 (2a): day 10 keeps the order records and lines, ended listings as IDs only, and archives the account; everything else from the account goes; a restore re-applies it; the DEL-3 certificate gives the counts per store and names what stays",
+        "PS-044 (7): unexpired new-account connect states count towards the 25",
+        "S5's hardening notes: readJson throws ProviderRejected(provider, 'not_json'); a runbook line on refused returns (Amazon keeps listing the authorisation until the seller removes it)"
+      ],
+      "out_of_scope": [
+        "Health, feedback, returns and review requests (T-1802)"
+      ],
+      "depends_on": [
+        "T-1801"
+      ],
+      "acceptance": [
+        "Tests first, red before green, citing IDs: [AMZ-7] a no-UK first call and a token refused at the first call release the seller ID and the token, the count drops back, and the real seller can then connect the ID in another workspace; an account confirmed earlier keeps its ID; [INV-8][RL-1] with the real AmazonGovernor (burst 5), a 12-level write patches each SKU once and settles; [AT-1][AT-2] the route walker gets 404 for A, 403 for a child without Connections and 401 for anonymous on the Amazon routes, and state_invalid on the public pages; [AMZ-13] after day 10 only the order records, their lines and listing IDs remain, and the account is archived; [AMZ-2] pending connect states count towards the 25",
+        "The private items' tests as their notes require",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "critical",
+      "status": "todo"
+    },
+    {
       "id": "T-1802",
       "module": "M18",
       "session": "S3",
@@ -3176,6 +3224,95 @@
       ],
       "risk": "normal",
       "status": "review"
+    },
+    {
+      "id": "T-0325",
+      "module": "M03",
+      "session": "S2",
+      "title": "More room for the table on every list screen",
+      "goal": "List screens give the table as much height as they can: two lines above it, one below.",
+      "prd_ids": [],
+      "supports": [
+        "NFR-8"
+      ],
+      "scope": [
+        "Done in PR #232 (Hashir asked for it and approved the result); the design override line is in docs/design/README.md"
+      ],
+      "out_of_scope": [],
+      "depends_on": [
+        "T-0323"
+      ],
+      "acceptance": [
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "light",
+      "status": "done"
+    },
+    {
+      "id": "T-0326",
+      "module": "M03",
+      "session": "S2",
+      "title": "Platform console set-up and company edit (ADR-105)",
+      "goal": "A platform admin can set up a new client from the console, and a workspace admin can correct their company details.",
+      "prd_ids": [],
+      "supports": [
+        "TEN-2",
+        "PLAT-1",
+        "PLAT-3",
+        "USR-1",
+        "NFR-8"
+      ],
+      "scope": [
+        "Platform console, on routes that already exist: New workspace (createWorkspace), Add company with every TEN-2 field (createCompany), Invite the first admin (the platform invite route); plain errors; nothing of a tenant's orders, customers or finance (PLAT-3)",
+        "Settings: Edit company for admins, from T-1804's contract PR (updateCompany)",
+        "F-T0323-01: a unit test that every BUILT key has a production route and every production route belongs to a BUILT key (or routes derived from BUILT)",
+        "Staying out of the app: buyer messages setup (T-1803), stock sync choices in Settings (they live on the stock screens: INV-2 buffers, INV-10 allocation), a list of signed-in devices (USR-6 asks only for sign out on all devices)"
+      ],
+      "out_of_scope": [
+        "Workspace admins adding companies (TEN-9's wizard, T-0205, Release 3)"
+      ],
+      "depends_on": [
+        "T-0323"
+      ],
+      "acceptance": [
+        "Tests cite TEN-2 and PLAT-1",
+        "The real-stack browser test creates a workspace, adds a company and invites its first admin from the console",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-0327",
+      "module": "M03",
+      "session": "S2",
+      "title": "Amazon health, feedback and returns screens (Release 3)",
+      "goal": "Sellers see each Amazon account's health, feedback and returns, and switch review requests on or off.",
+      "prd_ids": [],
+      "supports": [
+        "HLT-1",
+        "HLT-6",
+        "HLT-7",
+        "CS-4",
+        "CS-5",
+        "AT-22"
+      ],
+      "scope": [
+        "From T-1802's contract PR: one health card per Amazon account with editable thresholds, the feedback summary and its alerts, returns, the recovery Estimate label (HLT-7), review requests on or off per account; Amazon and eBay never side by side (AT-22)",
+        "Each screen that becomes real is added to BUILT"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-1802"
+      ],
+      "acceptance": [
+        "Tests cite HLT-1 and AT-22",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
     },
     {
       "id": "T-1502",

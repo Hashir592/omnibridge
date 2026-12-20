@@ -14,7 +14,7 @@ The temporary password preview stays where it is, frozen, and is switched off at
 
 ## What a release is
 
-A release is one **tagged version** of the code on `main`, for example `release-1.0.0`. The first tag is not cut yet: it waits for the last fixes and S4's review (ADR-103).
+A release is one **tagged version** of the code on `main`, for example `release-1.0.0`. The first tag is not cut yet. It is cut from `main` once the Amazon fixes (T-1804) and the console set-up screens (T-0326) are merged, S4 has approved them, S5's re-check is clear and the servers are ready (ADR-105).
 - The build sessions keep merging new work to `main` every day. Nothing reaches production by accident: only a tag you approve is deployed.
 - New modules that are not finished stay switched off by their module toggle, so a later release can carry half-built Release 2 code safely.
 
@@ -37,7 +37,7 @@ A release is one **tagged version** of the code on `main`, for example `release-
 
 1. Public site live with no password, plus the eBay deletion endpoint (checklist items 1 to 3). This unlocks the eBay and Amazon applications.
 2. Servers ordered, then hardened: VPN, firewall, SSH keys with a second factor, intrusion checks (checklist part B).
-3. Staging and production deployed from the Release 1 tag, with synthetic data.
+3. Staging and production deployed from the Release 1 tag, with synthetic data. The client's workspace, companies and first admin are set up from the platform console.
 4. Checks on the server: S5's edge checks, the restore drill, the load test, and live checks against real eBay and Evri test accounts as each approval arrives.
 5. The agreements in checklist part C are signed.
 6. Real accounts connected: the website, eBay, then Evri. Stock writes stay held until the first clean stock check, so nothing is pushed wrong on day one.

@@ -239,7 +239,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 - **AMZ-10** The LWA client secret expires every 180 days. Rotation is manual in the Solution Provider Portal. The secrets store holds `current` and `next` during Amazon's 7-day overlap. Platform reminders go out on day 150, 165 and 173, and on every Amazon notice email. Runbook: rotate early in the week, never on a Friday.
 - **AMZ-11** Access keys unused for 90 days are deleted by Amazon. The weekly keepalive per account prevents this.
 - **AMZ-12** Amazon sends no revocation signal. If token refresh fails with `invalid_grant`, or calls fail with authorisation errors 3 times in 1 hour, mark the account **Needs re-authorisation** and alert the workspace admins and platform admins. Refresh-token lifetime is disputed in Amazon's docs, so also warn admins 330 days after authorisation to re-authorise.
-- **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 10, with warnings on days 1, 5 and 9; main backups keep 14 days (SEC-11), so every copy is gone by day 24 (P-013). Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), kept separately with no PII.
+- **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 10, with warnings on days 1, 5 and 9; main backups keep 14 days (SEC-11), so every copy is gone by day 24 (P-013). Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), kept separately with no PII. That subset is the account's order records and order lines, whole (they hold no PII by design); its ended listings stay only as the IDs those lines point to. Everything else from the account goes on day 10 (listing details and report data, sync cursors, stock writes and their payloads, feed records, the tokens and the seller ID), and the account is archived (v1.4 addendum, 20 Dec 2026).
 - **AMZ-14** Own Evri/DPD labels on Amazon orders do not get Buy Shipping claims protection. The tracking loop (3.8) must therefore be reliable, and the UI shows a one-line note on Amazon orders.
 
 ### 3.2 Amazon Ads API
@@ -796,6 +796,7 @@ All alerts land in one notification centre (bell icon). Critical alerts are also
 | Report or parser failure | Warning (platform) | Derived | INT-5 |
 | Amazon client secret rotation due (day 150/165/173) | Critical (platform) | Derived | AMZ-10 |
 | Amazon authorisations at 20 of 25 | Warning (platform) | Derived | AMZ-2 |
+| Amazon account needs re-authorisation | Warning (platform) | Derived | AMZ-12 |
 | Quarterly access review due | Info | Derived | USR-9 |
 | Reminder due | Info | n/a | TOOL-1 |
 
@@ -853,7 +854,7 @@ Buyer personal data is kept in a separate encrypted store. Every copy of it, inc
 | Expenses, invoice files, intercompany, payroll | 6 years | Delete |
 | Stock change log | 3 years **\[Claude default\]** | Delete |
 | Ads warehouse | While connected; within 30 days of disconnect | Delete |
-| Amazon data after revocation or disconnect | Deleted on day 10; main-database backups keep 14 days, so all copies are gone by day 24, inside Amazon's 30-day limit (P-013); only the statutory finance subset stays | Delete |
+| Amazon data after revocation or disconnect | Deleted on day 10; main-database backups keep 14 days, so all copies are gone by day 24, inside Amazon's 30-day limit (P-013); only the statutory finance subset stays: the account's order records and lines, with ended listings as IDs only (AMZ-13) | Delete |
 | eBay data after account deletion notice | Within 30 days; tax fields only if legally required | Delete |
 | All eBay data after eBay API termination | 10 days | Delete and certify |
 | Audit and security logs | 6 years finance events; at least 12 months everything else **\[Claude default: 6 years for all\]** | Delete |
@@ -1398,3 +1399,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 4 Dec 2026 (2):** WEB-2 signs the method, path, timestamp, idempotency key and body, in both directions; SAFE-2's kill switch on a carrier account also stops label purchases (ADR-098).
 
 **v1.4 addendum, 15 Dec 2026:** P-013 (4) and (6), approved on 12 Nov 2026, written in: AMZ-13, AT-11 and section 7.3 (Amazon deletion on day 10), SEC-11 (14 daily main snapshots, 6-hourly dumps for 48 hours). NTF-4: `bill due` is emailed by default, as EXP-5 asks (ADR-103).
+
+**v1.4 addendum, 20 Dec 2026:** AMZ-13 and section 7.3 say what the statutory finance subset is (the order records and lines; ended listings as IDs only) and that a revoked account is archived on day 10. Section 6 gains the platform notice for an Amazon account that needs re-authorisation (AMZ-12). No scope change (ADR-105).
