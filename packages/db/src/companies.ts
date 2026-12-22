@@ -139,18 +139,53 @@ export class CompanyRepository {
   }
 
   /** One company in scope; undefined for any other. */
-  get(ctx: TenantContext, id: string): Promise<Company | undefined> {
-    return Promise.reject(new Error(`Not built yet: company ${id} of ${ctx.workspaceId}`));
+  async get(ctx: TenantContext, id: string): Promise<Company | undefined> {
+    const row = await withTenantTransaction(this.#db, ctx, (trx) =>
+      trx
+        .selectFrom('app.companies')
+        .selectAll()
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .executeTakeFirst(),
+    );
+    return row === undefined ? undefined : toCompany(row);
   }
 
   /** Edits one company in scope, and answers it before and after (AUD-1); undefined for any other. */
-  update(
+  async update(
     ctx: TenantContext,
     id: string,
     edit: CompanyEdit,
   ): Promise<{ before: Company; after: Company } | undefined> {
-    return Promise.reject(
-      new Error(`Not built yet: ${edit.legalName}, company ${id} of ${ctx.workspaceId}`),
-    );
+    const address = edit.registeredAddress;
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const before = await trx
+        .selectFrom('app.companies')
+        .selectAll()
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .forNoKeyUpdate()
+        .executeTakeFirst();
+      if (before === undefined) return undefined;
+      const after = await trx
+        .updateTable('app.companies')
+        .set({
+          legal_name: edit.legalName,
+          trading_name: edit.tradingName,
+          company_number: edit.companyNumber,
+          vat_number: edit.vatNumber,
+          address_line1: address.line1,
+          address_line2: address.line2 ?? null,
+          address_city: address.city,
+          address_postcode: address.postcode,
+          address_country: address.country ?? 'GB',
+          badge_colour: edit.badgeColour,
+        })
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return { before: toCompany(before), after: toCompany(after) };
+    });
   }
 }
