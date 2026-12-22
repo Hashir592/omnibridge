@@ -106,9 +106,33 @@ const refusal = (r: ApiReply<unknown>): string =>
       : 'The change could not be saved. Try again.';
 const LOST = 'The server did not answer, so the change may not be saved. Reload the page to see.';
 
+/**
+ * Every write sends both settings of the account, so the answer replaces the stored ones at once:
+ * a second change made before the refetch must not send the old values back.
+ */
+function useSaveSettings(accountId: string) {
+  const qc = useQueryClient();
+  return async (body: Pick<ReviewRequestAccount, 'enabled' | 'excluded_skus'>) => {
+    const r = await amazonHealthApi.setReviewRequests(accountId, body);
+    if (r.ok) {
+      const saved = r.body as ReviewRequestAccount;
+      qc.setQueriesData<ReviewRequests>(
+        { queryKey: ['review-requests'] },
+        (old) =>
+          old && {
+            ...old,
+            accounts: old.accounts.map((x) => (x.channel_account_id === accountId ? saved : x)),
+          },
+      );
+      void qc.invalidateQueries({ queryKey: ['review-requests'] });
+    }
+    return r;
+  };
+}
+
 export function AccountRow({ a, admin }: { a: ReviewRequestAccount; admin: boolean }) {
   const { session } = useAppState();
-  const qc = useQueryClient();
+  const write = useSaveSettings(a.channel_account_id);
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -118,15 +142,10 @@ export function AccountRow({ a, admin }: { a: ReviewRequestAccount; admin: boole
     session?.channelAccounts.find((x) => x.id === a.channel_account_id)?.name ?? 'Amazon account';
   const set = (enabled: boolean) =>
     void run(
-      () =>
-        amazonHealthApi.setReviewRequests(a.channel_account_id, {
-          enabled,
-          excluded_skus: a.excluded_skus,
-        }),
+      () => write({ enabled, excluded_skus: a.excluded_skus }),
       LOST,
       (r) => {
         if (!r.ok) return refusal(r);
-        void qc.invalidateQueries({ queryKey: ['review-requests'] });
         toast({
           title: enabled ? 'Review requests on' : 'Review requests off',
           description: name,
@@ -225,7 +244,7 @@ function SkusDialog({
   onClose: () => void;
 }) {
   const id = useId();
-  const qc = useQueryClient();
+  const write = useSaveSettings(a.channel_account_id);
   const toast = useToast();
   const [text, setText] = useState(a.excluded_skus.join('\n'));
   const [wrong, setWrong] = useState<string>();
@@ -237,15 +256,10 @@ function SkusDialog({
     setWrong(read.error);
     if (read.error !== undefined) return;
     void run(
-      () =>
-        amazonHealthApi.setReviewRequests(a.channel_account_id, {
-          enabled: a.enabled,
-          excluded_skus: read.skus,
-        }),
+      () => write({ enabled: a.enabled, excluded_skus: read.skus }),
       LOST,
       (r) => {
         if (!r.ok) return refusal(r);
-        void qc.invalidateQueries({ queryKey: ['review-requests'] });
         toast({ title: 'SKUs left out saved', description: name, tone: 'success' });
         onClose();
         return undefined;
@@ -256,13 +270,16 @@ function SkusDialog({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        // Not while saving: the switch behind it would send the SKUs as they were.
+        if (!open && !busy) onClose();
       }}
       title="SKUs left out"
       description={`No review is requested for an order of ${name} that has any of these SKUs.`}
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
           <Button type="submit" form={id} variant="primary" busy={busy}>
             Save SKUs
           </Button>

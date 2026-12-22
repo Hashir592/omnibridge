@@ -45,8 +45,11 @@ vi.mock('@tanstack/react-router', async (real) => ({
   ),
 }));
 
-const render = (ui: ReactNode) =>
-  rtlRender(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+let qc = new QueryClient();
+const render = (ui: ReactNode) => {
+  qc = new QueryClient();
+  return rtlRender(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+};
 const answer = (status: number, body?: unknown) => ({
   ok: status < 400,
   status,
@@ -251,6 +254,20 @@ describe('the thresholds form', () => {
     expect(api.setThresholds).not.toHaveBeenCalled();
   });
 
+  it('[HLT-1] the cards follow a save even when the dialog was closed before the answer', async () => {
+    let settle: (r: unknown) => void = () => undefined;
+    api.setThresholds.mockReturnValue(new Promise((r) => (settle = r)));
+    form();
+    const refresh = vi.spyOn(qc, 'invalidateQueries');
+    await save();
+    cleanup();
+    await act(async () => {
+      settle(answer(200, defaults));
+      await Promise.resolve();
+    });
+    expect(refresh).toHaveBeenCalledWith({ queryKey: ['amazon-health'] });
+  });
+
   it('[PERM-2] each refusal says what it means, and the form stays filled', async () => {
     form();
     fireEvent.change(amber(), { target: { value: '2' } });
@@ -316,6 +333,37 @@ describe('review requests of one account', () => {
       enabled: true,
       excluded_skus: ['JAR-1', 'JAR-2'],
     });
+  });
+
+  it('[CS-5] the answer replaces the stored settings at once, so the next save cannot undo it', async () => {
+    const saved = { ...account, enabled: false, excluded_skus: ['JAR-9'] };
+    api.setReviewRequests.mockResolvedValue(answer(200, saved));
+    row({ enabled: true });
+    qc.setQueryData(['review-requests', 'p', 'all'], {
+      accounts: [{ ...account, enabled: true }],
+      recent: [],
+    });
+    await click(screen.getByRole('switch'));
+    expect(qc.getQueryData(['review-requests', 'p', 'all'])).toEqual({
+      accounts: [saved],
+      recent: [],
+    });
+  });
+
+  it('[CS-5] the SKU dialog stays open while its save is running', async () => {
+    let settle: (r: unknown) => void = () => undefined;
+    api.setReviewRequests.mockReturnValue(new Promise((r) => (settle = r)));
+    row();
+    await click(screen.getByRole('button', { name: 'Edit SKUs left out' }));
+    await click(screen.getByRole('button', { name: 'Save SKUs' }));
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' });
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+    await act(async () => {
+      settle(answer(200, account));
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('[PERM-2] a user who is no admin sees the state and has nothing to press', () => {

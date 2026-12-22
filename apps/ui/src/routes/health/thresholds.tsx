@@ -109,11 +109,15 @@ export function ThresholdsForm({
     }
     setErrors({});
     void run(
-      () => amazonHealthApi.setThresholds(value),
+      async () => {
+        const r = await amazonHealthApi.setThresholds(value);
+        // Here, not in the answer's handler: that is skipped once the dialog has been closed.
+        if (r.ok) void qc.invalidateQueries({ queryKey: ['amazon-health'] });
+        return r;
+      },
       'The server did not answer, so the thresholds may not be saved. Try again.',
       (r) => {
         if (r.ok) {
-          void qc.invalidateQueries({ queryKey: ['amazon-health'] });
           toast({ title: 'Thresholds saved', tone: 'success' });
           onClose();
           return undefined;

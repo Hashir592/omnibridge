@@ -14,6 +14,7 @@ import { Pager } from '../../kit/table/Pager.tsx';
 import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { formatUkDate } from '../../lib/dates.ts';
 import type { PageSize } from '../../lib/paging.ts';
+import { useFirstPageWhenEmpty } from '../finance/parts.tsx';
 import { OrderRef, RatingMark, SELLER_CENTRAL } from '../health/feedback.tsx';
 import { ServiceShell } from './parts.tsx';
 
@@ -64,6 +65,9 @@ function FeedbackList() {
     enabled: !!session,
   });
   const total = q.data?.total ?? 0;
+  useFirstPageWhenEmpty(page, q.data, () => {
+    setSearch({});
+  });
   const names = useMemo(
     () => new Map((session?.channelAccounts ?? []).map((a) => [a.id, a.name])),
     [session],

@@ -87,6 +87,18 @@ test('[CS-4] [AT-22] View all opens that account’s Amazon feedback, and only A
   await expect(page).not.toHaveURL(/account=/);
 });
 
+test('[CS-4] [TEN-5] a company with fewer pages opens on its first page, not on an empty one', async ({
+  page,
+}) => {
+  await page.goto('/customer-service/amazon-feedback?page=7');
+  await expect(page.getByText('of 332 ratings')).toBeVisible();
+  await page.getByRole('button', { name: /^Company:/ }).click();
+  await page.getByRole('menuitemradio', { name: 'Harbour Goods' }).click();
+  await expect(page.getByText('1-50 of 118 ratings')).toBeVisible();
+  await expect(page.getByText('No Amazon feedback yet')).toHaveCount(0);
+  await expect(page).not.toHaveURL(/page=/);
+});
+
 test('[CS-5] an admin turns review requests on after a clear question', async ({ page }) => {
   await page.goto('/customer-service/review-requests');
   await expect(page.getByText(/sends no buyer data/)).toBeVisible();
