@@ -31,7 +31,9 @@ const BY_TYPE: Record<string, NotificationTarget> = {
   'inventory.oversold': { to: '/stock', search: { view: 'oversold' } },
   'inventory.sync_failed': { to: '/stock', search: { view: 'sync' } },
   'tracking.unconfirmed': { to: '/orders', search: { flag: 'tracking_not_confirmed' } },
-  'cs.negative_feedback': { to: '/customer-service', search: { section: 'feedback' } },
+  // Amazon's for now: eBay feedback has no real screen yet (CS-3).
+  'cs.negative_feedback': { to: '/customer-service/amazon-feedback' },
+  'orders.atoz_return': { to: '/orders/returns' },
   // Sent before the due date as well as after it, so Unpaid: it holds the overdue ones too.
   'finance.bill_due': { to: '/finance/expenses', search: { view: 'unpaid' } },
   'finance.recurring_created': { to: '/finance/expenses' },

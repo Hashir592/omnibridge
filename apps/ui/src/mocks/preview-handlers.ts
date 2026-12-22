@@ -10,7 +10,8 @@ import { privacyHandlers } from './privacy.ts';
 import { auditHandlers } from './audit.ts';
 import { pnl, vatFor } from './finance.ts';
 import { forecastPage } from './forecast.ts';
-import { amazonHealth, ebayHealth } from './health.ts';
+import { amazonHealthHandlers } from './amazonHealthApi.ts';
+import { ebayHealth } from './health.ts';
 import {
   amazonConversations,
   amazonThread,
@@ -19,7 +20,6 @@ import {
   patchAmazonConversation,
   patchConversation,
   type ConversationPatch,
-  reviewRequests,
   thread,
 } from './inbox.ts';
 import { notificationHandlers } from './notifications.ts';
@@ -68,12 +68,8 @@ export const previewHandlers = [
     return allowed ? HttpResponse.json(pnl(allowed, params(request))) : forbidden();
   }),
 
-  http.get('*/api/mock/account-health/amazon', ({ request }) => {
-    const allowed = gate('account-health');
-    return allowed
-      ? HttpResponse.json(amazonHealth(allowed, params(request).get('company')))
-      : forbidden();
-  }),
+  // The real T-1802 routes: Amazon health, feedback and review requests (T-0327).
+  ...amazonHealthHandlers,
   http.get('*/api/mock/account-health/ebay', ({ request }) => {
     const allowed = gate('account-health');
     return allowed
@@ -127,12 +123,6 @@ export const previewHandlers = [
     const allowed = gate('customer-service');
     return allowed
       ? HttpResponse.json(feedback(allowed, params(request).get('company')))
-      : forbidden();
-  }),
-  http.get('*/api/mock/customer-service/review-requests', ({ request }) => {
-    const allowed = gate('customer-service');
-    return allowed
-      ? HttpResponse.json(reviewRequests(allowed, params(request).get('company')))
       : forbidden();
   }),
   http.get('*/api/mock/advertising', ({ request }) => {

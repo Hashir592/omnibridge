@@ -1,6 +1,6 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S2 (T-0326 in review).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S2 (T-0327 in review).
 
 ## Now
 
@@ -9,7 +9,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **M18:** T-1801 (#231, #235) and **T-1804** (critical, ADR-105; #241, #243) merged 22 Dec. Resolution lines are in `docs/reviews/M18-T1801-findings.md` and `docs/reviews/security/20261220-M18-T1801.md`, private details public. Waiting: S5's re-check, and S4's M18 milestone review once T-0326 has merged. **T-1802** (health, feedback, returns, review requests) is `in_progress`: contract #244 for T-0327, then the build. M17 waits on FA-17, M13 on DPD's official spec.
 - **Gate (PS-045, #242):** main was red from 22 Dec: a parse5 advisory, and CI had tested an old UI, because the saved web image was keyed without `apps/ui`.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
-- **S2:** T-0326 is in review (#246): the console sets up a client in three steps, and Settings has Edit company. Next: T-0327 (Amazon health screens). `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
+- **S2:** T-0326 merged (#246). T-0327 (Amazon health, feedback, review requests, returns) is in review and **must merge after T-1802's server**: on main its six routes still answer 404 or 503, and `shell.spec.ts` opens the new pages on the real stack. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
 
 ## M18 in short (what later modules use)
 

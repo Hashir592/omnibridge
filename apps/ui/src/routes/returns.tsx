@@ -1,17 +1,20 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, TriangleAlert } from 'lucide-react';
 import { useAppState } from '../app/session.tsx';
 import { ordersApi, type ReturnRow } from '../auth/api.ts';
 import { PageHeader } from '../components/Card.tsx';
 import { ChannelMark } from '../components/badges.tsx';
 import { TabGate } from '../components/TabGate.tsx';
+import { SignalLabel } from '../kit/Badge.tsx';
 import { DatePicker } from '../kit/DatePicker.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { DateCell, EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
 import { FilterMenu, ListToolbar } from '../kit/table/Toolbar.tsx';
+import { formatUkDate } from '../lib/dates.ts';
+import { formatPence } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
 import type { Channel } from '../app/types.ts';
 
@@ -26,8 +29,8 @@ export interface ReturnsSearch {
 const route = getRouteApi('/orders/returns');
 
 /**
- * ORD-7: refunds from every channel, newest first, read-only. Amazon's returns report rows
- * (reason, status, A-to-z and the claim deadline estimate) join when the Amazon module lands.
+ * ORD-7: refunds from every channel and Amazon's returns, newest first, read-only. An Amazon return
+ * also has its reason, status, A-to-z flag and the claim deadline, which is an Estimate.
  */
 export function ReturnsPage() {
   return (
@@ -37,11 +40,22 @@ export function ReturnsPage() {
   );
 }
 
+/** Amazon's codes as words: "CR-UNWANTED_ITEM" reads "Unwanted item". Plain text stays as it is. */
+export function amazonWords(text: string): string {
+  if (!/^[A-Z0-9_-]+$/.test(text)) return text;
+  const words = text
+    .replace(/^(CR|AMZ-PG)-/, '')
+    .replace(/[_-]+/g, ' ')
+    .toLowerCase()
+    .trim();
+  return words === '' ? text : words.charAt(0).toUpperCase() + words.slice(1);
+}
+
 const columns: Array<DataColumn<ReturnRow>> = [
   {
     id: 'order',
     header: 'Order',
-    width: 200,
+    width: 190,
     cell: (r) => (
       <>
         <Link
@@ -58,21 +72,68 @@ const columns: Array<DataColumn<ReturnRow>> = [
   {
     id: 'channel',
     header: 'Channel',
-    width: 190,
+    width: 180,
     cell: (r) => (
       <span className="grid min-w-0 grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2">
         <ChannelMark channel={r.provider as Channel} />
-        <span className="truncate text-13 text-ink-muted">
+        <span className="col-start-2 truncate text-xs leading-4 text-ink-muted">
           {r.channel_account_name ?? 'Another company’s account'}
         </span>
       </span>
     ),
   },
-  { id: 'at', header: 'Date', width: 120, cell: (r) => <DateCell iso={r.at} /> },
+  { id: 'at', header: 'Date', width: 104, cell: (r) => <DateCell iso={r.at} /> },
+  {
+    id: 'return',
+    header: 'Return reason',
+    width: 200,
+    cell: (r) =>
+      r.kind === 'refund' ? (
+        <EmptyCell label="Refund, no return" />
+      ) : (
+        <>
+          <span className="truncate text-13 leading-[18px]">
+            {r.reason === null ? 'No reason given' : amazonWords(r.reason)}
+          </span>
+          {r.a_to_z === true ? (
+            <span className="flex min-w-0 items-center gap-1 text-xs leading-4">
+              <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-hidden />
+              <span className="shrink-0 font-medium">A-to-z claim</span>
+              {r.return_status !== null && (
+                <span className="truncate text-ink-muted">· {amazonWords(r.return_status)}</span>
+              )}
+            </span>
+          ) : (
+            r.return_status !== null && <Sub>{amazonWords(r.return_status)}</Sub>
+          )}
+        </>
+      ),
+  },
+  {
+    id: 'claim',
+    header: 'Claim by',
+    width: 104,
+    cell: (r) =>
+      r.claim_deadline_estimate === null ? (
+        <EmptyCell label="No claim deadline" />
+      ) : (
+        <>
+          <span className="num text-13 leading-[18px]">
+            {formatUkDate(r.claim_deadline_estimate)}
+          </span>
+          <span className="flex">
+            <SignalLabel
+              signal="Estimate"
+              title="Worked out by OmniBridge; check the deadline in Seller Central"
+            />
+          </span>
+        </>
+      ),
+  },
   {
     id: 'skus',
     header: 'SKUs',
-    width: 'minmax(140px,1fr)',
+    width: 'minmax(120px,1fr)',
     cell: (r) =>
       r.skus.length === 0 ? (
         <EmptyCell label="No SKU" />
@@ -83,16 +144,15 @@ const columns: Array<DataColumn<ReturnRow>> = [
   {
     id: 'amount',
     header: 'Refunded',
-    width: 96,
+    width: 116,
     align: 'right',
-    cell: (r) => <MoneyCell pence={r.amount_pence} strong />,
-  },
-  {
-    id: 'vat',
-    header: 'VAT given back',
-    width: 112,
-    align: 'right',
-    cell: (r) => <MoneyCell pence={r.vat_pence} />,
+    // An Amazon return comes before its refund, or without one: nothing refunded yet is no £0.00.
+    cell: (r) =>
+      r.kind === 'amazon_return' && r.amount_pence === 0 ? (
+        <EmptyCell label="Nothing refunded with this return" />
+      ) : (
+        <MoneyCell pence={r.amount_pence} strong sub={`VAT ${formatPence(r.vat_pence)}`} />
+      ),
   },
   {
     id: 'stock',
@@ -138,7 +198,7 @@ function Returns() {
       </Link>
       <PageHeader
         title="Returns and refunds"
-        sub="Refunds from every channel, newest first. Amazon returns join when the Amazon connection is live."
+        sub="Refunds from every channel and Amazon returns, newest first."
       />
       <ListToolbar>
         <FilterMenu
@@ -181,8 +241,8 @@ function Returns() {
         status={query.isError ? 'error' : query.isPending ? 'loading' : 'ready'}
         empty={
           <EmptyState
-            title="No refunds in this range"
-            body="Refunds appear here as each channel reports them."
+            title="No returns or refunds in this range"
+            body="They appear here as each channel reports them."
           />
         }
         error={
@@ -197,7 +257,7 @@ function Returns() {
         page={page}
         size={size}
         total={total}
-        noun="refunds"
+        noun="returns and refunds"
         onPage={(p) => {
           setSearch({ page: p === 1 ? undefined : p });
         }}
