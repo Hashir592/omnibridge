@@ -7,6 +7,7 @@ import {
   UserRepository,
   type Access,
   type MainDbHandle,
+  type OperatorAccounts,
 } from '@omnibridge/db';
 import type { Passwords } from './passwords.ts';
 import { PlatformKeys, totpAad } from './platform-keys.ts';
@@ -71,6 +72,32 @@ export const DEV_ONLY_DEMO_CHILD = {
     tabs: ['home', 'orders', 'stock-catalogue', 'finance'],
     companyIds: ['5eed0000-0000-4000-8000-0000000000c1', '5eed0000-0000-4000-8000-0000000000c2'],
   },
+} as const;
+
+/**
+ * DEV ONLY. A platform operator with no workspace (T-2203): the console is all their sign-in
+ * opens, as for a real one. Synthetic, like the admin.
+ */
+export const DEV_ONLY_DEMO_OPERATOR = {
+  email: 'demo.operator@example.test',
+  name: 'Demo Operator',
+  /** DEV ONLY password. */
+  password: 'DEV ONLY lantern harbour 2026',
+  /** DEV ONLY TOTP secret. */
+  totpSecret: Buffer.from('DEV-ONLY-TOTP-OPERAT', 'utf8'),
+  /** DEV ONLY recovery codes. */
+  recoveryCodes: [
+    'DEVA-OPER-AAAA-AAAA',
+    'DEVB-OPER-BBBB-BBBB',
+    'DEVC-OPER-CCCC-CCCC',
+    'DEVD-OPER-DDDD-DDDD',
+    'DEVE-OPER-EEEE-EEEE',
+    'DEVF-OPER-FFFF-FFFF',
+    'DEVG-OPER-GGGG-GGGG',
+    'DEVH-OPER-HHHH-HHHH',
+    'DEVJ-OPER-JJJJ-JJJJ',
+    'DEVK-OPER-KKKK-KKKK',
+  ],
 } as const;
 
 interface DemoUser {
@@ -150,4 +177,16 @@ export async function seedDemoUser(deps: {
     now,
   );
   return { created: true };
+}
+
+/** T-2203: a stub, so the tests fail on what it does. */
+export function seedDemoOperator(deps: {
+  db: MainDbHandle['db'];
+  operators: OperatorAccounts;
+  keyring: Keyring;
+  hmacKey: Buffer;
+  passwords: Passwords;
+  now?: Date;
+}): Promise<{ created: boolean }> {
+  return Promise.resolve({ created: deps.now === undefined });
 }
