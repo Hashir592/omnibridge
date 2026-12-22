@@ -26,7 +26,9 @@ import {
   createMainDb,
   CredentialRepository,
   DeletionLog,
+  EbayFeedbackRepository,
   EbayInboxRepository,
+  EbayStandardsRepository,
   ErasureRequestRepository,
   FileRepository,
   FinanceRepository,
@@ -158,6 +160,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     account: '',
     /** A conversation of that eBay account (T-1502). */
     conversation: '',
+    /** A feedback of that eBay account (T-1502). */
+    feedback: '',
     /** B's website account, set up with a key A never has (M11). */
     website: '',
     /** B's Amazon account, authorised by its seller (M18). */
@@ -221,6 +225,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           // T-1502: its eBay conversation and saved replies.
           ebayThread: await new EbayInboxRepository(main.db).thread(ctx, b.conversation, 200),
           replyTemplates: await new EbayInboxRepository(main.db).templates(ctx),
+          // T-1502: its eBay feedback, counts and seller standards.
+          ebayFeedback: await new EbayFeedbackRepository(main.db).get(ctx, b.feedback),
+          ebayFeedbackCounts: await new EbayFeedbackRepository(main.db).counts(ctx, {}),
+          ebayStandards: await new EbayStandardsRepository(main.db).cards(ctx, {}),
           users: await r.users.list(ctx),
           audit: await new AuditLog(main.db).list(ctx, {}, { limit: 200 }),
           members: await new MemberAccessRepository(main.db).list(ctx),
@@ -419,6 +427,56 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         new Date(),
       );
       return id;
+    });
+    // T-1502: one feedback of that account, its counts and its seller standards.
+    b.feedback = randomUUID();
+    await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const account = { channelAccountId: b.account, companyId: b.company };
+      const at = new Date();
+      const none = { positive: 0, neutral: 0, negative: 1 };
+      const feedback = new EbayFeedbackRepository(main.db);
+      await feedback.store(
+        ctx,
+        account,
+        [
+          {
+            id: b.feedback,
+            externalId: `${MARKER}-feedback`.slice(-40),
+            rating: 'negative',
+            comment: `${MARKER} comment`,
+            leftAt: at,
+            itemId: null,
+            itemTitle: `${MARKER} item`,
+            piiRef: randomUUID(),
+            reply: null,
+          },
+        ],
+        at,
+      );
+      await feedback.finish(ctx, account, {
+        at,
+        full: true,
+        counts: { '30': none, '180': none, '365': none },
+        oldest: new Date(0),
+        missingSince: null,
+      });
+      const figure = { value: 1, count: 1, of: 100, level: null, from: null, to: null };
+      const reading = {
+        level: 'below_standard' as const,
+        evaluatedAt: at,
+        month: '2027-01',
+        metrics: {
+          transaction_defect_rate: figure,
+          cases_without_resolution: figure,
+          late_delivery_rate: figure,
+        },
+      };
+      await new EbayStandardsRepository(main.db).store(
+        ctx,
+        account,
+        { current: reading, projected: reading },
+        { day: TODAY, now: at, parserVersion: 1 },
+      );
     });
     b.website = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
       const id = await new ChannelAccountRepository(main.db).create(ctx, {
@@ -887,6 +945,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       // fails.
       ebayService: {
         inbox: new EbayInboxRepository(main.db),
+        feedback: new EbayFeedbackRepository(main.db),
+        standards: new EbayStandardsRepository(main.db),
         vault: {
           mask: () => Promise.reject(new Error('a buyer mask in the isolation walk')),
           readFull: () => Promise.reject(new Error('a full read in the isolation walk')),
@@ -1213,7 +1273,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         updateReplyTemplates: { body: { templates: [] }, searchText: true },
         listEbayFeedback: { query: { channel_account_id: b.account } },
         getEbayFeedbackCounts: { query: { company_id: b.company } },
-        replyEbayFeedback: { params: { feedbackId: b.account }, body: { text: 'From the walk' } },
+        replyEbayFeedback: { params: { feedbackId: b.feedback }, body: { text: 'From the walk' } },
         getEbayHealth: { query: { company_id: b.company } },
         amazonConnectLogin: {
           query: {
