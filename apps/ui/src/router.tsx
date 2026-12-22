@@ -29,7 +29,7 @@ import type { ForecastSearch } from './routes/forecasting.tsx';
 import type { NotesSearch } from './routes/notes.tsx';
 import type { NotificationsSearch } from './routes/notifications.tsx';
 import type { PlatformSearch } from './routes/platform/console.tsx';
-import { isSection } from './routes/platform/rules.ts';
+import { isLaterStep, isSection, isSetup } from './routes/platform/rules.ts';
 import type { SettingsSearch } from './routes/settings.tsx';
 import type { SalesProfitSearch } from './routes/sales-profit.tsx';
 import type { StockSearch } from './routes/stock/list.tsx';
@@ -453,7 +453,11 @@ const settings = createRoute({
   path: '/settings',
   validateSearch: (s: Record<string, unknown>): SettingsSearch => {
     const section = oneOf(s.section, ['companies', 'notifications', 'security'] as const);
-    return section ? { section } : {};
+    if (!section) return {};
+    // T-0326: the company being edited, so Back and reload work.
+    return section === 'companies' && typeof s.edit === 'string' && /^[\w-]{1,64}$/.test(s.edit)
+      ? { section, edit: s.edit }
+      : { section };
   },
   component: lazyRouteComponent(() => import('./routes/settings.tsx'), 'SettingsPage'),
 });
@@ -677,8 +681,14 @@ const resetPassword = createRoute({
 const platform = createRoute({
   getParentRoute: () => root,
   path: '/platform',
-  validateSearch: (s: Record<string, unknown>): PlatformSearch =>
-    isSection(s.section) ? { section: s.section } : {},
+  validateSearch: (s: Record<string, unknown>): PlatformSearch => {
+    const out: PlatformSearch = {};
+    if (isSection(s.section)) out.section = s.section;
+    // T-0326: the set-up path of one workspace is an address of its own, so Back and reload work.
+    if (isSetup(s.setup)) out.setup = s.setup;
+    if (isLaterStep(s.step)) out.step = s.step;
+    return out;
+  },
   component: lazyRouteComponent(() => import('./routes/platform/console.tsx'), 'PlatformPage'),
   staticData: { bare: true },
 });

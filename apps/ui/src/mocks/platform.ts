@@ -281,6 +281,45 @@ const MOVES = {
 export const platformHandlers = [
   http.get('*/api/platform/workspaces', () => gate() ?? HttpResponse.json({ items: workspaces })),
 
+  // T-0326: setting up a client. The answers are the new ids only, as in the contract (PLAT-3).
+  http.post('*/api/platform/workspaces', async ({ request }) => {
+    const denied = gate();
+    if (denied) return denied;
+    const body = (await request.json()) as { name: string };
+    const id = crypto.randomUUID();
+    workspaces = [
+      ...workspaces,
+      {
+        id,
+        name: body.name.trim(),
+        status: 'active',
+        status_changed_at: null,
+        created_at: new Date().toISOString(),
+        modules: { website_connector: false },
+        counts: { users: 0, channel_accounts: 0, orders_per_day: null },
+      },
+    ];
+    return HttpResponse.json({ id }, { status: 201 });
+  }),
+  http.post('*/api/platform/workspaces/:id/companies', ({ params }) => {
+    const denied = gate();
+    if (denied) return denied;
+    const ws = workspaces.find((w) => w.id === params.id);
+    if (!ws) return problem(404, 'not_found', 'workspace');
+    if (ws.status === 'archived') return problem(409, 'conflict', 'The workspace is archived');
+    return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
+  }),
+  http.post('*/api/platform/workspaces/:id/invites', ({ params }) => {
+    const denied = gate();
+    if (denied) return denied;
+    const ws = workspaces.find((w) => w.id === params.id);
+    if (!ws) return problem(404, 'not_found', 'workspace');
+    if (ws.status === 'archived') return problem(409, 'conflict', 'The workspace is archived');
+    // Only the first admin (TEN-7): the server gives no detail here.
+    if (ws.counts.users > 0) return problem(409, 'conflict', '');
+    return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
+  }),
+
   // One route per move: POST .../companies and .../invites are other routes.
   ...(Object.keys(MOVES) as Array<keyof typeof MOVES>).map((name) =>
     http.post(`*/api/platform/workspaces/:id/${name}`, ({ params }) => {

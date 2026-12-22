@@ -1,4 +1,6 @@
+import { execFileSync } from 'node:child_process';
 import { createHmac } from 'node:crypto';
+import { join } from 'node:path';
 
 /**
  * DEV ONLY demo sign-ins, the same values as apps/web/src/auth/dev-seed.ts (the seed service puts
@@ -34,3 +36,24 @@ export function totp(secret: Buffer, step: number): string {
 }
 
 export const step = () => Math.floor(Date.now() / 30_000);
+
+/**
+ * DEV ONLY: makes a demo user a platform operator in the dev stack, or takes it back. Only the
+ * database owner may set the flag (SEC-3): neither the app nor the dev seed can, so there is no
+ * seeded operator and the test sets it here. On a stack with another name, set
+ * COMPOSE_PROJECT_NAME.
+ */
+export function setOperator(user: DemoUser, on: boolean): void {
+  const compose = join(import.meta.dirname, '../../infra/compose');
+  const out = execFileSync(
+    'docker',
+    [
+      'compose',
+      ...['-f', join(compose, 'compose.yaml'), '-f', join(compose, 'compose.dev.yaml')],
+      ...['exec', '-T', 'db-main', 'psql', '-U', 'postgres', '-d', 'omnibridge', '-Atc'],
+      `UPDATE app.users SET platform_admin = ${String(on)} WHERE email = '${user.email}' RETURNING 1`,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (!out.startsWith('1')) throw new Error(`no demo user ${user.email} in this stack: ${out}`);
+}
