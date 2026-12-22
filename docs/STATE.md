@@ -1,15 +1,15 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S2 (T-0326 in review).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S3 (S5-20261222-01 fixed).
 
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15, M16 (M06 waits on the client's legal details).
 - **First release tag (ADR-103):** M16, T-2201 and T-0323 (#230, #232) merged and approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`; F-T0323-01 is fixed in T-0326 (`apps/ui/src/app/built-routes.test.ts`).
-- **M18:** T-1801 (#231, #235) and **T-1804** (critical, ADR-105; #241, #243) merged 22 Dec. Resolution lines are in `docs/reviews/M18-T1801-findings.md` and `docs/reviews/security/20261220-M18-T1801.md`, private details public. Waiting: S5's re-check, and S4's M18 milestone review once T-0326 has merged. **T-1802** (health, feedback, returns, review requests) is `in_progress`: contract #244 for T-0327, then the build. M17 waits on FA-17, M13 on DPD's official spec.
+- **M18:** T-1801 (#231, #235) and **T-1804** (critical, ADR-105; #241, #243) merged 22 Dec. Resolution lines are in `docs/reviews/M18-T1801-findings.md` and `docs/reviews/security/20261220-M18-T1801.md`, private details public. S5's re-check is done: S3-20261219-01 is closed (High, maps to Major), and its new Major S5-20261222-01 (AMZ-7) is fixed (#248). Next: S4's M18 milestone review, which also checks #248. **T-1802** (health, feedback, returns, review requests) is `in_progress`: contract #244 for T-0327, then the build. M17 waits on FA-17, M13 on DPD's official spec.
 - **Gate (PS-045, #242):** main was red from 22 Dec: a parse5 advisory, and CI had tested an old UI, because the saved web image was keyed without `apps/ui`.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
-- **S2:** T-0326 is in review (#246): the console sets up a client in three steps, and Settings has Edit company. Next: T-0327 (Amazon health screens). `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
+- **S2:** T-0326 is merged (#246): the console sets up a client in three steps, and Settings has Edit company. T-0327 (Amazon health screens, #249) is a draft: it merges after T-1802's server. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
 
 ## M18 in short (what later modules use)
 
