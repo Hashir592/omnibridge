@@ -241,6 +241,57 @@ describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
     expect(rows).toEqual([{ found: '0' }]);
   });
 
+  it('[ORD-7] returns: a new A-to-z claim alerts once and clears when it goes; an old one on the first report does not', async () => {
+    const { id, seller } = await connect();
+    const seenOn = async () =>
+      (
+        await root.query<{ day: string | null }>(
+          `SELECT claim_seen_on::text AS day FROM app.amazon_returns
+            WHERE channel_account_id = $1 ORDER BY order_ref`,
+          [id],
+        )
+      ).rows.map((r) => r.day);
+    expect(await readReport(id, 'returns')).toEqual({ report: 'read', stored: 2 });
+    expect(await notices(id)).toEqual([]);
+    scenarios.set('amazon', seller, 'atoz_claim');
+    await readReport(id, 'returns');
+    const claim = (open: boolean) => [['orders.atoz_return', 'amazon_return', open, 1]];
+    expect(await notices(id)).toEqual(claim(true));
+    expect(await seenOn()).toEqual([TODAY, null]);
+    // The next day: the same claim keeps its first day and is no news.
+    clock = new Date(NOW.getTime() + 86_400_000);
+    await readReport(id, 'returns');
+    expect(await seenOn()).toEqual([TODAY, null]);
+    expect(await notices(id)).toEqual(claim(true));
+    scenarios.clear();
+    await readReport(id, 'returns');
+    expect(await seenOn()).toEqual([null, null]);
+    expect(await notices(id)).toEqual(claim(false));
+    const { rows } = await root.query<{ found: string }>(
+      `SELECT count(*) AS found FROM app.amazon_returns r WHERE r::text LIKE '%PIIMARK%'`,
+    );
+    expect(rows).toEqual([{ found: '0' }]);
+  });
+
+  it('[ORD-7] a claim already on the first report alerts when recent, with no day it was first seen', async () => {
+    const { id, seller } = await connect();
+    scenarios.set('amazon', seller, 'atoz_claim');
+    await readReport(id, 'returns');
+    expect(await notices(id)).toEqual([['orders.atoz_return', 'amazon_return', true, 1]]);
+    const { rows } = await root.query<{ n: string }>(
+      `SELECT count(*) AS n FROM app.amazon_returns
+        WHERE channel_account_id = $1 AND claim_seen_on IS NOT NULL`,
+      [id],
+    );
+    expect(rows).toEqual([{ n: '0' }]);
+    // A month-old one is history.
+    clock = new Date(NOW.getTime() + 30 * 86_400_000);
+    const late = await connect();
+    scenarios.set('amazon', late.seller, 'atoz_claim');
+    await readReport(late.id, 'returns');
+    expect(await notices(late.id)).toEqual([]);
+  });
+
   it('[HLT-4] a report in a format we do not know keeps the older figures, says so, and tells the platform', async () => {
     const { id, seller } = await connect();
     await readReport(id, 'health');

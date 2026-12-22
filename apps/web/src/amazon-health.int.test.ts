@@ -3,6 +3,7 @@ import { AMAZON_HEALTH_DEFAULTS, type TenantContext } from '@omnibridge/core';
 import {
   AmazonAccountRepository,
   AmazonHealthRepository,
+  AmazonReviewRepository,
   AuditLog,
   ChannelAccountRepository,
   CompanyRepository,
@@ -17,6 +18,8 @@ import {
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
+import type { VaultClient } from '@omnibridge/vault-client';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
 
@@ -31,6 +34,7 @@ interface Metric {
   key: string;
   value: number | null;
   band: string | null;
+  recovery: { leaving: number; on: string } | null;
 }
 interface Card {
   account_status: string | null;
@@ -43,6 +47,7 @@ interface Card {
 /** T-1802 on real PostgreSQL: the health card, its thresholds and the feedback list. */
 describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => {
   let cluster: RoleCluster;
+  let root: pg.Pool;
   let db: MainDbHandle;
   let tenancy: Tenancy;
   let health: AmazonHealthRepository;
@@ -72,9 +77,34 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
     return first;
   };
 
+  /** An Amazon order due on `due` and sent out on `sent`. */
+  const order = async (ref: string, due: string, sent: string, over: { fba?: boolean } = {}) => {
+    const id = randomUUID();
+    await root.query(
+      `INSERT INTO app.orders
+         (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
+          pii_subject, status, raw_status, placed_at, source_updated_at, tax_point_date,
+          goods_pence, gross_pence, stock_moves, ship_by, dispatched_at, fba, created_at, updated_at)
+       VALUES ($1, $2, $3, 'amazon', 'amazon', $4, $5::text, $5::text, 'dispatched', 'x', $6, $6,
+               '2026-11-20', 100, 100, false, $6, $7, $8, now(), now())`,
+      [
+        W.id,
+        id,
+        W.company,
+        account.channelAccountId,
+        ref,
+        `${due}T12:00:00Z`,
+        `${sent}T12:00:00Z`,
+        over.fba ?? false,
+      ],
+    );
+    return id;
+  };
+
   beforeAll(async () => {
     cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_app']);
     await migrateMain(cluster.connection('ob_owner'));
+    root = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
     db = createMainDb({ ...cluster.connection('ob_app'), max: 4 });
     tenancy = new Tenancy(db.db);
     health = new AmazonHealthRepository(db.db);
@@ -84,8 +114,17 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
       checks,
       tenancy,
       ...stubAuth(),
+      orders: {
+        reads: new OrderReads(db.db),
+        // The returns list reads no buyer.
+        vault: new Proxy({} as VaultClient, {
+          get: () => () => Promise.reject(new Error('a vault read')),
+        }),
+        audit: new AuditLog(db.db),
+      },
       amazonHealth: {
         health,
+        reviews: new AmazonReviewRepository(db.db),
         reads: new OrderReads(db.db),
         audit: new AuditLog(db.db),
         now: () => NOW,
@@ -130,6 +169,7 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
   afterAll(async () => {
     await server.close();
     await db.destroy();
+    await root.end();
     await cluster.container.stop();
   });
 
@@ -194,6 +234,118 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
       negative: 1,
     });
     expect(c.feedback.recent.map((f) => f.comment)).toEqual(['Late', null]);
+  });
+
+  it('[HLT-7] an amber or red Late Shipment Rate says when our own late orders have left the window', async () => {
+    const late = async () =>
+      (await card()).metrics.find((x) => x.key === 'late_shipment_rate')?.recovery;
+    // Amazon says 4.6% and we hold none of those orders.
+    expect(await late()).toBeNull();
+    await order('L-1', '2026-11-21', '2026-11-23');
+    await order('L-2', '2026-11-22', '2026-11-24');
+    await order('L-3', '2026-12-10', '2026-12-12');
+    // In time, sent by Amazon, or due before the window: not counted.
+    await order('L-4', '2026-11-21', '2026-11-20');
+    await order('L-5', '2026-12-15', '2026-12-18', { fba: true });
+    await order('L-6', '2026-11-19', '2026-11-25');
+    // 4.6% on 3 orders: under 3.2% with 2 left, once the order of 21 November is out.
+    expect(await late()).toEqual({ leaving: 1, on: '2026-12-22' });
+    const others = (await card()).metrics.filter((x) => x.key !== 'late_shipment_rate');
+    expect(others.map((x) => x.recovery)).toEqual([null, null, null, null]);
+  });
+
+  it('[ORD-7][FIN-1] returns: Amazon’s rows beside refunds, newest first, with the claim deadline as an Estimate', async () => {
+    const orderId = await order('026-0000000-0000009', '2026-12-01', '2026-12-01');
+    await root.query(
+      `INSERT INTO app.refunds (workspace_id, id, company_id, order_id, external_refund_id, refunded_at,
+                                tax_point_date, amount_pence, vat_pence, created_at)
+       VALUES ($1, gen_random_uuid(), $2, $3, 'R-1', '2026-12-15T10:00:00Z', '2026-12-15', 500, 83,
+               now())`,
+      [W.id, W.company, orderId],
+    );
+    const row = {
+      orderId: '026-0000000-0000009',
+      rma: 'RMA-1',
+      requestedOn: '2026-12-18',
+      status: 'Approved',
+      reason: 'CR-DEFECTIVE',
+      skus: ['SKU-1'],
+      refundedPence: 0,
+      aToZ: false,
+    };
+    const store = (rows: (typeof row)[]) => inW((c) => health.storeReturns(c, account, rows, at));
+    // An order OmniBridge does not hold has no row to open.
+    await store([row, { ...row, orderId: '026-0000000-0000099' }]);
+    await inW(async (c) => {
+      await health.asked(c, account, 'returns', 'R9', NOW);
+      await health.finished(c, account.channelAccountId, 'returns', 'read', NOW);
+    });
+    await store([{ ...row, aToZ: true }]);
+    const res = await call('GET', '/returns');
+    expect(res.status).toBe(200);
+    expect(res.body.items).toMatchObject([
+      {
+        kind: 'amazon_return',
+        order_id: orderId,
+        amount_pence: 0,
+        skus: ['SKU-1'],
+        reason: 'CR-DEFECTIVE',
+        return_status: 'Approved',
+        a_to_z: true,
+        claim_deadline_estimate: '2026-12-22',
+      },
+      { kind: 'refund', order_id: orderId, amount_pence: 500, a_to_z: null, reason: null },
+    ]);
+    const older = await call('GET', '/returns?to=2026-12-16');
+    expect((older.body.items as { kind: string }[]).map((r) => r.kind)).toEqual(['refund']);
+  });
+
+  it('[CS-5] review requests are off until an admin turns them on; the change is audited, the results listed', async () => {
+    const url = '/customer-service/amazon/review-requests';
+    const off = {
+      channel_account_id: account.channelAccountId,
+      company_id: W.company,
+      enabled: false,
+      excluded_skus: [],
+      last_30_days: { sent: 0, not_eligible: 0, error: 0 },
+    };
+    expect((await call('GET', url)).body).toEqual({ accounts: [off], recent: [] });
+    const body = { enabled: true, excluded_skus: ['SKU-9', 'SKU-9'] };
+    const on = { ...off, enabled: true, excluded_skus: ['SKU-9'] };
+    expect(await call('PUT', `${url}/${account.channelAccountId}`, body)).toMatchObject({
+      status: 200,
+      body: on,
+    });
+    const orderId = await order('026-0000000-0000010', '2026-12-01', '2026-12-01');
+    await inW((c) =>
+      new AmazonReviewRepository(db.db).looked(
+        c,
+        account.channelAccountId,
+        orderId,
+        'not_eligible',
+        NOW,
+      ),
+    );
+    expect((await call('GET', url)).body).toEqual({
+      accounts: [{ ...on, last_30_days: { sent: 0, not_eligible: 1, error: 0 } }],
+      recent: [
+        {
+          channel_account_id: account.channelAccountId,
+          order_id: orderId,
+          order_ref: '026-0000000-0000010',
+          result: 'not_eligible',
+          at: NOW.toISOString(),
+        },
+      ],
+    });
+    // Never an eBay account's, nor one that is not there.
+    for (const id of [W.ebay, randomUUID()]) {
+      expect((await call('PUT', `${url}/${id}`, body)).status).toBe(404);
+    }
+    const audit = await inW((c) =>
+      new AuditLog(db.db).list(c, { action: 'review_requests.changed' }, { limit: 5 }),
+    );
+    expect(audit.items.map((i) => i.after)).toEqual([{ enabled: true, excluded_sku_count: 1 }]);
   });
 
   it('[HLT-1] thresholds: the defaults, then the admin’s own; the bands follow and the change is audited', async () => {

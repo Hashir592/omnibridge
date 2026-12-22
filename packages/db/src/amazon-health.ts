@@ -10,7 +10,7 @@ import { sql, type Kysely } from 'kysely';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
-export type AmazonReportKind = 'health' | 'feedback';
+export type AmazonReportKind = 'health' | 'feedback' | 'returns';
 
 /** Where an account's daily report of one kind is (T-1802). */
 export interface AmazonReportPosition {
@@ -272,6 +272,102 @@ export class AmazonHealthRepository {
         removed: removed.map((r) => r.id),
       };
     });
+  }
+
+  /**
+   * ORD-7: the returns of the report's days, updated in place; an older one stays as it was. Before
+   * `finished`, so that the account's first report is known: a claim already on it is of unknown
+   * age (no deadline). `claimed`: the ones whose A-to-z flag is new; `cleared`: no longer flagged.
+   */
+  async storeReturns(
+    ctx: TenantContext,
+    account: Account,
+    report: readonly {
+      orderId: string;
+      rma: string;
+      requestedOn: string;
+      status: string;
+      reason: string | null;
+      skus: readonly string[];
+      refundedPence: number;
+      aToZ: boolean;
+    }[],
+    at: { day: string; now: Date },
+  ): Promise<{
+    claimed: { id: string; requestedOn: string; first: boolean }[];
+    cleared: string[];
+  }> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows: read } = await sql<object>`
+        SELECT 1 FROM app.amazon_reports
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${account.channelAccountId}::uuid
+           AND kind = 'returns' AND read_at IS NOT NULL`.execute(trx);
+      const first = read.length === 0;
+      const { rows: flagged } = await sql<{ id: string }>`
+        SELECT id FROM app.amazon_returns
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${account.channelAccountId}::uuid AND a_to_z`.execute(trx);
+      const before = new Set(flagged.map((r) => r.id));
+      const input = report.map((r) => ({
+        id: randomUUID(),
+        order_ref: r.orderId,
+        rma: r.rma,
+        requested_on: r.requestedOn,
+        status: r.status,
+        reason: r.reason,
+        skus: r.skus,
+        refunded_pence: r.refundedPence,
+        a_to_z: r.aToZ,
+      }));
+      const { rows: stored } = await sql<{ id: string; requested_on: string; a_to_z: boolean }>`
+        INSERT INTO app.amazon_returns AS r
+          (workspace_id, id, channel_account_id, company_id, order_ref, rma, requested_on, status,
+           reason, skus, refunded_pence, a_to_z, claim_seen_on, first_seen_at, updated_at)
+        SELECT ${ctx.workspaceId}::uuid, i.id, ${account.channelAccountId}::uuid,
+               ${account.companyId}::uuid, i.order_ref, i.rma, i.requested_on, i.status, i.reason,
+               i.skus, i.refunded_pence, i.a_to_z,
+               CASE WHEN i.a_to_z AND ${!first} THEN ${at.day}::date END, ${at.now}, ${at.now}
+          FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
+               AS i(id uuid, order_ref text, rma text, requested_on date, status text, reason text,
+                    skus text[], refunded_pence bigint, a_to_z boolean)
+        ON CONFLICT (workspace_id, channel_account_id, order_ref, rma) DO UPDATE
+           SET requested_on = EXCLUDED.requested_on, status = EXCLUDED.status,
+               reason = EXCLUDED.reason, skus = EXCLUDED.skus,
+               refunded_pence = EXCLUDED.refunded_pence, a_to_z = EXCLUDED.a_to_z,
+               claim_seen_on = CASE WHEN NOT EXCLUDED.a_to_z THEN NULL
+                                    WHEN r.a_to_z THEN r.claim_seen_on
+                                    ELSE ${at.day}::date END,
+               updated_at = EXCLUDED.updated_at
+        RETURNING r.id, r.requested_on::text AS requested_on, r.a_to_z`.execute(trx);
+      return {
+        claimed: stored
+          .filter((r) => r.a_to_z && !before.has(r.id))
+          .map((r) => ({ id: r.id, requestedOn: r.requested_on, first })),
+        cleared: stored.filter((r) => !r.a_to_z && before.has(r.id)).map((r) => r.id),
+      };
+    });
+  }
+
+  /** HLT-7: the due days of the account's own merchant orders that shipped late in the period. */
+  async lateDays(
+    ctx: TenantContext,
+    channelAccountId: string,
+    period: { from: string; to: string },
+  ): Promise<string[]> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ day: string }>`
+        SELECT (o.ship_by AT TIME ZONE 'Europe/London')::date::text AS day
+          FROM app.orders o
+         WHERE o.workspace_id = ${ctx.workspaceId}::uuid
+           AND o.channel_account_id = ${channelAccountId}::uuid
+           AND NOT o.fba AND NOT o.dispatch_estimated AND o.dispatched_at > o.ship_by
+           AND o.status <> 'cancelled'
+           AND o.ship_by >= (${period.from}::date)::timestamp AT TIME ZONE 'Europe/London'
+           AND o.ship_by < (${period.to}::date + 1)::timestamp AT TIME ZONE 'Europe/London'
+         ORDER BY o.ship_by`.execute(trx),
+    );
+    return rows.map((r) => r.day);
   }
 
   /** The workspace's thresholds; the defaults until an admin changed them. */

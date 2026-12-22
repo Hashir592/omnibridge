@@ -144,6 +144,16 @@ const FeedResultV1 = defineParser(
   }),
 );
 
+/** getSolicitationActionsForOrder: the names of what Amazon allows for the order now. */
+const ReviewActionsV1 = defineParser(
+  'amazon',
+  'solicitation_actions',
+  1,
+  z.object({ _links: z.object({ actions: z.array(z.object({ name: z.string() })) }) }),
+);
+/** [Verify in testing]: the action's name is the last part of its path in Amazon's model. */
+const REVIEW_ACTION = 'productReviewAndSellerFeedback';
+
 /** getOrder with PACKAGES only: what was confirmed shipped, and nothing about the buyer. */
 const OrderPackagesV1 = defineParser(
   'amazon',
@@ -242,6 +252,10 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
       orderId: string,
       trackingNumber: string,
     ): Promise<boolean>;
+    /** CS-5: whether Amazon allows a review request for this order now. */
+    mayAskForReview(access: AccessToken, orderId: string): Promise<boolean>;
+    /** CS-5: asks Amazon to send the buyer its one review request. */
+    askForReview(access: AccessToken, orderId: string): Promise<void>;
     /** The feed's outcome: still processing, or a result per SKU (INV-8). */
     stockFeedResult(
       access: AccessToken,
@@ -255,6 +269,7 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
 export const AMAZON_REPORTS = {
   health: 'GET_V2_SELLER_PERFORMANCE_REPORT',
   feedback: 'GET_SELLER_FEEDBACK_DATA',
+  returns: 'GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE',
 } as const;
 export type AmazonReportType =
   (typeof AMAZON_REPORTS)[keyof typeof AMAZON_REPORTS] | 'GET_MERCHANT_LISTINGS_ALL_DATA';
@@ -338,6 +353,22 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
     const was = open;
     open = undefined;
     await was?.report.close();
+  };
+
+  /**
+   * A Solicitations call. A 403 here is a refusal of this call (no Buyer Solicitation role, or an
+   * order that is not the seller's), not of the account's access: read as an auth failure it would
+   * mark the account Needs re-authorisation and start its deletion clock (AMZ-12, AMZ-13).
+   */
+  const solicitation = async (access: AccessToken, method: 'GET' | 'POST', path: string) => {
+    const url = new URL(`solicitations/v1/orders/${path}`, api);
+    url.searchParams.set('marketplaceIds', UK_MARKETPLACE_ID);
+    const res = await options.http.request('amazon', { url, method, headers: headers(access) });
+    if (res.status === 403) {
+      await res.body?.cancel();
+      throw new ProviderRejected('amazon', 'http_403');
+    }
+    return spJson(res);
   };
 
   const requestReport: AmazonAdapter['requestReport'] = async (access, type, from) => {
@@ -542,6 +573,16 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
       url.searchParams.set('includedData', 'PACKAGES');
       const { order } = OrderPackagesV1.parse(await get(access, url));
       return (order.packages ?? []).some((p) => p.trackingNumber === trackingNumber);
+    },
+
+    async mayAskForReview(access, orderId) {
+      const body = await solicitation(access, 'GET', encodeURIComponent(orderId));
+      return ReviewActionsV1.parse(body)._links.actions.some((a) => a.name === REVIEW_ACTION);
+    },
+
+    async askForReview(access, orderId) {
+      const id = encodeURIComponent(orderId);
+      await solicitation(access, 'POST', `${id}/solicitations/${REVIEW_ACTION}`);
     },
 
     async submitStockFeed(access, sellerId, levels, call) {

@@ -6,6 +6,7 @@ import {
   AccountCredentials,
   AmazonAccountRepository,
   AmazonHealthRepository,
+  AmazonReviewRepository,
   AmazonAppCount,
   BulkConfirmationRepository,
   ChannelAccountRepository,
@@ -364,6 +365,7 @@ const app = buildWebApp({
   orders: { reads: new OrderReads(main.db), vault, audit: new AuditLog(main.db) },
   amazonHealth: {
     health: new AmazonHealthRepository(main.db),
+    reviews: new AmazonReviewRepository(main.db),
     reads: new OrderReads(main.db),
     audit: new AuditLog(main.db),
   },

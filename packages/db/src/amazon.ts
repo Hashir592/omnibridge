@@ -43,6 +43,8 @@ export interface AmazonWatchedAccount {
   deletion: AmazonAccount['deletion'];
   /** The last warning day sent of the running clock (1, 5 or 9), if any. */
   deletionWarned: number | null;
+  /** CS-5: an admin turned review requests on. */
+  reviewRequests: boolean;
 }
 
 /** app.amazon_accounts (T-1801): what Amazon needs beyond a channel account (ADR-104 2 and 6). */
@@ -254,13 +256,16 @@ export class AmazonAccountRepository {
         deletion_cause: 'revoked' | 'disconnected' | null;
         deletion_started_at: Date | null;
         deletion_warned: string | null;
+        review_requests: boolean;
       }>`
         SELECT a.channel_account_id, a.company_id, c.display_name, a.authorised_at,
                a.checked_at, c.needs_reauth_at, c.last_success_at, a.deletion_cause, a.deletion_started_at,
-               a.deletion_warned
+               a.deletion_warned, coalesce(r.enabled, false) AS review_requests
           FROM app.amazon_accounts a
           JOIN app.channel_accounts c
             ON c.workspace_id = a.workspace_id AND c.id = a.channel_account_id
+          LEFT JOIN app.amazon_review_settings r
+            ON r.workspace_id = a.workspace_id AND r.channel_account_id = a.channel_account_id
          WHERE a.workspace_id = ${ctx.workspaceId}::uuid
            AND a.deleted_at IS NULL
          ORDER BY a.channel_account_id`.execute(trx),
@@ -278,6 +283,7 @@ export class AmazonAccountRepository {
           ? null
           : { cause: r.deletion_cause, startedAt: r.deletion_started_at, deletedAt: null },
       deletionWarned: r.deletion_warned === null ? null : Number(r.deletion_warned),
+      reviewRequests: r.review_requests,
     }));
   }
 

@@ -66,3 +66,41 @@ export function amazonBandChanges(
     return to === null || from === to ? [] : [{ metric, from, to }];
   });
 }
+
+const addDays = (day: string, n: number) =>
+  new Date(Date.parse(`${day}T00:00:00.000Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+/**
+ * ORD-7, an Estimate: Amazon gives 72 hours to answer an A-to-z claim and does not say when it was
+ * opened. The daily report may be a day behind it, so this is 2 days from the day it was first seen.
+ */
+export const atozAnswerBy = (seenOn: string): string => addDays(seenOn, 2);
+
+/**
+ * HLT-7, an Estimate: the day the Late Shipment Rate is green again if nothing more ships late, and
+ * how many late orders have left Amazon's window by then. Our own late orders give the shape and
+ * Amazon's rate the size, with as many orders a day as now. Null when the rate is green, when we
+ * hold none of the late orders, or when the day has passed (an old reading).
+ */
+export function lateShipmentRecovery(input: {
+  value: number | null;
+  /** The days Amazon counted. */
+  period: { from: string; to: string };
+  /** The day each of our late orders was due, within the period. */
+  lateDays: readonly string[];
+  thresholds: AmazonHealthThresholds;
+  readOn: string;
+  today: string;
+}): { leaving: number; on: string } | null {
+  const { value, period, thresholds } = input;
+  const good = (rate: number) => amazonBand('late_shipment_rate', rate, thresholds) === 'good';
+  const late = input.lateDays.filter((d) => d >= period.from && d <= period.to);
+  if (value === null || good(value) || late.length === 0) return null;
+  for (let days = 1; addDays(period.from, days - 1) <= period.to; days += 1) {
+    const left = late.filter((d) => d >= addDays(period.from, days)).length;
+    if (!good((value * left) / late.length)) continue;
+    const on = addDays(input.readOn, days);
+    return on < input.today ? null : { leaving: late.length - left, on };
+  }
+  return null;
+}

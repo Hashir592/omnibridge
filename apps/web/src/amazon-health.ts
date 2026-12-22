@@ -5,6 +5,7 @@ import {
   AMAZON_HEALTH_METRICS,
   amazonBand,
   ApiError,
+  lateShipmentRecovery,
   londonDate,
   type AmazonHealthThresholds,
   type TenantContext,
@@ -14,14 +15,20 @@ import type {
   AmazonFeedbackRow,
   AmazonHealthCardRow,
   AmazonHealthRepository,
+  AmazonReviewRepository,
   AuditLog,
   OrderReads,
+  ReviewRequestAccount,
 } from '@omnibridge/db';
 import type { Handlers } from './contract.ts';
 
-/** What the Amazon health and feedback routes need (T-1802). Absent: they answer 404. */
+/** What the Amazon health, feedback and review request routes need (T-1802). Absent: they answer 404. */
 export interface AmazonHealthOptions {
-  health: Pick<AmazonHealthRepository, 'cards' | 'thresholds' | 'putThresholds' | 'listFeedback'>;
+  health: Pick<
+    AmazonHealthRepository,
+    'cards' | 'thresholds' | 'putThresholds' | 'listFeedback' | 'lateDays'
+  >;
+  reviews: Pick<AmazonReviewRepository, 'accounts' | 'recent' | 'put'>;
   reads: Pick<OrderReads, 'filterVisible'>;
   audit: Pick<AuditLog, 'record'>;
   now?: () => Date;
@@ -40,7 +47,25 @@ const feedbackBody = (f: AmazonFeedbackRow) => ({
   order_id: f.orderId,
 });
 
-function cardBody(c: AmazonHealthCardRow, thresholds: AmazonHealthThresholds) {
+const DAY_MS = 86_400_000;
+
+const reviewBody = (a: ReviewRequestAccount) => ({
+  channel_account_id: a.channelAccountId,
+  company_id: a.companyId,
+  enabled: a.enabled,
+  excluded_skus: a.excludedSkus,
+  last_30_days: {
+    sent: a.counts.sent,
+    not_eligible: a.counts.notEligible,
+    error: a.counts.error,
+  },
+});
+
+function cardBody(
+  c: AmazonHealthCardRow,
+  thresholds: AmazonHealthThresholds,
+  lateRecovery: { leaving: number; on: string } | null,
+) {
   const { health, feedback } = c;
   const period = (key: '30d' | '90d' | '12m', n: AmazonFeedbackCounts) => ({ period: key, ...n });
   return {
@@ -60,8 +85,9 @@ function cardBody(c: AmazonHealthCardRow, thresholds: AmazonHealthThresholds) {
               period: from === null || to === null ? null : { from, to },
               band: amazonBand(key, value, thresholds),
               thresholds: thresholds[key],
-              // HLT-7 is the second half of T-1802.
-              recovery: null,
+              // HLT-7: only late shipments are known from our own orders. Defects, tracking Amazon
+              // accepts and cancellations the buyer asked for are Amazon's to count.
+              recovery: key === 'late_shipment_rate' ? lateRecovery : null,
             };
           }),
     updated_at: health?.capturedAt.toISOString() ?? null,
@@ -87,20 +113,20 @@ const auditValues = (t: AmazonHealthThresholds) =>
   );
 
 /**
- * M18 health and feedback (T-1802): Amazon only, so eBay's figures are never beside them (HLT-3,
- * AT-22). Review requests (CS-5) are the second half of the task and still answer 404.
+ * M18 health, feedback and review requests (T-1802): Amazon only, so eBay's figures are never beside
+ * them (HLT-3, AT-22).
  */
 export function amazonHealthHandlers(
   options?: AmazonHealthOptions,
 ): Handlers<typeof amazonHealthRoutes> {
-  const reviewRequests = { getReviewRequests: notFound, updateReviewRequests: notFound };
   if (options === undefined) {
     return {
       getAmazonHealth: notFound,
       getAmazonThresholds: notFound,
       updateAmazonThresholds: notFound,
       listAmazonFeedback: notFound,
-      ...reviewRequests,
+      getReviewRequests: notFound,
+      updateReviewRequests: notFound,
     };
   }
   const o = options;
@@ -114,13 +140,41 @@ export function amazonHealthHandlers(
     if (!(await o.reads.filterVisible(tenant, f))) await notFound();
   };
 
+  /** HLT-7, for a card whose Late Shipment Rate is amber or red. */
+  const lateRecovery = async (
+    tenant: TenantContext,
+    c: AmazonHealthCardRow,
+    thresholds: AmazonHealthThresholds,
+    today: string,
+  ) => {
+    if (c.health === undefined) return null;
+    const { value, from, to } = c.health.metrics.late_shipment_rate;
+    const band = amazonBand('late_shipment_rate', value, thresholds);
+    if (band === null || band === 'good' || from === null || to === null) return null;
+    const period = { from, to };
+    return lateShipmentRecovery({
+      value,
+      period,
+      lateDays: await o.health.lateDays(tenant, c.channelAccountId, period),
+      thresholds,
+      readOn: londonDate(c.health.capturedAt),
+      today,
+    });
+  };
+
+  const since = () => new Date(now().getTime() - 30 * DAY_MS);
+
   return {
     getAmazonHealth: async ({ tenant, query }) => {
       const filter = { companyId: query.company_id };
       await checkFilter(tenant, filter);
       const thresholds = await o.health.thresholds(tenant);
-      const cards = await o.health.cards(tenant, filter, londonDate(now()));
-      return { status: 200, body: { accounts: cards.map((c) => cardBody(c, thresholds)) } };
+      const today = londonDate(now());
+      const accounts = [];
+      for (const c of await o.health.cards(tenant, filter, today)) {
+        accounts.push(cardBody(c, thresholds, await lateRecovery(tenant, c, thresholds, today)));
+      }
+      return { status: 200, body: { accounts } };
     },
 
     getAmazonThresholds: async ({ tenant }) => ({
@@ -166,6 +220,47 @@ export function amazonHealthHandlers(
       };
     },
 
-    ...reviewRequests,
+    getReviewRequests: async ({ tenant, query }) => {
+      const filter = { companyId: query.company_id };
+      await checkFilter(tenant, filter);
+      const accounts = await o.reviews.accounts(tenant, filter, since());
+      const recent = await o.reviews.recent(tenant, filter, 20);
+      return {
+        status: 200,
+        body: {
+          accounts: accounts.map(reviewBody),
+          recent: recent.map((r) => ({
+            channel_account_id: r.channelAccountId,
+            order_id: r.orderId,
+            order_ref: r.orderRef,
+            result: r.result,
+            at: r.at.toISOString(),
+          })),
+        },
+      };
+    },
+
+    updateReviewRequests: async ({ params, body, tenant, session, request }) => {
+      const read = async () => {
+        const [account] = await o.reviews.accounts(
+          tenant,
+          { channelAccountId: params.accountId },
+          since(),
+        );
+        return account ?? (await notFound());
+      };
+      const before = await read();
+      const excludedSkus = [...new Set(body.excluded_skus)];
+      await o.reviews.put(tenant, before, { enabled: body.enabled, excludedSkus }, now());
+      await o.audit.record(tenant, {
+        action: 'review_requests.changed',
+        actor: { kind: 'user', userId: session.userId },
+        entityId: params.accountId,
+        before: { enabled: before.enabled, excluded_sku_count: before.excludedSkus.length },
+        after: { enabled: body.enabled, excluded_sku_count: excludedSkus.length },
+        ip: request.ip,
+      });
+      return { status: 200, body: reviewBody(await read()) };
+    },
   };
 }

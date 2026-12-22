@@ -13,6 +13,7 @@ import {
   AccountCredentials,
   AmazonAccountRepository,
   AmazonHealthRepository,
+  AmazonReviewRepository,
   AmazonAppCount,
   AppSecretStore,
   AuditLog,
@@ -213,6 +214,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           // T-1802: its health reading, feedback and thresholds.
           amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
           amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
+          reviewRequests: await new AmazonReviewRepository(main.db).accounts(ctx, {}, new Date(0)),
           users: await r.users.list(ctx),
           audit: await new AuditLog(main.db).list(ctx, {}, { limit: 200 }),
           members: await new MemberAccessRepository(main.db).list(ctx),
@@ -433,6 +435,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         account,
         [{ leftOn: TODAY, stars: 1, comment: MARKER, orderId: `${MARKER}-A1` }],
         { day: TODAY, now: at },
+      );
+      await new AmazonReviewRepository(main.db).put(
+        ctx,
+        account,
+        { enabled: false, excludedSkus: [`${MARKER}-SKU`] },
+        at,
       );
       return id;
     });
@@ -835,6 +843,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       // T-1802: the real health and feedback handlers.
       amazonHealth: {
         health: new AmazonHealthRepository(main.db),
+        reviews: new AmazonReviewRepository(main.db),
         reads: new OrderReads(main.db),
         audit: new AuditLog(main.db),
       },

@@ -1,5 +1,5 @@
 /**
- * T-1802 (HLT-1, HLT-4 to HLT-6, CS-4): an Amazon account's daily reports, one job per report. The
+ * T-1802 (HLT-1, HLT-4 to HLT-6, CS-4, ORD-7): an Amazon account's daily reports, one job per report. The
  * job asks for the report, comes back each minute until Amazon has built it, then reads it, stores
  * it and raises its alerts in one short transaction. A report that cannot be read keeps the older
  * figures, and the card says so (HLT-4). No buyer data: the parsers drop the rater's email.
@@ -20,6 +20,7 @@ import {
   HEALTH_PARSER_VERSION,
   parseFeedbackReport,
   parseHealthReport,
+  parseReturnsReport,
   type AmazonAdapter,
 } from '@omnibridge/provider-amazon';
 import { ProviderParserError, ProviderRejected, type SyncPorts } from '@omnibridge/provider-kit';
@@ -31,7 +32,7 @@ const DAY_MS = 86_400_000;
 const WAIT_MS = 60_000;
 /** A report Amazon has not built in this long is given up, and a new one is asked for. */
 const STALE_MS = 6 * 3_600_000;
-/** Feedback older than this is history when it is first read, not news. */
+/** Feedback, or a claim on the first report, older than this is history when first read, not news. */
 const NEWS_DAYS = 14;
 
 export type AmazonReportResult =
@@ -44,7 +45,13 @@ export interface AmazonReportDeps {
   >;
   health: Pick<
     AmazonHealthRepository,
-    'position' | 'asked' | 'finished' | 'storeHealth' | 'storeFeedback' | 'thresholds'
+    | 'position'
+    | 'asked'
+    | 'finished'
+    | 'storeHealth'
+    | 'storeFeedback'
+    | 'storeReturns'
+    | 'thresholds'
   >;
   notifier: Pick<Notifier, 'raise' | 'resolve'>;
   logger: Logger;
@@ -137,6 +144,28 @@ export function amazonReportHandler(
         return rows.length;
       };
     },
+    returns: (text: string) => {
+      const rows = parseReturnsReport(text);
+      return async (ctx: TenantContext, account: Account, at: Date) => {
+        const { claimed, cleared } = await deps.health.storeReturns(ctx, account, rows, {
+          day: londonDate(at),
+          now: at,
+        });
+        const type = 'orders.atoz_return';
+        const news = londonDate(new Date(at.getTime() - NEWS_DAYS * DAY_MS));
+        for (const { id, requestedOn, first } of claimed) {
+          if (first && requestedOn < news) continue;
+          await deps.notifier.raise(ctx, {
+            type,
+            record: { kind: 'amazon_return', id },
+            ...account,
+          });
+        }
+        for (const id of cleared)
+          await deps.notifier.resolve(ctx, type, { kind: 'amazon_return', id });
+        return rows.length;
+      };
+    },
   };
 
   return {
@@ -160,8 +189,10 @@ export function amazonReportHandler(
           askedAt === null ||
           now().getTime() - askedAt.getTime() > STALE_MS
         ) {
-          // Feedback for the 12 months the card counts (HLT-6); health has its own periods.
-          const from = kind === 'feedback' ? new Date(now().getTime() - 365 * DAY_MS) : undefined;
+          // Feedback for the 12 months the card counts (HLT-6); returns for the 60 days Amazon
+          // allows in one report (ORD-7); health has its own periods.
+          const days = { health: undefined, feedback: 365, returns: 59 }[kind];
+          const from = days === undefined ? undefined : new Date(now().getTime() - days * DAY_MS);
           const asked = await session.call(AMAZON_APIS.createReport, (access) =>
             adapter.requestReport(access, AMAZON_REPORTS[kind], from),
           );

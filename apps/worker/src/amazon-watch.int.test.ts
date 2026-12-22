@@ -4,6 +4,7 @@ import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonReviewRepository,
   AuditLog,
   CatalogueRepository,
   ChannelAccountRepository,
@@ -401,6 +402,28 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     expect(notices(id)).toEqual([]);
   });
 
+  it('[CS-5] review requests are queued once a London day, and only while they are switched on', async () => {
+    const { id, account } = await connect();
+    const asked = () =>
+      sent.filter((s) => s.account === id && s.type === 'amazon.review_requests').map((s) => s.key);
+    const turn = (enabled: boolean) =>
+      inA((c) =>
+        new AmazonReviewRepository(db.db).put(c, account, { enabled, excludedSkus: [] }, clock),
+      );
+    clock = at(1);
+    await watch();
+    expect(asked()).toEqual([]);
+    await turn(true);
+    await watch();
+    clock = at(1, 5);
+    await watch();
+    const key = `amazon.review_requests:${id}:2026-11-22`;
+    expect(asked()).toEqual([key, key]);
+    await turn(false);
+    await watch();
+    expect(asked()).toHaveLength(2);
+  });
+
   it('[HLT-1][CS-4] each daily report is asked for once a London day, and never for an account that is unconfirmed, revoked or disconnected', async () => {
     const { id, account } = await connect();
     clock = at(1);
@@ -411,6 +434,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     const day = (d: string) => [
       `amazon.report:health:${id}:${d}`,
       `amazon.report:feedback:${id}:${d}`,
+      `amazon.report:returns:${id}:${d}`,
     ];
     expect(reports(id)).toEqual([...day('2026-11-22'), ...day('2026-11-22')]);
     expect(sent.filter((s) => s.account === id).map((s) => s.payload)).toContainEqual({

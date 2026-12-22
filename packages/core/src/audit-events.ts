@@ -122,6 +122,8 @@ export const AUDIT_EVENTS = {
   // T-1202: the ordered rules (SHP-3) and an admin's re-send of a dead-lettered push (TRK-2).
   'shipping.rules_changed': spec('workspace', ['rule_count']),
   'tracking.resent': spec('outbound_write', ['operation']),
+  // Amazon review requests (T-1802, CS-5).
+  'review_requests.changed': spec('channel_account', ['enabled', 'excluded_sku_count']),
   // Amazon health (T-1802, HLT-1): each metric as "amber / red".
   'health.thresholds_changed': spec('workspace', [
     'order_defect_rate',

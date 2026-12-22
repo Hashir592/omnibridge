@@ -254,6 +254,34 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       first_seen_at: T0,
       updated_at: T0,
     });
+    await insert('amazon_returns', {
+      ...own,
+      id: randomUUID(),
+      company_id,
+      order_ref: `O-${order.slice(0, 8)}`,
+      rma: 'R-1',
+      requested_on: '2026-12-01',
+      status: 'Approved',
+      skus: '{}',
+      refunded_pence: 0,
+      a_to_z: false,
+      first_seen_at: T0,
+      updated_at: T0,
+    });
+    await insert('amazon_solicitations', {
+      ...own,
+      order_id: order,
+      company_id,
+      state: 'not_eligible',
+      checked_at: T0,
+    });
+    await insert('amazon_review_settings', {
+      ...own,
+      company_id,
+      enabled: true,
+      excluded_skus: '{}',
+      updated_at: T0,
+    });
     await insert('channel_stock_settings', { ...own, buffer: 2, updated_at: T0 });
     await insert('sync_cursors', { ...own, stream: 'orders.changes', updated_at: T0 });
     await insert('amazon_rate_buckets', {
@@ -358,6 +386,9 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     amazon_health_snapshots: 1,
     amazon_feedback: 1,
     amazon_reports: 1,
+    amazon_returns: 1,
+    amazon_solicitations: 1,
+    amazon_review_settings: 1,
     notifications: 1,
     oauth_states: 1,
     credentials: 1,

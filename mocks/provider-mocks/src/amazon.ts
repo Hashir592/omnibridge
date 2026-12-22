@@ -34,6 +34,9 @@ import {
  *   orderItems: [{ orderItemId, quantity }] } } answers 204. Orders 2026-01-01 getOrder:
  *   GET orders/2026-01-01/orders/{orderId}?includedData=PACKAGES { order: { orderId, packages[] } }.
  *   lost_answer: the confirmation is kept and the answer is a 502, as a lost answer would be.
+ * - Solicitations v1: GET solicitations/v1/orders/{orderId} { _links: { actions: [{ href, name }] } };
+ *   POST .../solicitations/productReviewAndSellerFeedback answers 201 {}. lost_answer: the request
+ *   is taken and the answer is a 502.
  * - Feeds 2021-06-30: POST documents { contentType } answers 201 { feedDocumentId, url }; the
  *   contents go by PUT to that presigned link; POST feeds { feedType, marketplaceIds,
  *   inputFeedDocumentId } answers 202 { feedId }; GET feeds/{id} { processingStatus,
@@ -275,6 +278,70 @@ function feedbackReport(): Buffer {
   );
 }
 
+/** GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE: one with an A-to-z claim when `claimed`. */
+function returnsReport(claimed: boolean): Buffer {
+  const names = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const day = (n: number) => {
+    const at = new Date(Date.now() - n * 86_400_000);
+    const d = String(at.getUTCDate()).padStart(2, '0');
+    return `${d}-${names[at.getUTCMonth()] ?? ''}-${String(at.getUTCFullYear())}`;
+  };
+  const columns = [
+    'Order ID',
+    'Order date',
+    'Return request date',
+    'Return request status',
+    'Amazon RMA ID',
+    'Currency code',
+    'Tracking ID',
+    'A-to-Z Claim',
+    'Merchant SKU',
+    'Item Name',
+    'Return quantity',
+    'Return Reason',
+    'Resolution',
+    'Refunded Amount',
+  ];
+  const row = (order: number, ago: number, status: string, claim: string, amount: string) =>
+    [
+      `026-0000000-${String(order).padStart(7, '0')}`,
+      day(ago + 9),
+      day(ago),
+      status,
+      `MOCK-RMA-${String(order)}`,
+      'GBP',
+      'PIIMARK-tracking',
+      claim,
+      'MOCK-SKU-1',
+      'Mock item',
+      '1',
+      'CR-UNWANTED_ITEM',
+      'StandardRefund',
+      amount,
+    ].join('\t');
+  return gzipSync(
+    [
+      columns.join('\t'),
+      row(1, 3, 'Approved', claimed ? 'Y' : 'N', ''),
+      row(2, 30, 'Completed', 'N', '12.00'),
+      '',
+    ].join('\n'),
+  );
+}
+
 const refusedSku = (sku: string) => sku.startsWith('MOCK-BAD');
 
 /** The processing report of a JSON_LISTINGS_FEED: an error for each message it refused. */
@@ -490,6 +557,42 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
       };
     },
   );
+  // CS-5: an order may be asked about once; Amazon then no longer offers it.
+  const asked = new Set<string>();
+  app.get<{ Params: { orderId: string } }>(
+    '/amazon/solicitations/v1/orders/:orderId',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '1');
+      if (account === undefined) return reply;
+      if (scenarios.on('amazon', account, 'solicitations_refused')) {
+        return reply.code(403).send({ errors: [{ code: 'Unauthorized', message: 'Denied' }] });
+      }
+      const { orderId } = request.params;
+      const self = `/solicitations/v1/orders/${orderId}`;
+      const open =
+        !asked.has(`${account}:${orderId}`) &&
+        !scenarios.on('amazon', account, 'review_not_eligible');
+      const name = 'productReviewAndSellerFeedback';
+      const actions = open ? [{ href: `${self}/solicitations/${name}`, name }] : [];
+      return { _links: { self: { href: self }, actions }, _embedded: { actions: [] } };
+    },
+  );
+  app.post<{ Params: { orderId: string } }>(
+    '/amazon/solicitations/v1/orders/:orderId/solicitations/productReviewAndSellerFeedback',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '1');
+      if (account === undefined) return reply;
+      if (scenarios.take('amazon', account, 'review_rejected')) {
+        return reply.code(400).send({ errors: [{ code: 'InvalidInput', message: 'Invalid' }] });
+      }
+      asked.add(`${account}:${request.params.orderId}`);
+      if (scenarios.take('amazon', account, 'lost_answer')) {
+        return reply.code(502).send({ errors: [{ code: 'InternalFailure', message: 'Lost' }] });
+      }
+      return reply.code(201).send({});
+    },
+  );
+
   // Feeds: a document is uploaded to its presigned link, then a feed is made from it. Each feed is
   // still being processed the first time it is asked about, then DONE with its processing report.
   const uploads = new Map<string, { account: string; body: unknown }>();
@@ -582,8 +685,7 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
     const report = reports.get(request.params.id.replace(/^DOC-/, ''));
     const on = (scenario: Scenario) =>
       report !== undefined && scenarios.on('amazon', report.account, scenario);
-    const small = ['GET_V2_SELLER_PERFORMANCE_REPORT', 'GET_SELLER_FEEDBACK_DATA'];
-    if (small.includes(report?.type ?? '') && on('report_changed_format')) {
+    if (report?.type !== 'GET_MERCHANT_LISTINGS_ALL_DATA' && on('report_changed_format')) {
       return reply.header('content-type', 'text/plain').send(gzipSync('PIIMARK-new\tformat\n1\t2'));
     }
     if (report?.type === 'GET_V2_SELLER_PERFORMANCE_REPORT') {
@@ -593,7 +695,13 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
     }
     return reply
       .header('content-type', 'text/tab-separated-values; charset=UTF-8')
-      .send(report?.type === 'GET_SELLER_FEEDBACK_DATA' ? feedbackReport() : listingsReport());
+      .send(
+        report?.type === 'GET_SELLER_FEEDBACK_DATA'
+          ? feedbackReport()
+          : report?.type === 'GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE'
+            ? returnsReport(on('atoz_claim'))
+            : listingsReport(),
+      );
   });
 }
 

@@ -23,6 +23,7 @@ export {
   type AmazonHealthReading,
   type AmazonMetricReading,
 } from './health-report.ts';
+export { parseReturnsReport, type AmazonReturnRow } from './returns-report.ts';
 export { amazonOrderStream, parseAmazonOrderPage } from './orders.ts';
 
 /** Versioned response parser (ARCHITECTURE.md §6.5): unknown fields are ignored. */
