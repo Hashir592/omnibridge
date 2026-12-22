@@ -205,8 +205,8 @@ Summaries are shortened. The PRD text always wins.
 - HLT-3 — Amazon and eBay are on separate screens. No chart or table may put eBay and Amazon performance metrics side by side.
 - HLT-4 — Alerts fire when a metric changes band, when account status changes, and when a report fails to parse.
 - HLT-5 — Data age is shown on every card ("updated 3 h ago").
-- HLT-6 — Amazon seller feedback on each Amazon account card: stars, counts for 30 d / 90 d / 12 m, newest comments.
-- HLT-7 — (SHOULD) Estimate of when an amber or red Amazon metric recovers, from own merchant-fulfilled orders.
+- HLT-6 — Amazon seller feedback on each Amazon account card: neutral and negative counts for 30 d / 90 d / 12 m, newest comments; star rating unknown unless the report holds it.
+- HLT-7 — (SHOULD) Estimate of when an amber or red Late Shipment Rate recovers, from own merchant-fulfilled orders.
 
 ## §4.7 Advertising (Amazon Ads; module flag)
 - AD-1 — Campaign list per company and Ads profile: type (SP / SB / SD), state, budget; spend, sales, ACOS, ROAS, impressions, clicks, CTR, CPC, orders;…
