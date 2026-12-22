@@ -10,11 +10,11 @@ OmniBridge reads orders and listings from Amazon UK, sends stock and tracking, a
    | Role | What OmniBridge uses it for | Operations |
    |---|---|---|
    | Product Listing | Stock quantities (INV-8) | `listings.patchListingsItem`, `listings.searchListingsItems`, `feeds.*` (`JSON_LISTINGS_FEED`) |
-   | Inventory and Order Tracking | Orders, listings report, tracking | `orders.searchOrders`, `orders.getOrder`, `orders.confirmShipment`, `reports.*` (`GET_MERCHANT_LISTINGS_ALL_DATA`) |
+   | Inventory and Order Tracking | Orders, listings report, tracking | `orders.searchOrders`, `orders.getOrder`, `orders.confirmShipment`, `reports.*` (`GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE`) |
    | Direct-to-Consumer Shipping (Restricted) | Delivery name, address and phone for labels | the recipient data of `orders.searchOrders` |
    | Finance and Accounting | Fees and settlements (M17) | not called yet |
-   | Buyer Solicitation | Review requests (Release 3) | not called yet |
-   | Selling Partner Insights | Account health and feedback (Release 3) | not called yet |
+   | Buyer Solicitation | Review requests (CS-5) | `solicitations.getSolicitationActionsForOrder`, `solicitations.createProductReviewAndSellerFeedbackSolicitation` |
+   | Selling Partner Insights | Account health and feedback (HLT-1, HLT-6, CS-4) | `reports.*` (`GET_V2_SELLER_PERFORMANCE_REPORT`, `GET_SELLER_FEEDBACK_DATA`) |
    | Every role | The first call and the weekly keepalive | `sellers.getMarketplaceParticipations` |
 
    Not requested: Buyer Communication (Amazon messaging is parked), Tax Invoicing and Tax Remittance. See the verify-live list for the one condition on Tax Invoicing.
@@ -96,3 +96,5 @@ Check each item against the live Amazon sandbox or production before go-live, th
 10. **Rate limits (RL-1, AMZ-9).** Check each operation's rate and burst against the `x-amzn-RateLimit-Limit` header. OmniBridge learns the rate from that header only on a 429.
 11. **Refresh-token lifetime (AMZ-12).** Confirm it, so the 330-day warning can be kept or dropped.
 12. **Unused keys (AMZ-11).** Confirm which keys Amazon deletes after 90 days unused, and that one weekly call keeps them.
+13. **Daily reports (HLT-1, CS-4, ORD-7).** Read one real health, feedback and returns report. Check the column names, the dates (day first), the A-to-z values (`Y` or `N`) and the refunded amounts. Check whether the feedback report ever holds 4 or 5 stars: Amazon documents 1 to 3 only.
+14. **Review requests (CS-5).** Check that `getSolicitationActionsForOrder` names the action `productReviewAndSellerFeedback`, and that orders carry `deliverByWindow`. An order without it is never asked about.

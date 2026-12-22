@@ -19,7 +19,12 @@ import {
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import { createAmazonAdapter } from '@omnibridge/provider-amazon';
-import { AccessTokenCache, ProviderHttp, type SyncPorts } from '@omnibridge/provider-kit';
+import {
+  AccessTokenCache,
+  ProviderHttp,
+  RateLimited,
+  type SyncPorts,
+} from '@omnibridge/provider-kit';
 import { buildMockServer, ScenarioStore } from '@omnibridge/provider-mocks';
 import { GovernorWait, type PreparingJob } from '@omnibridge/queue';
 import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
@@ -51,6 +56,8 @@ describe('Amazon review requests (CS-5, SAFE-2, SAFE-3)', () => {
   /** What the next governor admission for an API answers, once. */
   let hold: string | undefined;
   let beforeAsk: (() => Promise<void>) | undefined;
+  /** Set: a 429 is tried once more, after this, as the governor's backoff does. */
+  let beforeRetry: (() => Promise<void>) | undefined;
   const scenarios = new ScenarioStore();
   const mock = buildMockServer(
     createLogger({ service: 'mock', version: '0', level: 'silent' }),
@@ -200,7 +207,17 @@ describe('Amazon review requests (CS-5, SAFE-2, SAFE-3)', () => {
           calls.push(api);
           return { ok: true, usageRecorded: false };
         },
-        run: (_input, fn) => fn(),
+        run: async (_input, fn) => {
+          try {
+            return await fn();
+          } catch (err) {
+            const act = beforeRetry;
+            beforeRetry = undefined;
+            if (!(err instanceof RateLimited) || act === undefined) throw err;
+            await act();
+            return fn();
+          }
+        },
       },
       now: () => clock,
     };
@@ -221,6 +238,7 @@ describe('Amazon review requests (CS-5, SAFE-2, SAFE-3)', () => {
     calls.length = 0;
     hold = undefined;
     beforeAsk = undefined;
+    beforeRetry = undefined;
     scenarios.clear();
   });
 
@@ -376,6 +394,28 @@ describe('Amazon review requests (CS-5, SAFE-2, SAFE-3)', () => {
     expect(calls).not.toContain(LOOK);
     await pause(false);
     expect(await run(id)).toMatchObject({ sent: 1 });
+  });
+
+  it('[SAFE-2][RL-1] a request tried again after a 429 reads the switches again', async () => {
+    const { id, seller } = await connect();
+    const o = await order(id);
+    const storm = () => {
+      scenarios.set('amazon', seller, 'rate_limit_storm', 1);
+      return Promise.resolve();
+    };
+    beforeAsk = storm;
+    beforeRetry = async () => {
+      await root.query('UPDATE app.channel_accounts SET paused_at = now() WHERE id = $1', [id]);
+    };
+    expect(await run(id)).toEqual({ held: 'kill_switch' });
+    // Nothing went out, so the order is free again.
+    expect(await result(o)).toEqual(['error', false]);
+    await root.query('UPDATE app.channel_accounts SET paused_at = NULL WHERE id = $1', [id]);
+    clock = day(1);
+    beforeAsk = storm;
+    beforeRetry = () => Promise.resolve();
+    expect(await run(id)).toMatchObject({ sent: 1 });
+    expect(await result(o)).toEqual(['sent', true]);
   });
 
   it('[CS-5] switched off just before a request: it is not sent', async () => {

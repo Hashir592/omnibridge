@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Notifier, type TenantContext } from '@omnibridge/core';
+import { AMAZON_HEALTH_DEFAULTS, Notifier, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
@@ -222,6 +222,25 @@ describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
     expect(await notices(id)).toEqual(bad(true, 2));
   });
 
+  it('[HLT-4] a metric that is good again clears its notice, also when changed thresholds made it so', async () => {
+    const { id, seller } = await connect();
+    scenarios.set('amazon', seller, 'health_at_risk');
+    await readReport(id, 'health');
+    await inA((c) =>
+      health.putThresholds(
+        c,
+        { ...AMAZON_HEALTH_DEFAULTS, late_shipment_rate: { at_risk: 10, critical: 20 } },
+        NOW,
+      ),
+    );
+    await readReport(id, 'health');
+    await inA((c) => health.putThresholds(c, AMAZON_HEALTH_DEFAULTS, NOW));
+    expect(await notices(id)).toEqual([
+      ['health.band_changed', 'amazon_late_shipment_rate', false, 1],
+      ['health.status_changed', 'channel_account', true, 1],
+    ]);
+  });
+
   it('[CS-4][HLT-6] feedback is stored without the rater’s email; only recent 3 stars or fewer alert, once', async () => {
     const { id } = await connect();
     expect(await readReport(id, 'feedback')).toEqual({ report: 'read', stored: 3 });
@@ -271,6 +290,21 @@ describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
       `SELECT count(*) AS found FROM app.amazon_returns r WHERE r::text LIKE '%PIIMARK%'`,
     );
     expect(rows).toEqual([{ found: '0' }]);
+  });
+
+  it('[ORD-7] after reports with no returns at all, the first claim is new: it has its day', async () => {
+    const { id, seller } = await connect();
+    scenarios.set('amazon', seller, 'report_cancelled');
+    await run(id, 'returns');
+    expect(await run(id, 'returns')).toEqual({ report: 'none' });
+    scenarios.set('amazon', seller, 'atoz_claim');
+    await readReport(id, 'returns');
+    const { rows } = await root.query<{ day: string }>(
+      `SELECT claim_seen_on::text AS day FROM app.amazon_returns
+        WHERE channel_account_id = $1 AND a_to_z`,
+      [id],
+    );
+    expect(rows).toEqual([{ day: TODAY }]);
   });
 
   it('[ORD-7] a claim already on the first report alerts when recent, with no day it was first seen', async () => {
@@ -328,6 +362,30 @@ describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
     expect(calls).toContain('reports.createReport');
     scenarios.set('amazon', seller, 'report_cancelled');
     expect(await run(id, 'health')).toEqual({ report: 'none' });
+  });
+
+  it('[HLT-4] a report Amazon keeps failing is asked for twice a day at most, then the job ends', async () => {
+    const { id, seller } = await connect();
+    scenarios.set('amazon', seller, 'report_fatal');
+    await run(id, 'health');
+    expect(await run(id, 'health')).toMatchObject({ code: 'report_failed' });
+    await run(id, 'health');
+    expect(await run(id, 'health')).toMatchObject({
+      name: 'PermanentJobError',
+      code: 'amazon.report_failed',
+    });
+    // Never built counts the same.
+    const slow = await connect();
+    const morning = Date.parse(`${TODAY}T01:00:00.000Z`) + 86_400_000;
+    for (const hours of [0, 7]) {
+      clock = new Date(morning + hours * 3_600_000);
+      expect(await run(slow.id, 'health')).toBeInstanceOf(GovernorWait);
+    }
+    clock = new Date(morning + 14 * 3_600_000);
+    expect(await run(slow.id, 'health')).toMatchObject({ code: 'amazon.report_failed' });
+    // The next day's job asks again.
+    clock = new Date(morning + 24 * 3_600_000);
+    expect(await run(slow.id, 'health')).toBeInstanceOf(GovernorWait);
   });
 
   it('[HLT-1] a report Amazon has not built in 6 hours is given up for a new one', async () => {

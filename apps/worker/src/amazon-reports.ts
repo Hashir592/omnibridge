@@ -1,10 +1,11 @@
 /**
- * T-1802 (HLT-1, HLT-4 to HLT-6, CS-4, ORD-7): an Amazon account's daily reports, one job per report. The
- * job asks for the report, comes back each minute until Amazon has built it, then reads it, stores
+ * T-1802 (HLT-1, HLT-4 to HLT-6, CS-4, ORD-7): an Amazon account's daily reports, one job per
+ * report. The job asks for the report, comes back each minute until Amazon has built it, then reads it, stores
  * it and raises its alerts in one short transaction. A report that cannot be read keeps the older
  * figures, and the card says so (HLT-4). No buyer data: the parsers drop the rater's email.
  */
 import {
+  amazonBand,
   amazonBandChanges,
   AMAZON_HEALTH_METRICS,
   londonDate,
@@ -24,7 +25,12 @@ import {
   type AmazonAdapter,
 } from '@omnibridge/provider-amazon';
 import { ProviderParserError, ProviderRejected, type SyncPorts } from '@omnibridge/provider-kit';
-import { GovernorWait, type AmazonReportPayload, type PhasedHandler } from '@omnibridge/queue';
+import {
+  GovernorWait,
+  PermanentJobError,
+  type AmazonReportPayload,
+  type PhasedHandler,
+} from '@omnibridge/queue';
 import { callFailed, openAmazonSession } from './amazon.ts';
 
 const DAY_MS = 86_400_000;
@@ -95,17 +101,21 @@ export function amazonReportHandler(
       );
     }
     const thresholds = await deps.health.thresholds(ctx);
+    const values = valuesOf(after);
+    // A good metric has no open notice, whatever the reading before said: it may have had no
+    // figure, or been judged by other thresholds.
+    for (const metric of AMAZON_HEALTH_METRICS) {
+      if (amazonBand(metric, values[metric], thresholds) === 'good')
+        await notice('health.band_changed', `amazon_${metric}`, undefined);
+    }
     const changes = amazonBandChanges(
       before === undefined ? undefined : valuesOf(before),
-      valuesOf(after),
+      values,
       thresholds,
     );
     for (const { metric, to } of changes) {
-      await notice(
-        'health.band_changed',
-        `amazon_${metric}`,
-        to === 'good' ? undefined : { critical: to === 'critical' },
-      );
+      if (to !== 'good')
+        await notice('health.band_changed', `amazon_${metric}`, { critical: to === 'critical' });
     }
   }
 
@@ -181,14 +191,23 @@ export function amazonReportHandler(
       const wait = () => new GovernorWait(new Date(now().getTime() + WAIT_MS));
 
       try {
-        const { reportId, askedAt } = await inWorkspace((ctx) =>
+        const { reportId, askedAt, failedAt } = await inWorkspace((ctx) =>
           deps.health.position(ctx, id, kind),
         );
-        if (
-          reportId === null ||
-          askedAt === null ||
-          now().getTime() - askedAt.getTime() > STALE_MS
-        ) {
+        // The first failure of a day asks for a new report; the second ends the day's job. A wait
+        // starts the queue's own count of tries again, so that count alone would never end it.
+        const failed = () =>
+          failedAt !== null && londonDate(failedAt) === londonDate(now())
+            ? new PermanentJobError('amazon.report_failed')
+            : new ProviderRejected('amazon', 'report_failed');
+        const stale =
+          reportId !== null && askedAt !== null && now().getTime() - askedAt.getTime() > STALE_MS;
+        if (stale) {
+          const err = failed();
+          if (err instanceof PermanentJobError) throw err;
+          await inWorkspace((ctx) => deps.health.finished(ctx, id, kind, 'failed', now()));
+        }
+        if (reportId === null || stale) {
           // Feedback for the 12 months the card counts (HLT-6); returns for the 60 days Amazon
           // allows in one report (ORD-7); health has its own periods.
           const days = { health: undefined, feedback: 365, returns: 59 }[kind];
@@ -217,8 +236,7 @@ export function amazonReportHandler(
           });
           return { report: 'none' };
         }
-        // The job's next try asks for a new report.
-        if (report.state === 'failed') throw new ProviderRejected('amazon', 'report_failed');
+        if (report.state === 'failed') throw failed();
 
         const text = await session.call(AMAZON_APIS.getReportDocument, (access) =>
           adapter.readReport(access, report.documentId),
@@ -236,6 +254,7 @@ export function amazonReportHandler(
         if (err instanceof GovernorWait) throw err;
         if (
           err instanceof ProviderParserError ||
+          err instanceof PermanentJobError ||
           (err instanceof ProviderRejected && err.code === 'report_failed')
         ) {
           await inWorkspace((ctx) => deps.health.finished(ctx, id, kind, 'failed', now()));

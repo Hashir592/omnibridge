@@ -1524,6 +1524,31 @@ describe('order ingest (T-1001)', () => {
     expect((await orderRow(w, waiting.externalId))?.dispatched_at).toEqual(shown);
   });
 
+  it('[CS-5] keeps the delivery window: a later read without one, and an older read, change nothing', async () => {
+    const w = await world();
+    const day = (d: number) => new Date(Date.UTC(2026, 10, d));
+    const o = order({ deliverWindow: { from: day(12), to: day(14) } });
+    const kept = async () => {
+      const row = await orderRow(w, o.externalId);
+      return [row?.deliver_from, row?.deliver_by];
+    };
+    await ingest.apply(w.ctx, w.account, [o]);
+    expect(await kept()).toEqual([day(12), day(14)]);
+    const later = order({
+      externalId: o.externalId,
+      pii: { kind: 'unchanged' },
+      updatedAt: new Date('2026-11-11T09:00:00Z'),
+    });
+    await ingest.apply(w.ctx, w.account, [later]);
+    expect(await kept()).toEqual([day(12), day(14)]);
+    await ingest.apply(w.ctx, w.account, [
+      { ...later, deliverWindow: { from: day(13), to: day(15) } },
+    ]);
+    expect(await kept()).toEqual([day(13), day(15)]);
+    await ingest.apply(w.ctx, w.account, [{ ...o, pii: { kind: 'unchanged' } }]);
+    expect(await kept()).toEqual([day(13), day(15)]);
+  });
+
   it('[DEL-1][ORD-6][INV-3] the first real dispatch date replaces a stand-in once, and moves nothing else', async () => {
     const w = await world();
     const o = order();

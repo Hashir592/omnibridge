@@ -48,6 +48,12 @@ const flakyJob = defineJob({
   payload: z.object({}),
   retry: { limit: 1, delaySeconds: 0 },
 });
+const serialJob = defineJob({
+  type: 'test.serial',
+  payload: z.object({ ok: z.boolean() }),
+  serialPerAccount: true,
+  retry: { limit: 1, delaySeconds: 0 },
+});
 const cappedJob = defineJob({
   type: 'test.capped',
   payload: z.object({ n: z.number() }),
@@ -113,6 +119,7 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
       restartJob,
       onceJob,
       flakyJob,
+      serialJob,
       cappedJob,
       wideA,
       wideB,
@@ -238,6 +245,36 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
       .poll(async () => (await record('test.flaky', 'flaky-1'))?.state, { timeout: 60_000 })
       .toBe('completed');
     expect(attempts).toBe(3);
+  });
+
+  it('[NFR-3] a serial job that fails for good lands in the DLQ and the account’s next job runs', async () => {
+    const boss = await startBoss();
+    const queue = queueOn(boss);
+    const channelAccountId = randomUUID();
+    let attempts = 0;
+    await queue.work(
+      serialJob,
+      (job) => {
+        if (job.payload.ok) return Promise.resolve();
+        attempts += 1;
+        return Promise.reject(new Error('always'));
+      },
+      FAST,
+    );
+    for (const ok of [false, true]) {
+      await queue.send(serialJob, {
+        ctx: ws,
+        channelAccountId,
+        idempotencyKey: `serial:${String(ok)}`,
+        payload: { ok },
+      });
+    }
+    await expect
+      .poll(async () => (await record('test.serial', 'serial:true'))?.state, { timeout: 20_000 })
+      .toBe('completed');
+    expect((await record('test.serial', 'serial:false'))?.state).toBe('failed');
+    expect(attempts).toBe(2);
+    expect(await boss.fetch('test.serial.dlq')).toHaveLength(1);
   });
 
   it('[PLAT-2] the console redrives one dead-lettered job and leaves the others', async () => {

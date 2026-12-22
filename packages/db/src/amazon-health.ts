@@ -159,7 +159,10 @@ export class AmazonHealthRepository {
     );
   }
 
-  /** This report is over. `none`: Amazon had nothing to say, so what is stored stands. */
+  /**
+   * This report is over. `none`: Amazon had nothing to say, so what is stored stands. For returns
+   * that is an answer too (there are none), so a later claim is known to be new (`storeReturns`).
+   */
   async finished(
     ctx: TenantContext,
     channelAccountId: string,
@@ -170,7 +173,7 @@ export class AmazonHealthRepository {
     await withTenantTransaction(this.#db, ctx, (trx) =>
       sql`UPDATE app.amazon_reports
              SET report_id = NULL,
-                 read_at = CASE WHEN ${outcome === 'read'} THEN ${at}::timestamptz ELSE read_at END,
+                 read_at = CASE WHEN ${outcome === 'read' || (outcome === 'none' && kind === 'returns')} THEN ${at}::timestamptz ELSE read_at END,
                  failed_at = CASE WHEN ${outcome === 'failed'} THEN ${at}::timestamptz
                                   WHEN ${outcome === 'read'} THEN NULL ELSE failed_at END
            WHERE workspace_id = ${ctx.workspaceId}::uuid
