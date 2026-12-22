@@ -9,6 +9,7 @@ import type { Notifier, TenantContext, TenantRunner } from '@omnibridge/core';
 import {
   EBAY_CONTENT_DAYS,
   type EbayAccountRef,
+  type EbayFeedbackRepository,
   type EbayInboxRepository,
   type EbayMessageInput,
 } from '@omnibridge/db';
@@ -22,7 +23,6 @@ import {
 } from '@omnibridge/provider-ebay';
 import {
   AuthFailed,
-  callSession,
   ProviderParserError,
   ProviderPending,
   ProviderRejected,
@@ -36,13 +36,13 @@ import {
 import {
   ebayMessagesKeepJob,
   GovernorWait,
-  PermanentJobError,
   type JobQueue,
   type PhasedHandler,
 } from '@omnibridge/queue';
 import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
 import { callFailed } from './amazon.ts';
+import { linkBuyerOrders, openEbaySession } from './ebay-session.ts';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -55,8 +55,6 @@ const FULL_READ_MS = HOUR_MS - 5 * MINUTE_MS;
 const THREAD_KEEP = 200;
 /** Conversations one run opens on eBay before it lets the account's other jobs through. */
 const THREADS_PER_RUN = 100;
-/** Conversations one run tries to match with an order. */
-const ORDERS_PER_RUN = 50;
 /** The vault's limit for one change of dates. */
 const EXPIRY_MAX = 500;
 const PENDING_MS = MINUTE_MS;
@@ -230,28 +228,6 @@ export function ebayMessagesHandler(
     });
   }
 
-  /** CS-1: the order a conversation is about: same listing, same buyer, by reference only. */
-  async function linkOrders(workspaceId: string, account: EbayAccountRef) {
-    const actor = { workspaceId };
-    const checkedAt = now();
-    const open = await ports.tenancy.runWorkspace(actor, (ctx) =>
-      inbox.withoutOrder(ctx, account.channelAccountId, ORDERS_PER_RUN),
-    );
-    for (const c of open) {
-      const { pii_refs } = await deps.vault.sameBuyer({
-        workspace_id: workspaceId,
-        channel_account_id: account.channelAccountId,
-        pii_ref: c.piiRef,
-        among: c.orders.map((o) => o.piiRef),
-      });
-      const mine = new Set(pii_refs);
-      const order = c.orders.find((o) => mine.has(o.piiRef));
-      await ports.tenancy.runWorkspace(actor, (ctx) =>
-        inbox.linkOrder(ctx, c.id, order?.id ?? null, checkedAt),
-      );
-    }
-  }
-
   async function read(
     workspaceId: string,
     account: EbayAccountRef,
@@ -355,27 +331,10 @@ export function ebayMessagesHandler(
   return {
     prepare: async (job) => {
       const workspaceId = job.envelope.workspace_id;
-      const channelAccountId = job.envelope.channel_account_id;
-      if (channelAccountId === undefined) throw new PermanentJobError('ebay.no_account');
       const actor = { workspaceId };
-      const start = await ports.tenancy.runWorkspace(actor, async (ctx) => {
-        const account = await ports.accounts.get(ctx, channelAccountId, now());
-        if (account?.provider !== 'ebay' || account.status === 'disconnected') return undefined;
-        const credential = await ports.credentials.read(ctx, channelAccountId, 'ebay');
-        return credential === undefined ? undefined : { companyId: account.companyId, credential };
-      });
-      if (start === undefined) return { skipped: 'disconnected' };
-      const adapter = await deps.adapter();
-      const session = callSession(ports, {
-        workspaceId,
-        channelAccountId,
-        companyId: start.companyId,
-        provider: 'ebay',
-        authApi: EBAY_APIS.identity,
-        credential: start.credential,
-        authenticate: (credential) => adapter.authenticate(credential),
-      });
-      const account = { channelAccountId, companyId: start.companyId };
+      const opened = await openEbaySession(deps, job);
+      if (opened === undefined) return { skipped: 'disconnected' };
+      const { adapter, session, account } = opened;
       let result: EbayMessagesResult;
       try {
         result = await read(workspaceId, account, session, adapter);
@@ -385,24 +344,29 @@ export function ebayMessagesHandler(
           await ports.tenancy.runWorkspace(actor, (ctx) => session.succeeded(ctx));
           throw err;
         }
-        return callFailed(deps, session, err, { workspaceId, channelAccountId });
+        return callFailed(deps, session, err, {
+          workspaceId,
+          channelAccountId: account.channelAccountId,
+        });
       }
       await ports.tenancy.runWorkspace(actor, (ctx) => session.succeeded(ctx));
-      await linkOrders(workspaceId, account);
+      await linkBuyerOrders({ ports, vault: deps.vault, store: inbox }, workspaceId, account);
       return result;
     },
     commit: (_job, result) => Promise.resolve(result),
   };
 }
 
-/** Told of every settled write (invariant 3): one of the inbox's updates its reply or its state. */
+/** Told of every settled write (invariant 3): one of eBay's updates its reply or its state. */
 export function ebaySettled(deps: {
   inbox: Pick<EbayInboxRepository, 'settled'>;
+  feedback: Pick<EbayFeedbackRepository, 'settled'>;
   queue: Pick<JobQueue, 'send'>;
   now?: () => Date;
 }): (ctx: TenantContext, writeId: string) => Promise<void> {
   const now = deps.now ?? (() => new Date());
   return async (ctx, writeId) => {
+    await deps.feedback.settled(ctx, writeId);
     const conversationId = await deps.inbox.settled(ctx, writeId, now());
     if (conversationId === undefined) return;
     await deps.queue.send(ebayMessagesKeepJob, {

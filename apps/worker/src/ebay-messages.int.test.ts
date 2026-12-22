@@ -13,6 +13,7 @@ import {
   CredentialRepository,
   DeletionLog,
   ebayChangeWrite,
+  EbayFeedbackRepository,
   EbayInboxRepository,
   ebayReplyWrite,
   ErasureRequestRepository,
@@ -156,7 +157,12 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
         tenancy,
         now: () => clock,
       }),
-      settled: ebaySettled({ inbox, queue: keepQueue, now: () => clock }),
+      settled: ebaySettled({
+        inbox,
+        feedback: new EbayFeedbackRepository(db.db),
+        queue: keepQueue,
+        now: () => clock,
+      }),
       logger,
     });
     const job = jobOf('outbound.send', { write_id: writeId });
