@@ -1,6 +1,6 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S1 (ADR-107; T-1802 merged).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S2 (ADR-107; T-0327 in review).
 
 ## Now
 
@@ -9,7 +9,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **M18:** T-1801 (#231, #235) and **T-1804** (critical, ADR-105; #241, #243) merged 22 Dec. Resolution lines are in `docs/reviews/M18-T1801-findings.md` and `docs/reviews/security/20261220-M18-T1801.md`, private details public. S5's re-check is done: S3-20261219-01 is closed (High, maps to Major), and its new Major S5-20261222-01 (AMZ-7) is fixed (#248). Next: S4's M18 milestone review, which also checks #248. **T-1802** (health, feedback, returns, review requests) is merged (#251, `docs/reviews/M18-T1802-end-report.md`; PS-046 and PS-047 accepted, ADR-107); S4 reviews it in Release 3. **Next for S3:** T-1502's contract PR (S2 then builds T-0328), T-2203 (first operator command, console gaps, stuck queue job), T-1502, then T-1803. M17 waits on FA-17, M13 on DPD's official spec.
 - **Gate (PS-045, #242):** main was red from 22 Dec: a parse5 advisory, and CI had tested an old UI, because the saved web image was keyed without `apps/ui`.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
-- **S2:** T-0326 is merged (#246): the console sets up a client in three steps, and Settings has Edit company. T-0327 (Amazon health screens, #249) is a draft: it merges after T-1802's server. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
+- **S2:** T-0326 is merged (#246): the console sets up a client in three steps, and Settings has Edit company. T-0327 (Amazon health, feedback, review requests and returns screens, #249) merges itself once its CI is green. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
 
 ## M18 in short (what later modules use)
 

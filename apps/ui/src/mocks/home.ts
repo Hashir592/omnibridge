@@ -96,7 +96,7 @@ export function homeSummary(rows: OrderRow[], session: Session): HomeSummary {
       title: 'eBay, kestrel-home: late shipment rate amber',
       detail: '3.1% over the last 90 days. eBay sets the limit at 3%.',
       action: 'See account health',
-      to: '/account-health',
+      to: '/account-health/ebay',
       need: 'account-health' as const,
     },
     {

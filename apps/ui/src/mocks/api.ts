@@ -11,12 +11,11 @@ import type {
   Conversation,
   Feedback,
   FeedbackSummary,
-  ReviewRequests,
   Thread,
 } from './inbox.ts';
 import type { Note, Reminder } from './tools.ts';
 import type { Pnl, VatCompany } from './finance.ts';
-import type { AmazonHealth, EbayHealth } from './health.ts';
+import type { EbayHealth } from './health.ts';
 import type { HomeSummary } from './home.ts';
 import type { ProfitSummary } from './profit.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
@@ -40,10 +39,6 @@ export const mockApi = {
   vat: (companyId: string) =>
     getJson<VatCompany>(`/api/mock/finance/vat/${encodeURIComponent(companyId)}`),
   pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),
-  amazonHealth: (company: string) =>
-    getJson<AmazonHealth[]>(
-      `/api/mock/account-health/amazon?company=${encodeURIComponent(company)}`,
-    ),
   ebayHealth: (company: string) =>
     getJson<EbayHealth[]>(`/api/mock/account-health/ebay?company=${encodeURIComponent(company)}`),
   conversations: (params: Params) =>
@@ -57,8 +52,6 @@ export const mockApi = {
     getJson<{ items: Feedback[]; ebaySummary: FeedbackSummary[] }>(
       `/api/mock/customer-service/feedback?${qs({ company })}`,
     ),
-  reviewRequests: (company: string) =>
-    getJson<ReviewRequests>(`/api/mock/customer-service/review-requests?${qs({ company })}`),
   ads: (params: Params) => getJson<AdsOverview>(`/api/mock/advertising?${qs(params)}`),
   forecast: (params: Params) => getJson<ForecastPage>(`/api/mock/forecasting?${qs(params)}`),
   reminders: () => getJson<Reminder[]>('/api/mock/reminders'),

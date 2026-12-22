@@ -66,4 +66,10 @@ describe('the files of a production build', () => {
     for (const text of ['How contribution profit is made', 'Suggested order', 'VAT payable'])
       expect(holding(text), text).toEqual([]);
   });
+
+  it('[AT-22] [HLT-3] hold the Amazon health screen and no eBay health figure', () => {
+    expect(holding('Pre-fulfilment Cancel Rate').length).toBeGreaterThan(0);
+    for (const text of ['Seller level', 'eBay metrics', 'Latest eBay feedback', 'Send reply'])
+      expect(holding(text), text).toEqual([]);
+  });
 });

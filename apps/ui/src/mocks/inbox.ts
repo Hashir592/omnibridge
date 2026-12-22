@@ -1,5 +1,5 @@
 /**
- * Customer Service for the client preview (T-0305). PROPOSED SHAPE (mock only), CS-1..5.
+ * Customer Service for the client preview (T-0305). PROPOSED SHAPE (mock only), CS-1..3, CS-6.
  * Message bodies and buyer usernames are buyer PII (CS-2): the thread route returns them from
  * pii-vault and logs every view; lists carry masked usernames and no message text.
  * All text is synthetic.
@@ -37,10 +37,9 @@ export interface Thread {
 
 export interface Feedback {
   id: string;
-  channel: 'ebay' | 'amazon';
   channelAccountId: string;
   companyId: string;
-  rating: 'positive' | 'neutral' | 'negative' | 1 | 2 | 3 | 4 | 5;
+  rating: 'positive' | 'neutral' | 'negative';
   comment: string;
   at: string;
   order: { id: string; ref: string } | null;
@@ -50,17 +49,6 @@ export interface Feedback {
 export interface FeedbackSummary {
   channelAccountId: string;
   counts: Array<{ period: string; positive: number; neutral: number; negative: number }>;
-}
-
-export interface ReviewRequests {
-  accounts: Array<{ channelAccountId: string; on: boolean; sent30: number; notEligible30: number }>;
-  recent: Array<{
-    id: string;
-    channelAccountId: string;
-    order: { id: string; ref: string };
-    at: string;
-    result: 'sent' | 'not_eligible' | 'error';
-  }>;
 }
 
 export const TEMPLATES = [
@@ -202,7 +190,6 @@ const FEEDBACK: Feedback[] = [
     const o = r.pick(ebayOrders);
     return {
       id: `fb_e${String(i)}`,
-      channel: 'ebay',
       channelAccountId: a.id,
       companyId: a.companyId,
       rating,
@@ -216,24 +203,6 @@ const FEEDBACK: Feedback[] = [
       at: ago(i * 9 * HOUR + HOUR),
       order: { id: o.id, ref: o.ref },
       reply: i === 4 ? 'Sorry for the wait. Royal Mail had delays in your area that week.' : null,
-    };
-  }),
-  ...Array.from({ length: 10 }, (_, i): Feedback => {
-    const a = r.pick(amazonAccounts);
-    const rating = (i === 2 ? 2 : i === 6 ? 3 : r.pick([4, 5, 5])) as Feedback['rating'];
-    const o = r.pick(amazonOrders);
-    return {
-      id: `fb_a${String(i)}`,
-      channel: 'amazon',
-      channelAccountId: a.id,
-      companyId: a.companyId,
-      rating,
-      comment: r.pick(
-        typeof rating === 'number' && rating <= 3 ? FEEDBACK_TEXT.bad : FEEDBACK_TEXT.good,
-      ),
-      at: ago(i * 14 * HOUR + 2 * HOUR),
-      order: { id: o.id, ref: o.ref },
-      reply: null,
     };
   }),
 ];
@@ -258,37 +227,6 @@ export function feedback(allowed: Set<string>, company: string | null) {
           },
         ],
       })),
-  };
-}
-
-export function reviewRequests(allowed: Set<string>, company: string | null): ReviewRequests {
-  const accts = amazonAccounts.filter(
-    (a) => allowed.has(a.companyId) && (!company || company === 'all' || a.companyId === company),
-  );
-  // Seeded per call, so the same request always returns the same rows.
-  const rr = rng(5_5);
-  const first = accts[0];
-  const own = first ? amazonOrders.filter((x) => x.channelAccountId === first.id) : [];
-  return {
-    accounts: accts.map((a, i) => ({
-      channelAccountId: a.id,
-      on: i === 0,
-      sent30: i === 0 ? 612 : 0,
-      notEligible30: i === 0 ? 41 : 0,
-    })),
-    recent:
-      first && own.length > 0
-        ? Array.from({ length: 8 }, (_, i) => {
-            const o = rr.pick(own);
-            return {
-              id: `rr_${String(i)}`,
-              channelAccountId: first.id,
-              order: { id: o.id, ref: o.ref },
-              at: ago(i * 0.4 * HOUR + 18 * HOUR),
-              result: i === 3 ? 'not_eligible' : i === 6 ? 'error' : 'sent',
-            };
-          })
-        : [],
   };
 }
 

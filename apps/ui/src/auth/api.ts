@@ -628,6 +628,66 @@ export const amazonApi = {
     read<AmazonConnection>(api.GET('/connections/{accountId}/amazon', accountPath(accountId))),
 };
 
+/* ---------- Amazon health, feedback, review requests (T-1802 routes, T-0327 screens) ---------- */
+
+export type AmazonHealthCard = components['schemas']['AmazonHealthCard'];
+export type AmazonMetric = components['schemas']['AmazonMetric'];
+export type AmazonMetricKey = components['schemas']['AmazonMetricKey'];
+export type AmazonHealthBand = components['schemas']['AmazonHealthBand'];
+export type AmazonThresholds = components['schemas']['AmazonThresholds'];
+export type AmazonThresholdSettings = components['schemas']['AmazonThresholdSettings'];
+export type AmazonFeedback = components['schemas']['AmazonFeedback'];
+export type AmazonFeedbackSummary = components['schemas']['AmazonFeedbackSummary'];
+export type ReviewRequests = components['schemas']['ReviewRequests'];
+export type ReviewRequestAccount = components['schemas']['ReviewRequestAccount'];
+export type FeedbackRating = 'positive' | 'neutral' | 'negative';
+
+/** Amazon only: eBay's figures have their own route and shape (HLT-3, AT-22). */
+export const amazonHealthApi = {
+  health: async (companyId: string | undefined) =>
+    (
+      await read<{ accounts: AmazonHealthCard[] }>(
+        api.GET('/account-health/amazon', {
+          params: { query: defined({ company_id: companyId }) },
+        }),
+      )
+    ).accounts,
+  thresholds: () => read<AmazonThresholdSettings>(api.GET('/account-health/amazon/thresholds')),
+  /** Admins only, the whole form; 400 with the path of a wrong field. */
+  setThresholds: async (body: AmazonThresholds) =>
+    reply<AmazonThresholds>(
+      api.PUT('/account-health/amazon/thresholds', { body, headers: await csrfHeaders() }),
+    ),
+  feedback: (q: {
+    company_id?: string | undefined;
+    channel_account_id?: string | undefined;
+    rating?: FeedbackRating | undefined;
+    page?: number | undefined;
+    limit?: 20 | 50 | 100 | undefined;
+  }) =>
+    read<Paged<AmazonFeedback>>(
+      api.GET('/customer-service/amazon/feedback', { params: { query: defined(q) } }),
+    ),
+  reviewRequests: (companyId: string | undefined) =>
+    read<ReviewRequests>(
+      api.GET('/customer-service/amazon/review-requests', {
+        params: { query: defined({ company_id: companyId }) },
+      }),
+    ),
+  /** Admins only; always both fields. */
+  setReviewRequests: async (
+    accountId: string,
+    body: { enabled: boolean; excluded_skus: string[] },
+  ) =>
+    reply<ReviewRequestAccount>(
+      api.PUT('/customer-service/amazon/review-requests/{accountId}', {
+        ...accountPath(accountId),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+};
+
 /** SAFE-1: preview names every account; confirm sends the token only. */
 export const bulkApi = {
   preview: async (

@@ -1,16 +1,13 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
-import { Archive, CircleCheck, Clock, Eye, Mail, MailOpen, Send, Star } from 'lucide-react';
+import { Archive, CircleCheck, Clock, Eye, Mail, MailOpen, Send } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
-import { CompanySwatch } from '../components/badges.tsx';
-import { Card, PageHeader, SimpleTable, Stack, Td, Tr } from '../components/Card.tsx';
-import { TabGate } from '../components/TabGate.tsx';
+import { Card, SimpleTable, Stack, Td, Tr } from '../components/Card.tsx';
 import { SignalLabel, StatusLabel } from '../kit/Badge.tsx';
 import { Button } from '../kit/Button.tsx';
 import { Field } from '../kit/Field.tsx';
 import { Select } from '../kit/Select.tsx';
-import { Tabs } from '../kit/Tabs.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { ViewTabs } from '../kit/table/Toolbar.tsx';
@@ -18,8 +15,9 @@ import { cn } from '../lib/cn.ts';
 import { daysFromToday, formatDate, formatDateTime, formatTime } from '../lib/format.ts';
 import { mockApi } from '../mocks/api.ts';
 import { TEMPLATES, type Conversation, type Feedback } from '../mocks/inbox.ts';
+import { ServiceShell } from './service/parts.tsx';
 
-export type CsSection = 'messages' | 'amazon' | 'feedback' | 'reviews';
+export type CsSection = 'amazon' | 'feedback';
 
 export interface CsSearch {
   section?: CsSection | undefined;
@@ -37,11 +35,26 @@ const when = (iso: string) => {
   return d === 0 ? formatTime(iso) : d === -1 ? 'Yesterday' : formatDate(iso);
 };
 
+/**
+ * MOCK-UP, in development only: eBay messages and feedback (CS-1, CS-3) and Amazon buyer messages
+ * (CS-6). Amazon feedback and review requests are real, in routes/service.
+ */
 export function CustomerServicePage() {
   return (
-    <TabGate tab="customer-service">
-      <CustomerService />
-    </TabGate>
+    <ServiceShell>
+      <Sections />
+    </ServiceShell>
+  );
+}
+
+function Sections() {
+  const { search } = useCsSearch();
+  return search.section === 'amazon' ? (
+    <AmazonMessages />
+  ) : search.section === 'feedback' ? (
+    <FeedbackSection />
+  ) : (
+    <Messages />
   );
 }
 
@@ -51,33 +64,6 @@ function useCsSearch() {
   const set = (patch: Partial<CsSearch>) =>
     void navigate({ search: (prev: CsSearch) => ({ ...prev, ...patch }), replace: true });
   return { search, set };
-}
-
-function CustomerService() {
-  const { search, set } = useCsSearch();
-  const section = search.section ?? 'messages';
-  return (
-    <div className="h-full overflow-y-auto">
-      <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
-        <PageHeader title="Customer Service" />
-        <div className="mt-3">
-          <Tabs<CsSection>
-            label="Customer Service sections"
-            value={section}
-            onChange={(v) => {
-              set({ section: v === 'messages' ? undefined : v, c: undefined, view: undefined });
-            }}
-            items={[
-              { value: 'messages', label: 'eBay messages', content: <Messages /> },
-              { value: 'amazon', label: 'Amazon messages', content: <AmazonMessages /> },
-              { value: 'feedback', label: 'Feedback', content: <FeedbackSection /> },
-              { value: 'reviews', label: 'Amazon review requests', content: <Reviews /> },
-            ]}
-          />
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /* ---------- eBay messages (CS-1, CS-2) ---------- */
@@ -411,34 +397,9 @@ function ThreadActions({
   );
 }
 
-/* ---------- feedback (CS-3, CS-4) ---------- */
-
-function Stars({ n }: { n: number }) {
-  return (
-    <span
-      role="img"
-      className="flex items-center gap-0.5"
-      aria-label={`${String(n)} out of 5 stars`}
-    >
-      {[1, 2, 3, 4, 5].map((i) => (
-        <Star
-          key={i}
-          aria-hidden
-          className={cn('size-3.5', i <= n ? 'fill-[#FFA41C] text-[#E47911]' : 'text-[#C9CED6]')}
-        />
-      ))}
-    </span>
-  );
-}
+/* ---------- eBay feedback (CS-3) ---------- */
 
 function Rating({ f }: { f: Feedback }) {
-  if (typeof f.rating === 'number')
-    return (
-      <span className="flex flex-col gap-1">
-        <Stars n={f.rating} />
-        {f.rating <= 3 && <StatusLabel tone="warning">Needs a look</StatusLabel>}
-      </span>
-    );
   if (f.rating === 'positive') return <StatusLabel tone="success">Positive</StatusLabel>;
   if (f.rating === 'neutral') return <StatusLabel tone="warning">Neutral</StatusLabel>;
   return <StatusLabel tone="danger">Negative</StatusLabel>;
@@ -452,8 +413,6 @@ function FeedbackSection() {
     enabled: !!session,
   });
   if (!q.data) return <div aria-busy className="h-64" />;
-  const ebay = q.data.items.filter((f) => f.channel === 'ebay');
-  const amazon = q.data.items.filter((f) => f.channel === 'amazon');
   return (
     <div className="flex flex-col gap-5">
       {q.data.ebaySummary.length > 0 && (
@@ -486,30 +445,15 @@ function FeedbackSection() {
           </SimpleTable>
         </Card>
       )}
-      <FeedbackList title="Latest eBay feedback" items={ebay} canReply />
-      <FeedbackList
-        title="Latest Amazon feedback"
-        items={amazon}
-        note="Amazon has no reply API, so this list is display only."
-      />
+      <FeedbackList title="Latest eBay feedback" items={q.data.items} />
     </div>
   );
 }
 
-function FeedbackList({
-  title,
-  items,
-  canReply,
-  note,
-}: {
-  title: string;
-  items: Feedback[];
-  canReply?: boolean;
-  note?: string;
-}) {
+function FeedbackList({ title, items }: { title: string; items: Feedback[] }) {
   const { session } = useAppState();
   return (
-    <Card title={title} aside={note && <span className="text-xs text-ink-muted">{note}</span>}>
+    <Card title={title}>
       {items.length === 0 ? (
         <EmptyState title="No feedback yet" body="New feedback appears here the day it is left." />
       ) : (
@@ -520,7 +464,7 @@ function FeedbackList({
             { label: 'Comment' },
             { label: 'Account and order' },
             { label: 'Left' },
-            { label: canReply ? 'Reply' : '' },
+            { label: 'Reply' },
           ]}
         >
           {items.map((f) => (
@@ -549,7 +493,7 @@ function FeedbackList({
               </Td>
               <Td className="num whitespace-nowrap text-ink-muted">{when(f.at)}</Td>
               <Td>
-                {canReply && !f.reply && (
+                {!f.reply && (
                   <Button size="sm" icon={<MailOpen />}>
                     Reply
                   </Button>
@@ -560,107 +504,6 @@ function FeedbackList({
         </SimpleTable>
       )}
     </Card>
-  );
-}
-
-/* ---------- Amazon review requests (CS-5) ---------- */
-
-function Reviews() {
-  const { session, persona, companyId, company } = useAppState();
-  const toast = useToast();
-  const q = useQuery({
-    queryKey: ['reviews', persona, companyId],
-    queryFn: () => mockApi.reviewRequests(companyId),
-    enabled: !!session,
-  });
-  const [on, setOn] = useState<Record<string, boolean>>({});
-  if (!q.data) return <div aria-busy className="h-64" />;
-  if (q.data.accounts.length === 0)
-    return (
-      <Card>
-        <EmptyState
-          title="No Amazon accounts for this company"
-          body="Review requests are sent per Amazon account. Connect one in Connections."
-        />
-      </Card>
-    );
-  return (
-    <div className="flex flex-col gap-5">
-      <Card title="Daily review requests">
-        <ul>
-          {q.data.accounts.map((a) => {
-            const acct = session?.channelAccounts.find((x) => x.id === a.channelAccountId);
-            const co = acct ? company(acct.companyId) : undefined;
-            const checked = on[a.channelAccountId] ?? a.on;
-            return (
-              <li
-                key={a.channelAccountId}
-                className="flex flex-wrap items-center gap-4 border-b border-divider px-5 py-3.5 last:border-0"
-              >
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-13 font-medium">
-                  {co && <CompanySwatch company={co} />}
-                  {acct?.name}
-                </span>
-                <span className="num text-13 text-ink-muted">
-                  {a.sent30} sent, {a.notEligible30} not eligible in 30 days
-                </span>
-                <label className="flex items-center gap-2 text-13">
-                  <input
-                    type="checkbox"
-                    className="size-4"
-                    checked={checked}
-                    onChange={(e) => {
-                      setOn({ ...on, [a.channelAccountId]: e.target.checked });
-                      toast({
-                        title: e.target.checked ? 'Review requests on' : 'Review requests off',
-                        description: acct?.name ?? '',
-                        tone: 'success',
-                      });
-                    }}
-                  />
-                  {checked ? 'On' : 'Off'}
-                </label>
-              </li>
-            );
-          })}
-        </ul>
-        <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
-          Each order gets at most one request, ever: between 5 days after the earliest delivery date
-          and 30 days after the latest. Cancelled and refunded orders are skipped. Only order IDs
-          are used, never customer details.
-        </p>
-      </Card>
-      <Card title="Last requests">
-        <SimpleTable
-          label="Last review requests"
-          head={[{ label: 'Order' }, { label: 'When' }, { label: 'Result' }]}
-        >
-          {q.data.recent.map((x) => (
-            <Tr key={x.id}>
-              <Td>
-                <Link
-                  to="/orders/$orderId"
-                  params={{ orderId: x.order.id }}
-                  className="ref font-medium text-ink hover:text-brand-600 hover:underline"
-                >
-                  {x.order.ref}
-                </Link>
-              </Td>
-              <Td className="num text-ink-muted">{formatDateTime(x.at)}</Td>
-              <Td>
-                {x.result === 'sent' ? (
-                  <StatusLabel tone="success">Sent</StatusLabel>
-                ) : x.result === 'not_eligible' ? (
-                  <StatusLabel tone="neutral">Not eligible</StatusLabel>
-                ) : (
-                  <StatusLabel tone="warning">Error, retried tomorrow</StatusLabel>
-                )}
-              </Td>
-            </Tr>
-          ))}
-        </SimpleTable>
-      </Card>
-    </div>
   );
 }
 
