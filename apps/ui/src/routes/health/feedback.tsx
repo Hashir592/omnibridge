@@ -3,6 +3,7 @@ import { useAppState } from '../../app/session.tsx';
 import type { AmazonFeedback, AmazonFeedbackSummary } from '../../auth/api.ts';
 import { Stars } from '../../components/Stars.tsx';
 import { StatusLabel } from '../../kit/Badge.tsx';
+import { EmptyCell } from '../../kit/table/cells.tsx';
 import { formatUkDate } from '../../lib/dates.ts';
 import { formatInt } from '../../lib/format.ts';
 import { PERIOD, dataAge, ratingOf, share } from './rules.ts';
@@ -70,7 +71,18 @@ function Summary({ f }: { f: AmazonFeedbackSummary }) {
       <div className="grid gap-x-8 gap-y-4 px-5 pt-3 pb-4 lg:grid-cols-[220px_minmax(0,1fr)]">
         <div>
           {f.average_12m === null ? (
-            <p className="text-13 text-ink-muted">No ratings in the last 12 months</p>
+            // Unknown, not zero: Amazon's report documents 1 to 3 stars only (PS-046).
+            <>
+              <p className="num text-13">
+                <span className="font-semibold">
+                  {f.count_12m === 0 ? 'None' : formatInt(f.count_12m)} neutral or negative
+                </span>
+                <span className="text-ink-muted"> over 12 months</span>
+              </p>
+              <p className="mt-1 text-xs text-ink-muted">
+                Amazon&apos;s report leaves out 4 and 5 star ratings, so there is no average here.
+              </p>
+            </>
           ) : (
             <>
               <Stars value={f.average_12m} size="lg" />
@@ -104,10 +116,19 @@ function Summary({ f }: { f: AmazonFeedbackSummary }) {
                   {r.label}
                 </th>
                 {f.periods.map((p) => {
-                  const pct = share(p[r.key], p.positive + p.neutral + p.negative);
+                  const n = p[r.key];
+                  if (n === null)
+                    return (
+                      <td key={p.period} className="py-1.5 text-right">
+                        <EmptyCell label="Not in Amazon’s report" />
+                      </td>
+                    );
+                  // No share of a total that is not known.
+                  const pct =
+                    p.positive === null ? undefined : share(n, p.positive + p.neutral + p.negative);
                   return (
                     <td key={p.period} className="num py-1.5 text-right">
-                      {formatInt(p[r.key])}
+                      {formatInt(n)}
                       {pct !== undefined && (
                         <span className="inline-block w-12 text-ink-muted">{pct}</span>
                       )}

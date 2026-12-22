@@ -172,6 +172,10 @@ export interface ReturnRowView {
   vatPence: bigint;
   skus: string[];
   returnToStock: boolean;
+  /** Amazon's own return row (T-1802); undefined for a refund. */
+  amazonReturn:
+    | { reason: string | null; status: string; aToZ: boolean; claimSeenOn: string | null }
+    | undefined;
 }
 
 /** A group action refused: 404 when the group is not there for this user, 409 when it is not open. */
@@ -813,7 +817,7 @@ export class OrderReads {
     });
   }
 
-  /** ORD-7: refunds from every channel, newest first. */
+  /** ORD-7: refunds from every channel and Amazon's returns, newest first. */
   async returns(
     ctx: TenantContext,
     f: Pick<OrderFilter, 'companyId' | 'channelAccountId' | 'from' | 'to'>,
@@ -821,14 +825,30 @@ export class OrderReads {
     countUpTo: number,
   ): Promise<{ items: ReturnRowView[]; total: number }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
+      // A return whose order OmniBridge does not hold (older than its copy) has no row to open.
       const parts = [sql`r.workspace_id = ${ctx.workspaceId}::uuid`];
       if (f.companyId !== undefined) parts.push(sql`r.company_id = ${f.companyId}::uuid`);
       if (f.channelAccountId !== undefined)
         parts.push(sql`o.channel_account_id = ${f.channelAccountId}::uuid`);
       if (f.from !== undefined)
-        parts.push(sql`r.refunded_at >= (${f.from}::date)::timestamp AT TIME ZONE ${LONDON}`);
+        parts.push(sql`r.at >= (${f.from}::date)::timestamp AT TIME ZONE ${LONDON}`);
       if (f.to !== undefined)
-        parts.push(sql`r.refunded_at < ((${f.to}::date + 1)::timestamp AT TIME ZONE ${LONDON})`);
+        parts.push(sql`r.at < ((${f.to}::date + 1)::timestamp AT TIME ZONE ${LONDON})`);
+      const from = sql`
+          FROM (SELECT x.workspace_id, x.id, x.order_id, x.company_id, x.refunded_at AS at,
+                       x.amount_pence, x.vat_pence, x.return_to_stock, NULL::text[] AS skus,
+                       NULL::text AS reason, NULL::text AS return_status, NULL::boolean AS a_to_z,
+                       NULL::text AS claim_seen_on
+                  FROM app.refunds x
+                UNION ALL
+                SELECT x.workspace_id, x.id, k.id, x.company_id,
+                       x.requested_on::timestamp AT TIME ZONE ${LONDON}, x.refunded_pence, 0,
+                       false, x.skus, x.reason, x.status, x.a_to_z, x.claim_seen_on::text
+                  FROM app.amazon_returns x
+                  JOIN app.orders k ON k.workspace_id = x.workspace_id
+                   AND k.channel_account_id = x.channel_account_id
+                   AND k.external_order_id = x.order_ref) r
+          JOIN app.orders o ON o.workspace_id = r.workspace_id AND o.id = r.order_id`;
       const where = sql.join(parts, sql` AND `);
       const { rows } = await sql<{
         id: string;
@@ -838,15 +858,21 @@ export class OrderReads {
         channel_account_id: string;
         account_name: string | null;
         company_id: string;
-        refunded_at: Date;
+        at: Date;
         amount_pence: string;
         vat_pence: string;
         return_to_stock: boolean;
         skus: string[] | null;
+        reason: string | null;
+        return_status: string | null;
+        a_to_z: boolean | null;
+        claim_seen_on: string | null;
       }>`
         SELECT r.id, r.order_id, o.external_order_id, o.provider, o.channel_account_id,
-               a.display_name AS account_name, r.company_id, r.refunded_at, r.amount_pence,
-               r.vat_pence, r.return_to_stock,
+               a.display_name AS account_name, r.company_id, r.at, r.amount_pence,
+               r.vat_pence, r.return_to_stock, r.reason, r.return_status, r.a_to_z,
+               r.claim_seen_on,
+               coalesce(r.skus,
                (SELECT array_agg(DISTINCT coalesce(s.sku, l.external_sku))
                          FILTER (WHERE coalesce(s.sku, l.external_sku) IS NOT NULL)
                   FROM app.order_lines l
@@ -856,16 +882,14 @@ export class OrderReads {
                    AND (NOT EXISTS (SELECT 1 FROM app.refund_lines x
                                      WHERE x.workspace_id = r.workspace_id AND x.refund_id = r.id)
                         OR l.id IN (SELECT x.order_line_id FROM app.refund_lines x
-                                     WHERE x.workspace_id = r.workspace_id AND x.refund_id = r.id))) AS skus
-          FROM app.refunds r
-          JOIN app.orders o ON o.workspace_id = r.workspace_id AND o.id = r.order_id
+                                     WHERE x.workspace_id = r.workspace_id AND x.refund_id = r.id)))) AS skus
+          ${from}
           JOIN app.channel_accounts a ON a.workspace_id = o.workspace_id AND a.id = o.channel_account_id
          WHERE ${where}
-         ORDER BY r.refunded_at DESC, r.id
+         ORDER BY r.at DESC, r.id
          LIMIT ${page.limit} OFFSET ${page.offset}`.execute(trx);
       const { rows: counted } = await sql<{ n: string }>`
-        SELECT count(*) AS n FROM (SELECT 1 FROM app.refunds r
-          JOIN app.orders o ON o.workspace_id = r.workspace_id AND o.id = r.order_id
+        SELECT count(*) AS n FROM (SELECT 1 ${from}
          WHERE ${where} LIMIT ${countUpTo}) x`.execute(trx);
       return {
         items: rows.map((r) => ({
@@ -876,11 +900,20 @@ export class OrderReads {
           channelAccountId: r.channel_account_id,
           channelAccountName: r.account_name,
           companyId: r.company_id,
-          at: r.refunded_at,
+          at: r.at,
           amountPence: big(r.amount_pence),
           vatPence: big(r.vat_pence),
           skus: r.skus ?? [],
           returnToStock: r.return_to_stock,
+          amazonReturn:
+            r.return_status === null
+              ? undefined
+              : {
+                  reason: r.reason,
+                  status: r.return_status,
+                  aToZ: r.a_to_z === true,
+                  claimSeenOn: r.claim_seen_on,
+                },
         })),
         total: Number(counted[0]?.n ?? 0),
       };

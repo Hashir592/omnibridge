@@ -39,6 +39,22 @@ export {
   type AmazonAccount,
   type AmazonWatchedAccount,
 } from './amazon.ts';
+export {
+  AmazonHealthRepository,
+  type AmazonFeedbackCounts,
+  type AmazonFeedbackFilter,
+  type AmazonFeedbackRow,
+  type AmazonHealthCardRow,
+  type AmazonHealthFigures,
+  type AmazonReportKind,
+  type AmazonReportPosition,
+} from './amazon-health.ts';
+export {
+  AmazonReviewRepository,
+  type ReviewCandidate,
+  type ReviewRequestAccount,
+  type ReviewRequestResult,
+} from './amazon-reviews.ts';
 export { ChannelAccountCompanyLocked, LastAdmin, WorkspaceLimitReached } from './errors.ts';
 export {
   setWorkspaceModule,

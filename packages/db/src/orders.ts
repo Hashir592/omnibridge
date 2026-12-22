@@ -52,6 +52,8 @@ export interface IncomingOrder {
   placedAt: Date;
   paidAt: Date | null;
   shipBy: Date | null;
+  /** The delivery days the channel promised, when it gives them (Amazon, CS-5). */
+  deliverWindow?: { from: Date; to: Date };
   dispatchedAt: Date | null;
   deliveredAt: Date | null;
   cancelledAt: Date | null;
@@ -711,14 +713,15 @@ export class OrderIngest implements UnmappedDemand {
       INSERT INTO app.orders
         (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
          pii_subject, pii_ref, pii_deleted_at, status, raw_status, placed_at, paid_at, ship_by,
-         dispatched_at, dispatch_estimated, channel_shipped_at, delivered_at, cancelled_at,
+         deliver_from, deliver_by, dispatched_at, dispatch_estimated, channel_shipped_at, delivered_at, cancelled_at,
          source_updated_at,
          tax_point_date, goods_pence, discount_pence, shipping_pence, gross_pence, vat_pence, ship_to_country,
          unmapped, fba, channel_fba, cancel_requested, stock_moves, amounts_differ, created_at, updated_at)
       VALUES (${ctx.workspaceId}::uuid, ${id}::uuid, ${account.company_id}::uuid, ${account.provider},
               ${account.provider}, ${account.id}::uuid, ${o.externalId},
               ${piiSubject(account.id, o.externalId)}, ${piiRef}::uuid, ${piiDeletedAt}, ${status},
-              ${o.rawStatus}, ${o.placedAt}, ${o.paidAt}, ${o.shipBy}, ${dispatchedAt},
+              ${o.rawStatus}, ${o.placedAt}, ${o.paidAt}, ${o.shipBy},
+              ${o.deliverWindow?.from ?? null}, ${o.deliverWindow?.to ?? null}, ${dispatchedAt},
               ${dispatchedAt !== null && o.dispatchedAt === null},
               ${CHANNEL_SHIPPED.includes(o.state) ? now : null}::timestamptz, ${o.deliveredAt}, ${status === 'cancelled' ? (o.cancelledAt ?? now) : null},
               ${o.updatedAt}, ${day}::date, ${goods}, ${discount}, ${shipping}, ${vat.gross},
@@ -971,6 +974,8 @@ export class OrderIngest implements UnmappedDemand {
              source_updated_at = ${stale ? existing.source_updated_at : o.updatedAt},
              paid_at = coalesce(paid_at, ${o.paidAt}),
              ship_by = ${stale ? existing.ship_by : (o.shipBy ?? existing.ship_by)},
+             deliver_from = coalesce(${stale ? null : (o.deliverWindow?.from ?? null)}::timestamptz, deliver_from),
+             deliver_by = coalesce(${stale ? null : (o.deliverWindow?.to ?? null)}::timestamptz, deliver_by),
              dispatched_at = ${dispatchedAt},
              dispatch_estimated = ${estimated},
              -- F-M12-end-01: the channel's own word that it shipped, kept from the first time.

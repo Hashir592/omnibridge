@@ -384,7 +384,7 @@ function amazonReturns(p: Query): ReturnRow[] {
         return_status: i % 3 === 0 ? 'Approved' : 'Completed',
         a_to_z: atoz,
         claim_deadline_estimate: atoz
-          ? dayOf(new Date(Date.parse(at) + 30 * DAY).toISOString())
+          ? dayOf(new Date(Date.parse(at) + 2 * DAY).toISOString())
           : null,
       };
     });

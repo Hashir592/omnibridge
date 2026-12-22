@@ -145,6 +145,7 @@ describe('db-main roles and migrations', () => {
       '0085_amazon_places',
       '0086_account_data_indexes',
       '0087_account_deletions',
+      '0088_amazon_health',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

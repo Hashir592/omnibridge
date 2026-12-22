@@ -102,6 +102,9 @@ const AmazonOrderV1 = defineParser(
       // Not always there: an order that does not say is never taken to be the merchant's.
       fulfilledBy: z.string().optional(),
       shipByWindow: z.object({ latestDateTime: When.optional() }).optional(),
+      deliverByWindow: z
+        .object({ earliestDateTime: When.optional(), latestDateTime: When.optional() })
+        .optional(),
     }),
     orderItems: z.array(AmazonItem).min(1),
     packages: z
@@ -200,6 +203,10 @@ function amazonOrder(o: AmazonOrder): ChannelOrder {
   const left = state === 'dispatched' || state === 'delivered';
   const updatedAt = new Date(o.lastUpdatedTime);
   const placedAt = new Date(o.createdTime);
+  // Amazon may give one end only: the window is then that moment.
+  const { earliestDateTime: earliest, latestDateTime: latest } = f.deliverByWindow ?? {};
+  const deliverFrom = earliest ?? latest;
+  const deliverTo = latest ?? earliest;
   const fba = f.fulfilledBy === 'AMAZON' ? true : f.fulfilledBy === 'MERCHANT' ? false : null;
   // A unit taken off a live order is gone from it. A cancelled order keeps its lines: Amazon sets
   // their quantities to 0, and the order still has to be found and cancelled.
@@ -218,6 +225,9 @@ function amazonOrder(o: AmazonOrder): ChannelOrder {
     paidAt: state === 'pending_payment' || state === 'cancelled' ? null : placedAt,
     shipBy:
       f.shipByWindow?.latestDateTime === undefined ? null : new Date(f.shipByWindow.latestDateTime),
+    ...(deliverFrom === undefined || deliverTo === undefined
+      ? {}
+      : { deliverWindow: { from: new Date(deliverFrom), to: new Date(deliverTo) } }),
     dispatchedAt: left && shipped.length > 0 ? new Date(Math.max(...shipped)) : null,
     deliveredAt: null,
     cancelledAt: state === 'cancelled' ? updatedAt : null,

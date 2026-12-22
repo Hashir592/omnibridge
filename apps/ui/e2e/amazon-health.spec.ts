@@ -66,7 +66,7 @@ test('[CS-4] [AT-22] View all opens that account’s Amazon feedback, and only A
   await page.goto('/account-health');
   await page.getByRole('link', { name: 'View all' }).nth(1).click();
   const table = page.getByRole('table', { name: 'Amazon feedback' });
-  await expect(page.getByText('of 118 ratings')).toBeVisible();
+  await expect(page.getByText('of 12 ratings')).toBeVisible();
   await expect(table.getByText(/^eBay/)).toHaveCount(0);
   await expectNoSeriousA11yIssues(page);
 
@@ -90,11 +90,11 @@ test('[CS-4] [AT-22] View all opens that account’s Amazon feedback, and only A
 test('[CS-4] [TEN-5] a company with fewer pages opens on its first page, not on an empty one', async ({
   page,
 }) => {
-  await page.goto('/customer-service/amazon-feedback?page=7');
-  await expect(page.getByText('of 332 ratings')).toBeVisible();
+  await page.goto('/customer-service/amazon-feedback?page=5');
+  await expect(page.getByText('of 226 ratings')).toBeVisible();
   await page.getByRole('button', { name: /^Company:/ }).click();
   await page.getByRole('menuitemradio', { name: 'Harbour Goods' }).click();
-  await expect(page.getByText('1-50 of 118 ratings')).toBeVisible();
+  await expect(page.getByText('1-12 of 12 ratings')).toBeVisible();
   await expect(page.getByText('No Amazon feedback yet')).toHaveCount(0);
   await expect(page).not.toHaveURL(/page=/);
 });
@@ -133,6 +133,7 @@ test('[ORD-7] Amazon returns show the reason, the A-to-z flag and an estimated d
   const claim = table.getByRole('row').filter({ hasText: 'A-to-z claim' }).first();
   await expect(claim).toContainText('Amazon return');
   await expect(claim).toContainText('Estimate');
+  await expect(table.getByRole('columnheader', { name: 'Answer by' })).toBeVisible();
   await expect(claim).toContainText(/\d{2}\/\d{2}\/\d{4}/);
   await expectNoSeriousA11yIssues(page);
 });

@@ -197,6 +197,35 @@ describe('the Amazon health card', () => {
     );
   });
 
+  it('[HLT-6] unknown positives are a dash with no percentages, and the average is not called zero', () => {
+    render(
+      <HealthCard
+        h={card({
+          feedback: {
+            ...feedback,
+            average_12m: null,
+            count_12m: 3,
+            periods: [{ period: '12m', positive: null, neutral: 1, negative: 2 }],
+          },
+        })}
+      />,
+    );
+    const table = screen.getByRole('table', { name: 'Feedback by period' });
+    expect(within(table).getByLabelText('Not in Amazon’s report').textContent).toBe('-');
+    expect(table.textContent).not.toContain('%');
+    expect(within(table).getByRole('row', { name: /^Negative/ }).textContent).toContain('2');
+    expect(screen.getByText('3 neutral or negative')).toBeTruthy();
+    expect(screen.getByText(/leaves out 4 and 5 star ratings/)).toBeTruthy();
+    expect(screen.queryByText(/No ratings|out of 5$/)).toBeNull();
+  });
+
+  it('[HLT-6] a report with no rows says nothing neutral or negative came in', () => {
+    render(
+      <HealthCard h={card({ feedback: { ...NO_FEEDBACK, updated_at: feedback.updated_at } })} />,
+    );
+    expect(screen.getByText('None neutral or negative')).toBeTruthy();
+  });
+
   it('[PERM-3] links only to tabs the user has', () => {
     state.tabs = ['account-health'];
     render(<HealthCard h={card({ feedback })} />);

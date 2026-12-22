@@ -111,11 +111,13 @@ const columns: Array<DataColumn<ReturnRow>> = [
   },
   {
     id: 'claim',
-    header: 'Claim by',
+    header: 'Answer by',
     width: 104,
     cell: (r) =>
       r.claim_deadline_estimate === null ? (
-        <EmptyCell label="No claim deadline" />
+        <EmptyCell
+          label={r.a_to_z === true ? 'Day not known: see Seller Central' : 'No A-to-z claim'}
+        />
       ) : (
         <>
           <span className="num text-13 leading-[18px]">
@@ -124,7 +126,7 @@ const columns: Array<DataColumn<ReturnRow>> = [
           <span className="flex">
             <SignalLabel
               signal="Estimate"
-              title="Worked out by OmniBridge; check the deadline in Seller Central"
+              title="The day to answer the A-to-z claim by, worked out by OmniBridge; check it in Seller Central"
             />
           </span>
         </>

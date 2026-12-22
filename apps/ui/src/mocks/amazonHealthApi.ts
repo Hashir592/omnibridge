@@ -23,10 +23,10 @@ import { currentSession } from './session.ts';
 import type { Tab } from './types.ts';
 
 const DEFAULTS: AmazonThresholds = {
-  order_defect_rate: { at_risk: 0.75, critical: 1 },
-  late_shipment_rate: { at_risk: 3, critical: 4 },
+  order_defect_rate: { at_risk: 0.8, critical: 1 },
+  late_shipment_rate: { at_risk: 3.2, critical: 4 },
   cancel_rate: { at_risk: 2, critical: 2.5 },
-  valid_tracking_rate: { at_risk: 97, critical: 95 },
+  valid_tracking_rate: { at_risk: 96, critical: 95 },
   policy_violations: { at_risk: 1, critical: 5 },
 };
 let thresholds = structuredClone(DEFAULTS);
@@ -63,9 +63,9 @@ const VALUES: Record<string, Record<AmazonMetricKey, number | null>> = {
     policy_violations: 1,
   },
 };
+// HLT-7: the server gives an Estimate for late shipments only (PS-047).
 const RECOVERY: Partial<Record<AmazonMetricKey, { leaving: number; inDays: number }>> = {
   late_shipment_rate: { leaving: 3, inDays: 2 },
-  valid_tracking_rate: { leaving: 11, inDays: 9 },
 };
 const DAYS: Record<AmazonMetricKey, number | null> = {
   order_defect_rate: 60,
@@ -115,11 +115,14 @@ const COMMENTS: Record<number, string[]> = {
 };
 
 let feedbackRows: AmazonFeedback[] | undefined;
-/** Made once: 214 ratings for the first account and 118 for the second, over 12 months. */
+/**
+ * Made once, over 12 months: 214 ratings for the first account, and 12 of 1 to 3 stars for the
+ * second, which is all Amazon's report documents (PS-046).
+ */
 function allFeedback(): AmazonFeedback[] {
   feedbackRows ??= [
     { id: 'ca_1', count: 214, seed: 71 },
-    { id: 'ca_3', count: 118, seed: 72 },
+    { id: 'ca_3', count: 12, seed: 72 },
   ]
     .flatMap(({ id, count, seed }) => {
       const r = rng(seed);
@@ -133,7 +136,7 @@ function allFeedback(): AmazonFeedback[] {
               ? 2
               : i === 5
                 ? 3
-                : r.chance(0.05)
+                : id === 'ca_3' || r.chance(0.05)
                   ? r.int(1, 3)
                   : r.int(4, 5);
         const daysAgo = Math.floor(Math.pow(i / count, 1.1) * 360) + 1;
@@ -161,9 +164,10 @@ const ratingOf = (stars: number) =>
 
 function summary(accountId: string): AmazonFeedbackSummary {
   const mine = allFeedback().filter((f) => f.channel_account_id === accountId);
+  const known = mine.some((f) => f.stars >= 4);
   const total = mine.reduce((n, f) => n + f.stars, 0);
   return {
-    average_12m: mine.length === 0 ? null : Math.round((total / mine.length) * 10) / 10,
+    average_12m: !known ? null : Math.round((total / mine.length) * 10) / 10,
     count_12m: mine.length,
     periods: (
       [
@@ -177,7 +181,7 @@ function summary(accountId: string): AmazonFeedbackSummary {
       const count = (k: string) => inside.filter((f) => ratingOf(f.stars) === k).length;
       return {
         period,
-        positive: count('positive'),
+        positive: known ? count('positive') : null,
         neutral: count('neutral'),
         negative: count('negative'),
       };

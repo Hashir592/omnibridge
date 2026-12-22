@@ -4,6 +4,7 @@ import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonReviewRepository,
   AuditLog,
   CatalogueRepository,
   ChannelAccountRepository,
@@ -125,7 +126,10 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   /** What the watch did about this account only (the workspace holds the other tests' too). */
   const notices = (id: string) =>
     raised.filter(([, , record]) => record === id).map(([type, params]) => [type, params]);
-  const jobs = (id: string) => sent.filter((s) => s.account === id);
+  /** Every job but the daily reports, which have their own test ([HLT-1][CS-4]). */
+  const jobs = (id: string) => sent.filter((s) => s.account === id && s.type !== 'amazon.report');
+  const reports = (id: string) =>
+    sent.filter((s) => s.account === id && s.type === 'amazon.report').map((s) => s.key);
   /** A live listing of the account. */
   const listing = async (id: string) => {
     const listingId = randomUUID();
@@ -396,5 +400,65 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     clock = at(331);
     await watch();
     expect(notices(id)).toEqual([]);
+  });
+
+  it('[CS-5] review requests are queued once a London day, and only while they are switched on', async () => {
+    const { id, account } = await connect();
+    const asked = () =>
+      sent.filter((s) => s.account === id && s.type === 'amazon.review_requests').map((s) => s.key);
+    const turn = (enabled: boolean) =>
+      inA((c) =>
+        new AmazonReviewRepository(db.db).put(c, account, { enabled, excludedSkus: [] }, clock),
+      );
+    clock = at(1);
+    await watch();
+    expect(asked()).toEqual([]);
+    await turn(true);
+    await watch();
+    clock = at(1, 5);
+    await watch();
+    const key = `amazon.review_requests:${id}:2026-11-22`;
+    expect(asked()).toEqual([key, key]);
+    await turn(false);
+    await watch();
+    expect(asked()).toHaveLength(2);
+  });
+
+  it('[HLT-1][CS-4] each daily report is asked for once a London day, and never for an account that is unconfirmed, revoked or disconnected', async () => {
+    const { id, account } = await connect();
+    clock = at(1);
+    await watch();
+    clock = at(1, 5);
+    await watch();
+    // The same keys both times: the queue keeps one job of each.
+    const day = (d: string) => [
+      `amazon.report:health:${id}:${d}`,
+      `amazon.report:feedback:${id}:${d}`,
+      `amazon.report:returns:${id}:${d}`,
+    ];
+    expect(reports(id)).toEqual([...day('2026-11-22'), ...day('2026-11-22')]);
+    expect(sent.filter((s) => s.account === id).map((s) => s.payload)).toContainEqual({
+      report: 'health',
+    });
+    sent.length = 0;
+    // Authorised again, not yet confirmed: nothing until the first call has proved it (AMZ-6).
+    await inA((c) => amazon.authorise(c, account, clock));
+    clock = at(2);
+    await watch();
+    expect(reports(id)).toEqual([]);
+    await inA((c) => amazon.confirm(c, id, clock, at(1, 5)));
+    await watch();
+    expect(reports(id)).toEqual(day('2026-11-23'));
+    sent.length = 0;
+    await revoke(id, clock);
+    clock = at(3);
+    await watch();
+    clock = at(4);
+    await watch();
+    expect(reports(id)).toEqual([]);
+    const other = await connect();
+    await inA((c) => amazon.startDeletion(c, other.id, 'disconnected', clock));
+    await watch();
+    expect(reports(other.id)).toEqual([]);
   });
 });

@@ -174,7 +174,11 @@ function FeedbackList() {
           filtered ? (
             <EmptyState
               title="No feedback matches"
-              body="Nothing in the last 12 months has this rating and account."
+              body={
+                search.rating === 'positive'
+                  ? "Amazon's report may leave out 4 and 5 star ratings. Seller Central shows them all."
+                  : 'Nothing in the last 12 months has this rating and account.'
+              }
               action={{
                 label: 'Show all feedback',
                 onClick: () => {
@@ -185,7 +189,7 @@ function FeedbackList() {
           ) : (
             <EmptyState
               title="No Amazon feedback yet"
-              body="Buyers' ratings of each Amazon account appear here once Amazon's daily report has them."
+              body="Neutral and negative ratings of each Amazon account appear here once Amazon's daily report has them."
             />
           )
         }

@@ -26,6 +26,7 @@ import {
 import { z } from 'zod';
 import { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
 import { openListingsReport, type ListingsReport } from './listings-report.ts';
+import { readReportText } from './report-text.ts';
 import { parseAmazonOrderPage } from './orders.ts';
 
 /** What searchOrders adds to each order: only what is stored (DP-5), so no costs or promotions. */
@@ -143,6 +144,16 @@ const FeedResultV1 = defineParser(
   }),
 );
 
+/** getSolicitationActionsForOrder: the names of what Amazon allows for the order now. */
+const ReviewActionsV1 = defineParser(
+  'amazon',
+  'solicitation_actions',
+  1,
+  z.object({ _links: z.object({ actions: z.array(z.object({ name: z.string() })) }) }),
+);
+/** [Verify in testing]: the action's name is the last part of its path in Amazon's model. */
+const REVIEW_ACTION = 'productReviewAndSellerFeedback';
+
 /** getOrder with PACKAGES only: what was confirmed shipped, and nothing about the buyer. */
 const OrderPackagesV1 = defineParser(
   'amazon',
@@ -213,6 +224,11 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
     isSeller(access: AccessToken, sellerId: string): Promise<boolean>;
     /** CAT-5: the operation a discovery page is counted under. */
     listingsApi(page: string | undefined): string;
+    /** T-1802: asks for a report on the UK marketplace; its ID. */
+    requestReport(access: AccessToken, type: AmazonReportType, from?: Date): Promise<string>;
+    reportState(access: AccessToken, reportId: string): Promise<AmazonReportState>;
+    /** A ready report, whole: only for the small ones (AMAZON_REPORTS). */
+    readReport(access: AccessToken, documentId: string): Promise<string>;
     /** Stops a report download a scan did not read to its end. */
     close(): Promise<void>;
     /** ADR-104 4: one merchant-fulfilled listing's quantity, through patchListingsItem. */
@@ -236,6 +252,10 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
       orderId: string,
       trackingNumber: string,
     ): Promise<boolean>;
+    /** CS-5: whether Amazon allows a review request for this order now. */
+    mayAskForReview(access: AccessToken, orderId: string): Promise<boolean>;
+    /** CS-5: asks Amazon to send the buyer its one review request. */
+    askForReview(access: AccessToken, orderId: string): Promise<void>;
     /** The feed's outcome: still processing, or a result per SKU (INV-8). */
     stockFeedResult(
       access: AccessToken,
@@ -244,6 +264,22 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
       call: GovernedCall,
     ): Promise<{ processing: true } | WriteResult>;
   };
+
+/** The daily reports read whole (T-1802). */
+export const AMAZON_REPORTS = {
+  health: 'GET_V2_SELLER_PERFORMANCE_REPORT',
+  feedback: 'GET_SELLER_FEEDBACK_DATA',
+  returns: 'GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE',
+} as const;
+export type AmazonReportType =
+  (typeof AMAZON_REPORTS)[keyof typeof AMAZON_REPORTS] | 'GET_MERCHANT_LISTINGS_ALL_DATA';
+
+/** `none`: Amazon cancelled it, which it does when there is no data. */
+export type AmazonReportState =
+  | { state: 'waiting' }
+  | { state: 'none' }
+  | { state: 'failed' }
+  | { state: 'ready'; documentId: string };
 
 /** The merchant-fulfilled quantity of one listing (fulfillment_availability, DEFAULT channel). */
 const quantityPatch = (level: StockLevel) => ({
@@ -317,6 +353,72 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
     const was = open;
     open = undefined;
     await was?.report.close();
+  };
+
+  /**
+   * A Solicitations call. A 403 here is a refusal of this call (no Buyer Solicitation role, or an
+   * order that is not the seller's), not of the account's access: read as an auth failure it would
+   * mark the account Needs re-authorisation and start its deletion clock (AMZ-12, AMZ-13).
+   */
+  const solicitation = async (access: AccessToken, method: 'GET' | 'POST', path: string) => {
+    const url = new URL(`solicitations/v1/orders/${path}`, api);
+    url.searchParams.set('marketplaceIds', UK_MARKETPLACE_ID);
+    const res = await options.http.request('amazon', { url, method, headers: headers(access) });
+    if (res.status === 403) {
+      await res.body?.cancel();
+      throw new ProviderRejected('amazon', 'http_403');
+    }
+    return spJson(res);
+  };
+
+  const requestReport: AmazonAdapter['requestReport'] = async (access, type, from) => {
+    const res = await options.http.request('amazon', {
+      url: new URL('reports/2021-06-30/reports', api),
+      method: 'POST',
+      headers: { ...headers(access), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        reportType: type,
+        marketplaceIds: [UK_MARKETPLACE_ID],
+        ...(from === undefined ? {} : { dataStartTime: from.toISOString() }),
+      }),
+    });
+    return ReportCreatedV1.parse(await spJson(res)).reportId;
+  };
+
+  const reportState: AmazonAdapter['reportState'] = async (access, reportId) => {
+    const id = encodeURIComponent(reportId);
+    const report = ReportV1.parse(
+      await get(access, new URL(`reports/2021-06-30/reports/${id}`, api)),
+    );
+    switch (report.processingStatus) {
+      case 'CANCELLED':
+        return { state: 'none' };
+      case 'FATAL':
+        return { state: 'failed' };
+      case 'DONE':
+        return report.reportDocumentId === undefined
+          ? { state: 'failed' }
+          : { state: 'ready', documentId: report.reportDocumentId };
+      default:
+        return { state: 'waiting' };
+    }
+  };
+
+  const downloadReport = async (access: AccessToken, documentId: string) => {
+    const id = encodeURIComponent(documentId);
+    const document = ReportDocumentV1.parse(
+      await get(access, new URL(`reports/2021-06-30/documents/${id}`, api)),
+    );
+    // A link signed by Amazon: our access token is not for that host and is never sent to it.
+    const res = await options.http.request('amazon', {
+      url: document.url,
+      timeoutMs: DOCUMENT_TIMEOUT_MS,
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new ProviderUnavailable('amazon', res.status);
+    }
+    return { res, gzip: document.compressionAlgorithm === 'GZIP' };
   };
 
   const patchQuantity: AmazonAdapter['patchQuantity'] = async (access, sellerId, level) => {
@@ -402,51 +504,22 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
      */
     async listListings(access, page): Promise<Page<ListingInfo>> {
       if (page === undefined) {
-        const res = await options.http.request('amazon', {
-          url: new URL('reports/2021-06-30/reports', api),
-          method: 'POST',
-          headers: { ...headers(access), 'content-type': 'application/json' },
-          body: JSON.stringify({
-            reportType: 'GET_MERCHANT_LISTINGS_ALL_DATA',
-            marketplaceIds: [UK_MARKETPLACE_ID],
-          }),
-        });
-        const { reportId } = ReportCreatedV1.parse(await spJson(res));
+        const reportId = await requestReport(access, 'GET_MERCHANT_LISTINGS_ALL_DATA');
         return { items: [], next: `report:${reportId}`, waitMs: REPORT_WAIT_MS };
       }
       if (page.startsWith('report:')) {
-        const id = encodeURIComponent(page.slice('report:'.length));
-        const report = ReportV1.parse(
-          await get(access, new URL(`reports/2021-06-30/reports/${id}`, api)),
-        );
+        const report = await reportState(access, page.slice('report:'.length));
         // Amazon cancels a report that has no data: a seller with no listings yet.
-        if (report.processingStatus === 'CANCELLED') return { items: [], next: undefined };
-        if (report.processingStatus === 'FATAL' || report.processingStatus === 'DONE') {
-          if (report.reportDocumentId === undefined || report.processingStatus === 'FATAL') {
-            throw new ProviderRejected('amazon', 'report_failed');
-          }
-          return { items: [], next: `rows:0:${report.reportDocumentId}` };
-        }
-        return { items: [], next: page, waitMs: REPORT_WAIT_MS };
+        if (report.state === 'none') return { items: [], next: undefined };
+        if (report.state === 'failed') throw new ProviderRejected('amazon', 'report_failed');
+        if (report.state === 'waiting') return { items: [], next: page, waitMs: REPORT_WAIT_MS };
+        return { items: [], next: `rows:0:${report.documentId}` };
       }
       const [, row = '0', documentId = ''] = /^rows:(\d+):(.+)$/.exec(page) ?? [];
       if (documentId === '') throw new ProviderRejected('amazon', 'report_page');
       if (open?.page !== page) {
         await close();
-        const id = encodeURIComponent(documentId);
-        const document = ReportDocumentV1.parse(
-          await get(access, new URL(`reports/2021-06-30/documents/${id}`, api)),
-        );
-        // A link signed by Amazon: our access token is not for that host and is never sent to it.
-        const res = await options.http.request('amazon', {
-          url: document.url,
-          timeoutMs: DOCUMENT_TIMEOUT_MS,
-        });
-        if (!res.ok) {
-          await res.body?.cancel();
-          throw new ProviderUnavailable('amazon', res.status);
-        }
-        const gzip = document.compressionAlgorithm === 'GZIP';
+        const { res, gzip } = await downloadReport(access, documentId);
         open = { page, report: openListingsReport(res, { gzip, skip: Number(row) }) };
       }
       const { items, rows, done } = await open.report.read(REPORT_ROWS);
@@ -457,6 +530,14 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
       const next = `rows:${String(Number(row) + rows)}:${documentId}`;
       open = { page: next, report: open.report };
       return { items, next };
+    },
+
+    requestReport,
+    reportState,
+
+    async readReport(access, documentId) {
+      const { res, gzip } = await downloadReport(access, documentId);
+      return readReportText(res, gzip);
     },
 
     close,
@@ -492,6 +573,16 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
       url.searchParams.set('includedData', 'PACKAGES');
       const { order } = OrderPackagesV1.parse(await get(access, url));
       return (order.packages ?? []).some((p) => p.trackingNumber === trackingNumber);
+    },
+
+    async mayAskForReview(access, orderId) {
+      const body = await solicitation(access, 'GET', encodeURIComponent(orderId));
+      return ReviewActionsV1.parse(body)._links.actions.some((a) => a.name === REVIEW_ACTION);
+    },
+
+    async askForReview(access, orderId) {
+      const id = encodeURIComponent(orderId);
+      await solicitation(access, 'POST', `${id}/solicitations/${REVIEW_ACTION}`);
     },
 
     async submitStockFeed(access, sellerId, levels, call) {

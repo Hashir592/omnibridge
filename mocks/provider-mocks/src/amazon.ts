@@ -10,6 +10,7 @@ import {
   type MockProvider,
   type MockApp,
   type ScenarioStore,
+  type Scenario,
 } from './scenarios.ts';
 
 /*
@@ -33,6 +34,9 @@ import {
  *   orderItems: [{ orderItemId, quantity }] } } answers 204. Orders 2026-01-01 getOrder:
  *   GET orders/2026-01-01/orders/{orderId}?includedData=PACKAGES { order: { orderId, packages[] } }.
  *   lost_answer: the confirmation is kept and the answer is a 502, as a lost answer would be.
+ * - Solicitations v1: GET solicitations/v1/orders/{orderId} { _links: { actions: [{ href, name }] } };
+ *   POST .../solicitations/productReviewAndSellerFeedback answers 201 {}. lost_answer: the request
+ *   is taken and the answer is a 502.
  * - Feeds 2021-06-30: POST documents { contentType } answers 201 { feedDocumentId, url }; the
  *   contents go by PUT to that presigned link; POST feeds { feedType, marketplaceIds,
  *   inputFeedDocumentId } answers 202 { feedId }; GET feeds/{id} { processingStatus,
@@ -196,6 +200,146 @@ function listingsReport(): Buffer {
     ].join('\t'),
   );
   return gzipSync([header.join('\t'), ...rows, ''].join('\n'));
+}
+
+/** GET_V2_SELLER_PERFORMANCE_REPORT, in the shape of Amazon's published schema. */
+function healthReport(atRisk: boolean): Buffer {
+  const range = (daysAgo: number, until: number) => {
+    const day = (n: number) =>
+      new Date(Date.now() - n * 86_400_000).toISOString().replace(/T.*/, 'T00:00Z');
+    return { reportingDateRange: { reportingDateFrom: day(daysAgo), reportingDateTo: day(until) } };
+  };
+  const violations = { ...range(180, 1), defectsCount: 0, status: 'GOOD', targetValue: 0 };
+  const defects = (orderCount: number, count: number) => ({
+    ...range(77, 17),
+    orderCount,
+    orderWithDefects: { count, status: 'GOOD' },
+    rate: count / orderCount,
+  });
+  const late = atRisk ? 23 : 6;
+  return gzipSync(
+    JSON.stringify({
+      accountStatuses: [{ marketplaceId: UK, status: atRisk ? 'AT_RISK' : 'NORMAL' }],
+      performanceMetrics: [
+        {
+          marketplaceId: UK,
+          lateShipmentRate: {
+            ...range(31, 1),
+            orderCount: 500,
+            lateShipmentCount: late,
+            rate: late / 500,
+            targetValue: 0.04,
+          },
+          orderDefectRate: { mfn: defects(480, 2), afn: defects(320, 1) },
+          validTrackingRate: { ...range(31, 1), shipmentCount: 490, rate: 0.9857 },
+          preFulfillmentCancellationRate: { ...range(8, 1), orderCount: 120, rate: 0.0083 },
+          accountHealthRating: { ahrStatus: atRisk ? 'WARNED' : 'GREAT', ...range(180, 1) },
+          listingPolicyViolations: violations,
+          productAuthenticityCustomerComplaints: violations,
+          productConditionCustomerComplaints: violations,
+          productSafetyCustomerComplaints: violations,
+          receivedIntellectualPropertyComplaints: violations,
+          restrictedProductPolicyViolations: violations,
+          suspectedIntellectualPropertyViolations: violations,
+          foodAndProductSafetyIssues: violations,
+          otherPolicyViolations: violations,
+        },
+      ],
+    }),
+  );
+}
+
+/** GET_SELLER_FEEDBACK_DATA: 1 to 3 stars only, as Amazon documents it. */
+function feedbackReport(): Buffer {
+  const day = (n: number) => {
+    const [y = '', m = '', d = ''] = new Date(Date.now() - n * 86_400_000)
+      .toISOString()
+      .slice(0, 10)
+      .split('-');
+    return `${d}/${m}/${y.slice(2)}`;
+  };
+  const row = (daysAgo: number, stars: number, comment: string, order: number) =>
+    [
+      day(daysAgo),
+      String(stars),
+      comment,
+      '',
+      `026-0000000-${String(order).padStart(7, '0')}`,
+      'PIIMARK-rater@example.test',
+    ].join('\t');
+  return gzipSync(
+    [
+      ['Date', 'Rating', 'Comments', 'Your Response', 'Order ID', 'Rater Email'].join('\t'),
+      row(2, 3, 'Arrived a day late', 1),
+      row(40, 1, 'Wrong colour, write to PIIMARK-me@example.test', 2),
+      row(200, 2, '', 3),
+      '',
+    ].join('\n'),
+  );
+}
+
+/** GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE: one with an A-to-z claim when `claimed`. */
+function returnsReport(claimed: boolean): Buffer {
+  const names = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  const day = (n: number) => {
+    const at = new Date(Date.now() - n * 86_400_000);
+    const d = String(at.getUTCDate()).padStart(2, '0');
+    return `${d}-${names[at.getUTCMonth()] ?? ''}-${String(at.getUTCFullYear())}`;
+  };
+  const columns = [
+    'Order ID',
+    'Order date',
+    'Return request date',
+    'Return request status',
+    'Amazon RMA ID',
+    'Currency code',
+    'Tracking ID',
+    'A-to-Z Claim',
+    'Merchant SKU',
+    'Item Name',
+    'Return quantity',
+    'Return Reason',
+    'Resolution',
+    'Refunded Amount',
+  ];
+  const row = (order: number, ago: number, status: string, claim: string, amount: string) =>
+    [
+      `026-0000000-${String(order).padStart(7, '0')}`,
+      day(ago + 9),
+      day(ago),
+      status,
+      `MOCK-RMA-${String(order)}`,
+      'GBP',
+      'PIIMARK-tracking',
+      claim,
+      'MOCK-SKU-1',
+      'Mock item',
+      '1',
+      'CR-UNWANTED_ITEM',
+      'StandardRefund',
+      amount,
+    ].join('\t');
+  return gzipSync(
+    [
+      columns.join('\t'),
+      row(1, 3, 'Approved', claimed ? 'Y' : 'N', ''),
+      row(2, 30, 'Completed', 'N', '12.00'),
+      '',
+    ].join('\n'),
+  );
 }
 
 const refusedSku = (sku: string) => sku.startsWith('MOCK-BAD');
@@ -367,16 +511,19 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
   );
 
   // Reports: each one is still being built the first time it is asked about, then DONE.
-  const reports = new Map<string, { account: string; asked: number }>();
+  const reports = new Map<string, { account: string; asked: number; type: string }>();
   let made = 0;
-  app.post('/amazon/reports/2021-06-30/reports', (request, reply) => {
-    const account = spApiAccount(scenarios, request, reply, '0.0167');
-    if (account === undefined) return reply;
-    made += 1;
-    const reportId = `MOCK-REPORT-${String(made)}`;
-    reports.set(reportId, { account, asked: 0 });
-    return reply.code(202).send({ reportId });
-  });
+  app.post<{ Body: { reportType?: string } }>(
+    '/amazon/reports/2021-06-30/reports',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '0.0167');
+      if (account === undefined) return reply;
+      made += 1;
+      const reportId = `MOCK-REPORT-${String(made)}`;
+      reports.set(reportId, { account, asked: 0, type: request.body.reportType ?? '' });
+      return reply.code(202).send({ reportId });
+    },
+  );
   app.get<{ Params: { id: string } }>(
     '/amazon/reports/2021-06-30/reports/:id',
     (request, reply) => {
@@ -387,7 +534,10 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
         return reply.code(404).send({ errors: [{ code: 'NotFound', message: 'Not found' }] });
       }
       report.asked += 1;
-      const base = { reportId: request.params.id, reportType: 'GET_MERCHANT_LISTINGS_ALL_DATA' };
+      const base = { reportId: request.params.id, reportType: report.type };
+      if (scenarios.on('amazon', account, 'report_cancelled')) {
+        return { ...base, processingStatus: 'CANCELLED' };
+      }
       if (scenarios.on('amazon', account, 'report_fatal')) {
         return { ...base, processingStatus: 'FATAL', reportDocumentId: `DOC-${request.params.id}` };
       }
@@ -407,6 +557,42 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
       };
     },
   );
+  // CS-5: an order may be asked about once; Amazon then no longer offers it.
+  const asked = new Set<string>();
+  app.get<{ Params: { orderId: string } }>(
+    '/amazon/solicitations/v1/orders/:orderId',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '1');
+      if (account === undefined) return reply;
+      if (scenarios.on('amazon', account, 'solicitations_refused')) {
+        return reply.code(403).send({ errors: [{ code: 'Unauthorized', message: 'Denied' }] });
+      }
+      const { orderId } = request.params;
+      const self = `/solicitations/v1/orders/${orderId}`;
+      const open =
+        !asked.has(`${account}:${orderId}`) &&
+        !scenarios.on('amazon', account, 'review_not_eligible');
+      const name = 'productReviewAndSellerFeedback';
+      const actions = open ? [{ href: `${self}/solicitations/${name}`, name }] : [];
+      return { _links: { self: { href: self }, actions }, _embedded: { actions: [] } };
+    },
+  );
+  app.post<{ Params: { orderId: string } }>(
+    '/amazon/solicitations/v1/orders/:orderId/solicitations/productReviewAndSellerFeedback',
+    (request, reply) => {
+      const account = spApiAccount(scenarios, request, reply, '1');
+      if (account === undefined) return reply;
+      if (scenarios.take('amazon', account, 'review_rejected')) {
+        return reply.code(400).send({ errors: [{ code: 'InvalidInput', message: 'Invalid' }] });
+      }
+      asked.add(`${account}:${request.params.orderId}`);
+      if (scenarios.take('amazon', account, 'lost_answer')) {
+        return reply.code(502).send({ errors: [{ code: 'InternalFailure', message: 'Lost' }] });
+      }
+      return reply.code(201).send({});
+    },
+  );
+
   // Feeds: a document is uploaded to its presigned link, then a feed is made from it. Each feed is
   // still being processed the first time it is asked about, then DONE with its processing report.
   const uploads = new Map<string, { account: string; body: unknown }>();
@@ -492,13 +678,30 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
   });
 
   // Amazon's presigned document host: the link is the permission, and an access token is refused.
-  app.get('/amazon/_documents/:id', (request, reply) => {
+  app.get<{ Params: { id: string } }>('/amazon/_documents/:id', (request, reply) => {
     if (request.headers['x-amz-access-token'] !== undefined) {
       return reply.code(400).send('<Error><Code>InvalidArgument</Code></Error>');
     }
+    const report = reports.get(request.params.id.replace(/^DOC-/, ''));
+    const on = (scenario: Scenario) =>
+      report !== undefined && scenarios.on('amazon', report.account, scenario);
+    if (report?.type !== 'GET_MERCHANT_LISTINGS_ALL_DATA' && on('report_changed_format')) {
+      return reply.header('content-type', 'text/plain').send(gzipSync('PIIMARK-new\tformat\n1\t2'));
+    }
+    if (report?.type === 'GET_V2_SELLER_PERFORMANCE_REPORT') {
+      return reply
+        .header('content-type', 'application/json')
+        .send(healthReport(on('health_at_risk')));
+    }
     return reply
       .header('content-type', 'text/tab-separated-values; charset=UTF-8')
-      .send(listingsReport());
+      .send(
+        report?.type === 'GET_SELLER_FEEDBACK_DATA'
+          ? feedbackReport()
+          : report?.type === 'GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE'
+            ? returnsReport(on('atoz_claim'))
+            : listingsReport(),
+      );
   });
 }
 

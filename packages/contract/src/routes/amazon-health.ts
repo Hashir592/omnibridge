@@ -6,7 +6,7 @@ import { defineRoute } from '../route.ts';
  * M18 Amazon health, feedback and review requests (T-1802): one card per Amazon account (HLT-1,
  * HLT-6), its editable thresholds, the feedback list (CS-4) and review requests (CS-5). Amazon
  * only: eBay's figures have their own route and shape, so no answer can hold both (HLT-3, AT-22).
- * Returns are `listReturns` (ORD-7), whose `amazon_return` rows start with this task.
+ * Returns are `listReturns` (ORD-7), with Amazon's as `amazon_return` rows.
  */
 
 const At = z.iso.datetime();
@@ -82,7 +82,7 @@ export const AmazonRecoverySchema = z
   .object({
     /** Orders counted against the metric now that leave its window by `on`. */
     leaving: Count,
-    /** London day the rate is back inside its target, if nothing new goes wrong. */
+    /** London day the rate is green again, under `at_risk`, if nothing new goes wrong. */
     on: Day,
   })
   .meta({ id: 'AmazonRecovery' });
@@ -98,7 +98,7 @@ export const AmazonMetricSchema = z
     band: HealthBandSchema.nullable(),
     /** The thresholds `band` was worked out from. */
     thresholds: z.object({ at_risk: z.number(), critical: z.number() }),
-    /** Only on an amber or red metric that can recover by itself. */
+    /** Late Shipment Rate only, when it is amber or red and our own orders explain it. */
     recovery: AmazonRecoverySchema.nullable(),
   })
   .meta({ id: 'AmazonMetric' });
@@ -120,14 +120,18 @@ export const AmazonFeedbackSchema = z
 
 export const AmazonFeedbackSummarySchema = z
   .object({
-    /** Stars over 12 months, one decimal; null with no ratings. */
+    /**
+     * Stars over 12 months, one decimal. Null when it cannot be known: Amazon documents its report
+     * as neutral and negative feedback only, so with no 4 or 5 star rating in it there is no
+     * average and no `positive`. Show a dash, never 0.
+     */
     average_12m: z.number().min(1).max(5).nullable(),
     count_12m: Count,
     /** Positive is 4 or 5 stars, neutral 3, negative 1 or 2. */
     periods: z.array(
       z.object({
         period: z.enum(['30d', '90d', '12m']),
-        positive: Count,
+        positive: Count.nullable(),
         neutral: Count,
         negative: Count,
       }),
