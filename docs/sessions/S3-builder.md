@@ -65,6 +65,7 @@ Files changed: <count> (key: path, path, …)
 Acceptance:
 - <acceptance item 1> — PASS (evidence: test name / command output line)
 - …
+Brief: all <n> points done | not done: <point and reason>
 Not verified: <list or "none">
 Assumptions: <expected "none">
 Proposed decisions: <DECISIONS.md entries added, or "none">
@@ -112,6 +113,13 @@ The script fails if any of these is false:
 
 - **Trivial lane:** copy, colour, spacing, a rename or a one-line fix with no logic change: edit, run lint, typecheck and the touched package's tests only, commit onto the current branch. No plan, review, browser, report or own PR.
 - **Quiet output:** never paste whole test or build logs into chat; read summaries and the failing lines only.
+- **Slow commands (Hashir, 22 Dec 2026):** run every test and check this file asks for, as often as it asks, but get the answer sooner:
+  - Run the test file you are changing first, so a failure shows in seconds. Then run the checks in step 6.
+  - After a failure, re-run only the failed step (`scripts/verify.sh --only=<step>`) until it passes, then the whole check once.
+  - Start a command that takes over a minute in the background, and carry on with work that does not depend on it.
+  - This PC has 8 GB of RAM. Run light, independent checks at the same time, and heavy ones (lint, typecheck, integration tests, the Docker stack) one at a time. Do not put a memory limit on a test or lint run: it only kills the run. The containers' own limits stay.
+  - A script you write to check or measure something finishes in about a minute, unless a reliable answer needs longer.
+  - Never gain speed with fewer or weaker tests, or by skipping a step.
 - **Browser:** only when a change alters what a screen shows and no test covers it; one screenshot, then close. No dev server left running.
 - **Short sessions:** one session per batch; end it after the merge so Hashir can `/clear`.
 

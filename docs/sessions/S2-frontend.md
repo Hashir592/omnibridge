@@ -39,6 +39,7 @@ You own OmniBridge's design system and screens: tokens, components, layout, the 
 - **Signal labels:** marks such as Provisional, Estimate, Allocated estimate, data age and Native/Derived/Estimate must be visible wherever the PRD asks for them.
 - **Built screens (ADR-105):** a screen shows in production only when its key is in `BUILT` (`apps/ui/src/app/nav.ts`). The PR that puts a screen on its real routes adds its key there; the drift test (F-T0323-01) keeps the routes and `BUILT` in step.
 - **Visual standard:** no decorative animation and no third-party fonts or scripts loaded at runtime. Self-host fonts. The CSP is strict.
+- **Finish (Hashir, 22 Dec 2026):** a new screen must look polished, not just work. Before you show it, look at it once in the browser and make it look better: clear hierarchy, even spacing and alignment, and finished loading, empty and error states. Stay inside `docs/design/DIRECTION.md`: calm and dense, with no gradients and no decoration. This is for new screens, not for small changes in design iteration mode.
 
 ## Where you work: your own worktree
 

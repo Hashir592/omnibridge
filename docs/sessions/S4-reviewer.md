@@ -33,6 +33,9 @@ You independently review the work of S3 and S2 at each module checkpoint. You **
 ## Review procedure
 
 1. Check out the branches or PRs named in the report. Use the CI run of the reviewed commit as the gate evidence (ADR-054); run `scripts/verify.sh --quick` and targeted probes locally, not the full gate.
+   - **Slow commands (Hashir, 22 Dec 2026):** run every check you normally would, but get the answer sooner. Start one that takes over a minute in the background and keep reading the diff. After a failure, re-run only the failed step (`scripts/verify.sh --only=<step>`).
+   - This PC has 8 GB of RAM. Run light, independent probes at the same time, and heavy ones (lint, typecheck, integration tests, the Docker stack) one at a time. Do not put a memory limit on a test or lint run: it only kills the run.
+   - A probe script finishes in about a minute, unless a reliable answer needs longer. Never gain speed by dropping a check.
 2. Re-run each acceptance item yourself, and record PASS or FAIL with the evidence.
 3. Review the diff against this checklist:
 
