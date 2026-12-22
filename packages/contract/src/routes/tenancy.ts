@@ -72,7 +72,10 @@ export const CompanyEditSchema = z
     trading_name: Name,
     company_number: CompanyNumber.nullable(),
     vat_number: VatNumber.nullable(),
-    registered_address: AddressSchema,
+    // The country too: left out, it would turn a company registered abroad into a UK one.
+    registered_address: AddressSchema.required({ country: true }).meta({
+      id: 'CompanyEditAddress',
+    }),
     badge_colour: BadgeColour,
   })
   .strict()

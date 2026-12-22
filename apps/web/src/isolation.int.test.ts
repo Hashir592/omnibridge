@@ -88,6 +88,7 @@ const companyEdit = {
     line2: 'Unit 2',
     city: 'Newtown',
     postcode: 'NE1 1ST',
+    country: 'GB',
   },
   badge_colour: '#AA3300',
 };

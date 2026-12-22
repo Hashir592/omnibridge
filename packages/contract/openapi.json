@@ -5070,6 +5070,17 @@
           "registered_address"
         ]
       },
+      "CompanyEditAddressInput": {
+        "type": "object",
+        "properties": {
+          "line1": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "line2": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "postcode": { "type": "string", "minLength": 2, "maxLength": 10 },
+          "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+        },
+        "required": ["line1", "city", "postcode", "country"]
+      },
       "CompanyEditInput": {
         "type": "object",
         "properties": {
@@ -5084,7 +5095,7 @@
               { "type": "null" }
             ]
           },
-          "registered_address": { "$ref": "#/components/schemas/AddressInput" },
+          "registered_address": { "$ref": "#/components/schemas/CompanyEditAddressInput" },
           "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
         },
         "required": [
@@ -10915,6 +10926,18 @@
         ],
         "additionalProperties": false
       },
+      "CompanyEditAddress": {
+        "type": "object",
+        "properties": {
+          "line1": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "line2": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "postcode": { "type": "string", "minLength": 2, "maxLength": 10 },
+          "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+        },
+        "required": ["line1", "city", "postcode", "country"],
+        "additionalProperties": false
+      },
       "CompanyEdit": {
         "type": "object",
         "properties": {
@@ -10929,7 +10952,7 @@
               { "type": "null" }
             ]
           },
-          "registered_address": { "$ref": "#/components/schemas/Address" },
+          "registered_address": { "$ref": "#/components/schemas/CompanyEditAddress" },
           "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
         },
         "required": [

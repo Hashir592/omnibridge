@@ -3370,15 +3370,29 @@ export interface components {
       badge_colour: string;
       company_number: string | null;
       legal_name: string;
-      registered_address: components['schemas']['Address'];
+      registered_address: components['schemas']['CompanyEditAddress'];
       trading_name: string;
       vat_number: string | null;
+    };
+    CompanyEditAddress: {
+      city: string;
+      country: string;
+      line1: string;
+      line2?: string;
+      postcode: string;
+    };
+    CompanyEditAddressInput: {
+      city: string;
+      country: string;
+      line1: string;
+      line2?: string;
+      postcode: string;
     };
     CompanyEditInput: {
       badge_colour: string;
       company_number: string | null;
       legal_name: string;
-      registered_address: components['schemas']['AddressInput'];
+      registered_address: components['schemas']['CompanyEditAddressInput'];
       trading_name: string;
       vat_number: string | null;
     };

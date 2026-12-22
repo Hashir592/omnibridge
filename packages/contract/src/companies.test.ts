@@ -7,7 +7,12 @@ const edit = {
   trading_name: 'Example',
   company_number: '01234567',
   vat_number: 'GB123456789',
-  registered_address: { line1: '1 Example Street', city: 'Testville', postcode: 'te1 1st' },
+  registered_address: {
+    line1: '1 Example Street',
+    city: 'Testville',
+    postcode: 'te1 1st',
+    country: 'GB',
+  },
   badge_colour: '#AA3300',
 };
 
@@ -37,6 +42,12 @@ describe('the company edit contract (T-1804, TEN-2)', () => {
     expect(updateCompany.body.safeParse({ ...edit, vat_number: '123456789' }).success).toBe(false);
   });
 
+  it('[TEN-2] the country is said too: leaving it out is refused, never taken as GB', () => {
+    const { country, ...rest } = edit.registered_address;
+    expect(country).toBe('GB');
+    expect(updateCompany.body.safeParse({ ...edit, registered_address: rest }).success).toBe(false);
+  });
+
   it('[TEN-2] the VAT period and the company roles cannot be sent: they are refused, not ignored', () => {
     for (const extra of [
       { vat_period: 'stagger_2' },
@@ -51,7 +62,6 @@ describe('the company edit contract (T-1804, TEN-2)', () => {
     const company = {
       id,
       ...edit,
-      registered_address: { ...edit.registered_address, country: 'GB' },
       vat_period: 'stagger_1',
       is_fulfilment_provider: true,
       is_purchasing_company: true,
