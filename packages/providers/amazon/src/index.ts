@@ -13,6 +13,12 @@ export {
   type GovernedCall,
 } from './adapter.ts';
 export { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
+export { parseFeedbackReport, type AmazonFeedbackRow } from './feedback-report.ts';
+export {
+  parseHealthReport,
+  type AmazonHealthReading,
+  type AmazonMetricReading,
+} from './health-report.ts';
 export { amazonOrderStream, parseAmazonOrderPage } from './orders.ts';
 
 /** Versioned response parser (ARCHITECTURE.md §6.5): unknown fields are ignored. */
