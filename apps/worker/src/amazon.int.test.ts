@@ -15,6 +15,7 @@ import {
   migrateMain,
   NotificationRepository,
   OutboundWriteRepository,
+  SellerAlreadyConnected,
   SyncCursorRepository,
   Tenancy,
   withTenantTransaction,
@@ -352,6 +353,73 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
     expect(await inA((c) => credentials.read(c, id, 'amazon'))).toBeUndefined();
     expect(await lastError(id)).toBe('amazon.seller_mismatch');
     expect(sent).toEqual([]);
+  });
+
+  /** The repository calls of the Disconnect route (apps/web/src/website.ts), in its transaction. */
+  const disconnect = (id: string) =>
+    inA(async (c) => {
+      await new ChannelAccountRepository(db.db).archive(c, id);
+      await credentials.removeAll(c, id);
+      await amazon.startDeletion(c, id, 'disconnected', NOW);
+    });
+
+  it('[AMZ-7][AMZ-2][AMZ-13] Disconnect before the first call gives the claimed seller ID up at once, and the seller connects elsewhere', async () => {
+    const used = await inA((c) => amazon.authorisationsUsed(c));
+    const { id, seller } = await connect();
+    await disconnect(id);
+    await expectReleased(id, used);
+    expect((await inA((c) => amazon.get(c, id, NOW)))?.deletion?.cause).toBe('disconnected');
+    // The first call that was still queued calls nobody.
+    expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
+      skipped: 'disconnected',
+    });
+    expect(governed).toEqual([]);
+    expect(await connectsElsewhere(seller)).toBe('authorised');
+  });
+
+  it('[AMZ-7][AMZ-13] Disconnect after a confirmed first call keeps the seller ID, so the same seller can come back', async () => {
+    const used = await inA((c) => amazon.authorisationsUsed(c));
+    const { id, seller } = await connect();
+    await firstCall().prepare(job('amazon.first_call', id, {}));
+    await disconnect(id);
+    const row = await inA((c) => amazon.get(c, id, NOW));
+    expect(row?.sellingPartnerId).toBe(seller);
+    expect(row?.deletion?.cause).toBe('disconnected');
+    expect(await inA((c) => amazon.authorisationsUsed(c))).toBe(used + 1);
+    await expect(connectsElsewhere(seller)).rejects.toBeInstanceOf(SellerAlreadyConnected);
+    const again = { channelAccountId: id, companyId: company, sellingPartnerId: seller };
+    expect(await inA((c) => amazon.authorise(c, again, new Date(NOW.getTime() + 1000)))).toBe(
+      'authorised',
+    );
+    expect((await inA((c) => amazon.get(c, id, NOW)))?.deletion).toBeNull();
+  });
+
+  it('[AMZ-7][AMZ-2][AMZ-13] Disconnect while the first call is under way: it confirms nothing, holds no seller ID and starts no sync', async () => {
+    const used = await inA((c) => amazon.authorisationsUsed(c));
+    const { id, seller } = await connect();
+    const real = adapter();
+    const call = amazonFirstCallHandler({
+      ports,
+      amazon,
+      credentials,
+      adapter: () =>
+        Promise.resolve({
+          ...real,
+          // Amazon has answered both checks; the admin disconnects before the answer is stored.
+          isSeller: async (...args: Parameters<typeof real.isSeller>) => {
+            const own = await real.isSeller(...args);
+            await disconnect(id);
+            return own;
+          },
+        }),
+      queue,
+      logger,
+    });
+    expect(await call.prepare(job('amazon.first_call', id, {}))).toEqual({ skipped: 'checked' });
+    await expectReleased(id, used);
+    expect((await inA((c) => amazon.get(c, id, NOW)))?.ukConfirmedAt).toBeNull();
+    expect(sent).toEqual([]);
+    expect(await connectsElsewhere(seller)).toBe('authorised');
   });
 
   it('[AMZ-6][RL-1] a governor hold before the first call waits for the governor; nothing is recorded against the account', async () => {
