@@ -3,6 +3,7 @@ import { type Connection, type OrderIngest, type OrderReads } from '@omnibridge/
 import type { Logger } from '@omnibridge/logger';
 import { PII_HARD_LIMIT_MS, piiExpiryDate } from '@omnibridge/order-ingest';
 import {
+  ebayMessagesJob,
   ordersOrphanSweepJob,
   ordersSyncAccountsJob,
   syncPollJob,
@@ -265,6 +266,15 @@ export function ordersSyncAccountsHandler(deps: {
         channelAccountId: account.id,
         idempotencyKey: `sync.poll:${stream}:${account.id}:${key}`,
         payload: { stream },
+      });
+      sent += 1;
+      // CS-1: an eBay account's messages, once in each quarter of an hour.
+      if (account.provider !== 'ebay') continue;
+      await deps.queue.send(ebayMessagesJob, {
+        ctx,
+        channelAccountId: account.id,
+        idempotencyKey: `ebay.messages:${account.id}:${slotOf(now(), 15)}`,
+        payload: {},
       });
       sent += 1;
     }

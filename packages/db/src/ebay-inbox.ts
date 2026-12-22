@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import type { NewOutboundWrite } from './outbound.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -15,6 +16,8 @@ export interface EbayAccountRef {
 
 /** A conversation as eBay has it now. */
 export interface EbayConversationInput {
+  /** The id its messages carry in the vault; a new one when left out. */
+  id?: string;
   externalId: string;
   itemId: string | null;
   unread: number;
@@ -44,6 +47,8 @@ export interface EbayInboxFilter {
 
 export interface EbayConversationRow {
   id: string;
+  /** eBay's ID. */
+  externalId: string;
   channelAccountId: string;
   companyId: string;
   /** The newest message's vault record, for the buyer's mask; null once the content is deleted. */
@@ -82,6 +87,7 @@ export type EbayConversationChange = 'read' | 'archived';
 
 interface ConversationSqlRow {
   id: string;
+  external_id: string;
   channel_account_id: string;
   company_id: string;
   buyer_ref: string | null;
@@ -108,6 +114,7 @@ interface MessageSqlRow {
 
 const conversationRow = (r: ConversationSqlRow): EbayConversationRow => ({
   id: r.id,
+  externalId: r.external_id,
   channelAccountId: r.channel_account_id,
   companyId: r.company_id,
   buyerRef: r.buyer_ref,
@@ -137,7 +144,7 @@ const messageRow = (r: MessageSqlRow): EbayMessageRow => ({
  * several variations has a row for each, all with eBay's one title.
  */
 const CONVERSATION = sql`
-  SELECT v.id, v.channel_account_id, v.company_id, v.item_id, v.last_message_at,
+  SELECT v.id, v.external_id, v.channel_account_id, v.company_id, v.item_id, v.last_message_at,
          v.last_message_from, v.unread, v.archived, v.older_on_ebay,
          o.id AS order_id, o.external_order_id AS order_ref,
          (SELECT m.pii_ref FROM app.ebay_messages m
@@ -255,6 +262,21 @@ export class EbayInboxRepository {
     );
   }
 
+  /** Which of eBay's message IDs are stored for this conversation. */
+  async storedIds(
+    ctx: TenantContext,
+    conversationId: string,
+    externalIds: readonly string[],
+  ): Promise<Set<string>> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ external_id: string }>`
+        SELECT external_id FROM app.ebay_messages
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND conversation_id = ${conversationId}::uuid
+           AND external_id = ANY (${sql.val(externalIds)}::text[])`.execute(trx),
+    );
+    return new Set(rows.map((r) => r.external_id));
+  }
+
   async #missing(
     trx: Transaction<MainDb>,
     ctx: TenantContext,
@@ -289,8 +311,8 @@ export class EbayInboxRepository {
     now: Date,
   ): Promise<{ id: string; created: boolean; news: number }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const newId = randomUUID();
-      const { rows } = await sql<{ id: string; deleted_through: Date | null }>`
+      const newId = input.id ?? randomUUID();
+      const { rows } = await sql<{ id: string; deleted_through: Date | null; created: boolean }>`
         INSERT INTO app.ebay_conversations AS v
                (workspace_id, id, channel_account_id, company_id, external_id, item_id,
                 last_message_at, last_message_from, unread, archived, older_on_ebay,
@@ -312,10 +334,10 @@ export class EbayInboxRepository {
               older_on_ebay = v.older_on_ebay OR excluded.older_on_ebay,
               deleted_through = greatest(v.deleted_through, excluded.deleted_through),
               updated_at = excluded.updated_at
-        RETURNING v.id, v.deleted_through`.execute(trx);
+        RETURNING v.id, v.deleted_through, v.xmax = 0 AS created`.execute(trx);
       const row = rows[0];
       if (row === undefined) throw new Error('the conversation was not stored');
-      const { id, deleted_through: gone } = row;
+      const { id, deleted_through: gone, created } = row;
       const live = messages.filter((m) => gone === null || m.writtenAt > gone);
       if (live.length < messages.length) {
         await sql`UPDATE app.ebay_conversations SET older_on_ebay = true
@@ -323,7 +345,7 @@ export class EbayInboxRepository {
       }
       const missing = await this.#missing(trx, ctx, id, live);
       const add = live.filter((m) => missing.has(m.externalId));
-      if (add.length === 0) return { id, created: id === newId, news: 0 };
+      if (add.length === 0) return { id, created, news: 0 };
       const { rows: stored } = await sql<{ sender: string }>`
         INSERT INTO app.ebay_messages
                (workspace_id, id, company_id, conversation_id, external_id, sender, written_at,
@@ -341,22 +363,26 @@ export class EbayInboxRepository {
         RETURNING sender`.execute(trx);
       return {
         id,
-        created: id === newId,
+        created,
         news: stored.filter((m) => m.sender === 'buyer').length,
       };
     });
   }
 
-  /** CS-1: read and archived as eBay has them, except where a change made here is on its way. */
+  /**
+   * CS-1: read and archived as eBay has them, except where a change made here is on its way.
+   * Answers the conversations that need no notice any more: read or archived now.
+   */
   async setStates(
     ctx: TenantContext,
     channelAccountId: string,
     states: readonly { externalId: string; unread: number; archived: boolean }[],
     now: Date,
-  ): Promise<void> {
-    if (states.length === 0) return;
-    await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql`UPDATE app.ebay_conversations v
+  ): Promise<string[]> {
+    if (states.length === 0) return [];
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ id: string; done: boolean }>`
+          UPDATE app.ebay_conversations v
              SET unread = CASE WHEN v.read_write_id IS NULL THEN x.unread ELSE v.unread END,
                  archived = CASE WHEN v.archive_write_id IS NULL THEN x.archived
                                  ELSE v.archived END,
@@ -368,8 +394,10 @@ export class EbayInboxRepository {
            WHERE v.workspace_id = ${ctx.workspaceId}::uuid
              AND v.channel_account_id = ${channelAccountId}::uuid
              AND v.external_id = x.external_id
-             AND (v.unread <> x.unread OR v.archived <> x.archived)`.execute(trx),
+             AND (v.unread <> x.unread OR v.archived <> x.archived)
+          RETURNING v.id, v.unread = 0 OR v.archived AS done`.execute(trx),
     );
+    return rows.filter((r) => r.done).map((r) => r.id);
   }
 
   /** CS-2: a conversation's vault records and the day they go; none once the text has gone. */
@@ -744,6 +772,44 @@ export class EbayInboxRepository {
                WITH ORDINALITY AS x (id, name, body, position)`.execute(trx);
     });
   }
+}
+
+type WriteTarget = Pick<EbayConversationRow, 'id' | 'externalId' | 'channelAccountId'>;
+
+/** CS-1: the write that sends a reply: IDs only, its text is read from the vault (invariant 7a). */
+export function ebayReplyWrite(
+  conversation: WriteTarget,
+  message: Pick<EbayMessageRow, 'id' | 'piiRef' | 'writtenAt'>,
+): NewOutboundWrite {
+  return {
+    channelAccountId: conversation.channelAccountId,
+    provider: 'ebay',
+    operation: 'ebay.message_reply',
+    urgent: true,
+    idempotencyKey: `ebay.message_reply:${message.id}`,
+    payload: {
+      conversation_id: conversation.id,
+      external_id: conversation.externalId,
+      pii_ref: message.piiRef,
+      written_at: message.writtenAt.toISOString(),
+    },
+  };
+}
+
+/** CS-1: the write that marks a conversation read or unread, archived or open, on eBay. */
+export function ebayChangeWrite(
+  conversation: WriteTarget,
+  change: EbayConversationChange,
+  value: boolean,
+): NewOutboundWrite {
+  return {
+    channelAccountId: conversation.channelAccountId,
+    provider: 'ebay',
+    operation: 'ebay.conversation_update',
+    urgent: false,
+    idempotencyKey: `ebay.conversation_update:${randomUUID()}`,
+    payload: { external_id: conversation.externalId, change, value },
+  };
 }
 
 const deleteAfter = (lastMessageAt: Date) =>

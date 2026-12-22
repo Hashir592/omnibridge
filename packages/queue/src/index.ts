@@ -103,6 +103,8 @@ export {
   amazonWatchSweepJob,
   amazonKeepaliveJob,
   amazonReportJob,
+  ebayMessagesJob,
+  ebayMessagesKeepJob,
   amazonReviewRequestsJob,
   type AmazonReportPayload,
   amazonAppWatchJob,

@@ -403,6 +403,29 @@ export const amazonReportJob = defineJob({
 });
 
 /**
+ * T-1502 (CS-1): one eBay account's new messages, every 15 minutes, queued by orders.sync_accounts.
+ * A long first read waits a minute between parts and goes on where it was.
+ */
+export const ebayMessagesJob = defineJob({
+  type: 'ebay.messages',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 2, delaySeconds: 60, backoff: true, maxDelaySeconds: 300 },
+  expireInSeconds: 840,
+});
+
+/**
+ * CS-2: something was written in an eBay conversation, so all its messages stay until 30 days
+ * after that. IDs only; the vault journals the change. Queued with the message, so it is never lost.
+ */
+export const ebayMessagesKeepJob = defineJob({
+  type: 'ebay.messages_keep',
+  payload: z.object({ conversation_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/**
  * CS-5: one Amazon account's review requests, once a day while they are switched on. What is done
  * is kept per order, so a wait for the rate limit or a retry goes on with the next order.
  */
@@ -513,6 +536,8 @@ export const JOBS: readonly JobDefinition[] = [
   amazonKeepaliveJob,
   amazonReportJob,
   amazonReviewRequestsJob,
+  ebayMessagesJob,
+  ebayMessagesKeepJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,

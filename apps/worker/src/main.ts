@@ -15,6 +15,7 @@ import {
   AmazonAppCount,
   AmazonBucketRepository,
   EbayBudgetRepository,
+  EbayInboxRepository,
   EbayRateLimitRepository,
   ChannelAccountRepository,
   EbayRevisionGuard,
@@ -123,6 +124,12 @@ import { amazonReviewHandler } from './amazon-reviews.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
+import {
+  ebayMessageOperations,
+  ebayMessagesHandler,
+  ebayMessagesKeepHandler,
+  ebaySettled,
+} from './ebay-messages.ts';
 import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
 import {
   outboundOperations,
@@ -336,6 +343,9 @@ const labelDeps = {
       provider: 'evri',
     }),
 };
+// T-1502: the eBay inbox. A reply that was sent keeps the conversation's text 30 days more (CS-2).
+const ebayInbox = new EbayInboxRepository(handlerDb.db);
+const ebayReplySettled = ebaySettled({ inbox: ebayInbox, queue });
 await registerHandlers(queue, {
   'files.scan': scanFileHandler({
     files,
@@ -402,25 +412,35 @@ await registerHandlers(queue, {
       // EBAY-9: each eBay listing's revisions, counted before its stock write is sent.
       revisions: new EbayRevisionGuard(handlerDb.db, { notifier }),
     },
-    operations: outboundOperations({
-      ebay: ebayAdapter,
-      website: websiteAdapter,
-      // T-1801 (ADR-104 4): the seller the account authorised, read when its write is sent.
-      amazon: {
-        adapter: amazonAdapter,
-        sellerId: async (workspaceId, accountId) =>
-          (
-            await syncPorts.tenancy.runWorkspace({ workspaceId }, (ctx) =>
-              amazonAccounts.get(ctx, accountId, new Date()),
-            )
-          )?.sellingPartnerId ?? undefined,
-      },
-    }),
+    operations: {
+      // T-1502 (CS-1): replies to buyers, and read or archived.
+      ...ebayMessageOperations({
+        adapter: ebayAdapter,
+        vault: workerVault,
+        inbox: ebayInbox,
+        tenancy: syncPorts.tenancy,
+      }),
+      ...outboundOperations({
+        ebay: ebayAdapter,
+        website: websiteAdapter,
+        // T-1801 (ADR-104 4): the seller the account authorised, read when its write is sent.
+        amazon: {
+          adapter: amazonAdapter,
+          sellerId: async (workspaceId, accountId) =>
+            (
+              await syncPorts.tenancy.runWorkspace({ workspaceId }, (ctx) =>
+                amazonAccounts.get(ctx, accountId, new Date()),
+              )
+            )?.sellingPartnerId ?? undefined,
+        },
+      }),
+    },
     // INV-8: a settled stock write records what was sent, or sets Sync failed. TRK-2: a tracking
     // push the channel took resolves its order's 4-hour alert.
     settled: async (ctx, writeId) => {
       await stockEngine.recordPushResult(ctx, writeId);
       await shipping.trackingSettled(ctx, writeId);
+      await ebayReplySettled(ctx, writeId);
     },
     logger: log,
   }),
@@ -447,6 +467,21 @@ await registerHandlers(queue, {
     health: new AmazonHealthRepository(handlerDb.db),
     notifier,
     logger: log,
+  }),
+  // T-1502 (CS-1, CS-2): each eBay account's messages every 15 minutes, and how long they stay.
+  'ebay.messages': ebayMessagesHandler({
+    ports: syncPorts,
+    adapter: ebayAdapter,
+    inbox: ebayInbox,
+    vault: workerVault,
+    notifier,
+    queue,
+    logger: log,
+  }),
+  'ebay.messages_keep': ebayMessagesKeepHandler({
+    tenancy: syncPorts.tenancy,
+    inbox: ebayInbox,
+    vault: workerVault,
   }),
   // T-1802 (CS-5): the daily review requests, through the gate and the two switches.
   'amazon.review_requests': amazonReviewHandler({
