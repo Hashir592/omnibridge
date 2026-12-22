@@ -81,6 +81,14 @@ const SELLER_B = 'A1WALKERSELLERB';
 const PDF = Buffer.from('%PDF-1.7\n% synthetic marker file\n%%EOF\n');
 const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' };
 /** T-1804 (TEN-2): Settings, Edit company, as its form sends it. */
+const amazonThresholds = {
+  order_defect_rate: { at_risk: 0.8, critical: 1 },
+  late_shipment_rate: { at_risk: 3.2, critical: 4 },
+  cancel_rate: { at_risk: 2, critical: 2.5 },
+  valid_tracking_rate: { at_risk: 96, critical: 95 },
+  policy_violations: { at_risk: 1, critical: 5 },
+};
+
 const companyEdit = {
   legal_name: 'A Trading Ltd',
   trading_name: 'A Trading',
@@ -1081,6 +1089,17 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // public pages follow the same state rules.
         connectAmazon: { body: { company_id: b.company, display_name: 'Walker shop' } },
         getAmazonConnection: { params: { accountId: b.amazon } },
+        // T-1802: A's own Amazon accounts only, and B's account is never switched from A.
+        getAmazonHealth: { query: { company_id: b.company } },
+        getAmazonThresholds: {},
+        // The workspace's own form: it names nothing of B's.
+        updateAmazonThresholds: { body: amazonThresholds, searchText: true },
+        listAmazonFeedback: { query: { channel_account_id: b.amazon } },
+        getReviewRequests: { query: { company_id: b.company } },
+        updateReviewRequests: {
+          params: { accountId: b.amazon },
+          body: { enabled: true, excluded_skus: [] },
+        },
         amazonConnectLogin: {
           query: {
             amazon_callback_uri: 'https://sellercentral.amazon.co.uk/apps/authorize/confirm/x',

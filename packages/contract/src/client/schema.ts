@@ -51,6 +51,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/account-health/amazon': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Account health and seller feedback, one card per Amazon account */
+    get: operations['getAmazonHealth'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/account-health/amazon/thresholds': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon health thresholds and their defaults */
+    get: operations['getAmazonThresholds'];
+    /** Change the Amazon health thresholds */
+    put: operations['updateAmazonThresholds'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-events': {
     parameters: {
       query?: never;
@@ -972,6 +1007,57 @@ export interface paths {
     put?: never;
     /** Connect a website */
     post: operations['createWebsiteConnection'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/feedback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon seller feedback, newest first (read-only) */
+    get: operations['listAmazonFeedback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/review-requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon review requests: settings, counts and the newest results */
+    get: operations['getReviewRequests'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/review-requests/{accountId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Turn Amazon review requests on or off for an account */
+    put: operations['updateReviewRequests'];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -3045,6 +3131,200 @@ export interface components {
     AmazonDeletionCause: 'revoked' | 'disconnected';
     /** @enum {string} */
     AmazonDeletionCauseInput: 'revoked' | 'disconnected';
+    AmazonFeedback: {
+      /** Format: uuid */
+      channel_account_id: string;
+      comment: string | null;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      left_on: string;
+      order_id: string | null;
+      order_ref: string;
+      stars: number;
+    };
+    AmazonFeedbackInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      comment: string | null;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      left_on: string;
+      order_id: string | null;
+      order_ref: string;
+      stars: number;
+    };
+    AmazonFeedbackSummary: {
+      average_12m: number | null;
+      count_12m: number;
+      periods: {
+        negative: number;
+        neutral: number;
+        /** @enum {string} */
+        period: '30d' | '90d' | '12m';
+        positive: number;
+      }[];
+      recent: components['schemas']['AmazonFeedback'][];
+      updated_at: string | null;
+    };
+    AmazonFeedbackSummaryInput: {
+      average_12m: number | null;
+      count_12m: number;
+      periods: {
+        negative: number;
+        neutral: number;
+        /** @enum {string} */
+        period: '30d' | '90d' | '12m';
+        positive: number;
+      }[];
+      recent: components['schemas']['AmazonFeedbackInput'][];
+      updated_at: string | null;
+    };
+    /** @enum {string} */
+    AmazonHealthBand: 'good' | 'at_risk' | 'critical';
+    /** @enum {string} */
+    AmazonHealthBandInput: 'good' | 'at_risk' | 'critical';
+    AmazonHealthCard: {
+      account_status: ('normal' | 'at_risk' | 'deactivated') | null;
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      feedback: components['schemas']['AmazonFeedbackSummary'];
+      metrics: components['schemas']['AmazonMetric'][];
+      rating: components['schemas']['AmazonHealthBand'] | null;
+      report_failed_at: string | null;
+      updated_at: string | null;
+    };
+    AmazonHealthCardInput: {
+      account_status: ('normal' | 'at_risk' | 'deactivated') | null;
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      feedback: components['schemas']['AmazonFeedbackSummaryInput'];
+      metrics: components['schemas']['AmazonMetricInput'][];
+      rating: components['schemas']['AmazonHealthBandInput'] | null;
+      report_failed_at: string | null;
+      updated_at: string | null;
+    };
+    AmazonMetric: {
+      band: components['schemas']['AmazonHealthBand'] | null;
+      key: components['schemas']['AmazonMetricKey'];
+      period: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      recovery: components['schemas']['AmazonRecovery'] | null;
+      thresholds: {
+        at_risk: number;
+        critical: number;
+      };
+      /** @enum {string} */
+      unit: 'percent' | 'count';
+      value: number | null;
+    };
+    AmazonMetricInput: {
+      band: components['schemas']['AmazonHealthBandInput'] | null;
+      key: components['schemas']['AmazonMetricKeyInput'];
+      period: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      recovery: components['schemas']['AmazonRecoveryInput'] | null;
+      thresholds: {
+        at_risk: number;
+        critical: number;
+      };
+      /** @enum {string} */
+      unit: 'percent' | 'count';
+      value: number | null;
+    };
+    /** @enum {string} */
+    AmazonMetricKey:
+      | 'order_defect_rate'
+      | 'late_shipment_rate'
+      | 'cancel_rate'
+      | 'valid_tracking_rate'
+      | 'policy_violations';
+    /** @enum {string} */
+    AmazonMetricKeyInput:
+      | 'order_defect_rate'
+      | 'late_shipment_rate'
+      | 'cancel_rate'
+      | 'valid_tracking_rate'
+      | 'policy_violations';
+    AmazonRecovery: {
+      leaving: number;
+      /** Format: date */
+      on: string;
+    };
+    AmazonRecoveryInput: {
+      leaving: number;
+      /** Format: date */
+      on: string;
+    };
+    AmazonThresholds: {
+      cancel_rate: {
+        at_risk: number;
+        critical: number;
+      };
+      late_shipment_rate: {
+        at_risk: number;
+        critical: number;
+      };
+      order_defect_rate: {
+        at_risk: number;
+        critical: number;
+      };
+      policy_violations: {
+        at_risk: number;
+        critical: number;
+      };
+      valid_tracking_rate: {
+        at_risk: number;
+        critical: number;
+      };
+    };
+    AmazonThresholdSettings: {
+      defaults: components['schemas']['AmazonThresholds'];
+      thresholds: components['schemas']['AmazonThresholds'];
+    };
+    AmazonThresholdSettingsInput: {
+      defaults: components['schemas']['AmazonThresholdsInput'];
+      thresholds: components['schemas']['AmazonThresholdsInput'];
+    };
+    AmazonThresholdsInput: {
+      cancel_rate: {
+        at_risk: number;
+        critical: number;
+      };
+      late_shipment_rate: {
+        at_risk: number;
+        critical: number;
+      };
+      order_defect_rate: {
+        at_risk: number;
+        critical: number;
+      };
+      policy_violations: {
+        at_risk: number;
+        critical: number;
+      };
+      valid_tracking_rate: {
+        at_risk: number;
+        critical: number;
+      };
+    };
     /** @enum {string} */
     AmountsDiffer: 'channel_total' | 'late_change' | 'refund_above';
     /** @enum {string} */
@@ -5919,6 +6199,62 @@ export interface components {
       skus: string[];
       vat_pence: number;
     };
+    ReviewRequestAccount: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      enabled: boolean;
+      excluded_skus: string[];
+      last_30_days: {
+        error: number;
+        not_eligible: number;
+        sent: number;
+      };
+    };
+    ReviewRequestAccountInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      enabled: boolean;
+      excluded_skus: string[];
+      last_30_days: {
+        error: number;
+        not_eligible: number;
+        sent: number;
+      };
+    };
+    /** @enum {string} */
+    ReviewRequestResult: 'sent' | 'not_eligible' | 'error';
+    /** @enum {string} */
+    ReviewRequestResultInput: 'sent' | 'not_eligible' | 'error';
+    ReviewRequests: {
+      accounts: components['schemas']['ReviewRequestAccount'][];
+      recent: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        channel_account_id: string;
+        /** Format: uuid */
+        order_id: string;
+        order_ref: string;
+        result: components['schemas']['ReviewRequestResult'];
+      }[];
+    };
+    ReviewRequestsInput: {
+      accounts: components['schemas']['ReviewRequestAccountInput'][];
+      recent: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        channel_account_id: string;
+        /** Format: uuid */
+        order_id: string;
+        order_ref: string;
+        result: components['schemas']['ReviewRequestResultInput'];
+      }[];
+    };
     /** @enum {string} */
     SaleVatType: 'standard' | 'reduced' | 'zero' | 'no_vat';
     /** @enum {string} */
@@ -7063,6 +7399,128 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  getAmazonHealth: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            accounts: components['schemas']['AmazonHealthCard'][];
+          };
+        };
+      };
+    };
+  };
+  getAmazonThresholds: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonThresholdSettings'];
+        };
+      };
+    };
+  };
+  updateAmazonThresholds: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AmazonThresholdsInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonThresholds'];
+        };
       };
     };
   };
@@ -9931,6 +10389,145 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WebsiteConnectionCreated'];
+        };
+      };
+    };
+  };
+  listAmazonFeedback: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        rating?: 'positive' | 'neutral' | 'negative';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AmazonFeedback'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  getReviewRequests: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReviewRequests'];
+        };
+      };
+    };
+  };
+  updateReviewRequests: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          enabled: boolean;
+          excluded_skus: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReviewRequestAccount'];
         };
       };
     };
