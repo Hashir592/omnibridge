@@ -1,4 +1,5 @@
 import { EBAY_SDK_SAMPLE } from '@omnibridge/provider-ebay/testing';
+import { ebayMessageRoutes, MOCK_SELLER } from './ebay-messages.ts';
 import {
   accessToken,
   accountOf,
@@ -100,6 +101,7 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     }
     return account;
   };
+  ebayMessageRoutes(app, scenarios, callAccount);
 
   app.get<{ Querystring: { filter?: string; limit?: string; offset?: string } }>(
     '/ebay/sell/fulfillment/v1/order',
@@ -409,6 +411,14 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
             leaf('Quantity', xmlText(x, 'Quantity') ?? '0'),
           ),
         ),
+      );
+    }
+    // T-1502: the seller's own account (no UserID): the username that tells our messages apart.
+    if (call === 'GetUser') {
+      return tradingReply(
+        call,
+        leaf('Ack', 'Success'),
+        node('User', leaf('UserID', MOCK_SELLER), leaf('FeedbackScore', '120')),
       );
     }
     return reply.code(400).send(tradingError(call, '2', 'Unsupported API call'));

@@ -10,6 +10,7 @@ import {
   AuthFailed,
   ProviderHttp,
   ProviderRejected,
+  ProviderUnavailable,
   RateLimited,
   type AccessToken,
 } from '@omnibridge/provider-kit';
@@ -90,6 +91,65 @@ describe('adapters against provider-mocks (INT-1)', () => {
       accepted: ['MOCK-SKU-1'],
       refused: [],
     });
+  });
+
+  it('[CS-1] eBay conversations page by page, without a title; messages, a reply, read and archived', async () => {
+    const adapter = ebay();
+    const token = await adapter.authenticate(account());
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const first = await adapter.conversations(token, since, 0);
+    expect(first.items.map((c) => [c.conversationId, c.itemId, c.unread, c.archived])).toEqual([
+      ['MOCK-CV-1', 'MOCK-L-1', 1, false],
+      ['MOCK-CV-2', '110000000201', 0, false],
+    ]);
+    expect(JSON.stringify(first.items)).not.toContain('Conversation with');
+    expect(first.next).toBe(2);
+    const second = await adapter.conversations(token, since, 2);
+    // The fourth has no message in these 30 days.
+    expect(second.items.map((c) => [c.conversationId, c.archived])).toEqual([['MOCK-CV-3', true]]);
+    expect(second).toMatchObject({ unreadable: 0, next: undefined });
+
+    const thread = await adapter.messages(token, 'MOCK-CV-2', 0);
+    expect(thread.total).toBe(2);
+    expect(thread.items.map((m) => [m.sender, m.recipient, m.attachments])).toEqual([
+      ['mock-seller', 'PIIMARK-buyer-2002', 0],
+      ['PIIMARK-buyer-2002', 'mock-seller', 1],
+    ]);
+    expect(await adapter.ownUsername(token)).toBe('mock-seller');
+
+    const sent = await adapter.sendMessage(token, 'MOCK-CV-2', 'It ships today.');
+    expect(sent.sentAt).toBeInstanceOf(Date);
+    const after = await adapter.messages(token, 'MOCK-CV-2', 0);
+    expect(after.items[0]).toMatchObject({ messageId: sent.messageId, text: 'It ships today.' });
+
+    await adapter.updateConversation(token, 'MOCK-CV-1', { read: true });
+    await adapter.updateConversation(token, 'MOCK-CV-1', { archived: true });
+    const [changed] = (await adapter.conversations(token, since, 0)).items.filter(
+      (c) => c.conversationId === 'MOCK-CV-1',
+    );
+    expect(changed ?? (await adapter.conversations(token, since, 2)).items).toMatchObject({
+      unread: 0,
+      archived: true,
+    });
+  });
+
+  it('[CS-1][DP-8] a refused or lost eBay message arrives as a typed error without its text', async () => {
+    const adapter = ebay();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    const send = () =>
+      adapter.sendMessage(token, 'MOCK-CV-1', 'PIIMARK-reply').catch((e: unknown) => e as Error);
+    on('ebay', credential, 'message_refused', 1);
+    const refused = await send();
+    expect(refused).toBeInstanceOf(ProviderRejected);
+    on('ebay', credential, 'lost_answer', 1);
+    const lost = await send();
+    expect(lost).toBeInstanceOf(ProviderUnavailable);
+    expect([refused, lost].map((e) => (e instanceof Error ? e.message : ''))).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('PIIMARK')]),
+    );
+    on('ebay', credential, 'ebay_cap_exhausted', 1);
+    await expect(send()).resolves.toMatchObject({ daily: true });
   });
 
   it('[EBAY-7] eBay inventory items page by page number, as eBay’s spec says (offset is the page)', async () => {

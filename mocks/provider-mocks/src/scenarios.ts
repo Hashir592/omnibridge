@@ -22,6 +22,7 @@ export const SCENARIOS = [
   /**
    * Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate.
    * Amazon: the shipment confirmation or review request is kept but its answer is lost (502).
+   * eBay: the fulfilment or the message is kept but its answer is lost (502).
    */
   'lost_answer',
   /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
@@ -44,6 +45,8 @@ export const SCENARIOS = [
   'review_rejected',
   /** Amazon: every Solicitations call answers 403, as without the Buyer Solicitation role. */
   'solicitations_refused',
+  /** eBay: a message to a buyer is refused (400) and not sent. */
+  'message_refused',
   /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
   'feed_fatal',
 ] as const;

@@ -29,3 +29,9 @@ export {
   type EbayRate,
   type EbayShippingFulfilment,
 } from './adapter.ts';
+export {
+  EBAY_MESSAGE_PAGE,
+  type EbayConversation,
+  type EbayMessage,
+  type EbayMessagesApi,
+} from './messages.ts';
