@@ -22,7 +22,7 @@ export const SCENARIOS = [
   /**
    * Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate.
    * Amazon: the shipment confirmation or review request is kept but its answer is lost (502).
-   * eBay: the fulfilment or the message is kept but its answer is lost (502).
+   * eBay: the fulfilment, the message or the feedback reply is kept but its answer is lost (502).
    */
   'lost_answer',
   /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
@@ -31,7 +31,7 @@ export const SCENARIOS = [
   'seller_mismatch',
   /** Amazon: the health report has a late shipment rate past the target, and the account AT_RISK. */
   'health_at_risk',
-  /** Amazon: the daily reports come in a format we do not know. */
+  /** Amazon: the daily reports, eBay: the seller standards, come in a format we do not know. */
   'report_changed_format',
   /** Amazon: a report is CANCELLED, as it is when there is no data. */
   'report_cancelled',
@@ -47,6 +47,10 @@ export const SCENARIOS = [
   'solicitations_refused',
   /** eBay: a message to a buyer is refused (400) and not sent. */
   'message_refused',
+  /** eBay: a reply to feedback is refused and not shown. */
+  'feedback_refused',
+  /** eBay: this seller has no seller standards profile yet (204). */
+  'no_seller_profile',
   /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
   'feed_fatal',
 ] as const;

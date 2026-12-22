@@ -51,11 +51,8 @@ export interface EbayFeedbackApi {
   ): Promise<{ items: EbayFeedback[]; pages: number; unreadable: number }>;
   /** eBay's counts for 30 days, 6 months and 12 months (GetFeedback without details). */
   feedbackCounts(access: AccessToken): Promise<EbayFeedbackCounts>;
-  /** The reply eBay shows under one feedback; null when it shows none. */
-  feedbackReply(
-    access: AccessToken,
-    feedback: { feedbackId: string; itemId: string | null },
-  ): Promise<string | null>;
+  /** One feedback as eBay has it now, with who left it and the reply it shows; undefined when gone. */
+  feedbackById(access: AccessToken, feedbackId: string): Promise<EbayFeedback | undefined>;
   /** CS-3: a public reply. eBay takes one, and it can never be changed. */
   respondToFeedback(
     access: AccessToken,
@@ -186,15 +183,11 @@ export function ebayFeedback(
       return { '30': period('30'), '180': period('180'), '365': period('365') };
     },
 
-    async feedbackReply(access, { feedbackId, itemId }) {
-      // By listing where there is one (at most 100 entries), else the newest page.
-      const which =
-        itemId === null
-          ? `<Pagination><EntriesPerPage>${String(pageSize)}</EntriesPerPage></Pagination>`
-          : `<ItemID>${escapeXml(itemId)}</ItemID>`;
-      const xml = await trading(access, 'GetFeedback', `${all}${asSeller}${which}`);
+    async feedbackById(access, feedbackId) {
+      const which = `<FeedbackID>${escapeXml(feedbackId)}</FeedbackID>`;
+      const xml = await trading(access, 'GetFeedback', `${all}${which}`);
       const one = details(xml).find((d) => text(d, 'FeedbackID') === feedbackId);
-      return one === undefined ? null : readFeedback(one).reply;
+      return one === undefined ? undefined : readFeedback(one);
     },
 
     async respondToFeedback(access, { feedbackId, buyer, text: words }) {
