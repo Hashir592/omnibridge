@@ -31,7 +31,7 @@ const usable = (a: AmazonAccount | undefined): boolean =>
  * A failed Amazon call in a worker job: the account's health first (an auth failure counts
  * towards Needs re-authorisation, AMZ-12), then the job's outcome. Never returns.
  */
-async function callFailed(
+export async function callFailed(
   deps: { ports: Pick<SyncPorts, 'tenancy'>; logger: Logger },
   session: ReturnType<typeof callSession>,
   err: unknown,
@@ -213,6 +213,38 @@ export function amazonFirstCallHandler(deps: {
 }
 
 /**
+ * One Amazon account's call session for a job, or undefined when the account is not in use: with
+ * the gated ports that is a disconnected, unconfirmed, revoked or deleted one.
+ */
+export async function openAmazonSession<A extends Pick<AmazonAdapter, 'authenticate'>>(
+  deps: { ports: Omit<SyncPorts, 'cursors'>; adapter: () => Promise<A> },
+  job: { envelope: { workspace_id: string; channel_account_id?: string | undefined } },
+) {
+  const now = deps.ports.now ?? (() => new Date());
+  const channelAccountId = job.envelope.channel_account_id;
+  if (channelAccountId === undefined) throw new PermanentJobError('amazon.no_account');
+  const workspaceId = job.envelope.workspace_id;
+  const start = await deps.ports.tenancy.runWorkspace({ workspaceId }, async (ctx) => {
+    const account = await deps.ports.accounts.get(ctx, channelAccountId, now());
+    if (account?.provider !== 'amazon' || account.status === 'disconnected') return undefined;
+    const credential = await deps.ports.credentials.read(ctx, channelAccountId, 'amazon');
+    return credential === undefined ? undefined : { companyId: account.companyId, credential };
+  });
+  if (start === undefined) return undefined;
+  const adapter = await deps.adapter();
+  const session = callSession(deps.ports, {
+    workspaceId,
+    channelAccountId,
+    companyId: start.companyId,
+    provider: 'amazon',
+    authApi: AMAZON_APIS.lwa,
+    credential: start.credential,
+    authenticate: (credential) => adapter.authenticate(credential),
+  });
+  return { adapter, session, account: { channelAccountId, companyId: start.companyId } };
+}
+
+/**
  * amazon.keepalive (AMZ-11): one marketplace participations call for an account that has made no
  * successful call for 7 days, so Amazon never deletes its unused keys. Through the gated ports:
  * an unconfirmed, revoked or deleted account is skipped. A refused token counts towards Needs
@@ -223,29 +255,13 @@ export function amazonKeepaliveHandler(deps: {
   adapter: () => Promise<Pick<AmazonAdapter, 'authenticate' | 'sellsInUk'>>;
   logger: Logger;
 }): PhasedHandler<Record<string, never>, { kept: boolean } | { skipped: 'disconnected' }> {
-  const now = deps.ports.now ?? (() => new Date());
   return {
     prepare: async (job) => {
-      const id = job.envelope.channel_account_id;
-      if (id === undefined) throw new PermanentJobError('amazon.no_account');
+      const opened = await openAmazonSession(deps, job);
+      if (opened === undefined) return { skipped: 'disconnected' };
+      const { adapter, session } = opened;
+      const id = opened.account.channelAccountId;
       const workspaceId = job.envelope.workspace_id;
-      const start = await deps.ports.tenancy.runWorkspace({ workspaceId }, async (ctx) => {
-        const account = await deps.ports.accounts.get(ctx, id, now());
-        if (account?.provider !== 'amazon' || account.status === 'disconnected') return undefined;
-        const credential = await deps.ports.credentials.read(ctx, id, 'amazon');
-        return credential === undefined ? undefined : { companyId: account.companyId, credential };
-      });
-      if (start === undefined) return { skipped: 'disconnected' };
-      const adapter = await deps.adapter();
-      const session = callSession(deps.ports, {
-        workspaceId,
-        channelAccountId: id,
-        companyId: start.companyId,
-        provider: 'amazon',
-        authApi: AMAZON_APIS.lwa,
-        credential: start.credential,
-        authenticate: (credential) => adapter.authenticate(credential),
-      });
       let kept: boolean;
       try {
         kept = await session.call(AMAZON_APIS.participations, (access) =>

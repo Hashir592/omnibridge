@@ -385,6 +385,35 @@ export const amazonKeepaliveJob = defineJob({
   expireInSeconds: 300,
 });
 
+/**
+ * T-1802 (HLT-1, CS-4): one of an Amazon account's daily reports. Queued by amazon.watch, daily per
+ * account and report. While Amazon builds the report the job waits; a report that failed is asked
+ * for again on the next try.
+ */
+const AmazonReportPayloadSchema = z
+  .object({ report: z.enum(['health', 'feedback', 'returns']) })
+  .strict();
+export type AmazonReportPayload = z.infer<typeof AmazonReportPayloadSchema>;
+export const amazonReportJob = defineJob({
+  type: 'amazon.report',
+  payload: AmazonReportPayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 3, delaySeconds: 600, backoff: true, maxDelaySeconds: 7_200 },
+  expireInSeconds: 600,
+});
+
+/**
+ * CS-5: one Amazon account's review requests, once a day while they are switched on. What is done
+ * is kept per order, so a wait for the rate limit or a retry goes on with the next order.
+ */
+export const amazonReviewRequestsJob = defineJob({
+  type: 'amazon.review_requests',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 3, delaySeconds: 600, backoff: true, maxDelaySeconds: 7_200 },
+  expireInSeconds: 600,
+});
+
 /** AMZ-2, AMZ-10: the Amazon app's own limits, daily: authorisations at 20, secret reminders. */
 export const amazonAppWatchJob = definePlatformJob({
   type: 'amazon.app-watch',
@@ -482,6 +511,8 @@ export const JOBS: readonly JobDefinition[] = [
   amazonFirstCallJob,
   amazonWatchJob,
   amazonKeepaliveJob,
+  amazonReportJob,
+  amazonReviewRequestsJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,

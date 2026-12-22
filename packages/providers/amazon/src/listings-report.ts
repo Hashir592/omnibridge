@@ -3,6 +3,7 @@ import {
   ProviderUnavailable,
   type ListingInfo,
 } from '@omnibridge/provider-kit';
+import { reportText } from './report-text.ts';
 
 /*
  * The report GET_MERCHANT_LISTINGS_ALL_DATA (CAT-5): every listing of the seller as tab-separated
@@ -21,24 +22,12 @@ export interface ListingsReport {
   close(): Promise<void>;
 }
 
-/** The charset Amazon names in the answer (Cp1252 for some marketplaces); UTF-8 when it names none. */
-function decoderFor(res: Response): TextDecoderStream {
-  const charset = /charset="?([^\s;"]+)/i.exec(res.headers.get('content-type') ?? '')?.[1];
-  try {
-    return new TextDecoderStream(charset ?? 'utf-8');
-  } catch {
-    return new TextDecoderStream('utf-8');
-  }
-}
-
 /** Opens a downloaded report document after `skip` rows, which an earlier run already stored. */
 export function openListingsReport(
   res: Response,
   options: { gzip: boolean; skip?: number },
 ): ListingsReport {
-  if (res.body === null) throw new ProviderUnavailable('amazon', res.status);
-  const bytes = options.gzip ? res.body.pipeThrough(new DecompressionStream('gzip')) : res.body;
-  const reader = bytes.pipeThrough(decoderFor(res)).getReader();
+  const reader = reportText(res, options.gzip).getReader();
   let columns: Map<string, number> | undefined;
   let left = options.skip ?? 0;
   let rest = '';

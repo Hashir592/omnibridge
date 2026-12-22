@@ -5,6 +5,8 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonHealthRepository,
+  AmazonReviewRepository,
   AmazonAppCount,
   BulkConfirmationRepository,
   ChannelAccountRepository,
@@ -361,6 +363,12 @@ const app = buildWebApp({
   // Orders (T-1002): db-main reads under the user's company scope, masked and full values from
   // pii-vault with the web token (ORD-5).
   orders: { reads: new OrderReads(main.db), vault, audit: new AuditLog(main.db) },
+  amazonHealth: {
+    health: new AmazonHealthRepository(main.db),
+    reviews: new AmazonReviewRepository(main.db),
+    reads: new OrderReads(main.db),
+    audit: new AuditLog(main.db),
+  },
   // The catalogue (T-0801: CAT-1 to CAT-6). A mapping change is told to M09 and M10 through a
   // job sent in the request's transaction (CAT-6).
   catalogue: {

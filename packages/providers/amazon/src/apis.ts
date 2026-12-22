@@ -23,4 +23,6 @@ export const AMAZON_APIS = {
   getFeedDocument: 'feeds.getFeedDocument',
   /** The processing report, from the link Amazon signed: not an SP-API call. */
   downloadFeedResult: 'feeds.download',
+  reviewActions: 'solicitations.getSolicitationActionsForOrder',
+  askForReview: 'solicitations.createProductReviewAndSellerFeedbackSolicitation',
 } as const;

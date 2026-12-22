@@ -99,6 +99,21 @@ describe('Amazon orders v2026-01-01 (T-1801)', () => {
     expect(JSON.stringify({ ...o, buyer: null })).not.toContain('PIIMARK');
   });
 
+  it('[CS-5] the delivery window Amazon promised, when it gives one', () => {
+    const [from, to] = ['2026-12-19T00:00:00Z', '2026-12-21T23:59:59Z'];
+    const window = (deliverByWindow: object) =>
+      one({ fulfillment: { ...ship('SHIPPED', 'MERCHANT').fulfillment, deliverByWindow } });
+    expect(window({ earliestDateTime: from, latestDateTime: to }).deliverWindow).toEqual({
+      from: new Date(from),
+      to: new Date(to),
+    });
+    expect(window({ latestDateTime: to }).deliverWindow).toEqual({
+      from: new Date(to),
+      to: new Date(to),
+    });
+    expect(one()).not.toHaveProperty('deliverWindow');
+  });
+
   it('[INV-9][ORD-4] an FBA order gives no buyer, and one that does not say who ships it gives none either', () => {
     const fba = one(ship('UNSHIPPED', 'AMAZON'));
     expect([fba.fba, fba.buyer]).toEqual([true, null]);

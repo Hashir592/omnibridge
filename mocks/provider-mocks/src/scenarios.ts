@@ -21,15 +21,29 @@ export const SCENARIOS = [
   'not_printable',
   /**
    * Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate.
-   * Amazon: the shipment confirmation is kept but its answer is lost (502).
+   * Amazon: the shipment confirmation or review request is kept but its answer is lost (502).
    */
   'lost_answer',
   /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
   'no_uk_marketplace',
   /** Amazon: the token is not the claimed seller's own; their listings answer 403 (AMZ-7). */
   'seller_mismatch',
-  /** Amazon: the listings report ends FATAL. */
+  /** Amazon: the health report has a late shipment rate past the target, and the account AT_RISK. */
+  'health_at_risk',
+  /** Amazon: the daily reports come in a format we do not know. */
+  'report_changed_format',
+  /** Amazon: a report is CANCELLED, as it is when there is no data. */
+  'report_cancelled',
+  /** Amazon: any report ends FATAL. */
   'report_fatal',
+  /** Amazon: one return in the returns report has an A-to-z claim. */
+  'atoz_claim',
+  /** Amazon: no order may be asked for a review now. */
+  'review_not_eligible',
+  /** Amazon: a review request is refused (400) and not sent. */
+  'review_rejected',
+  /** Amazon: every Solicitations call answers 403, as without the Buyer Solicitation role. */
+  'solicitations_refused',
   /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
   'feed_fatal',
 ] as const;

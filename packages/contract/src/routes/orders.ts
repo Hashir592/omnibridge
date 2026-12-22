@@ -328,7 +328,7 @@ export const OrderCustomerSchema = z
   })
   .meta({ id: 'OrderCustomer' });
 
-/** ORD-7: refunds from every channel now; Amazon returns report rows join in M18. */
+/** ORD-7: refunds from every channel, and Amazon's returns (T-1802). */
 export const ReturnRowSchema = z
   .object({
     id: z.uuid(),
@@ -340,11 +340,15 @@ export const ReturnRowSchema = z
     channel_account_name: z.string().nullable(),
     company_id: z.uuid(),
     at: At,
+    /** For an Amazon return, what was refunded with it; 0 for nothing. Its VAT is always 0. */
     amount_pence: Pence,
     vat_pence: Pence,
     skus: z.array(z.string()),
     return_to_stock: z.boolean(),
-    /** Amazon returns only (M18): reason, status, A-to-z flag and the claim deadline estimate. */
+    /**
+     * Amazon returns only: its reason code, status, A-to-z flag, and the Estimate of the day the
+     * claim must be answered by; null when Amazon's flag was there before OmniBridge first looked.
+     */
     reason: z.string().nullable(),
     return_status: z.string().nullable(),
     a_to_z: z.boolean().nullable(),

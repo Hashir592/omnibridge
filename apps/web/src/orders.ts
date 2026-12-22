@@ -4,6 +4,7 @@ import { cappedCount, pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridg
 import {
   CARRIER_SERVICES,
   ApiError,
+  atozAnswerBy,
   formatLondonDateTime,
   formatPounds,
   pence,
@@ -483,7 +484,7 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
         body: await pageResult({
           items: items.map((r) => ({
             id: r.id,
-            kind: 'refund' as const,
+            kind: r.amazonReturn === undefined ? ('refund' as const) : ('amazon_return' as const),
             order_id: r.orderId,
             order_ref: r.orderRef,
             provider: r.provider,
@@ -495,10 +496,11 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
             vat_pence: n(r.vatPence),
             skus: r.skus,
             return_to_stock: r.returnToStock,
-            reason: null,
-            return_status: null,
-            a_to_z: null,
-            claim_deadline_estimate: null,
+            reason: r.amazonReturn?.reason ?? null,
+            return_status: r.amazonReturn?.status ?? null,
+            a_to_z: r.amazonReturn?.aToZ ?? null,
+            claim_deadline_estimate:
+              r.amazonReturn?.claimSeenOn == null ? null : atozAnswerBy(r.amazonReturn.claimSeenOn),
           })),
           page: query.page,
           limit: query.limit,

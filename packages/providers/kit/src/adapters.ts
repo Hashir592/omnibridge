@@ -111,6 +111,8 @@ export interface ChannelOrder extends OrderSummary {
   readonly placedAt: Date;
   readonly paidAt: Date | null;
   readonly shipBy: Date | null;
+  /** The delivery days the channel promised the buyer, when it gives them (Amazon, CS-5). */
+  readonly deliverWindow?: { readonly from: Date; readonly to: Date };
   readonly dispatchedAt: Date | null;
   readonly deliveredAt: Date | null;
   readonly cancelledAt: Date | null;

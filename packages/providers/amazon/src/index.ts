@@ -6,13 +6,24 @@ import { z } from 'zod';
  * stays for its walking-skeleton test and now calls through the provider HTTP client.
  */
 export {
+  AMAZON_REPORTS,
   createAmazonAdapter,
   type AmazonAdapter,
   type AmazonAdapterOptions,
+  type AmazonReportState,
+  type AmazonReportType,
   type AmazonShipment,
   type GovernedCall,
 } from './adapter.ts';
 export { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
+export { parseFeedbackReport, type AmazonFeedbackRow } from './feedback-report.ts';
+export {
+  HEALTH_PARSER_VERSION,
+  parseHealthReport,
+  type AmazonHealthReading,
+  type AmazonMetricReading,
+} from './health-report.ts';
+export { parseReturnsReport, type AmazonReturnRow } from './returns-report.ts';
 export { amazonOrderStream, parseAmazonOrderPage } from './orders.ts';
 
 /** Versioned response parser (ARCHITECTURE.md §6.5): unknown fields are ignored. */

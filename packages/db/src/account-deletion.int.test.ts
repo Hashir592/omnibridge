@@ -232,6 +232,56 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       position: 1,
       tracking_write_id: write,
     });
+    const company_id = company;
+    await insert('amazon_reports', { ...own, company_id, kind: 'health', read_at: T0 });
+    await insert('amazon_health_snapshots', {
+      ...own,
+      company_id,
+      day: '2026-12-01',
+      account_status: 'normal',
+      metrics: '{}',
+      parser_version: 1,
+      captured_at: T0,
+    });
+    await insert('amazon_feedback', {
+      ...own,
+      id: randomUUID(),
+      company_id,
+      order_ref: `O-${order.slice(0, 8)}`,
+      stars: 2,
+      left_on: '2026-12-01',
+      comment: 'A synthetic comment',
+      first_seen_at: T0,
+      updated_at: T0,
+    });
+    await insert('amazon_returns', {
+      ...own,
+      id: randomUUID(),
+      company_id,
+      order_ref: `O-${order.slice(0, 8)}`,
+      rma: 'R-1',
+      requested_on: '2026-12-01',
+      status: 'Approved',
+      skus: '{}',
+      refunded_pence: 0,
+      a_to_z: false,
+      first_seen_at: T0,
+      updated_at: T0,
+    });
+    await insert('amazon_solicitations', {
+      ...own,
+      order_id: order,
+      company_id,
+      state: 'not_eligible',
+      checked_at: T0,
+    });
+    await insert('amazon_review_settings', {
+      ...own,
+      company_id,
+      enabled: true,
+      excluded_skus: '{}',
+      updated_at: T0,
+    });
     await insert('channel_stock_settings', { ...own, buffer: 2, updated_at: T0 });
     await insert('sync_cursors', { ...own, stream: 'orders.changes', updated_at: T0 });
     await insert('amazon_rate_buckets', {
@@ -333,6 +383,12 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     sync_cursors: 1,
     amazon_rate_buckets: 1,
     api_usage_daily: 1,
+    amazon_health_snapshots: 1,
+    amazon_feedback: 1,
+    amazon_reports: 1,
+    amazon_returns: 1,
+    amazon_solicitations: 1,
+    amazon_review_settings: 1,
     notifications: 1,
     oauth_states: 1,
     credentials: 1,

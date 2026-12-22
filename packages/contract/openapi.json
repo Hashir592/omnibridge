@@ -322,7 +322,12 @@
               "type": "object",
               "properties": {
                 "period": { "type": "string", "enum": ["30d", "90d", "12m"] },
-                "positive": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "positive": {
+                  "anyOf": [
+                    { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    { "type": "null" }
+                  ]
+                },
                 "neutral": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
                 "negative": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
               },
@@ -6380,7 +6385,12 @@
               "type": "object",
               "properties": {
                 "period": { "type": "string", "enum": ["30d", "90d", "12m"] },
-                "positive": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "positive": {
+                  "anyOf": [
+                    { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    { "type": "null" }
+                  ]
+                },
                 "neutral": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
                 "negative": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
               },
@@ -12779,6 +12789,8 @@
                 "label.voided",
                 "shipping.rules_changed",
                 "tracking.resent",
+                "review_requests.changed",
+                "health.thresholds_changed",
                 "website.settings_changed",
                 "website.keys_reissued",
                 "workspace.status_changed",
@@ -12977,6 +12989,8 @@
                 "label.voided",
                 "shipping.rules_changed",
                 "tracking.resent",
+                "review_requests.changed",
+                "health.thresholds_changed",
                 "website.settings_changed",
                 "website.keys_reissued",
                 "workspace.status_changed",

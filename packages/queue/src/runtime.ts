@@ -393,8 +393,11 @@ export class JobQueue {
         },
         last ? 'job failed; moved to the dead-letter queue' : 'job failed; will retry',
       );
-      if (permanent) {
-        // pg-boss would retry a thrown job, so this one is dead-lettered here and completes.
+      // pg-boss would retry a thrown job, so a permanent failure is dead-lettered here and completes.
+      // So is a serial job's last one: left as failed in pg-boss, it would hold back every later job
+      // of its account.
+      const settle = permanent || (last && def.serialPerAccount);
+      if (settle) {
         await this.#boss.send(deadLetterName(def), isPlainObject(job.data) ? job.data : {});
       }
       await this.#records
@@ -431,7 +434,7 @@ export class JobQueue {
             );
           });
       }
-      if (permanent) return;
+      if (settle) return;
       throw err; // pg-boss retries, or moves the job to <type>.dlq after the last attempt
     } finally {
       await release();
