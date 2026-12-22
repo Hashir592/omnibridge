@@ -217,7 +217,9 @@ export class AmazonAccountRepository {
 
   /**
    * AMZ-13 (ADR-104 6): starts the account's 10-day clock, revoked or disconnected. A running or
-   * finished clock is kept as it is, so day 10 never moves later. False when nothing started.
+   * finished clock is kept as it is, so day 10 never moves later. An account that no call has ever
+   * confirmed gives its seller ID up at once, and its place among the 25 (AMZ-7, AMZ-2); a confirmed
+   * one keeps it, so its seller can come back. False when nothing started.
    */
   async startDeletion(
     ctx: TenantContext,
@@ -227,7 +229,9 @@ export class AmazonAccountRepository {
   ): Promise<boolean> {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<object>`UPDATE app.amazon_accounts
-             SET deletion_cause = ${cause}, deletion_started_at = ${at}, deletion_warned = NULL
+             SET deletion_cause = ${cause}, deletion_started_at = ${at}, deletion_warned = NULL,
+                 selling_partner_id =
+                   CASE WHEN uk_confirmed_at IS NULL THEN NULL ELSE selling_partner_id END
            WHERE workspace_id = ${ctx.workspaceId}::uuid
              AND channel_account_id = ${channelAccountId}::uuid
              AND deletion_started_at IS NULL
