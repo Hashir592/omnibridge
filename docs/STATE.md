@@ -95,7 +95,5 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 
 ## Rules in force
 
-- **Speed (ADR-056):** never wait for CI (auto-merge); one review per PR; browser only when it proves something.
-- **Process (ADR-053, ADR-054, ADR-077, ADR-080):** sessions merge their own green PRs; CI is the only full gate; S3 takes a halfway pause per module.
-- **Hashir's "go":** needed only for critical tasks, and comes with the module paste.
-- **Hashir:** GitHub CLI on Hashir592. Docker Desktop must be running for integration tests.
+- **Speed (ADR-056):** never wait for CI (auto-merge); one review per PR; browser only when it proves something. **Process (ADR-053, ADR-054, ADR-077, ADR-080):** sessions merge their own green PRs; CI is the only full gate; S3 takes a halfway pause per module.
+- **Hashir's "go":** needed only for critical tasks, and comes with the module paste. GitHub CLI on Hashir592. Docker Desktop must be running for integration tests.
