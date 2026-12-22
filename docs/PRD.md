@@ -1249,8 +1249,8 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 | # | Decision | Source |
 | --- | --- | --- |
 | 1 | Build as multi-tenant SaaS; launch with one workspace of three companies; new accounts added by clicking | Client, 17 Oct |
-| 2 | Amazon public developer path; Sidson's owner does first registration and ID check; Raja added as developer user and runs reviews | Client, 17 Oct |
-| 3 | Operator = one company for website, Amazon app, Ads app and eBay keyset (expected Sidson; legal details to follow) | Client, 17 Oct (default accepted) |
+| 2 | Amazon public developer path; the Operator's owner does first registration and ID check; Hashir added as developer user and runs reviews (corrected 20 Dec 2026) | Client, 17 Oct; Hashir, 20 Dec |
+| 3 | Operator = one company for website, Amazon app, Ads app and eBay keyset: a new Ltd formed for OmniBridge, applied for by the client (20 Dec 2026); legal details to follow | Client, 17 Oct (default accepted); Hashir, 20 Dec |
 | 4 | Invite-only launch; open sign-up built but off; no billing in v1 | Client (defaults accepted) |
 | 5 | Admin and Child roles only; admin ticks tabs and companies; named logins only | Client |
 | 6 | Fulfilment provider and intercompany are generic, not tied to Jeez | Client (default accepted) |
@@ -1320,7 +1320,7 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 | One Xero org per company? A2X or Link My Books in use? Six reports enough? | Accountant | Toggle export options |
 | P&L basis confirmation | Accountant | PL-2 setting |
 | Pakistan company registration | Team | Unblocks DPA, IDTA and transfer risk assessment signatures |
-| Raja's identity documents for the Amazon portal | Client/Raja | Unblocks the developer profile |
+| Hashir's identity documents for the Amazon portal | Hashir | Unblocks the developer profile |
 | Official DPD API spec from the DPD account manager | Client | Confirm DPD-1 to DPD-4 |
 
 ### 13.4 Verify during testing

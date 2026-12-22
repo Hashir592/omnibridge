@@ -3103,7 +3103,7 @@
       ],
       "scope": [
         "CRITICAL (ADR-077): own PR, tests first, /code-review high, Hashir's go with the paste; S4 reviews it with T-0324 and T-0326 as the M18 milestone; S5 re-checks the two private items",
-        "Contract PR first: updateCompany (admin-only, company-scoped, audited: legal and trading name, company number, VAT number, registered address, colour; VQ-1's period and its confirmation come with M17); then the PASTE INTO SESSION 2 block for T-0326",
+        "Contract PR first: updateCompany (admin-only, company-scoped, audited: legal and trading name, company number, VAT number, registered address, colour; VQ-1's period and its confirmation come with M17), and the admin read that fills its form, registered address included; then the PASTE INTO SESSION 2 block for T-0326",
         "S5-20261220-01 = F-M18-T1801-01, fixed once as the private notes require, with the authorisation count dropping back",
         "S3-20261219-01 (private, ADR-074): as S3's private note proposes, and every other place that works the same way",
         "F-M18-T1801-02 by S4's option (a): SKUs already answered are kept in progress and never sent again; F-M18-T1801-03: the route walker reaches the real Amazon handlers with an Amazon account in workspace B",
