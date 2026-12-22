@@ -46,6 +46,7 @@ import { catalogueHandlers, type CatalogueOptions } from './catalogue.ts';
 import { stockHandlers, type StockOptions } from './stock.ts';
 import { ordersHandlers, type OrdersOptions } from './orders.ts';
 import { amazonHandlers } from './amazon.ts';
+import { amazonHealthHandlers } from './amazon-health.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
@@ -325,6 +326,7 @@ export function buildWebApp({
         : { ...connections, amazon: connections.amazon },
       platform?.amazonApp,
     ),
+    ...amazonHealthHandlers(),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),
     ...ordersHandlers(orders),

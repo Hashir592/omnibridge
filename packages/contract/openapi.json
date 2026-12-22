@@ -139,6 +139,346 @@
           "ip"
         ]
       },
+      "AmazonHealthBandInput": { "type": "string", "enum": ["good", "at_risk", "critical"] },
+      "AmazonMetricKeyInput": {
+        "type": "string",
+        "enum": [
+          "order_defect_rate",
+          "late_shipment_rate",
+          "cancel_rate",
+          "valid_tracking_rate",
+          "policy_violations"
+        ]
+      },
+      "AmazonThresholdsInput": {
+        "type": "object",
+        "properties": {
+          "order_defect_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "late_shipment_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "cancel_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "valid_tracking_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "policy_violations": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "integer", "minimum": 1, "maximum": 1000 },
+              "critical": { "type": "integer", "minimum": 1, "maximum": 1000 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "order_defect_rate",
+          "late_shipment_rate",
+          "cancel_rate",
+          "valid_tracking_rate",
+          "policy_violations"
+        ],
+        "additionalProperties": false
+      },
+      "AmazonRecoveryInput": {
+        "type": "object",
+        "properties": {
+          "leaving": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": ["leaving", "on"]
+      },
+      "AmazonMetricInput": {
+        "type": "object",
+        "properties": {
+          "key": { "$ref": "#/components/schemas/AmazonMetricKeyInput" },
+          "unit": { "type": "string", "enum": ["percent", "count"] },
+          "value": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }] },
+          "period": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  }
+                },
+                "required": ["from", "to"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "band": {
+            "anyOf": [{ "$ref": "#/components/schemas/AmazonHealthBandInput" }, { "type": "null" }]
+          },
+          "thresholds": {
+            "type": "object",
+            "properties": { "at_risk": { "type": "number" }, "critical": { "type": "number" } },
+            "required": ["at_risk", "critical"]
+          },
+          "recovery": {
+            "anyOf": [{ "$ref": "#/components/schemas/AmazonRecoveryInput" }, { "type": "null" }]
+          }
+        },
+        "required": ["key", "unit", "value", "period", "band", "thresholds", "recovery"]
+      },
+      "AmazonFeedbackInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "left_on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "comment": { "type": ["string", "null"] },
+          "order_ref": { "type": "string" },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "channel_account_id",
+          "company_id",
+          "stars",
+          "left_on",
+          "comment",
+          "order_ref",
+          "order_id"
+        ]
+      },
+      "AmazonFeedbackSummaryInput": {
+        "type": "object",
+        "properties": {
+          "average_12m": {
+            "anyOf": [{ "type": "number", "minimum": 1, "maximum": 5 }, { "type": "null" }]
+          },
+          "count_12m": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "period": { "type": "string", "enum": ["30d", "90d", "12m"] },
+                "positive": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "neutral": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "negative": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+              },
+              "required": ["period", "positive", "neutral", "negative"]
+            }
+          },
+          "recent": {
+            "maxItems": 5,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AmazonFeedbackInput" }
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["average_12m", "count_12m", "periods", "recent", "updated_at"]
+      },
+      "AmazonHealthCardInput": {
+        "type": "object",
+        "properties": {
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "account_status": {
+            "anyOf": [
+              { "type": "string", "enum": ["normal", "at_risk", "deactivated"] },
+              { "type": "null" }
+            ]
+          },
+          "rating": {
+            "anyOf": [{ "$ref": "#/components/schemas/AmazonHealthBandInput" }, { "type": "null" }]
+          },
+          "metrics": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AmazonMetricInput" }
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "report_failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "feedback": { "$ref": "#/components/schemas/AmazonFeedbackSummaryInput" }
+        },
+        "required": [
+          "channel_account_id",
+          "company_id",
+          "account_status",
+          "rating",
+          "metrics",
+          "updated_at",
+          "report_failed_at",
+          "feedback"
+        ]
+      },
+      "AmazonThresholdSettingsInput": {
+        "type": "object",
+        "properties": {
+          "thresholds": { "$ref": "#/components/schemas/AmazonThresholdsInput" },
+          "defaults": { "$ref": "#/components/schemas/AmazonThresholdsInput" }
+        },
+        "required": ["thresholds", "defaults"]
+      },
+      "ReviewRequestResultInput": { "type": "string", "enum": ["sent", "not_eligible", "error"] },
+      "ReviewRequestAccountInput": {
+        "type": "object",
+        "properties": {
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "enabled": { "type": "boolean" },
+          "excluded_skus": { "type": "array", "items": { "type": "string" } },
+          "last_30_days": {
+            "type": "object",
+            "properties": {
+              "sent": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "not_eligible": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "error": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+            },
+            "required": ["sent", "not_eligible", "error"]
+          }
+        },
+        "required": ["channel_account_id", "company_id", "enabled", "excluded_skus", "last_30_days"]
+      },
+      "ReviewRequestsInput": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ReviewRequestAccountInput" }
+          },
+          "recent": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "channel_account_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "order_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "order_ref": { "type": "string" },
+                "result": { "$ref": "#/components/schemas/ReviewRequestResultInput" },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": ["channel_account_id", "order_id", "order_ref", "result", "at"]
+            }
+          }
+        },
+        "required": ["accounts", "recent"]
+      },
       "AmazonConnectStartInput": {
         "type": "object",
         "properties": { "redirect_url": { "type": "string", "format": "uri" } },
@@ -5850,6 +6190,362 @@
           "reason",
           "ip"
         ],
+        "additionalProperties": false
+      },
+      "AmazonHealthBand": { "type": "string", "enum": ["good", "at_risk", "critical"] },
+      "AmazonMetricKey": {
+        "type": "string",
+        "enum": [
+          "order_defect_rate",
+          "late_shipment_rate",
+          "cancel_rate",
+          "valid_tracking_rate",
+          "policy_violations"
+        ]
+      },
+      "AmazonThresholds": {
+        "type": "object",
+        "properties": {
+          "order_defect_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "late_shipment_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "cancel_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "valid_tracking_rate": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 },
+              "critical": { "type": "number", "minimum": 0, "maximum": 100, "multipleOf": 0.01 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "policy_violations": {
+            "type": "object",
+            "properties": {
+              "at_risk": { "type": "integer", "minimum": 1, "maximum": 1000 },
+              "critical": { "type": "integer", "minimum": 1, "maximum": 1000 }
+            },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "order_defect_rate",
+          "late_shipment_rate",
+          "cancel_rate",
+          "valid_tracking_rate",
+          "policy_violations"
+        ],
+        "additionalProperties": false
+      },
+      "AmazonRecovery": {
+        "type": "object",
+        "properties": {
+          "leaving": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": ["leaving", "on"],
+        "additionalProperties": false
+      },
+      "AmazonMetric": {
+        "type": "object",
+        "properties": {
+          "key": { "$ref": "#/components/schemas/AmazonMetricKey" },
+          "unit": { "type": "string", "enum": ["percent", "count"] },
+          "value": { "anyOf": [{ "type": "number", "minimum": 0 }, { "type": "null" }] },
+          "period": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  }
+                },
+                "required": ["from", "to"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "band": {
+            "anyOf": [{ "$ref": "#/components/schemas/AmazonHealthBand" }, { "type": "null" }]
+          },
+          "thresholds": {
+            "type": "object",
+            "properties": { "at_risk": { "type": "number" }, "critical": { "type": "number" } },
+            "required": ["at_risk", "critical"],
+            "additionalProperties": false
+          },
+          "recovery": {
+            "anyOf": [{ "$ref": "#/components/schemas/AmazonRecovery" }, { "type": "null" }]
+          }
+        },
+        "required": ["key", "unit", "value", "period", "band", "thresholds", "recovery"],
+        "additionalProperties": false
+      },
+      "AmazonFeedback": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "stars": { "type": "integer", "minimum": 1, "maximum": 5 },
+          "left_on": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "comment": { "type": ["string", "null"] },
+          "order_ref": { "type": "string" },
+          "order_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "channel_account_id",
+          "company_id",
+          "stars",
+          "left_on",
+          "comment",
+          "order_ref",
+          "order_id"
+        ],
+        "additionalProperties": false
+      },
+      "AmazonFeedbackSummary": {
+        "type": "object",
+        "properties": {
+          "average_12m": {
+            "anyOf": [{ "type": "number", "minimum": 1, "maximum": 5 }, { "type": "null" }]
+          },
+          "count_12m": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "periods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "period": { "type": "string", "enum": ["30d", "90d", "12m"] },
+                "positive": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "neutral": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                "negative": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+              },
+              "required": ["period", "positive", "neutral", "negative"],
+              "additionalProperties": false
+            }
+          },
+          "recent": {
+            "maxItems": 5,
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AmazonFeedback" }
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["average_12m", "count_12m", "periods", "recent", "updated_at"],
+        "additionalProperties": false
+      },
+      "AmazonHealthCard": {
+        "type": "object",
+        "properties": {
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "account_status": {
+            "anyOf": [
+              { "type": "string", "enum": ["normal", "at_risk", "deactivated"] },
+              { "type": "null" }
+            ]
+          },
+          "rating": {
+            "anyOf": [{ "$ref": "#/components/schemas/AmazonHealthBand" }, { "type": "null" }]
+          },
+          "metrics": { "type": "array", "items": { "$ref": "#/components/schemas/AmazonMetric" } },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "report_failed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "feedback": { "$ref": "#/components/schemas/AmazonFeedbackSummary" }
+        },
+        "required": [
+          "channel_account_id",
+          "company_id",
+          "account_status",
+          "rating",
+          "metrics",
+          "updated_at",
+          "report_failed_at",
+          "feedback"
+        ],
+        "additionalProperties": false
+      },
+      "AmazonThresholdSettings": {
+        "type": "object",
+        "properties": {
+          "thresholds": { "$ref": "#/components/schemas/AmazonThresholds" },
+          "defaults": { "$ref": "#/components/schemas/AmazonThresholds" }
+        },
+        "required": ["thresholds", "defaults"],
+        "additionalProperties": false
+      },
+      "ReviewRequestResult": { "type": "string", "enum": ["sent", "not_eligible", "error"] },
+      "ReviewRequestAccount": {
+        "type": "object",
+        "properties": {
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "enabled": { "type": "boolean" },
+          "excluded_skus": { "type": "array", "items": { "type": "string" } },
+          "last_30_days": {
+            "type": "object",
+            "properties": {
+              "sent": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "not_eligible": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "error": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+            },
+            "required": ["sent", "not_eligible", "error"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "channel_account_id",
+          "company_id",
+          "enabled",
+          "excluded_skus",
+          "last_30_days"
+        ],
+        "additionalProperties": false
+      },
+      "ReviewRequests": {
+        "type": "object",
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ReviewRequestAccount" }
+          },
+          "recent": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "channel_account_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "order_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "order_ref": { "type": "string" },
+                "result": { "$ref": "#/components/schemas/ReviewRequestResult" },
+                "at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": ["channel_account_id", "order_id", "order_ref", "result", "at"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["accounts", "recent"],
         "additionalProperties": false
       },
       "AmazonConnectStart": {
@@ -22212,6 +22908,338 @@
             "description": "Default Response",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/AmazonApp" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/account-health/amazon": {
+      "get": {
+        "operationId": "getAmazonHealth",
+        "summary": "Account health and seller feedback, one card per Amazon account",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "account-health",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "accounts": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/AmazonHealthCard" }
+                    }
+                  },
+                  "required": ["accounts"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/account-health/amazon/thresholds": {
+      "get": {
+        "operationId": "getAmazonThresholds",
+        "summary": "Amazon health thresholds and their defaults",
+        "x-permissions": {
+          "auth": "session",
+          "tab": "account-health",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/AmazonThresholdSettings" }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateAmazonThresholds",
+        "summary": "Change the Amazon health thresholds",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/AmazonThresholdsInput" }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "session",
+          "tab": "account-health",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AmazonThresholds" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/customer-service/amazon/feedback": {
+      "get": {
+        "operationId": "listAmazonFeedback",
+        "summary": "Amazon seller feedback, newest first (read-only)",
+        "parameters": [
+          {
+            "schema": { "default": 1, "type": "integer", "minimum": 1, "maximum": 500 },
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "Page number, from 1 to 500"
+          },
+          {
+            "schema": { "default": 50, "type": "number" },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Rows per page: 20, 50, 100 (default 50)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "channel_account_id",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "enum": ["positive", "neutral", "negative"] },
+            "in": "query",
+            "name": "rating",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "customer-service",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/AmazonFeedback" }
+                    },
+                    "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "totalCapped": { "type": "boolean" }
+                  },
+                  "required": ["items", "page", "limit", "total", "totalCapped"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/customer-service/amazon/review-requests": {
+      "get": {
+        "operationId": "getReviewRequests",
+        "summary": "Amazon review requests: settings, counts and the newest results",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "customer-service",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ReviewRequests" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/customer-service/amazon/review-requests/{accountId}": {
+      "put": {
+        "operationId": "updateReviewRequests",
+        "summary": "Turn Amazon review requests on or off for an account",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "enabled": { "type": "boolean" },
+                  "excluded_skus": {
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": { "type": "string", "minLength": 1, "maxLength": 100 }
+                  }
+                },
+                "required": ["enabled", "excluded_skus"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "accountId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "customer-service",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ReviewRequestAccount" }
+              }
             }
           },
           "4XX": {
