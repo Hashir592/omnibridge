@@ -9,6 +9,8 @@ const ADMIN_MENU = [
   ['Orders', 'Orders'],
   ['Shipping', 'Shipping'],
   ['Stock & Catalogue', 'Stock & Catalogue'],
+  ['Customer Service', 'Customer Service'],
+  ['Account Health', 'Account Health'],
   ['Finance', 'Finance'],
   ['Connections', 'Connections'],
   ['Users', 'Users'],

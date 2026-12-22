@@ -345,8 +345,53 @@ function findOrder(id: string): OrderRow | undefined {
   return permitted(null).find((o) => o.id === id);
 }
 
-function returnRows(p: Query): ReturnRow[] {
+const REASONS = [
+  'CR-DEFECTIVE',
+  'CR-UNWANTED_ITEM',
+  'CR-NOT_AS_DESCRIBED',
+  'CR-DAMAGED_BY_CARRIER',
+];
+
+/** Amazon's returns report (ORD-7): a row beside the refund, if any, for the same order. */
+function amazonReturns(p: Query): ReturnRow[] {
   return filtered(p)
+    .filter(
+      (o) =>
+        o.channel === 'amazon' &&
+        !o.flags.includes('fba') &&
+        (o.status === 'returned' || o.status === 'refunded') &&
+        (!p.get('channel_account_id') || o.channelAccountId === p.get('channel_account_id')),
+    )
+    .map((o, i) => {
+      const d = detail(o);
+      const at = new Date(Math.min(Date.now(), Date.parse(o.placedAt) + 4 * DAY)).toISOString();
+      const atoz = i % 4 === 1;
+      return {
+        id: uid(`return_${o.id}`),
+        kind: 'amazon_return' as const,
+        order_id: o.id,
+        order_ref: o.ref,
+        provider: o.channel,
+        channel_account_id: o.channelAccountId,
+        channel_account_name: d.channel_account_name,
+        company_id: o.companyId,
+        at,
+        amount_pence: 0,
+        vat_pence: 0,
+        skus: orderSkus(o).map((x) => x.sku),
+        return_to_stock: false,
+        reason: REASONS[i % REASONS.length] ?? null,
+        return_status: i % 3 === 0 ? 'Approved' : 'Completed',
+        a_to_z: atoz,
+        claim_deadline_estimate: atoz
+          ? dayOf(new Date(Date.parse(at) + 2 * DAY).toISOString())
+          : null,
+      };
+    });
+}
+
+function returnRows(p: Query): ReturnRow[] {
+  const refunds = filtered(p)
     .filter(
       (o) => !p.get('channel_account_id') || o.channelAccountId === p.get('channel_account_id'),
     )
@@ -372,8 +417,8 @@ function returnRows(p: Query): ReturnRow[] {
         a_to_z: null,
         claim_deadline_estimate: null,
       }));
-    })
-    .sort((a, b) => b.at.localeCompare(a.at));
+    });
+  return [...refunds, ...amazonReturns(p)].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 export const ordersHandlers = [
