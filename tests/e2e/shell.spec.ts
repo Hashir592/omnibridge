@@ -175,8 +175,10 @@ async function acceptTerms(page: Page): Promise<void> {
   await expect(console).toBeVisible();
 }
 
+/** The dev stack's mail catcher; OB_MAILPIT_URL names another when that port is taken. */
+const MAILPIT = process.env.OB_MAILPIT_URL ?? 'http://localhost:8025';
 const mailTo = async (request: APIRequestContext, email: string): Promise<number> => {
-  const found = await request.get('http://localhost:8025/api/v1/search', {
+  const found = await request.get(`${MAILPIT}/api/v1/search`, {
     params: { query: `to:${email}` },
   });
   return ((await found.json()) as { messages: unknown[] }).messages.length;

@@ -471,6 +471,14 @@ export const platformApi = {
         headers: await csrfHeaders(),
       }),
     ),
+  /** 200 { ended }; 409 once the workspace has an admin (TEN-7, PLAT-3). */
+  revokeInvites: async (workspaceId: string) =>
+    reply<{ ended: number }>(
+      api.POST('/platform/workspaces/{workspaceId}/invites/revoke', {
+        ...wsPath(workspaceId),
+        headers: await csrfHeaders(),
+      }),
+    ),
   /** 202 { id, status }; 409 for a move the current status does not allow (archive is final). */
   moveWorkspace: async (workspaceId: string, move: StatusMove) => {
     const init = { ...wsPath(workspaceId), headers: await csrfHeaders() };
