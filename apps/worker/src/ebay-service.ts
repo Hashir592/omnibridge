@@ -41,7 +41,7 @@ import type { PhasedHandler } from '@omnibridge/queue';
 import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
 import { callFailed } from './amazon.ts';
-import { linkBuyerOrders, openEbaySession } from './ebay-session.ts';
+import { linkBuyerOrders, openEbaySession, sameWords } from './ebay-session.ts';
 
 const DAY_MS = 86_400_000;
 /** CS-3: what the list shows and the counts reach back to. */
@@ -66,6 +66,12 @@ export interface EbayFeedbackDeps {
 }
 
 const NEGATIVE = 'cs.negative_feedback';
+/** Whether a page is listed from the newest to the oldest; one that cannot tell is not. */
+function newestFirst(items: readonly EbayFeedback[]): boolean {
+  const at = items.map((f) => f.leftAt.getTime());
+  return (at[0] ?? 0) > (at.at(-1) ?? 0) && at.every((t, i) => i === 0 || t <= (at[i - 1] ?? t));
+}
+
 const feedbackRecord = (id: string) => ({ kind: 'ebay_feedback', id });
 
 /** ebay.feedback (CS-3): what buyers left for one eBay account, and eBay's own counts. */
@@ -175,9 +181,11 @@ export function ebayFeedbackHandler(
         }
       });
       seen += recent.length;
-      // eBay lists the newest first: past 12 months, or past what is new, nothing more is asked.
+      // Past 12 months, or past what is new, nothing more is asked. eBay does not promise an
+      // order, so only a page that itself runs from the newest to the oldest says that.
       const past = res.items.length > 0 && recent.length === 0;
-      if (page >= res.pages || past || (!full && !changed && res.unreadable === 0)) break;
+      const nothingNew = !full && !changed && res.unreadable === 0;
+      if (page >= res.pages || (newestFirst(res.items) && (past || nothingNew))) break;
     }
     const counts = await session.call(EBAY_APIS.trading, (a) => adapter.feedbackCounts(a));
     await ports.tenancy.runWorkspace(actor, async (ctx) => {
@@ -230,13 +238,13 @@ export function ebayFeedbackHandler(
 }
 
 export type EbayStandardsResult =
-  { skipped: 'disconnected' } | { current: boolean; projected: boolean };
+  { skipped: 'disconnected' | 'read_today' } | { current: boolean; projected: boolean };
 
 /** ebay.standards (HLT-2, HLT-4): one account's current and projected seller standards. */
 export function ebayStandardsHandler(deps: {
   ports: Omit<SyncPorts, 'cursors'>;
   adapter: () => Promise<EbayStandardsAdapter>;
-  standards: Pick<EbayStandardsRepository, 'store' | 'failed'>;
+  standards: Pick<EbayStandardsRepository, 'store' | 'failed' | 'readAt'>;
   notifier: Pick<Notifier, 'raise' | 'resolve'>;
   logger: Logger;
 }): PhasedHandler<Record<string, never>, EbayStandardsResult> {
@@ -294,6 +302,13 @@ export function ebayStandardsHandler(deps: {
       const workspaceId = job.envelope.workspace_id;
       const inWorkspace = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
         ports.tenancy.runWorkspace({ workspaceId }, fn);
+      // EBAY-6: once a day. A job the budget put off to the next day has read it by then, or this
+      // one has: a second read would take the calls of an account that still waits.
+      const readAt = await inWorkspace((ctx) =>
+        deps.standards.readAt(ctx, account.channelAccountId),
+      );
+      if (readAt !== null && londonDate(readAt) === londonDate(now()))
+        return { skipped: 'read_today' };
       try {
         const cycle = (which: 'CURRENT' | 'PROJECTED') =>
           session.call(EBAY_APIS.standards, (a) => adapter.sellerStandards(a, which));
@@ -356,7 +371,7 @@ export function ebayFeedbackOperations(deps: {
         if (held === undefined || held.buyer === '')
           throw new ProviderRejected('ebay', 'ebay.feedback_gone');
         if (held.reply !== null) {
-          if (held.reply === text.trim()) return { replied: true };
+          if (sameWords(held.reply, text)) return { replied: true };
           throw new ProviderRejected('ebay', 'ebay.already_replied');
         }
         await write.call(EBAY_APIS.trading, () =>

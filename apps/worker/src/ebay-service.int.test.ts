@@ -411,6 +411,38 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     expect(await scanDatabaseForMarkers(main)).toEqual([]);
   });
 
+  it('[CS-3] feedback eBay lists oldest first is read to the end, on the first read and later', async () => {
+    const { id, seller } = await connect();
+    scenarios.set(EBAY, seller, 'feedback_oldest_first');
+    await readFeedback(id);
+    expect(await list(id)).toHaveLength(4);
+    await post('feedback', { account: seller, type: 'Negative', comment: 'Bad', at: clock });
+    clock = new Date(clock.getTime() + 2 * HOUR_MS);
+    expect(await readFeedback(id)).toMatchObject({ added: 1 });
+    expect((await list(id))[0]).toMatchObject({ rating: 'negative', comment: 'Bad' });
+    expect((await notices(id)).filter((n) => n.open)).toHaveLength(2);
+  });
+
+  it('[CS-3] a reply of two lines that eBay shows on one line is ours, and keeps who wrote it', async () => {
+    const { id, seller } = await connect();
+    await readFeedback(id);
+    const r = await reply(id, 'Sorry.\nA new one is on its way');
+    // It reached eBay, and its answer was lost.
+    await post('feedback', {
+      account: seller,
+      id: r.feedback.externalId,
+      response: 'Sorry. A new one is on its way',
+    });
+    await sendWrite(r.write);
+    expect((await negative(id)).reply?.state).toBe('sent');
+    await readFeedback(id);
+    const { rows } = await root.query<{ by: string; at: Date }>(
+      'SELECT reply_by AS by, reply_at AS at FROM app.ebay_feedback WHERE id = $1',
+      [r.feedback.id],
+    );
+    expect(rows).toEqual([{ by: user, at: clock }]);
+  });
+
   it('[CS-3] a refused reply can be written again, and one written on eBay is never sent over', async () => {
     const { id, seller } = await connect();
     await readFeedback(id);
@@ -587,6 +619,16 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     clock = new Date(clock.getTime() + DAY_MS);
     await readStandards(id);
     expect((await notices(id)).filter((n) => n.open)).toEqual([]);
+  });
+
+  it('[HLT-2][EBAY-6] an account already read this London day is not read again: a put-off job costs no calls', async () => {
+    const { id } = await connect();
+    await readStandards(id);
+    calls.length = 0;
+    expect(await readStandards(id)).toEqual({ skipped: 'read_today' });
+    expect(calls).toEqual([]);
+    clock = new Date(clock.getTime() + DAY_MS);
+    expect(await readStandards(id)).toEqual({ current: true, projected: true });
   });
 
   it('[HLT-4] an answer that cannot be read keeps the older figures and says when; no profile is no figures', async () => {

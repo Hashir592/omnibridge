@@ -239,9 +239,11 @@ export function ebayMessageRoutes(
       buyer?: string;
       item?: string;
       at?: string;
+      /** Another message ID than the mock's own: a blank one cannot be read. */
+      messageId?: string;
     };
   }>('/_mock/ebay/messages', (request, reply) => {
-    const { account, conversation, from, text, buyer, item, at } = request.body;
+    const { account, conversation, from, text, buyer, item, at, messageId } = request.body;
     if (account === undefined || conversation === undefined || text === undefined) {
       return reply.code(400).send({ error: 'account, conversation and text' });
     }
@@ -259,6 +261,7 @@ export function ebayMessageRoutes(
       inbox.push(c);
     }
     const message = add(c, from ?? 'buyer', text, at === undefined ? new Date() : new Date(at));
+    if (messageId !== undefined) message.messageId = messageId;
     if (from !== 'seller') {
       c.unread += 1;
       c.archived = false;

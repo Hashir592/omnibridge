@@ -14,6 +14,12 @@ import type { VaultClient } from '@omnibridge/vault-client';
 /** Conversations or feedback one run tries to match with an order. */
 const ORDERS_PER_RUN = 50;
 
+/** Our words and eBay's: a line break it shows as a space does not make them other words. */
+export function sameWords(a: string, b: string): boolean {
+  const plain = (s: string) => s.replace(/\s+/g, ' ').trim();
+  return plain(a) === plain(b);
+}
+
 /** The job's eBay account with a session for its calls; undefined when it is disconnected. */
 export async function openEbaySession<A extends Pick<ChannelAdapter, 'authenticate'>>(
   deps: { ports: Omit<SyncPorts, 'cursors'>; adapter: () => Promise<A> },

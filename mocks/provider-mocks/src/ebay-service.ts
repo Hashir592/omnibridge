@@ -198,7 +198,10 @@ export function ebayFeedbackMock(app: MockApp, scenarios: ScenarioStore, xml: Xm
       const id = xml.text(body, 'FeedbackID');
       const per = Number(xml.text(body, 'EntriesPerPage') ?? '25');
       const page = Number(xml.text(body, 'PageNumber') ?? '1');
-      const found = id === undefined ? newest : newest.filter((f) => f.id === id);
+      const listed = scenarios.on('ebay', account, 'feedback_oldest_first')
+        ? [...newest].reverse()
+        : newest;
+      const found = id === undefined ? listed : listed.filter((f) => f.id === id);
       const pages = Math.ceil(found.length / per);
       if (page > Math.max(1, pages))
         return { xml: xml.error(call, '10009', 'Invalid page number') };

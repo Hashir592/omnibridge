@@ -111,7 +111,7 @@ describe('adapters against provider-mocks (INT-1)', () => {
     expect(second).toMatchObject({ unreadable: 0, next: undefined });
 
     const thread = await adapter.messages(token, 'MOCK-CV-2', 0);
-    expect(thread.total).toBe(2);
+    expect(thread).toMatchObject({ total: 2, unreadable: 0 });
     expect(thread.items.map((m) => [m.sender, m.recipient, m.attachments])).toEqual([
       ['mock-seller', 'PIIMARK-buyer-2002', 0],
       ['PIIMARK-buyer-2002', 'mock-seller', 1],

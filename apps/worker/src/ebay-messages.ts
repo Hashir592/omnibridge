@@ -42,7 +42,7 @@ import {
 import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
 import { callFailed } from './amazon.ts';
-import { linkBuyerOrders, openEbaySession } from './ebay-session.ts';
+import { linkBuyerOrders, openEbaySession, sameWords } from './ebay-session.ts';
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -82,9 +82,10 @@ async function readThread(
   call: Call,
   adapter: Pick<EbayMessagesApi, 'messages'>,
   conversationId: string,
-): Promise<{ messages: EbayMessage[]; older: boolean }> {
+): Promise<{ messages: EbayMessage[]; older: boolean; unreadable: number }> {
   const page = (offset: number) => call((a) => adapter.messages(a, conversationId, offset));
   const first = await page(0);
+  let unreadable = first.unreadable;
   const found = new Map(first.items.map((m) => [m.messageId, m]));
   const [head, tail] = [first.items[0], first.items.at(-1)];
   const oldestFirst = head !== undefined && tail !== undefined && head.writtenAt < tail.writtenAt;
@@ -94,13 +95,15 @@ async function readThread(
   );
   // The oldest page is already here when eBay lists the oldest first: it may be dropped again.
   for (const n of more.slice(0, THREAD_KEEP / EBAY_MESSAGE_PAGE)) {
-    for (const m of (await page(n * EBAY_MESSAGE_PAGE)).items) found.set(m.messageId, m);
+    const next = await page(n * EBAY_MESSAGE_PAGE);
+    unreadable += next.unreadable;
+    for (const m of next.items) found.set(m.messageId, m);
   }
   const all = [...found.values()].sort(
     (a, b) => a.writtenAt.getTime() - b.writtenAt.getTime() || (a.messageId < b.messageId ? -1 : 1),
   );
   const messages = all.slice(-THREAD_KEEP);
-  return { messages, older: first.total > messages.length };
+  return { messages, older: first.total > messages.length, unreadable };
 }
 
 export type EbayMessagesResult =
@@ -131,6 +134,7 @@ export function ebayMessagesHandler(
       workspaceId: string;
       account: EbayAccountRef;
       call: Call;
+      unreadable: (what: 'conversation' | 'message', count: number) => Promise<void>;
       adapter: EbayMessagesAdapter;
       own: string;
       /** The account was read before, so what is new is news. */
@@ -142,6 +146,7 @@ export function ebayMessagesHandler(
     const actor = { workspaceId: run.workspaceId };
     const id = known?.id ?? randomUUID();
     const thread = await readThread(run.call, run.adapter, c.conversationId);
+    await run.unreadable('message', thread.unreadable);
     let through = known?.deletedThrough ?? null;
     const live = thread.messages
       .filter((m) => through === null || m.writtenAt > through)
@@ -261,25 +266,22 @@ export function ebayMessagesHandler(
       return name;
     };
 
+    /** What eBay sent and cannot be read is left out, logged by count, and told to the operator. */
+    const unreadable = async (what: 'conversation' | 'message', count: number) => {
+      if (count === 0) return;
+      deps.logger.error(
+        { event: `ebay.${what}s_unreadable`, workspaceId, channelAccountId: id, count },
+        `eBay ${what}s left out: they could not be read`,
+      );
+      await session.reportParser(new ProviderParserError('ebay', what, 1, `${what}s`));
+    };
+
     let conversations = 0;
     let fetched = 0;
     for (let offset: number | undefined = 0; offset !== undefined;) {
       const at: number = offset;
       const page = await call((a) => adapter.conversations(a, since, at));
-      if (page.unreadable > 0) {
-        deps.logger.error(
-          {
-            event: 'ebay.conversations_unreadable',
-            workspaceId,
-            channelAccountId: id,
-            count: page.unreadable,
-          },
-          'eBay conversations left out: they could not be read',
-        );
-        await session.reportParser(
-          new ProviderParserError('ebay', 'conversation', 1, 'conversations'),
-        );
-      }
+      await unreadable('conversation', page.unreadable);
       const known = await ports.tenancy.runWorkspace(actor, (ctx) =>
         inbox.known(
           ctx,
@@ -305,6 +307,7 @@ export function ebayMessagesHandler(
             workspaceId,
             account,
             call,
+            unreadable,
             adapter,
             own: await ownIn(c.latest),
             news: before.readAt !== null,
@@ -489,7 +492,7 @@ export function ebayMessageOperations(deps: {
             (m) =>
               own !== null &&
               same(m.sender, own) &&
-              m.text.trim() === text.trim() &&
+              sameWords(m.text, text) &&
               m.writtenAt.getTime() >= since &&
               !stored.has(m.messageId),
           );
@@ -497,9 +500,11 @@ export function ebayMessageOperations(deps: {
           return { message_id: found.messageId, sent_at: found.writtenAt.toISOString() };
         }
         try {
-          const sent = await write.call(EBAY_APIS.messages, () =>
-            adapter.sendMessage(token, p.external_id, text),
-          );
+          const sent = await write.call(EBAY_APIS.messages, () => {
+            // From here on it may reach eBay, whatever an earlier try of this run was told.
+            write.keep({});
+            return adapter.sendMessage(token, p.external_id, text);
+          });
           return {
             message_id: sent.messageId,
             sent_at: (sent.sentAt ?? now()).toISOString(),

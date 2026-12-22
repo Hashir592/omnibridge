@@ -49,6 +49,8 @@ export const SCENARIOS = [
   'message_refused',
   /** eBay: a reply to feedback is refused and not shown. */
   'feedback_refused',
+  /** eBay: feedback is listed oldest first, as its documentation promises no order. */
+  'feedback_oldest_first',
   /** eBay: this seller has no seller standards profile yet (204). */
   'no_seller_profile',
   /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */

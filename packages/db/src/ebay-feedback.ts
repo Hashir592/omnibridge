@@ -175,6 +175,9 @@ export class EbayFeedbackRepository {
       pii_ref: f.piiRef,
       reply: f.reply,
     }));
+    // A line break eBay shows as a space does not make ours another reply.
+    const sameWords = sql`btrim(regexp_replace(EXCLUDED.reply_text, '\\s+', ' ', 'g'))
+                          = btrim(regexp_replace(f.reply_text, '\\s+', ' ', 'g'))`;
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<{ id: string; external_id: string; rating: Rating; left_at: Date }>`
         INSERT INTO app.ebay_feedback AS f
@@ -196,9 +199,9 @@ export class EbayFeedbackRepository {
                reply_state = CASE WHEN f.reply_state = 'sending' THEN f.reply_state
                                   ELSE coalesce(EXCLUDED.reply_state, f.reply_state) END,
                reply_by = CASE WHEN f.reply_state = 'sending' OR EXCLUDED.reply_text IS NULL
-                                 OR EXCLUDED.reply_text = f.reply_text THEN f.reply_by END,
+                                 OR ${sameWords} THEN f.reply_by END,
                reply_at = CASE WHEN f.reply_state = 'sending' OR EXCLUDED.reply_text IS NULL
-                                 OR EXCLUDED.reply_text = f.reply_text THEN f.reply_at END
+                                 OR ${sameWords} THEN f.reply_at END
         RETURNING f.id, f.external_id, f.rating, f.left_at`.execute(trx),
     );
     return {

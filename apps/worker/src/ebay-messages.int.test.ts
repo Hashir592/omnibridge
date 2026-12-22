@@ -30,6 +30,7 @@ import { createLogger } from '@omnibridge/logger';
 import { createEbayAdapter } from '@omnibridge/provider-ebay';
 import {
   AccessTokenCache,
+  AuthFailed,
   ProviderHttp,
   type OutboundPorts,
   type SyncPorts,
@@ -52,6 +53,7 @@ import {
   ebayMessagesHandler,
   ebayMessagesKeepHandler,
   ebaySettled,
+  type EbayMessagesAdapter,
 } from './ebay-messages.ts';
 import { outboundSendHandler } from './outbound.ts';
 
@@ -142,7 +144,11 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
       await handler.prepare(jobOf('ebay.messages_keep', { conversation_id }));
     }
   };
-  const sendWrite = async (writeId: string, use: VaultClient = vault) => {
+  const sendWrite = async (
+    writeId: string,
+    use: VaultClient = vault,
+    ebay: () => Promise<EbayMessagesAdapter> = adapter,
+  ) => {
     const outbound: OutboundPorts = {
       ...ports,
       writes: new OutboundWriteRepository(db.db),
@@ -151,7 +157,7 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     const handler = outboundSendHandler({
       ports: outbound,
       operations: ebayMessageOperations({
-        adapter,
+        adapter: ebay,
         vault: use,
         inbox,
         tenancy,
@@ -496,6 +502,72 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     const held = (await onEbay(seller, 'MOCK-CV-1')).texts;
     expect(held).not.toContain('Refused words');
     expect(held).not.toContain('Maybe sent');
+  });
+
+  it('[CS-1] a token refused first and then a lost answer: the reply is looked up, never sent twice', async () => {
+    const { id, seller } = await connect();
+    await poll(id);
+    const r = await reply(id, 'MOCK-CV-1', 'Sent only once');
+    let refused = 0;
+    // The cached token ran out: eBay answers 401 once, and the same run renews it and sends.
+    const expired = async (): Promise<EbayMessagesAdapter> => {
+      const real = await adapter();
+      return {
+        ...real,
+        sendMessage: (...args) =>
+          (refused += 1) === 1
+            ? Promise.reject(new AuthFailed('ebay', false))
+            : real.sendMessage(...args),
+      };
+    };
+    scenarios.set('ebay', seller, 'lost_answer', 1);
+    expect(await sendWrite(r.write, vault, expired)).toEqual({ deferred: 'retry' });
+    expect(refused).toBe(2);
+    expect(await sendWrite(r.write)).toEqual({ sent: true });
+    expect(await messageOf(r)).toMatchObject({ state: 'sent' });
+    const held = (await onEbay(seller, 'MOCK-CV-1')).texts;
+    expect(held.filter((t) => t === 'Sent only once')).toHaveLength(1);
+  });
+
+  it('[CS-1] a reply of two lines that eBay shows on one line is still found', async () => {
+    const { id, seller } = await connect();
+    await poll(id);
+    const r = await reply(id, 'MOCK-CV-1', 'It ships today.\n\nThank you');
+    // It reached eBay, and the worker died before it knew.
+    await fetch(`${mockUrl}/_mock/ebay/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        account: seller,
+        conversation: 'MOCK-CV-1',
+        from: 'seller',
+        text: 'It ships today. Thank you',
+        at: clock,
+      }),
+    });
+    await root.query('UPDATE app.outbound_writes SET attempts = 1 WHERE id = $1', [r.write]);
+    expect(await sendWrite(r.write)).toEqual({ sent: true });
+    expect(await messageOf(r)).toMatchObject({ state: 'sent' });
+  });
+
+  it('[CS-1] one message that cannot be read is left out and reported; the rest of the inbox comes', async () => {
+    const { id, seller } = await connect();
+    await buyerWrites(seller, 'MOCK-CV-2', 'no id', {
+      messageId: '',
+      at: new Date(clock.getTime() - 28 * 3_600_000).toISOString(),
+    });
+    // The list shows the thread's last message, so a readable one follows.
+    await buyerWrites(seller, 'MOCK-CV-2', 'after it');
+    expect(await poll(id)).toMatchObject({ conversations: 3, fetched: 3 });
+    const c = await byId(id, 'MOCK-CV-2');
+    expect((await thread(c.id))?.messages).toHaveLength(3);
+    expect((await texts(c.id)).flat()).toContain('PIIMARK-after it');
+    expect((await inW((ctx) => inbox.account(ctx, id))).readAt).toEqual(clock);
+    const { rows } = await root.query(
+      `SELECT 1 FROM app.platform_notifications WHERE type = 'platform.report_failure'
+          AND record_kind = 'parser_ebay_message'`,
+    );
+    expect(rows).toHaveLength(1);
   });
 
   it('[CS-1] a reply waits for the vault without using an attempt, and fails once its text is gone', async () => {

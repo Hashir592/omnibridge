@@ -40,7 +40,7 @@ const At = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
 /** A username, or the anonymous one eBay gives a member who left; blank when it names none. */
 const Username = z.string().max(200).nullish();
 
-const Message = z
+const MessageShape = z
   .object({
     messageId: cleanId(160),
     senderUsername: Username,
@@ -78,15 +78,16 @@ const ConversationV1 = defineParser(
     referenceId: z.string().max(40).nullish(),
     referenceType: z.string().max(40).nullish(),
     unreadCount: z.number().int().min(0).nullish(),
-    latestMessage: Message,
+    latestMessage: MessageShape,
   }),
 );
+const MessageV1 = defineParser('ebay', 'message', 1, MessageShape);
 const MessagesV1 = defineParser(
   'ebay',
   'messages',
   1,
   z.object({
-    messages: z.array(Message).nullish(),
+    messages: z.array(z.unknown()).nullish(),
     total: z.number().int().min(0),
   }),
 );
@@ -107,12 +108,15 @@ export interface EbayMessagesApi {
     since: Date,
     offset: number,
   ): Promise<{ items: EbayConversation[]; unreadable: number; next: number | undefined }>;
-  /** One page of a conversation's messages. eBay's spec does not say in which order. */
+  /**
+   * One page of a conversation's messages. eBay's spec does not say in which order. One that cannot
+   * be read is counted in `unreadable`, and the rest of the page is kept.
+   */
   messages(
     access: AccessToken,
     conversationId: string,
     offset: number,
-  ): Promise<{ items: EbayMessage[]; total: number }>;
+  ): Promise<{ items: EbayMessage[]; unreadable: number; total: number }>;
   /** CS-1: a plain-text reply. eBay has no key against sending it twice. */
   sendMessage(
     access: AccessToken,
@@ -125,6 +129,24 @@ export interface EbayMessagesApi {
     conversationId: string,
     set: { read: boolean } | { archived: boolean },
   ): Promise<void>;
+}
+
+/** Each entry of a page on its own: one that cannot be read is counted, never the page's end. */
+function readable<T>(
+  page: readonly unknown[] | null | undefined,
+  read: (raw: unknown) => T,
+): { items: T[]; unreadable: number } {
+  const items: T[] = [];
+  let unreadable = 0;
+  for (const raw of page ?? []) {
+    try {
+      items.push(read(raw));
+    } catch (err) {
+      if (!(err instanceof ProviderParserError)) throw err;
+      unreadable += 1;
+    }
+  }
+  return { items, unreadable };
 }
 
 export function ebayMessages(http: ProviderHttp, base: URL, pageSize?: number): EbayMessagesApi {
@@ -154,23 +176,16 @@ export function ebayMessages(http: ProviderHttp, base: URL, pageSize?: number): 
       list.searchParams.set('start_time', since.toISOString());
       const res = await http.request('ebay', { url: list, headers: bearer(access) });
       const page = ConversationPageV1.parse(await ebayJson(res));
-      const items: EbayConversation[] = [];
-      let unreadable = 0;
-      for (const raw of page.conversations ?? []) {
-        try {
-          const c = ConversationV1.parse(raw);
-          items.push({
-            conversationId: c.conversationId,
-            itemId: c.referenceType === 'LISTING' && c.referenceId ? c.referenceId : null,
-            archived: c.conversationStatus === 'ARCHIVE',
-            unread: c.unreadCount ?? 0,
-            latest: c.latestMessage,
-          });
-        } catch (err) {
-          if (!(err instanceof ProviderParserError)) throw err;
-          unreadable += 1;
-        }
-      }
+      const { items, unreadable } = readable(page.conversations, (raw): EbayConversation => {
+        const c = ConversationV1.parse(raw);
+        return {
+          conversationId: c.conversationId,
+          itemId: c.referenceType === 'LISTING' && c.referenceId ? c.referenceId : null,
+          archived: c.conversationStatus === 'ARCHIVE',
+          unread: c.unreadCount ?? 0,
+          latest: c.latestMessage,
+        };
+      });
       return { items, unreadable, next: page.next ? offset + page.limit : undefined };
     },
 
@@ -180,7 +195,7 @@ export function ebayMessages(http: ProviderHttp, base: URL, pageSize?: number): 
         headers: bearer(access),
       });
       const body = MessagesV1.parse(await ebayJson(res));
-      return { items: body.messages ?? [], total: body.total };
+      return { ...readable(body.messages, (raw) => MessageV1.parse(raw)), total: body.total };
     },
 
     async sendMessage(access, conversationId, text) {

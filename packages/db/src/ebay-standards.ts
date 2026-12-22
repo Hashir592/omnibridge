@@ -56,6 +56,17 @@ export class EbayStandardsRepository {
     this.#db = db;
   }
 
+  /** When the account's standards were last read; null before the first time. */
+  async readAt(ctx: TenantContext, channelAccountId: string): Promise<Date | null> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ read_at: Date | null }>`
+        SELECT standards_read_at AS read_at FROM app.ebay_accounts
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid`.execute(trx),
+    );
+    return rows[0]?.read_at ?? null;
+  }
+
   /**
    * Stores the day's reading of both cycles (a second one that day replaces it) and answers the
    * last figures there were before it.
