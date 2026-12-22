@@ -1,6 +1,6 @@
 # Outside items checklist
 
-For Hashir, written by S1 on 9 Dec 2026. Everything OmniBridge needs from outside the code: accounts, approvals, documents and people. Some take weeks, so start them early. Tick each one and tell S1 when it is done.
+For Hashir, written by S1 on 9 Dec 2026. Corrected 20 Dec 2026: OmniBridge runs under a new Ltd, and Hashir does the Amazon steps. Everything OmniBridge needs from outside the code: accounts, approvals, documents and people. Some take weeks, so start them early. Tick each one and tell S1 when it is done.
 
 **One rule for every item:** never paste a password, key, token or secret into a chat with any session, a ticket or the repo. Keys go to the devops person, who stores them on the server. S1 only needs to hear "done".
 
@@ -8,13 +8,13 @@ For Hashir, written by S1 on 9 Dec 2026. Everything OmniBridge needs from outsid
 
 | # | Item | Why we need it | Where and how | Who | Tell S1 when |
 |---|---|---|---|---|---|
-| 1 | **Company details**: legal name, company number, registered office of the company that runs OmniBridge (expected: Sidson) | Every page footer, the legal pages, and every Amazon and eBay application must name it | The client copies them from Companies House | Client | You have them (send them to the devops person too) |
+| 1 | **The new Ltd** that runs OmniBridge (a new company, kept apart from the trading companies; the client has applied), then its legal name, company number and registered office | Every page footer, the legal pages, every Amazon and eBay application and the agreements must name it | Companies House; the client sends the details once it is registered | Client | It is registered and you have the details (send them to the devops person too) |
 | 2 | **Mailboxes** on `omnibridge.co.uk`: 2 Zoho users with `support@`, `privacy@`, `developer@`, `security@`, `notifications@` | Amazon and eBay send everything to `developer@`; the site links to the others | zoho.eu (EU data centre), Mail Lite, 2 users. Steps: `docs/ops/mailboxes.md` | You | All five addresses receive mail |
 | 3 | **Public site live**, open with no password, at `omnibridge.co.uk`, with the eBay deletion endpoint at `app.omnibridge.co.uk` | Amazon and eBay only review a public site with the company details. The password preview does not count | The devops person, after 1 and 2. S1 then gives him a short addendum to his guide | Devops | It opens without a login |
 | 4 | **eBay developer account** under the company in 1 | eBay is our first marketplace | developer.ebay.com: sign up as a business, create a production keyset. Activating it needs item 3. Then set the RuName (values in PRD EBAY-3) and apply for the **Growth Check** (raises our daily call limits; can take weeks) | You | Account exists; then keyset active; then Growth Check sent |
-| 5 | **Amazon Solution Provider Portal**: developer profile with all roles in one submission | Amazon is our second marketplace; approval is the slowest item (often weeks) | Sidson's owner registers at sellercentral (Solution Provider Portal) and passes the ID check, then adds Raja as an employee with Admin rights. Raja passes his own ID check and submits the developer profile, the roles listed in PRD AMZ-3, and the security questions. Needs item 3 | Client owner, then Raja | Registered; then submitted; then approved |
-| 6 | **Amazon Ads API** application | The Ads module (Release 3) | After item 5: a Login with Amazon security profile with the privacy URL `https://omnibridge.co.uk/privacy`, then the Ads API application as a tool provider | Raja | Submitted; then approved |
-| 7 | **Raja's ID documents** ready | Amazon's identity check in item 5 | Passport and proof of address, as Amazon asks | Raja | Ready |
+| 5 | **Amazon Solution Provider Portal**: developer profile with all roles in one submission | Amazon is our second marketplace; approval is the slowest item (often weeks) | The new Ltd's owner registers at sellercentral (Solution Provider Portal) and passes the ID check, then adds Hashir as an employee with Admin rights. Hashir passes his own ID check and submits the developer profile, the roles listed in PRD AMZ-3, and the security questions. Needs items 1 and 3 | Client owner, then Hashir | Registered; then submitted; then approved |
+| 6 | **Amazon Ads API** application | The Ads module (Release 3) | After item 5: a Login with Amazon security profile with the privacy URL `https://omnibridge.co.uk/privacy`, then the Ads API application as a tool provider | Hashir | Submitted; then approved |
+| 7 | **Hashir's ID documents** ready | Amazon's identity check in item 5 | Passport and proof of address, as Amazon asks | Hashir | Ready |
 | 8 | **DPD API access** on the client's DPD account | Labels with DPD (Release 2) | S1 is researching DPD's official spec now. The client only has to ask DPD to switch on API access for their MyDPD account; DPD issues a username, password and account number | Client | API access is on |
 
 ## B. For the Release 1 deploy (aim: order by 10 to 15 Dec)
