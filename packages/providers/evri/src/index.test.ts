@@ -1,5 +1,10 @@
 import { Secret } from '@omnibridge/crypto';
-import { AuthFailed, ProviderHttp, ProviderRejected } from '@omnibridge/provider-kit';
+import {
+  AuthFailed,
+  ProviderHttp,
+  ProviderRejected,
+  ProviderUnavailable,
+} from '@omnibridge/provider-kit';
 import { describe, expect, it } from 'vitest';
 import {
   createEvriAdapter,
@@ -212,6 +217,13 @@ describe('@omnibridge/provider-evri (EVRI-1 to EVRI-6)', () => {
   it('[EVRI-3] a 400 is a duplicate clientUID: never a new parcel, the caller must check the carrier', async () => {
     const { evri } = adapter(() => json(400, { error: 'duplicate' }));
     await expect(evri.createParcel(token, parcel())).resolves.toEqual({ state: 'duplicate' });
+  });
+
+  it('[EVRI-3] a 200 that cannot be read is not a refusal: the parcel may exist, so the caller retries under its clientUID', async () => {
+    const { evri } = adapter(() => new Response(`<html>${P}`, { status: 200 }));
+    const err = await evri.createParcel(token, parcel()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderUnavailable);
+    expect(String(err)).not.toContain(P);
   });
 
   it('[EVRI-2] a 401 is a lost authorisation (Evri has no refresh)', async () => {

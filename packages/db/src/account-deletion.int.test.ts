@@ -2,13 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { TenantContext } from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
+import { sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AmazonAccountRepository } from './amazon.ts';
 import { DeletionLog } from './deletion.ts';
 import { migrateMain } from './migrate.ts';
 import { createMainDb, type MainDbHandle } from './pool.ts';
-import { Tenancy } from './tenant.ts';
+import { Tenancy, withTenantTransaction } from './tenant.ts';
 
 /** What the restore runbook and the drill run on a restored db-main (invariant 10). */
 const REPLAY = readFileSync(
@@ -434,6 +435,31 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     await expect(purge(w, other.ctx)).rejects.toThrow('marked deleted');
     await expect(purge(w, w.ctx, app)).rejects.toThrow('permission denied');
     expect(await stores(w)).toEqual(before);
+  });
+
+  it('[AMZ-13] a long history is deleted whole: the purge has its own time limit, and the job’s comes back after it', async () => {
+    const w = await usedAccount();
+    await markDeleted(w);
+    // Deleting takes longer than any one statement of a job may.
+    await root.query(`
+      CREATE FUNCTION app.test_slow() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN PERFORM pg_sleep(1); RETURN OLD; END $$;
+      CREATE TRIGGER test_slow BEFORE DELETE ON app.sync_cursors
+        FOR EACH ROW EXECUTE FUNCTION app.test_slow();`);
+    const job = createMainDb({ ...cluster.connection('ob_worker'), statement_timeout: 500 });
+    try {
+      const after = await new Tenancy(job.db).run(w.ctx, async (c) => {
+        const amazon = new AmazonAccountRepository(job.db, { environment: 'mock' });
+        expect(await amazon.purge(c, w.account, DAY10)).toEqual(GONE);
+        return withTenantTransaction(job.db, c, (trx) =>
+          sql<{ limit: string }>`SELECT current_setting('statement_timeout') AS limit`.execute(trx),
+        );
+      });
+      expect(after.rows).toEqual([{ limit: '500ms' }]);
+    } finally {
+      await job.destroy();
+      await root.query('DROP FUNCTION app.test_slow() CASCADE');
+    }
   });
 
   it('[INV-3][DEL-3] the stock log and the record of a deletion stay append-only for the app and the worker', async () => {

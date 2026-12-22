@@ -265,6 +265,19 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     expect(ok.resolved).toEqual(['website.delivery_failed']);
   });
 
+  it('[INT-2][INV-8] an answer that cannot be read is not a refusal: the write may have landed, so it is tried again', async () => {
+    let calls = 0;
+    const h = harness({
+      send: () =>
+        calls++ === 0
+          ? Promise.reject(new ProviderRejected('ebay', 'not_json'))
+          : Promise.resolve({}),
+    });
+    expect(await h.run()).toEqual({ deferred: 'retry' });
+    expect(h.row).toMatchObject({ state: 'pending', attempts: 1 });
+    expect(await h.run()).toEqual({ sent: true });
+  });
+
   it('[WEB-6] a website write is sent only for a website account: any other is refused before a send', async () => {
     const h = harness({ website: true, accountProvider: 'ebay' });
     expect(await h.run()).toEqual({ failed: 'outbound.wrong_provider' });
