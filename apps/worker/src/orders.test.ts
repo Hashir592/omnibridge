@@ -281,8 +281,8 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
             ] as never),
         },
         queue: {
-          send: (_job, input) => {
-            keys.push(input.idempotencyKey);
+          send: (job, input) => {
+            if (job.type === 'sync.poll') keys.push(input.idempotencyKey);
             return Promise.resolve({ id: 'j', created: true });
           },
         },
@@ -319,8 +319,8 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
             ] as never),
         },
         queue: {
-          send: (_job, input) => {
-            keys.push(input.idempotencyKey);
+          send: (job, input) => {
+            if (job.type === 'sync.poll') keys.push(input.idempotencyKey);
             return Promise.resolve({ id: 'j', created: true });
           },
         },
@@ -338,6 +338,40 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
       'sync.poll:ebay.orders:E:2026-11-28T23:50',
       'sync.poll:website.orders:W:2026-11-28',
     ]);
+  });
+
+  it('[CS-1][EBAY-6] an eBay account’s messages are read once in each quarter of an hour, no other’s', async () => {
+    const keys = new Set<string>();
+    const accounts = new Set<string | undefined>();
+    for (const minute of ['10:00', '10:02', '10:05', '10:14', '10:15', '10:29', '10:30']) {
+      await ordersSyncAccountsHandler({
+        connections: {
+          list: () =>
+            Promise.resolve([
+              { id: 'A', provider: 'amazon', status: 'active' },
+              { id: 'E', provider: 'ebay', status: 'active' },
+              { id: 'W', provider: 'website', status: 'active' },
+              { id: 'X', provider: 'ebay', status: 'disconnected' },
+            ] as never),
+        },
+        queue: {
+          send: (job, input) => {
+            if (job.type === 'ebay.messages') {
+              keys.add(input.idempotencyKey);
+              accounts.add(input.channelAccountId);
+            }
+            return Promise.resolve({ id: 'j', created: true });
+          },
+        },
+        now: () => new Date(`2026-12-19T${minute}:00Z`),
+      })({ ctx: { workspaceId: 'w', companyIds: [] } } as never);
+    }
+    expect([...keys]).toEqual([
+      'ebay.messages:E:2026-12-19T10:00',
+      'ebay.messages:E:2026-12-19T10:15',
+      'ebay.messages:E:2026-12-19T10:30',
+    ]);
+    expect([...accounts]).toEqual(['E']);
   });
 
   it('[CAP-6] each sweep run sends its own fan-out: a 5-minute key would drop the 2-minute runs', async () => {
