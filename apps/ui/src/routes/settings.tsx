@@ -12,6 +12,7 @@ import { Badge, StatusLabel } from '../kit/Badge.tsx';
 import { Button, buttonClass } from '../kit/Button.tsx';
 import { ErrorState } from '../kit/states.tsx';
 import { Tabs } from '../kit/Tabs.tsx';
+import { VAT_PERIOD } from '../lib/companyForm.ts';
 
 export type SettingsSection = 'workspace' | 'companies' | 'notifications' | 'security';
 
@@ -88,13 +89,6 @@ function Workspace() {
     </Card>
   );
 }
-
-const VAT_PERIOD: Record<CompanyRecord['vat_period'], string> = {
-  stagger_1: 'Quarters end Mar, Jun, Sep, Dec',
-  stagger_2: 'Quarters end Jan, Apr, Jul, Oct',
-  stagger_3: 'Quarters end Feb, May, Aug, Nov',
-  monthly: 'Monthly',
-};
 
 function roles(c: CompanyRecord): string {
   if (c.is_purchasing_company && c.is_fulfilment_provider) return 'Purchasing and fulfilment';

@@ -355,6 +355,8 @@ export const authApi = {
 /* ---------- companies (TEN-5): the user's permitted companies, by name (ADR-072) ---------- */
 
 export type CompanyRecord = components['schemas']['Company'];
+/** TEN-2: what a new company sends. */
+export type NewCompany = components['schemas']['NewCompany'];
 
 export const companiesApi = {
   list: async (): Promise<CompanyRecord[]> => {
@@ -416,10 +418,38 @@ async function read<T>(
 
 const wsPath = (workspaceId: string) => ({ params: { path: { workspaceId } } });
 
+/** TEN-10: a limit left out is no limit. */
+export interface NewWorkspace {
+  name: string;
+  max_channel_accounts: number | null;
+  max_users: number | null;
+}
+
 /** Every route is `auth: platform` (PS-032, PS-033): IDs, names, statuses, dates and counts only. */
 export const platformApi = {
   workspaces: async () =>
     (await read<{ items: ConsoleWorkspace[] }>(api.GET('/platform/workspaces'))).items,
+  /** 201 with the new id only (TEN-7). */
+  createWorkspace: async (body: NewWorkspace) =>
+    reply<{ id: string }>(api.POST('/platform/workspaces', { body, headers: await csrfHeaders() })),
+  /** 201 with the new id only; 409 for an archived workspace (TEN-2, PLAT-3). */
+  createCompany: async (workspaceId: string, body: NewCompany) =>
+    reply<{ id: string }>(
+      api.POST('/platform/workspaces/{workspaceId}/companies', {
+        ...wsPath(workspaceId),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** 201; 409 once the workspace has an admin, or when it is archived (TEN-7, PLAT-3). */
+  inviteFirstAdmin: async (workspaceId: string, email: string) =>
+    reply<{ id: string }>(
+      api.POST('/platform/workspaces/{workspaceId}/invites', {
+        ...wsPath(workspaceId),
+        body: { email },
+        headers: await csrfHeaders(),
+      }),
+    ),
   /** 202 { id, status }; 409 for a move the current status does not allow (archive is final). */
   moveWorkspace: async (workspaceId: string, move: StatusMove) => {
     const init = { ...wsPath(workspaceId), headers: await csrfHeaders() };

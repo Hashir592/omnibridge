@@ -79,3 +79,27 @@ export const confirmsTermination = (typed: string): typed is typeof TERMINATION_
 
 /** While a termination runs, its progress is read again this often. */
 export const TERMINATION_POLL_MS = 60_000;
+
+/* ---------- setting up a client (T-0326: TEN-2, TEN-7, PLAT-2) ---------- */
+
+export const SETUP_STEPS = ['workspace', 'companies', 'admin'] as const;
+export type SetupStep = (typeof SETUP_STEPS)[number];
+
+/** `setup=new`, or the id of the workspace being set up. */
+export const isSetup = (v: unknown): v is string =>
+  typeof v === 'string' && (v === 'new' || /^[0-9a-f-]{36}$/i.test(v));
+
+/** The steps an existing workspace still has; `companies` is the one it opens on. */
+export const isLaterStep = (v: unknown): v is 'admin' => v === 'admin';
+
+/** A limit typed by hand: empty is no limit, otherwise a whole number from 1 (TEN-10). */
+export function limitOf(text: string): { ok: true; value: number | null } | { ok: false } {
+  const t = text.trim();
+  if (t === '') return { ok: true, value: null };
+  const n = Number(t);
+  return /^\d{1,6}$/.test(t) && n >= 1 ? { ok: true, value: n } : { ok: false };
+}
+
+/** Enough to catch a slip of the keyboard; the server has the last word. */
+export const looksLikeEmail = (text: string): boolean =>
+  text.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(text);

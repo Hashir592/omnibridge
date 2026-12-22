@@ -16,6 +16,7 @@ import { HealthSection, JobsSection } from './operations.tsx';
 import { IncidentSection, FlagsSection, MaintenanceSection } from './settings.tsx';
 import { AmazonAppSection } from './amazon.tsx';
 import { SecretsSection } from './secrets.tsx';
+import { SetupSection } from './setup.tsx';
 import { EbayTerminationSection } from './termination.tsx';
 import type { Section } from './rules.ts';
 import { CredentialsSection, LiveUsageSection, UsageSection } from './usage.tsx';
@@ -23,6 +24,10 @@ import { WorkspacesSection } from './workspaces.tsx';
 
 export interface PlatformSearch {
   section?: Section;
+  /** The workspace being set up (T-0326): `new`, or its id. */
+  setup?: string;
+  /** Left out: the companies step. */
+  step?: 'admin';
 }
 
 /**
@@ -133,6 +138,24 @@ function Console({ info }: { info: SessionInfo }) {
   const search: PlatformSearch = useSearch({ from: '/platform' });
   const section = search.section ?? 'workspaces';
   const go = (s: Section) => void navigate({ search: { section: s }, replace: true });
+  const workspaces =
+    search.setup === undefined ? (
+      <WorkspacesSection
+        onSetUp={(id) => void navigate({ search: { section: 'workspaces', setup: id } })}
+      />
+    ) : (
+      <SetupSection
+        target={search.setup}
+        step={search.setup === 'new' ? 'workspace' : (search.step ?? 'companies')}
+        onStep={(id, step, replace) =>
+          void navigate({
+            search: { section: 'workspaces', setup: id, ...(step === 'admin' ? { step } : {}) },
+            replace,
+          })
+        }
+        onLeave={() => void navigate({ search: { section: 'workspaces' } })}
+      />
+    );
 
   return (
     <div className="flex min-h-dvh flex-col bg-surface">
@@ -153,7 +176,7 @@ function Console({ info }: { info: SessionInfo }) {
             value={section}
             onChange={go}
             items={[
-              { value: 'workspaces', label: 'Workspaces', content: <WorkspacesSection /> },
+              { value: 'workspaces', label: 'Workspaces', content: workspaces },
               { value: 'jobs', label: 'Jobs', content: <JobsSection /> },
               {
                 value: 'usage',
