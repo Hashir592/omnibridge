@@ -9,7 +9,9 @@ import {
   CompanyRepository,
   createMainDb,
   DeletionLog,
+  EbayFeedbackRepository,
   EbayInboxRepository,
+  EbayStandardsRepository,
   MembershipRepository,
   migrateMain,
   NotificationRepository,
@@ -18,6 +20,8 @@ import {
   Tenancy,
   UserRepository,
   WorkspaceRepository,
+  type EbayFeedbackInput,
+  type EbayStandardsReading,
   type MainDbHandle,
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
@@ -60,7 +64,7 @@ interface Message {
 }
 
 /** T-1502 on real PostgreSQL and a real vault: the messages inbox as S2's screens call it. */
-describe('eBay messages routes (CS-1, CS-2, DP-5)', () => {
+describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-5, DP-5)', () => {
   let main: RoleCluster;
   let pii: RoleCluster;
   let root: pg.Pool;
@@ -86,7 +90,7 @@ describe('eBay messages routes (CS-1, CS-2, DP-5)', () => {
   ) => {
     const res = await on.inject({
       method,
-      url: `/api/customer-service${url}`,
+      url: url.startsWith('/account-health') ? `/api${url}` : `/api/customer-service${url}`,
       headers: {
         ...sessionHeaders({ workspaceId: W.id, userId: as, sessionId: `s-${as}` }),
         origin: APP,
@@ -188,6 +192,8 @@ describe('eBay messages routes (CS-1, CS-2, DP-5)', () => {
         ...stubAuth(),
         ebayService: {
           inbox,
+          feedback: new EbayFeedbackRepository(db.db),
+          standards: new EbayStandardsRepository(db.db),
           vault,
           outbound: {
             enqueue: async (ctx, input) => {
@@ -248,7 +254,10 @@ describe('eBay messages routes (CS-1, CS-2, DP-5)', () => {
 
   beforeEach(async () => {
     dispatched = [];
-    await root.query('TRUNCATE app.ebay_messages, app.ebay_conversations CASCADE');
+    await root.query(
+      `TRUNCATE app.ebay_messages, app.ebay_conversations, app.ebay_feedback,
+                app.ebay_standards_snapshots, app.ebay_accounts CASCADE`,
+    );
   });
 
   afterAll(async () => {
@@ -442,5 +451,195 @@ describe('eBay messages routes (CS-1, CS-2, DP-5)', () => {
     expect((await call('GET', '/reply-templates', undefined, { as })).body).toEqual({ templates });
     expect((await call('PUT', '/reply-templates', { templates: [] }, { as })).status).toBe(403);
     expect(await audits('reply_templates.changed')).toEqual([{ entity_id: W.id, actor: W.admin }]);
+  });
+
+  /** A feedback as the worker stores one: the buyer's name in the vault, the rest in db-main. */
+  const left = async (over: Partial<EbayFeedbackInput> = {}, where: 'a' | 'b' = 'a') => {
+    const id = randomUUID();
+    const leftAt = over.leftAt ?? new Date(NOW.getTime() - DAY_MS);
+    const { pii_ref } = await worker.ingest({
+      workspace_id: W.id,
+      kind: 'ebay_feedback',
+      channel_account_id: account[where],
+      subject_type: 'feedback',
+      subject_id: id,
+      placed_at: leftAt.toISOString(),
+      fields: { buyer_username: 'PIIMARK-buyer-7' },
+    });
+    await inW((ctx) =>
+      new EbayFeedbackRepository(db.db).store(
+        ctx,
+        { channelAccountId: account[where], companyId: company[where] },
+        [
+          {
+            id,
+            externalId: String(Math.floor(Math.random() * 1e12)),
+            rating: 'negative',
+            comment: 'It broke',
+            leftAt,
+            itemId: null,
+            itemTitle: 'Mock mug',
+            piiRef: pii_ref,
+            reply: null,
+            ...over,
+          },
+        ],
+        NOW,
+      ),
+    );
+    return id;
+  };
+
+  it('[CS-3][DP-8] feedback is listed newest first by rating, with masked buyers, for 12 months', async () => {
+    const bad = await left();
+    const good = await left({ rating: 'positive', leftAt: new Date(NOW.getTime() - 2 * DAY_MS) });
+    await left({ leftAt: new Date(NOW.getTime() - 366 * DAY_MS) });
+    const answered = await left({
+      reply: 'Thank you',
+      leftAt: new Date(NOW.getTime() - 3 * DAY_MS),
+    });
+    const back = await left({ rating: 'withdrawn', leftAt: new Date(NOW.getTime() - 4 * DAY_MS) });
+    const res = await call('GET', '/ebay/feedback');
+    expect(res.status).toBe(200);
+    const items = res.body.items as Record<string, unknown>[];
+    expect(items.map((f) => [f.id, f.buyer_masked, f.can_reply])).toEqual([
+      [bad, 'P***7', true],
+      [good, 'P***7', true],
+      [answered, 'P***7', false],
+      [back, 'P***7', false],
+    ]);
+    // Written on eBay: nobody here is named as its author.
+    expect(items[2]?.reply).toEqual({ text: 'Thank you', by: null, at: null, state: 'sent' });
+    expect(res.text).not.toContain('PIIMARK');
+    const some = await call('GET', '/ebay/feedback?rating=positive');
+    expect((some.body.items as { id: string }[]).map((f) => f.id)).toEqual([good]);
+    const down = await call('GET', '/ebay/feedback', undefined, { on: deaf });
+    expect((down.body.items as { buyer_masked: unknown }[]).map((f) => f.buyer_masked)).toEqual([
+      null,
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it('[CS-3] a feedback takes one public reply; a second is a conflict until the first failed', async () => {
+    const id = await left();
+    const before = (await writes('ebay.feedback_reply')).length;
+    const res = await call('POST', `/ebay/feedback/${id}/reply`, { text: 'Sorry about that' });
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({
+      id,
+      can_reply: false,
+      reply: { text: 'Sorry about that', by: 'Ada Admin', state: 'sending' },
+    });
+    const queued = (await writes('ebay.feedback_reply')).slice(before);
+    expect(queued.map((q) => q.id)).toEqual(dispatched);
+    expect(Object.keys(queued[0]?.payload ?? {})).toEqual(['external_id']);
+    expect((await call('POST', `/ebay/feedback/${id}/reply`, { text: 'Again' })).status).toBe(409);
+
+    await root.query(`UPDATE app.ebay_feedback SET reply_state = 'failed' WHERE id = $1`, [id]);
+    const again = await call('POST', `/ebay/feedback/${id}/reply`, { text: 'Again' });
+    expect(again.status).toBe(202);
+    expect((await writes('ebay.feedback_reply')).length).toBe(before + 2);
+    const long = await call('POST', `/ebay/feedback/${id}/reply`, { text: 'x'.repeat(501) });
+    expect(long.status).toBe(400);
+    const back = await left({ rating: 'withdrawn' });
+    expect((await call('POST', `/ebay/feedback/${back}/reply`, { text: 'Hi' })).status).toBe(409);
+  });
+
+  it('[CS-3][HLT-2][USR-3] a user sees the feedback, counts and health of their own companies only', async () => {
+    const mine = await left();
+    const theirs = await left({}, 'b');
+    await root.query(
+      `INSERT INTO app.membership_tabs (workspace_id, user_id, tab) VALUES ($1, $2, $3)
+       ON CONFLICT DO NOTHING`,
+      [W.id, W.packer, 'account-health'],
+    );
+    const as = { as: W.packer };
+    const list = await call('GET', '/ebay/feedback', undefined, as);
+    expect((list.body.items as { id: string }[]).map((f) => f.id)).toEqual([mine]);
+    for (const url of [
+      `/ebay/feedback?channel_account_id=${account.b}`,
+      `/ebay/feedback/counts?company_id=${company.b}`,
+      `/account-health/ebay?company_id=${company.b}`,
+    ]) {
+      expect((await call('GET', url, undefined, as)).status).toBe(404);
+    }
+    const reply = await call('POST', `/ebay/feedback/${theirs}/reply`, { text: 'Hi' }, as);
+    expect(reply.status).toBe(404);
+    for (const url of ['/ebay/feedback/counts', '/account-health/ebay']) {
+      const { accounts } = (await call('GET', url, undefined, as)).body as {
+        accounts: { channel_account_id: string }[];
+      };
+      expect(accounts.map((a) => a.channel_account_id)).toEqual([account.a]);
+    }
+  });
+
+  it('[HLT-2][HLT-3][HLT-4][HLT-5][AT-22] the health cards hold eBay’s own figures and their age, and nothing of Amazon', async () => {
+    await inW((ctx) =>
+      new ChannelAccountRepository(db.db).create(ctx, {
+        companyId: company.a,
+        provider: 'amazon',
+        displayName: 'Amazon UK',
+      }),
+    );
+    const figure = {
+      value: 0.31,
+      count: 4,
+      of: 1290,
+      level: 'top_rated' as const,
+      from: '2025-12-01',
+      to: '2026-11-30',
+    };
+    const reading: EbayStandardsReading = {
+      level: 'above_standard',
+      evaluatedAt: new Date('2026-12-20T08:00:00.000Z'),
+      month: '2026-12',
+      metrics: {
+        transaction_defect_rate: figure,
+        cases_without_resolution: { ...figure, value: null, from: null },
+        late_delivery_rate: figure,
+      },
+    };
+    const where = { channelAccountId: account.a, companyId: company.a };
+    const standards = new EbayStandardsRepository(db.db);
+    const failedAt = new Date(NOW.getTime() + 60_000);
+    await inW(async (ctx) => {
+      await standards.store(
+        ctx,
+        where,
+        { current: reading, projected: { ...reading, month: '2027-01' } },
+        { day: '2026-12-22', now: NOW, parserVersion: 1 },
+      );
+      await standards.failed(ctx, where, failedAt);
+    });
+    const res = await call('GET', '/account-health/ebay');
+    expect(res.status).toBe(200);
+    const { accounts } = res.body as { accounts: Record<string, unknown>[] };
+    expect(accounts.map((a) => a.channel_account_id).sort()).toEqual([account.a, account.b].sort());
+    const { from, to, ...shown } = figure;
+    expect(accounts.find((a) => a.channel_account_id === account.a)).toMatchObject({
+      current: {
+        level: 'above_standard',
+        metrics: [
+          { key: 'transaction_defect_rate', ...shown, period: { from, to } },
+          { key: 'cases_without_resolution', value: null, period: null },
+          { key: 'late_delivery_rate', ...shown },
+        ],
+      },
+      next_evaluation: '2027-01-20',
+      updated_at: NOW.toISOString(),
+      read_failed_at: failedAt.toISOString(),
+    });
+    // Not read yet: no figures, and never a zero.
+    expect(accounts.find((a) => a.channel_account_id === account.b)).toMatchObject({
+      current: null,
+      projected: null,
+      next_evaluation: null,
+      updated_at: null,
+    });
+    expect(res.text).not.toMatch(/amazon|order_defect|late_shipment|valid_tracking/i);
+    // Neither card holds a score of our own (HLT-2).
+    expect(res.text).not.toMatch(/score/i);
   });
 });

@@ -1,21 +1,33 @@
 import type { ebayServiceRoutes } from '@omnibridge/contract';
 import { EBAY_THREAD_MAX, pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnibridge/contract';
-import { ApiError, type Notifier, type TenantContext } from '@omnibridge/core';
+import {
+  ApiError,
+  EBAY_STANDARD_METRICS,
+  nextEbayEvaluation,
+  type Notifier,
+  type TenantContext,
+} from '@omnibridge/core';
 import {
   EBAY_CONTENT_DAYS,
   ebayChangeWrite,
+  ebayFeedbackReplyWrite,
   ebayReplyWrite,
   type AuditLog,
   type EbayConversationRow,
+  type EbayFeedbackPeriods,
+  type EbayFeedbackRepository,
+  type EbayFeedbackRow,
   type EbayInboxRepository,
   type EbayMessageRow,
+  type EbayStandardsReading,
+  type EbayStandardsRepository,
   type OrderReads,
 } from '@omnibridge/db';
 import type { OutboundQueue } from '@omnibridge/queue';
 import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import type { Handlers } from './contract.ts';
 
-/** What the eBay messages routes need (T-1502). Absent: they answer 404. */
+/** What the eBay messages, feedback and health routes need (T-1502). Absent: they answer 404. */
 export interface EbayServiceOptions {
   inbox: Pick<
     EbayInboxRepository,
@@ -29,6 +41,8 @@ export interface EbayServiceOptions {
     | 'templates'
     | 'putTemplates'
   >;
+  feedback: Pick<EbayFeedbackRepository, 'list' | 'counts' | 'startReply' | 'setReplyWrite'>;
+  standards: Pick<EbayStandardsRepository, 'cards'>;
   /** The web token: masks, one conversation's text, and the text of a reply (DP-5). */
   vault: Pick<VaultClient, 'mask' | 'readFull' | 'readConversation' | 'ingest'>;
   outbound: Pick<OutboundQueue, 'enqueue'>;
@@ -64,19 +78,59 @@ const messageBody = (m: EbayMessageRow, text: string) => ({
   state: m.state,
 });
 
+/** CS-3: how far back the feedback list goes. */
+const FEEDBACK_DAYS = 365;
+
+const feedbackBody = (f: EbayFeedbackRow, masked: string | undefined) => ({
+  id: f.id,
+  channel_account_id: f.channelAccountId,
+  company_id: f.companyId,
+  rating: f.rating,
+  comment: f.comment,
+  left_at: f.leftAt.toISOString(),
+  buyer_masked: masked ?? null,
+  item_title: f.itemTitle,
+  order:
+    f.orderId === null || f.orderRef === null ? null : { id: f.orderId, order_ref: f.orderRef },
+  reply:
+    f.reply === null
+      ? null
+      : {
+          text: f.reply.text,
+          by: f.reply.byName,
+          at: f.reply.at?.toISOString() ?? null,
+          state: f.reply.state,
+        },
+  can_reply: f.rating !== 'withdrawn' && (f.reply === null || f.reply.state === 'failed'),
+});
+
+const countPeriods = (c: EbayFeedbackPeriods) => [
+  { period: '30d' as const, ...c['30'] },
+  { period: '6m' as const, ...c['180'] },
+  { period: '12m' as const, ...c['365'] },
+];
+
+/** HLT-2: eBay's own figures as they are; nothing is worked out from them. */
+const standardsBody = (r: EbayStandardsReading | null) =>
+  r === null
+    ? null
+    : {
+        level: r.level,
+        evaluated_at: r.evaluatedAt?.toISOString() ?? null,
+        metrics: EBAY_STANDARD_METRICS.map((key) => {
+          const { from, to, ...figures } = r.metrics[key];
+          return { key, ...figures, period: from === null || to === null ? null : { from, to } };
+        }),
+      };
+
 /**
- * M15 eBay messages (T-1502: CS-1, CS-2). db-main says who, when and what about; the words and the
- * buyer's name are read from pii-vault for the answer and never kept. Feedback and health follow.
+ * M15 eBay messages, feedback and health (T-1502: CS-1 to CS-3, HLT-2 to HLT-5). db-main says who,
+ * when and what about; the words of a message and any buyer's name are read from pii-vault for the
+ * answer and never kept. eBay only, so Amazon's figures are never beside them (HLT-3, AT-22).
  */
 export function ebayServiceHandlers(
   options: EbayServiceOptions | undefined,
 ): Handlers<typeof ebayServiceRoutes> {
-  const later = {
-    listEbayFeedback: notFound,
-    getEbayFeedbackCounts: notFound,
-    replyEbayFeedback: notFound,
-    getEbayHealth: notFound,
-  };
   if (options === undefined) {
     return {
       listEbayConversations: notFound,
@@ -85,14 +139,20 @@ export function ebayServiceHandlers(
       updateEbayConversation: notFound,
       getReplyTemplates: unavailable,
       updateReplyTemplates: unavailable,
-      ...later,
+      listEbayFeedback: notFound,
+      getEbayFeedbackCounts: notFound,
+      replyEbayFeedback: notFound,
+      getEbayHealth: notFound,
     };
   }
   const o = options;
   const now = o.now ?? (() => new Date());
 
   /** Masked buyers by vault record. The list is still useful without them, so a failure is none. */
-  const masks = async (tenant: TenantContext, rows: readonly EbayConversationRow[]) => {
+  const masks = async (
+    tenant: TenantContext,
+    rows: readonly { readonly buyerRef: string | null }[],
+  ) => {
     const refs = rows.flatMap((r) => (r.buyerRef === null ? [] : [r.buyerRef]));
     if (refs.length === 0) return new Map<string, string | undefined>();
     const { records } = await o.vault
@@ -139,8 +199,6 @@ export function ebayServiceHandlers(
     o.notifier.resolve(tenant, 'cs.ebay_message', { kind: 'ebay_conversation', id });
 
   return {
-    ...later,
-
     listEbayConversations: async ({ tenant, query }) => {
       const filter = {
         companyId: query.company_id,
@@ -310,6 +368,94 @@ export function ebayServiceHandlers(
         ip: request.ip,
       });
       return { status: 200, body };
+    },
+
+    listEbayFeedback: async ({ tenant, query }) => {
+      const filter = {
+        companyId: query.company_id,
+        channelAccountId: query.channel_account_id,
+        rating: query.rating,
+      };
+      if (!(await o.reads.filterVisible(tenant, filter))) return notFound();
+      const { items, total } = await o.feedback.list(
+        tenant,
+        filter,
+        new Date(now().getTime() - FEEDBACK_DAYS * DAY_MS),
+        { offset: pageOffset(query), limit: query.limit },
+        TOTAL_COUNT_CAP + 1,
+      );
+      const masked = await masks(tenant, items);
+      return {
+        status: 200,
+        body: await pageResult({
+          items: items.map((f) => feedbackBody(f, masked.get(f.buyerRef ?? ''))),
+          page: query.page,
+          limit: query.limit,
+          countUpTo: () => Promise.resolve(total),
+        }),
+      };
+    },
+
+    getEbayFeedbackCounts: async ({ tenant, query }) => {
+      const filter = { companyId: query.company_id };
+      if (!(await o.reads.filterVisible(tenant, filter))) return notFound();
+      const accounts = await o.feedback.counts(tenant, filter);
+      return {
+        status: 200,
+        body: {
+          accounts: accounts.map((a) => ({
+            channel_account_id: a.channelAccountId,
+            company_id: a.companyId,
+            periods: a.counts === null ? [] : countPeriods(a.counts),
+            updated_at: a.readAt?.toISOString() ?? null,
+          })),
+        },
+      };
+    },
+
+    replyEbayFeedback: async ({ tenant, session, params, body }) => {
+      const at = now();
+      const row = await o.feedback.startReply(tenant, params.feedbackId, {
+        text: body.text,
+        userId: session.userId,
+        at,
+      });
+      if (row === undefined) return notFound();
+      if (row === 'taken') {
+        throw new ApiError({
+          status: 409,
+          code: 'conflict',
+          detail: 'This feedback already has a reply, or was taken back.',
+        });
+      }
+      const write = await o.outbound.enqueue(tenant, ebayFeedbackReplyWrite(row, at));
+      await o.feedback.setReplyWrite(tenant, row.id, write.id);
+      await o.notifier.resolve(tenant, 'cs.negative_feedback', {
+        kind: 'ebay_feedback',
+        id: row.id,
+      });
+      const masked = await masks(tenant, [row]);
+      return { status: 202, body: feedbackBody(row, masked.get(row.buyerRef ?? '')) };
+    },
+
+    getEbayHealth: async ({ tenant, query }) => {
+      const filter = { companyId: query.company_id };
+      if (!(await o.reads.filterVisible(tenant, filter))) return notFound();
+      const cards = await o.standards.cards(tenant, filter);
+      return {
+        status: 200,
+        body: {
+          accounts: cards.map((c) => ({
+            channel_account_id: c.channelAccountId,
+            company_id: c.companyId,
+            current: standardsBody(c.current),
+            projected: standardsBody(c.projected),
+            next_evaluation: nextEbayEvaluation(c.projected?.month ?? null),
+            updated_at: c.readAt?.toISOString() ?? null,
+            read_failed_at: c.failedAt?.toISOString() ?? null,
+          })),
+        },
+      };
     },
   };
 }

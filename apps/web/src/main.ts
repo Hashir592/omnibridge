@@ -15,7 +15,9 @@ import {
   CredentialRepository,
   OAuthStateRepository,
   DeletionLog,
+  EbayFeedbackRepository,
   EbayInboxRepository,
+  EbayStandardsRepository,
   ErasureRequestRepository,
   NotificationRepository,
   AuditLog,
@@ -371,9 +373,11 @@ const app = buildWebApp({
     reads: new OrderReads(main.db),
     audit: new AuditLog(main.db),
   },
-  // T-1502: eBay messages. Text and buyer names from pii-vault with the web token (CS-2, DP-5).
+  // T-1502: eBay messages, feedback and health. Text and buyer names from pii-vault with the web token (CS-2, DP-5).
   ebayService: {
     inbox: new EbayInboxRepository(main.db),
+    feedback: new EbayFeedbackRepository(main.db),
+    standards: new EbayStandardsRepository(main.db),
     vault,
     outbound: new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) }),
     reads: new OrderReads(main.db),
