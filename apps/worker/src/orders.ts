@@ -3,7 +3,9 @@ import { type Connection, type OrderIngest, type OrderReads } from '@omnibridge/
 import type { Logger } from '@omnibridge/logger';
 import { PII_HARD_LIMIT_MS, piiExpiryDate } from '@omnibridge/order-ingest';
 import {
+  ebayFeedbackJob,
   ebayMessagesJob,
+  ebayStandardsJob,
   ordersOrphanSweepJob,
   ordersSyncAccountsJob,
   syncPollJob,
@@ -268,15 +270,22 @@ export function ordersSyncAccountsHandler(deps: {
         payload: { stream },
       });
       sent += 1;
-      // CS-1: an eBay account's messages, once in each quarter of an hour.
       if (account.provider !== 'ebay') continue;
-      await deps.queue.send(ebayMessagesJob, {
-        ctx,
-        channelAccountId: account.id,
-        idempotencyKey: `ebay.messages:${account.id}:${slotOf(now(), 15)}`,
-        payload: {},
-      });
-      sent += 1;
+      // EBAY-6: an eBay account's messages each quarter of an hour (CS-1), its feedback every
+      // 2 hours (CS-3), and its seller standards once a London day (HLT-2).
+      for (const [job, slot] of [
+        [ebayMessagesJob, slotOf(now(), 15)],
+        [ebayFeedbackJob, slotOf(now(), 120)],
+        [ebayStandardsJob, londonDate(now())],
+      ] as const) {
+        await deps.queue.send(job, {
+          ctx,
+          channelAccountId: account.id,
+          idempotencyKey: `${job.type}:${account.id}:${slot}`,
+          payload: {},
+        });
+        sent += 1;
+      }
     }
     return { sent };
   };

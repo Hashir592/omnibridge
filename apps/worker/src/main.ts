@@ -15,7 +15,9 @@ import {
   AmazonAppCount,
   AmazonBucketRepository,
   EbayBudgetRepository,
+  EbayFeedbackRepository,
   EbayInboxRepository,
+  EbayStandardsRepository,
   EbayRateLimitRepository,
   ChannelAccountRepository,
   EbayRevisionGuard,
@@ -130,6 +132,11 @@ import {
   ebayMessagesKeepHandler,
   ebaySettled,
 } from './ebay-messages.ts';
+import {
+  ebayFeedbackHandler,
+  ebayFeedbackOperations,
+  ebayStandardsHandler,
+} from './ebay-service.ts';
 import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
 import {
   outboundOperations,
@@ -345,7 +352,8 @@ const labelDeps = {
 };
 // T-1502: the eBay inbox. A reply that was sent keeps the conversation's text 30 days more (CS-2).
 const ebayInbox = new EbayInboxRepository(handlerDb.db);
-const ebayReplySettled = ebaySettled({ inbox: ebayInbox, queue });
+const ebayFeedback = new EbayFeedbackRepository(handlerDb.db);
+const ebayReplySettled = ebaySettled({ inbox: ebayInbox, feedback: ebayFeedback, queue });
 await registerHandlers(queue, {
   'files.scan': scanFileHandler({
     files,
@@ -420,6 +428,12 @@ await registerHandlers(queue, {
         inbox: ebayInbox,
         tenancy: syncPorts.tenancy,
       }),
+      // T-1502 (CS-3): the public reply to a feedback.
+      ...ebayFeedbackOperations({
+        adapter: ebayAdapter,
+        feedback: ebayFeedback,
+        tenancy: syncPorts.tenancy,
+      }),
       ...outboundOperations({
         ebay: ebayAdapter,
         website: websiteAdapter,
@@ -482,6 +496,23 @@ await registerHandlers(queue, {
     tenancy: syncPorts.tenancy,
     inbox: ebayInbox,
     vault: workerVault,
+  }),
+  // T-1502 (CS-3, HLT-2, HLT-4): each eBay account's feedback every 2 hours, and its seller
+  // standards once a day.
+  'ebay.feedback': ebayFeedbackHandler({
+    ports: syncPorts,
+    adapter: ebayAdapter,
+    feedback: ebayFeedback,
+    vault: workerVault,
+    notifier,
+    logger: log,
+  }),
+  'ebay.standards': ebayStandardsHandler({
+    ports: syncPorts,
+    adapter: ebayAdapter,
+    standards: new EbayStandardsRepository(handlerDb.db),
+    notifier,
+    logger: log,
   }),
   // T-1802 (CS-5): the daily review requests, through the gate and the two switches.
   'amazon.review_requests': amazonReviewHandler({

@@ -356,7 +356,7 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
         },
         queue: {
           send: (job, input) => {
-            if (job.type === 'ebay.messages') {
+            if (job.type.startsWith('ebay.')) {
               keys.add(input.idempotencyKey);
               accounts.add(input.channelAccountId);
             }
@@ -368,6 +368,9 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
     }
     expect([...keys]).toEqual([
       'ebay.messages:E:2026-12-19T10:00',
+      // CS-3: feedback every 2 hours; HLT-2: standards once a London day.
+      'ebay.feedback:E:2026-12-19T10:00',
+      'ebay.standards:E:2026-12-19',
       'ebay.messages:E:2026-12-19T10:15',
       'ebay.messages:E:2026-12-19T10:30',
     ]);
