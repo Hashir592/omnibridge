@@ -439,7 +439,10 @@ await registerHandlers(queue, {
   // T-1801 (AMZ-12, AMZ-13, AT-11): the revoked and disconnected Amazon accounts' 10 days.
   'amazon.watch': amazonWatchHandler({
     amazon: amazonAccounts,
-    credentials: syncPorts.credentials,
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    listings: catalogueRepo,
+    stock: stockEngine,
+    audit: new AuditLog(handlerDb.db),
     notifier,
     queue,
     logger: log,

@@ -16,6 +16,13 @@ export interface DeletionRun {
   finishedAt: Date;
 }
 
+/** What went from db-main for one channel account, and what stays, per store (AMZ-13). */
+export interface MainDbDeletion {
+  deletedAt: Date;
+  deleted: Record<string, number>;
+  kept: Record<string, number>;
+}
+
 /** What a deletion certificate shows for one channel account (DEL-3). */
 export interface DeletionCertificate {
   channelAccountId: string;
@@ -23,6 +30,8 @@ export interface DeletionCertificate {
   recordsDeleted: number;
   /** Runs aimed at this account (revocation, termination, eBay account deletion). */
   runs: DeletionRun[];
+  /** The account's own data in db-main; null when none was deleted (day 10, Amazon only). */
+  mainDb: MainDbDeletion | null;
 }
 
 /**
@@ -120,7 +129,24 @@ export class DeletionLog {
         .where('channel_account_id', '=', channelAccountId)
         .orderBy('finished_at')
         .execute();
-      return { channelAccountId, recordsDeleted: Number(count.n), runs: runs.map(toRun) };
+      const main = await sql<{
+        deleted_at: Date;
+        deleted: Record<string, number>;
+        kept: Record<string, number>;
+      }>`
+        SELECT deleted_at, deleted, kept FROM app.account_deletions
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid`.execute(trx);
+      const row = main.rows[0];
+      return {
+        channelAccountId,
+        recordsDeleted: Number(count.n),
+        runs: runs.map(toRun),
+        mainDb:
+          row === undefined
+            ? null
+            : { deletedAt: row.deleted_at, deleted: row.deleted, kept: row.kept },
+      };
     });
   }
 
