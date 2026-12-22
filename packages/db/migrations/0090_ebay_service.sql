@@ -42,7 +42,6 @@ REVOKE DELETE ON app.ebay_accounts FROM ob_tenant_rw;
 CREATE TABLE app.ebay_conversations (
   workspace_id uuid NOT NULL REFERENCES app.workspaces (id),
   id uuid NOT NULL,
-  channel_account_id uuid NOT NULL,
   company_id uuid NOT NULL,
   external_id text NOT NULL CHECK (char_length(external_id) BETWEEN 1 AND 160),
   item_id text CHECK (char_length(item_id) BETWEEN 1 AND 40),
@@ -62,18 +61,19 @@ CREATE TABLE app.ebay_conversations (
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
   PRIMARY KEY (workspace_id, id),
-  CONSTRAINT ebay_conversations_external UNIQUE (workspace_id, channel_account_id, external_id),
   CONSTRAINT ebay_conversations_order_fk FOREIGN KEY (workspace_id, order_id)
     REFERENCES app.orders (workspace_id, id),
   CONSTRAINT ebay_conversations_read_write_fk FOREIGN KEY (workspace_id, read_write_id)
     REFERENCES app.outbound_writes (workspace_id, id),
   CONSTRAINT ebay_conversations_archive_write_fk FOREIGN KEY (workspace_id, archive_write_id)
     REFERENCES app.outbound_writes (workspace_id, id),
-  CONSTRAINT ebay_conversations_account_fk FOREIGN KEY (workspace_id, channel_account_id)
-    REFERENCES app.channel_accounts (workspace_id, id),
   CONSTRAINT ebay_conversations_company_fk FOREIGN KEY (workspace_id, company_id)
     REFERENCES app.companies (workspace_id, id)
 );
+-- INT-6: the origin tag and the account, as every table of a channel's records.
+CALL app.add_origin_columns('app.ebay_conversations');
+ALTER TABLE app.ebay_conversations ADD CONSTRAINT ebay_conversations_external
+  UNIQUE (workspace_id, channel_account_id, external_id);
 ALTER TABLE app.ebay_conversations ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ebay_conversations FORCE ROW LEVEL SECURITY;
 CREATE POLICY ebay_conversations_tenant ON app.ebay_conversations
@@ -115,6 +115,8 @@ CREATE TABLE app.ebay_messages (
   CONSTRAINT ebay_messages_company_fk FOREIGN KEY (workspace_id, company_id)
     REFERENCES app.companies (workspace_id, id)
 );
+-- INT-6: the origin tag and the account, as every table of a channel's records.
+CALL app.add_origin_columns('app.ebay_messages');
 ALTER TABLE app.ebay_messages ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ebay_messages FORCE ROW LEVEL SECURITY;
 CREATE POLICY ebay_messages_tenant ON app.ebay_messages

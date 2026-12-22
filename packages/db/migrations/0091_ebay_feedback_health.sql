@@ -21,7 +21,6 @@ ALTER TABLE app.ebay_accounts ADD COLUMN standards_failed_at timestamptz;
 CREATE TABLE app.ebay_feedback (
   workspace_id uuid NOT NULL REFERENCES app.workspaces (id),
   id uuid NOT NULL,
-  channel_account_id uuid NOT NULL,
   company_id uuid NOT NULL,
   external_id text NOT NULL CHECK (char_length(external_id) BETWEEN 1 AND 40),
   rating text NOT NULL CHECK (rating IN ('positive', 'neutral', 'negative', 'withdrawn')),
@@ -42,17 +41,18 @@ CREATE TABLE app.ebay_feedback (
   first_seen_at timestamptz NOT NULL,
   seen_at timestamptz NOT NULL,
   PRIMARY KEY (workspace_id, id),
-  CONSTRAINT ebay_feedback_external UNIQUE (workspace_id, channel_account_id, external_id),
   CONSTRAINT ebay_feedback_reply CHECK ((reply_text IS NULL) = (reply_state IS NULL)),
   CONSTRAINT ebay_feedback_order_fk FOREIGN KEY (workspace_id, order_id)
     REFERENCES app.orders (workspace_id, id),
   CONSTRAINT ebay_feedback_reply_write_fk FOREIGN KEY (workspace_id, reply_write_id)
     REFERENCES app.outbound_writes (workspace_id, id),
-  CONSTRAINT ebay_feedback_account_fk FOREIGN KEY (workspace_id, channel_account_id)
-    REFERENCES app.channel_accounts (workspace_id, id),
   CONSTRAINT ebay_feedback_company_fk FOREIGN KEY (workspace_id, company_id)
     REFERENCES app.companies (workspace_id, id)
 );
+-- INT-6: the origin tag and the account, as every table of a channel's records.
+CALL app.add_origin_columns('app.ebay_feedback');
+ALTER TABLE app.ebay_feedback ADD CONSTRAINT ebay_feedback_external
+  UNIQUE (workspace_id, channel_account_id, external_id);
 ALTER TABLE app.ebay_feedback ENABLE ROW LEVEL SECURITY;
 ALTER TABLE app.ebay_feedback FORCE ROW LEVEL SECURITY;
 CREATE POLICY ebay_feedback_tenant ON app.ebay_feedback

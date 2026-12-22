@@ -32,6 +32,8 @@ One `/code-review` (high). Five findings fixed, each with a test that failed fir
 4. A standards read put off by the budget cost the next day's calls twice.
 5. A reply of several lines was not recognised when eBay shows it on one line.
 
+CI then found one more, fixed: the three new tables did not carry the origin tag of INT-6.
+
 The sixth is a ruling, not a fix: what of T-1502's rows an eBay termination must delete (PS-049, 3).
 
 ## Decisions made

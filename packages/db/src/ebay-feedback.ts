@@ -181,9 +181,9 @@ export class EbayFeedbackRepository {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<{ id: string; external_id: string; rating: Rating; left_at: Date }>`
         INSERT INTO app.ebay_feedback AS f
-          (workspace_id, id, channel_account_id, company_id, external_id, rating, comment, left_at,
-           item_id, item_title, pii_ref, reply_text, reply_state, first_seen_at, seen_at)
-        SELECT ${ctx.workspaceId}::uuid, i.id, ${account.channelAccountId}::uuid,
+          (workspace_id, id, origin, channel_account_id, company_id, external_id, rating, comment,
+           left_at, item_id, item_title, pii_ref, reply_text, reply_state, first_seen_at, seen_at)
+        SELECT ${ctx.workspaceId}::uuid, i.id, 'ebay', ${account.channelAccountId}::uuid,
                ${account.companyId}::uuid, i.external_id, i.rating, i.comment, i.left_at,
                i.item_id, i.item_title, i.pii_ref, i.reply,
                CASE WHEN i.reply IS NOT NULL THEN 'sent' END, ${at}, ${at}

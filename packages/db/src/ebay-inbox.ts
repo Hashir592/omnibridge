@@ -314,10 +314,10 @@ export class EbayInboxRepository {
       const newId = input.id ?? randomUUID();
       const { rows } = await sql<{ id: string; deleted_through: Date | null; created: boolean }>`
         INSERT INTO app.ebay_conversations AS v
-               (workspace_id, id, channel_account_id, company_id, external_id, item_id,
+               (workspace_id, id, origin, channel_account_id, company_id, external_id, item_id,
                 last_message_at, last_message_from, unread, archived, older_on_ebay,
                 deleted_through, created_at, updated_at)
-        VALUES (${ctx.workspaceId}::uuid, ${newId}::uuid, ${account.channelAccountId}::uuid,
+        VALUES (${ctx.workspaceId}::uuid, ${newId}::uuid, 'ebay', ${account.channelAccountId}::uuid,
                 ${account.companyId}::uuid, ${input.externalId}, ${input.itemId},
                 ${input.lastMessageAt}, ${input.lastMessageFrom}, ${input.unread},
                 ${input.archived}, ${input.olderOnEbay}, ${input.deletedThrough ?? null},
@@ -348,9 +348,10 @@ export class EbayInboxRepository {
       if (add.length === 0) return { id, created, news: 0 };
       const { rows: stored } = await sql<{ sender: string }>`
         INSERT INTO app.ebay_messages
-               (workspace_id, id, company_id, conversation_id, external_id, sender, written_at,
-                attachments, pii_ref)
-        SELECT ${ctx.workspaceId}::uuid, x.id, ${account.companyId}::uuid, ${id}::uuid,
+               (workspace_id, id, origin, channel_account_id, company_id, conversation_id,
+                external_id, sender, written_at, attachments, pii_ref)
+        SELECT ${ctx.workspaceId}::uuid, x.id, 'ebay', ${account.channelAccountId}::uuid,
+               ${account.companyId}::uuid, ${id}::uuid,
                x.external_id, x.sender, x.written_at, x.attachments, x.pii_ref
           FROM unnest(${sql.val(add.map(() => randomUUID()))}::uuid[],
                       ${sql.val(add.map((m) => m.externalId))}::text[],
@@ -607,8 +608,8 @@ export class EbayInboxRepository {
     },
   ): Promise<{ created: boolean; message: EbayMessageRow } | 'deleted' | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const { rows } = await sql<{ company_id: string; present: boolean }>`
-        SELECT v.company_id,
+      const { rows } = await sql<{ account_id: string; company_id: string; present: boolean }>`
+        SELECT v.channel_account_id AS account_id, v.company_id,
                EXISTS (SELECT 1 FROM app.ebay_messages m
                         WHERE m.workspace_id = v.workspace_id
                           AND m.conversation_id = v.id) AS present
@@ -622,9 +623,10 @@ export class EbayInboxRepository {
       if (!conversation.present) return 'deleted';
       await sql`
         INSERT INTO app.ebay_messages
-               (workspace_id, id, company_id, conversation_id, sender, sent_by, written_at,
-                pii_ref, state, client_ref)
-        VALUES (${ctx.workspaceId}::uuid, ${randomUUID()}::uuid,
+               (workspace_id, id, origin, channel_account_id, company_id, conversation_id, sender,
+                sent_by, written_at, pii_ref, state, client_ref)
+        VALUES (${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, 'ebay',
+                ${conversation.account_id}::uuid,
                 ${conversation.company_id}::uuid, ${input.conversationId}::uuid, 'seller',
                 ${input.userId}::uuid, ${input.at}, ${input.piiRef}::uuid, 'sending',
                 ${input.clientRef}::uuid)`.execute(trx);
