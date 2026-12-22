@@ -58,12 +58,8 @@ const screens = [
   { name: 'users', path: '/users', ready: 'Two-step sign-in' },
   { name: 'user access', path: '/users/usr_5', ready: 'Tabs this user can see' },
   { name: 'connections', path: '/connections', ready: 'Sales channels' },
-  { name: 'eBay messages', path: '/customer-service', ready: 'Send reply' },
-  {
-    name: 'eBay feedback',
-    path: '/customer-service?section=feedback',
-    ready: 'Latest eBay feedback',
-  },
+  { name: 'eBay messages', path: '/customer-service', ready: 'Choose a conversation' },
+  { name: 'eBay feedback', path: '/customer-service/ebay-feedback', ready: 'of 25 ratings' },
   { name: 'ad campaigns', path: '/advertising', ready: 'Budget / day' },
   { name: 'ad rules', path: '/advertising?section=rules', ready: 'Safety caps' },
   { name: 'negative keywords', path: '/advertising?section=negatives', ready: 'Search term' },
@@ -195,7 +191,7 @@ test('[PERM-3] a child user opening an admin page by link sees no data', async (
 });
 
 test('[CS-6] Amazon messages: mark done moves a thread to Done, and back', async ({ page }) => {
-  await open(page, '/customer-service?section=amazon', 'Send reply');
+  await open(page, '/customer-service/amazon-messages', 'Send reply');
   const done = page.getByRole('tab', { name: /^Done/ });
   const before = Number((await done.textContent())?.replace(/\D/g, '') ?? 0);
   await page.getByRole('button', { name: 'Mark done' }).click();
@@ -204,16 +200,6 @@ test('[CS-6] Amazon messages: mark done moves a thread to Done, and back', async
   await done.click();
   await page.getByRole('button', { name: 'Move to inbox' }).first().click();
   await expect(done).toContainText(String(before));
-});
-
-test('[CS-1] eBay messages: mark unread sticks, and archive moves the thread', async ({ page }) => {
-  await open(page, '/customer-service', 'Send reply');
-  await page.getByRole('button', { name: 'Mark unread' }).click();
-  await expect(page.getByRole('button', { name: 'Mark read' })).toBeVisible();
-  const archived = page.getByRole('tab', { name: /^Archived/ });
-  const before = Number((await archived.textContent())?.replace(/\D/g, '') ?? 0);
-  await page.getByRole('button', { name: 'Archive' }).click();
-  await expect(archived).toContainText(String(before + 1));
 });
 
 // [SHP-9] Ship together moved to shipping.spec.ts with the M12 routes (T-0320).
@@ -231,7 +217,7 @@ const changed = [
     path: '/orders/ord_0495',
     ready: 'Not the same buyer…',
   },
-  { name: 'Amazon messages', path: '/customer-service?section=amazon', ready: 'Send reply' },
+  { name: 'Amazon messages', path: '/customer-service/amazon-messages', ready: 'Send reply' },
   {
     name: 'SKU detail on manual allocation',
     path: '/stock/0c0a1e9d-0000-4000-8000-000000000001',

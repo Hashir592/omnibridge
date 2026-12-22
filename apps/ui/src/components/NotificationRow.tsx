@@ -6,6 +6,7 @@ import { cn } from '../lib/cn.ts';
 import { daysFromToday, formatDate, formatTime } from '../lib/format.ts';
 import { detailOf, targetOf } from '../lib/notificationLink.ts';
 import type { CompanyName } from '../app/companies.ts';
+import { useAppState } from '../app/session.tsx';
 
 export const SEVERITY: Record<
   Notification['severity'],
@@ -44,7 +45,9 @@ export function NotificationRow({
 }) {
   const s = SEVERITY[n.severity];
   const Icon = n.state === 'resolved' ? CircleCheck : s.icon;
-  const target = targetOf(n);
+  const { session } = useAppState();
+  const channel = session?.channelAccounts.find((a) => a.id === n.channelAccountId)?.channel;
+  const target = targetOf(n, channel);
   return (
     <Link
       to={target.to}

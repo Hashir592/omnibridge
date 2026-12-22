@@ -60,16 +60,24 @@ describe('the files of a production build', () => {
 
   it('[NFR-8] leave out the code of every screen that is not built', () => {
     const screens =
-      /^(home|account-health|advertising|customer-service|forecasting|sales-profit|reminders|notes|finance|gallery)-[\w-]+\.js$/;
+      /^(home|amazon-messages|advertising|forecasting|sales-profit|reminders|notes|finance|gallery)-[\w-]+\.js$/;
     expect([...files.keys()].filter((n) => screens.test(n))).toEqual([]);
     // Text only those screens have, in case their code lands in another file.
     for (const text of ['How contribution profit is made', 'Suggested order', 'VAT payable'])
       expect(holding(text), text).toEqual([]);
   });
 
-  it('[AT-22] [HLT-3] hold the Amazon health screen and no eBay health figure', () => {
-    expect(holding('Pre-fulfilment Cancel Rate').length).toBeGreaterThan(0);
-    for (const text of ['Seller level', 'eBay metrics', 'Latest eBay feedback', 'Send reply'])
+  it('[AT-22] [HLT-3] keep each channel’s health figures in a file of its own', () => {
+    const amazon = holding('Pre-fulfilment Cancel Rate');
+    const ebay = holding('Cases closed without seller resolution');
+    expect(amazon.length).toBeGreaterThan(0);
+    expect(ebay.length).toBeGreaterThan(0);
+    expect(ebay.filter((f) => amazon.includes(f))).toEqual([]);
+  });
+
+  it('[CS-6] leave out the Amazon messages mock-up', () => {
+    expect(holding('Send reply').length).toBeGreaterThan(0);
+    for (const text of ['Kept apart from eBay', 'Reply overdue'])
       expect(holding(text), text).toEqual([]);
   });
 });

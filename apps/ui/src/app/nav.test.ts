@@ -5,6 +5,11 @@ import { BUILT, NAV, isShown, startItem, visibleNav } from './nav.ts';
 const ALL = NAV.filter((n) => !n.adminOnly).map((n) => n.key);
 const admin = { tabs: ALL, user: { isAdmin: true } };
 const child = (...tabs: string[]) => ({ tabs, user: { isAdmin: false } });
+const notice = (type: string, tab: string | null, kind: string) => ({
+  type,
+  tab,
+  record: { kind, id: 'r-1' },
+});
 const keys = (u: Parameters<typeof visibleNav>[0], mockups: boolean) => {
   const { main, admin: rest } = visibleNav(u, mockups);
   return [...main, ...rest].map((n) => n.key);
@@ -49,23 +54,42 @@ describe('the list of built screens (ADR-103)', () => {
     expect(isShown('finance-vat', true)).toBe(true);
   });
 
-  it('[AT-22] [HLT-3] eBay health and the message mock-ups stay out of production', () => {
-    for (const s of ['account-health-ebay', 'service-messages']) {
-      expect(isShown(s, false), s).toBe(false);
-      expect(isShown(s, true), s).toBe(true);
-    }
+  it('[CS-1] [HLT-3] the eBay screens are built, and Amazon messages stay out of production', () => {
+    for (const s of ['account-health-ebay', 'service-ebay-messages', 'service-ebay-feedback'])
+      expect(isShown(s, false), s).toBe(true);
+    expect(isShown('service-amazon-messages', false)).toBe(false);
+    expect(isShown('service-amazon-messages', true)).toBe(true);
   });
 
   it('[NTF-1] a notice about an unbuilt screen does not link to a missing page', () => {
-    const ads = { type: 'ads.rule_changes', tab: 'advertising' } as const;
-    expect(targetOf(ads, false)).toEqual({ to: '/notifications' });
-    expect(targetOf(ads, true).to).toBe('/advertising');
-    expect(targetOf({ type: 'inventory.oversold', tab: 'stock-catalogue' }, false).to).toBe(
-      '/stock',
+    const ads = notice('ads.rule_changes', 'advertising', 'ads_rule');
+    expect(targetOf(ads, undefined, false)).toEqual({ to: '/notifications' });
+    expect(targetOf(ads, undefined, true).to).toBe('/advertising');
+    const oversold = notice('inventory.oversold', 'stock-catalogue', 'sku');
+    expect(targetOf(oversold, undefined, false).to).toBe('/stock');
+    expect(targetOf(notice('platform.queue_depth', null, 'queue'), undefined, false).to).toBe(
+      '/platform',
     );
-    expect(targetOf({ type: 'cs.negative_feedback', tab: 'customer-service' }, false).to).toBe(
-      '/customer-service/amazon-feedback',
-    );
-    expect(targetOf({ type: 'platform.queue_depth', tab: null }, false).to).toBe('/platform');
+  });
+
+  it('[NTF-1] [HLT-3] a feedback notice opens the screen of its own channel', () => {
+    const of = (kind: string) =>
+      targetOf(notice('cs.negative_feedback', 'customer-service', kind), undefined, false);
+    expect(of('ebay_feedback')).toEqual({ to: '/customer-service/ebay-feedback' });
+    expect(of('amazon_feedback')).toEqual({ to: '/customer-service/amazon-feedback' });
+  });
+
+  it('[NTF-1] [CS-1] an eBay message notice opens that conversation', () => {
+    const n = notice('cs.ebay_message', 'customer-service', 'ebay_conversation');
+    expect(targetOf(n, 'ebay', false)).toEqual({ to: '/customer-service', search: { c: 'r-1' } });
+  });
+
+  it('[NTF-1] [HLT-3] a health notice opens the health screen of its account’s channel', () => {
+    for (const type of ['health.status_changed', 'health.band_changed']) {
+      const n = notice(type, 'account-health', 'channel_account');
+      expect(targetOf(n, 'ebay', false).to, type).toBe('/account-health/ebay');
+      expect(targetOf(n, 'amazon', false).to, type).toBe('/account-health');
+      expect(targetOf(n, undefined, false).to, type).toBe('/account-health');
+    }
   });
 });

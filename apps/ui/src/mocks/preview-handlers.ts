@@ -11,16 +11,12 @@ import { auditHandlers } from './audit.ts';
 import { pnl, vatFor } from './finance.ts';
 import { forecastPage } from './forecast.ts';
 import { amazonHealthHandlers } from './amazonHealthApi.ts';
-import { ebayHealth } from './health.ts';
+import { ebayServiceHandlers } from './ebayServiceApi.ts';
 import {
   amazonConversations,
   amazonThread,
-  conversations,
-  feedback,
   patchAmazonConversation,
-  patchConversation,
   type ConversationPatch,
-  thread,
 } from './inbox.ts';
 import { notificationHandlers } from './notifications.ts';
 import { profitSummary } from './profit.ts';
@@ -70,25 +66,10 @@ export const previewHandlers = [
 
   // The real T-1802 routes: Amazon health, feedback and review requests (T-0327).
   ...amazonHealthHandlers,
-  http.get('*/api/mock/account-health/ebay', ({ request }) => {
-    const allowed = gate('account-health');
-    return allowed
-      ? HttpResponse.json(ebayHealth(allowed, params(request).get('company')))
-      : forbidden();
-  }),
+  // The real T-1502 routes: eBay messages, feedback and health (T-0328).
+  ...ebayServiceHandlers,
 
   // Wave 2
-  http.get('*/api/mock/customer-service/conversations', ({ request }) => {
-    const allowed = gate('customer-service');
-    return allowed ? HttpResponse.json(conversations(allowed, params(request))) : forbidden();
-  }),
-  // Message bodies are buyer PII (CS-2): every read is logged, as for order detail (ORD-5).
-  http.get('*/api/mock/customer-service/conversations/:id', ({ params: p }) => {
-    const allowed = gate('customer-service');
-    if (!allowed) return forbidden();
-    const t = thread(allowed, String(p.id));
-    return t ? HttpResponse.json(t) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
-  }),
   // C6 (CS-6): Amazon buyer messages, one inbox per Amazon account. Bodies are buyer PII.
   http.get('*/api/mock/customer-service/amazon/conversations', ({ request }) => {
     const allowed = gate('customer-service');
@@ -99,14 +80,6 @@ export const previewHandlers = [
     if (!allowed) return forbidden();
     const t = amazonThread(allowed, String(p.id));
     return t ? HttpResponse.json(t) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
-  }),
-  http.post('*/api/mock/customer-service/conversations/:id', async ({ params: p, request }) => {
-    const allowed = gate('customer-service');
-    if (!allowed) return forbidden();
-    const patch = (await request.json()) as ConversationPatch;
-    return patchConversation(allowed, String(p.id), patch)
-      ? new HttpResponse(null, { status: 204 })
-      : HttpResponse.json({ code: 'not_found' }, { status: 404 });
   }),
   http.post(
     '*/api/mock/customer-service/amazon/conversations/:id',
@@ -119,12 +92,6 @@ export const previewHandlers = [
         : HttpResponse.json({ code: 'not_found' }, { status: 404 });
     },
   ),
-  http.get('*/api/mock/customer-service/feedback', ({ request }) => {
-    const allowed = gate('customer-service');
-    return allowed
-      ? HttpResponse.json(feedback(allowed, params(request).get('company')))
-      : forbidden();
-  }),
   http.get('*/api/mock/advertising', ({ request }) => {
     const allowed = gate('advertising');
     return allowed ? HttpResponse.json(adsOverview(allowed, params(request))) : forbidden();

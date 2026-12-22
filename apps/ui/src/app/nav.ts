@@ -57,7 +57,13 @@ export const NAV: NavItem[] = [
 
 /** A screen that may or may not work on the real server yet: a menu item, or a part of one. */
 export type Screen =
-  NavKey | 'finance-vat' | 'finance-pnl' | 'account-health-ebay' | 'service-messages';
+  | NavKey
+  | 'finance-vat'
+  | 'finance-pnl'
+  | 'account-health-ebay'
+  | 'service-ebay-messages'
+  | 'service-ebay-feedback'
+  | 'service-amazon-messages';
 
 /**
  * THE list of built screens (ADR-103): the ones that work on the real server. The menu, the
@@ -69,8 +75,11 @@ export const BUILT: ReadonlySet<Screen> = new Set<Screen>([
   'orders',
   'shipping',
   'stock-catalogue',
-  'customer-service', // Amazon feedback and review requests; not messages or eBay feedback
-  'account-health', // Amazon; not eBay
+  'customer-service', // Amazon feedback and review requests, and:
+  'service-ebay-messages',
+  'service-ebay-feedback', // not Amazon buyer messages (T-1803)
+  'account-health', // Amazon, and:
+  'account-health-ebay',
   'finance', // expenses, recurring, suppliers, employees, payroll; not VAT quarters or P&L
   'connections',
   'users',

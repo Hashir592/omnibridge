@@ -688,6 +688,113 @@ export const amazonHealthApi = {
     ),
 };
 
+export type EbayConversation = components['schemas']['EbayConversation'];
+export type EbayMessage = components['schemas']['EbayMessage'];
+export type EbayThread = components['schemas']['EbayThread'];
+export type EbaySendState = components['schemas']['EbaySendState'];
+export type ReplyTemplate = components['schemas']['ReplyTemplate'];
+export type EbayFeedback = components['schemas']['EbayFeedback'];
+export type EbayFeedbackRating = components['schemas']['EbayFeedbackRating'];
+export type EbayFeedbackCounts = components['schemas']['EbayFeedbackCounts'];
+export type EbayHealthCard = components['schemas']['EbayHealthCard'];
+export type EbayStandards = components['schemas']['EbayStandards'];
+export type EbayMetric = components['schemas']['EbayMetric'];
+export type EbayMetricKey = components['schemas']['EbayMetricKey'];
+export type EbaySellerLevel = components['schemas']['EbaySellerLevel'];
+export type InboxView = 'open' | 'unread' | 'archived';
+
+export interface EbayConversationPage extends Paged<EbayConversation> {
+  view_counts: Record<InboxView, CappedCount>;
+  updated_at: string | null;
+}
+
+const conversationPath = (conversationId: string) => ({ params: { path: { conversationId } } });
+
+/** eBay messages, feedback and health (T-1502). Message text comes from `thread` alone. */
+export const ebayServiceApi = {
+  conversations: (q: {
+    company_id?: string | undefined;
+    channel_account_id?: string | undefined;
+    view: InboxView;
+    page?: number | undefined;
+    limit?: 20 | 50 | 100 | undefined;
+  }) =>
+    read<EbayConversationPage>(
+      api.GET('/customer-service/ebay/conversations', { params: { query: defined(q) } }),
+    ),
+  /** A logged read of buyer data (CS-2): only when the user opens the conversation. */
+  thread: async (id: string) =>
+    read<EbayThread>(
+      api.POST('/customer-service/ebay/conversations/{conversationId}/view', {
+        ...conversationPath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** The same `client_ref` when one reply is tried again, so the buyer never gets it twice. */
+  reply: async (id: string, body: { client_ref: string; text: string }) =>
+    reply<EbayMessage>(
+      api.POST('/customer-service/ebay/conversations/{conversationId}/replies', {
+        ...conversationPath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  update: async (id: string, body: { read?: boolean; archived?: boolean }) =>
+    reply<EbayConversation>(
+      api.PATCH('/customer-service/ebay/conversations/{conversationId}', {
+        ...conversationPath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  templates: async () =>
+    (await read<{ templates: ReplyTemplate[] }>(api.GET('/customer-service/reply-templates')))
+      .templates,
+  /** Admins only; always the whole list, in the order to show. */
+  setTemplates: async (templates: ReplyTemplate[]) =>
+    reply<{ templates: ReplyTemplate[] }>(
+      api.PUT('/customer-service/reply-templates', {
+        body: { templates },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  feedback: (q: {
+    company_id?: string | undefined;
+    channel_account_id?: string | undefined;
+    rating?: EbayFeedbackRating | undefined;
+    page?: number | undefined;
+    limit?: 20 | 50 | 100 | undefined;
+  }) =>
+    read<Paged<EbayFeedback>>(
+      api.GET('/customer-service/ebay/feedback', { params: { query: defined(q) } }),
+    ),
+  feedbackCounts: async (companyId: string | undefined) =>
+    (
+      await read<{ accounts: EbayFeedbackCounts[] }>(
+        api.GET('/customer-service/ebay/feedback/counts', {
+          params: { query: defined({ company_id: companyId }) },
+        }),
+      )
+    ).accounts,
+  /** Public on eBay, and never changed afterwards. */
+  replyFeedback: async (feedbackId: string, text: string) =>
+    reply<EbayFeedback>(
+      api.POST('/customer-service/ebay/feedback/{feedbackId}/reply', {
+        params: { path: { feedbackId } },
+        body: { text },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  health: async (companyId: string | undefined) =>
+    (
+      await read<{ accounts: EbayHealthCard[] }>(
+        api.GET('/account-health/ebay', {
+          params: { query: defined({ company_id: companyId }) },
+        }),
+      )
+    ).accounts,
+};
+
 /** SAFE-1: preview names every account; confirm sends the token only. */
 export const bulkApi = {
   preview: async (
