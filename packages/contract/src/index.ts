@@ -123,4 +123,5 @@ export * from './routes/shipping.ts';
 export * from './routes/finance.ts';
 export * from './routes/amazon.ts';
 export * from './routes/amazon-health.ts';
+export * from './routes/ebay-service.ts';
 export * from './finance-import.ts';
