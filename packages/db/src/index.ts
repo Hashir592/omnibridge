@@ -55,6 +55,18 @@ export {
   type ReviewRequestAccount,
   type ReviewRequestResult,
 } from './amazon-reviews.ts';
+export {
+  EBAY_CONTENT_DAYS,
+  EbayInboxRepository,
+  type EbayAccountRef,
+  type EbayConversationChange,
+  type EbayConversationInput,
+  type EbayConversationRow,
+  type EbayInboxFilter,
+  type EbayMessageInput,
+  type EbayMessageRow,
+  type ReplyTemplate,
+} from './ebay-inbox.ts';
 export { ChannelAccountCompanyLocked, LastAdmin, WorkspaceLimitReached } from './errors.ts';
 export {
   setWorkspaceModule,
