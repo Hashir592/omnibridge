@@ -4,6 +4,8 @@ import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
   AmazonAccountRepository,
+  AuditLog,
+  CatalogueRepository,
   ChannelAccountRepository,
   CompanyRepository,
   ConnectionRepository,
@@ -32,7 +34,8 @@ const T0 = new Date('2026-11-21T03:15:00.000Z');
  * T-1801 (AMZ-12, AMZ-13, AT-11, ADR-104 6): the hourly Amazon watch. A revoked account starts
  * its 10-day clock within the hour of being marked; Disconnect starts the same clock; admins are
  * warned on days 1, 5 and 9; on day 10 the one deletion service deletes the account's buyer
- * records, and its token and seller ID go; re-authorising before then stops it.
+ * records, the account is archived, and its data goes from db-main (what goes and what stays per
+ * store is packages/db/src/account-deletion.int.test.ts); re-authorising before then stops it.
  */
 describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   let cluster: RoleCluster;
@@ -48,6 +51,8 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   const sent: { type: string; key: string; account?: string; payload: unknown }[] = [];
   /** Raised notices: type and params, with the account they are about. */
   const raised: [string, Record<string, unknown>, string][] = [];
+  /** The listings the stock engine was told had ended. */
+  const endedListings: string[] = [];
   const queue = {
     send: <P>(def: JobDefinition, input: SendInput<P>) => {
       sent.push({
@@ -63,7 +68,22 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     tenancy.runWorkspace({ workspaceId: A }, fn);
   const watch = () =>
     inA((ctx) =>
-      amazonWatchHandler({ amazon, credentials, notifier, queue, logger, now: () => clock })({
+      amazonWatchHandler({
+        amazon,
+        accounts: new ChannelAccountRepository(db.db),
+        listings: new CatalogueRepository(db.db),
+        stock: {
+          onListingsEnded: (_ctx, ids) => {
+            endedListings.push(...ids);
+            return Promise.resolve();
+          },
+        },
+        audit: new AuditLog(db.db),
+        notifier,
+        queue,
+        logger,
+        now: () => clock,
+      })({
         jobId: randomUUID(),
         ctx,
         envelope: {
@@ -106,6 +126,45 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   const notices = (id: string) =>
     raised.filter(([, , record]) => record === id).map(([type, params]) => [type, params]);
   const jobs = (id: string) => sent.filter((s) => s.account === id);
+  /** A live listing of the account. */
+  const listing = async (id: string) => {
+    const listingId = randomUUID();
+    await inA((c) =>
+      withTenantTransaction(db.db, c, (trx) =>
+        trx
+          .insertInto('app.listings')
+          .values({
+            workspace_id: A,
+            id: listingId,
+            channel_account_id: id,
+            provider: 'amazon',
+            origin: 'amazon',
+            external_sku: `SKU-${listingId}`,
+            external_id: `ASIN-${listingId}`,
+            title: 'A synthetic product',
+            discovered_at: T0,
+            last_seen_at: T0,
+            updated_at: T0,
+          })
+          .execute(),
+      ),
+    );
+    return listingId;
+  };
+  /** Whether the account is archived, its listings left, and who removed it (AUD-1). */
+  const archive = (id: string) =>
+    inA(async (c) => ({
+      archived: (await new ChannelAccountRepository(db.db).list(c)).find((x) => x.id === id)
+        ?.archived,
+      listings: await withTenantTransaction(db.db, c, (trx) =>
+        trx.selectFrom('app.listings').select('id').where('channel_account_id', '=', id).execute(),
+      ),
+      removedBy: (
+        await new AuditLog(db.db).list(c, { action: 'connection.removed' }, { limit: 50 })
+      ).items
+        .filter((e) => e.entityId === id)
+        .map((e) => [e.actorKind, e.before]),
+    }));
   /** Whether the platform admins' notice for this account is still open. */
   const platformOpen = async (id: string) => {
     const root = new pg.Client({ connectionString: cluster.container.getConnectionUri() });
@@ -161,6 +220,7 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
   beforeEach(() => {
     sent.length = 0;
     raised.length = 0;
+    endedListings.length = 0;
     clock = T0;
   });
 
@@ -169,8 +229,9 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     await cluster.container.stop();
   });
 
-  it('[AT-11][AMZ-12][AMZ-13][DEL-1] a revoked account is marked within the hour, warned on days 1, 5 and 9, and its data deleted on day 10 through the one deletion service', async () => {
+  it('[AT-11][AMZ-12][AMZ-13][DEL-1] a revoked account is marked within the hour, warned on days 1, 5 and 9, and archived with its data deleted on day 10', async () => {
     const { id } = await connect();
+    const live = await listing(id);
     const marked = at(0, 0.25);
     await revoke(id, marked);
     // Within the hour: the clock starts at the marking, and platform admins are told (AMZ-12).
@@ -197,6 +258,11 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     }
     expect(jobs(id)).toEqual([]);
     expect(await tokens(id)).toBe(1);
+    expect(await archive(id)).toEqual({
+      archived: false,
+      listings: [{ id: live }],
+      removedBy: [],
+    });
 
     // Day 10: one amazon_revocation deletion of the account's buyer records, keyed by the
     // clock, so a second watch queues nothing new; the token and the seller ID go with it.
@@ -221,6 +287,16 @@ describe('Amazon revocation and deletion (AMZ-12, AMZ-13, AT-11)', () => {
     expect(notices(id)).toEqual([]);
     // Nothing is left to re-authorise: the platform admins' notice goes with the data.
     expect(await platformOpen(id)).toEqual([false]);
+    // Archived like Disconnect, once and by the system: its listings end in the stock engine
+    // before they go.
+    expect(endedListings).toEqual([live]);
+    expect(await archive(id)).toEqual({
+      archived: true,
+      listings: [],
+      removedBy: [
+        ['system', { provider: 'amazon', company_id: company, display_name: 'Amazon UK' }],
+      ],
+    });
   });
 
   it('[AT-11][AMZ-8][AMZ-13] re-authorising before day 10 stops the clock: no more warnings, nothing deleted', async () => {

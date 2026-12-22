@@ -4,12 +4,14 @@ import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonBucketRepository,
   CatalogueRepository,
   ChannelAccountRepository,
   CompanyRepository,
   ConnectionRepository,
   createMainDb,
   CredentialRepository,
+  EbayBudgetRepository,
   migrateMain,
   NotificationRepository,
   OutboundWriteRepository,
@@ -19,6 +21,8 @@ import {
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
+import { AmazonGovernor } from '@omnibridge/governor-amazon';
+import { EbayGovernor } from '@omnibridge/governor-ebay';
 import { createLogger } from '@omnibridge/logger';
 import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-amazon';
 import {
@@ -41,6 +45,7 @@ import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/te
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
 import { listingsDiscoverHandler } from './catalogue.ts';
+import { createProviderGovernor } from './governor.ts';
 import { outboundOperations } from './outbound.ts';
 import { syncPollHandler } from './sync.ts';
 
@@ -249,16 +254,91 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
     expect(sent.map((s) => s.key)).toEqual(first);
   });
 
-  it('[AMZ-6] a seller with no UK marketplace is not confirmed, and the account says why', async () => {
-    const { id, refresh } = await connect();
+  /** AMZ-7: the claim is given up: no seller ID, no token, and none of the 25 used (AMZ-2). */
+  const expectReleased = async (id: string, usedBefore: number) => {
+    const row = await inA((c) => amazon.get(c, id, NOW));
+    expect(row?.checkedAt).toBeNull();
+    expect(row?.sellingPartnerId).toBeNull();
+    expect(await inA((c) => credentials.read(c, id, 'amazon'))).toBeUndefined();
+    expect(await inA((c) => amazon.authorisationsUsed(c))).toBe(usedBefore);
+  };
+  /** The seller connects the same ID in a workspace of their own. */
+  const connectsElsewhere = async (seller: string) => {
+    const B = randomUUID();
+    await tenancy.run({ workspaceId: B, companyIds: [] }, (c) =>
+      new WorkspaceRepository(db.db).create(c, { name: 'The real seller' }),
+    );
+    const companyId = await tenancy.runWorkspace({ workspaceId: B }, (c) =>
+      new CompanyRepository(db.db).create(c, {
+        legalName: 'Real Ltd',
+        tradingName: 'Real',
+        registeredAddress: address,
+      }),
+    );
+    // A transaction sees the companies there were when it began.
+    return tenancy.runWorkspace({ workspaceId: B }, async (c) => {
+      const channelAccountId = await new ChannelAccountRepository(db.db).create(c, {
+        companyId,
+        provider: 'amazon',
+        displayName: 'Amazon UK',
+      });
+      return amazon.authorise(c, { channelAccountId, companyId, sellingPartnerId: seller }, NOW);
+    });
+  };
+
+  it('[AMZ-6][AMZ-7][AMZ-2] a seller with no UK marketplace is not confirmed, the account says why, and its seller ID and token are given up', async () => {
+    const used = await inA((c) => amazon.authorisationsUsed(c));
+    const { id, refresh, seller } = await connect();
+    expect(await inA((c) => amazon.authorisationsUsed(c))).toBe(used + 1);
     scenarios.set('amazon', refresh.reveal(), 'no_uk_marketplace');
     expect(await firstCall().prepare(job('amazon.first_call', id, {}))).toEqual({
       checked: 'no_uk_marketplace',
     });
-    expect((await inA((c) => amazon.get(c, id, NOW)))?.checkedAt).toBeNull();
     expect(await lastError(id)).toBe('amazon.no_uk_marketplace');
     expect(sent).toEqual([]);
+    await expectReleased(id, used);
+    expect(await connectsElsewhere(seller)).toBe('authorised');
   });
+
+  it('[AMZ-7][AMZ-2] a token Amazon refuses at the first call gives the seller ID up, so the seller can connect elsewhere', async () => {
+    const used = await inA((c) => amazon.authorisationsUsed(c));
+    const { id, refresh, seller } = await connect();
+    scenarios.set('amazon', refresh.reveal(), 'invalid_grant');
+    await expect(firstCall().prepare(job('amazon.first_call', id, {}))).rejects.toThrow(
+      'provider.auth_failed',
+    );
+    expect((await inA((c) => connections.get(c, id, NOW)))?.needsReauthAt).toEqual(NOW);
+    await expectReleased(id, used);
+    expect(await connectsElsewhere(seller)).toBe('authorised');
+  });
+
+  it.each([
+    { scenario: 'no_uk_marketplace', why: 'the UK marketplace is gone' },
+    { scenario: 'invalid_grant', why: 'the new token is refused' },
+  ] as const)(
+    '[AMZ-7][AMZ-8] an account confirmed earlier keeps its seller ID when, authorised again, $why',
+    async ({ scenario }) => {
+      const { id, refresh, seller } = await connect();
+      await firstCall().prepare(job('amazon.first_call', id, {}));
+      const again = new Date(NOW.getTime() + 60_000);
+      await inA((c) =>
+        amazon.authorise(
+          c,
+          { channelAccountId: id, companyId: company, sellingPartnerId: seller },
+          again,
+        ),
+      );
+      ports.tokens.invalidate(id);
+      scenarios.set('amazon', refresh.reveal(), scenario);
+      await firstCall()
+        .prepare(job('amazon.first_call', id, {}))
+        .catch(() => undefined);
+      const row = await inA((c) => amazon.get(c, id, NOW));
+      expect(row?.checkedAt).toBeNull();
+      expect(row?.sellingPartnerId).toBe(seller);
+      expect(await inA((c) => credentials.read(c, id, 'amazon'))).toBeDefined();
+    },
+  );
 
   it('[AMZ-7] a token that is not the claimed seller’s own is removed, and the seller ID is given up', async () => {
     const { id, refresh } = await connect();
@@ -423,7 +503,16 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
   /** T-1801 (ADR-104 4): an Amazon stock write through the outbound path, against the mock. */
   const stockWrite = (levels: { sku: string; quantity: number }[]) =>
     amazonWrite('amazon.stock_push', { levels });
-  const amazonWrite = async (operation: string, payload: Record<string, unknown>) => {
+  const amazonWrite = async (
+    operation: string,
+    payload: Record<string, unknown>,
+    options: {
+      governor?: ProviderGovernor;
+      clock?: () => Date;
+      adapter?: (real: ReturnType<typeof adapter>) => ReturnType<typeof adapter>;
+    } = {},
+  ) => {
+    const clock = options.clock ?? (() => NOW);
     const { id, seller, refresh } = await connect();
     await firstCall().prepare(job('amazon.first_call', id, {}));
     const writes = new OutboundWriteRepository(db.db);
@@ -447,7 +536,7 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
       ebay: () => Promise.reject(new Error('not eBay')),
       website: () => Promise.reject(new Error('not the website')),
       amazon: {
-        adapter: () => Promise.resolve(adapter()),
+        adapter: () => Promise.resolve(options.adapter?.(adapter()) ?? adapter()),
         sellerId: async (workspaceId, accountId) => {
           const row = await tenancy.runWorkspace({ workspaceId }, (c) =>
             amazon.get(c, accountId, NOW),
@@ -456,15 +545,15 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
           return row?.sellingPartnerId ?? undefined;
         },
       },
-      now: () => NOW,
+      now: clock,
     });
     governed.length = 0;
     const send = () =>
       runOutboundSend(
         {
           ...gated(),
-          governor,
-          now: () => NOW,
+          governor: options.governor ?? governor,
+          now: clock,
           writes,
           dispatch: (_c, _w, _seq, startAfter) => {
             dispatched.push(startAfter);
@@ -506,6 +595,57 @@ describe('Amazon in the worker (AMZ-6, AMZ-7, CAT-5, INV-9)', () => {
       accepted: ['MOCK-SKU-1'],
       refused: [{ sku: 'MOCK-BAD-1', code: 'amazon.4000001' }],
     });
+  });
+
+  it('[INV-8][RL-1] with the real governor (a burst of 5), a 12-level write patches each SKU exactly once over a few sends, and settles with 12 results', async () => {
+    let clock = NOW;
+    const patched: string[] = [];
+    const real = createProviderGovernor({
+      amazon: new AmazonGovernor(new AmazonBucketRepository(db.db), () => clock),
+      ebay: new EbayGovernor(new EbayBudgetRepository(db.db), {}, () => clock),
+      limiter: { acquire: () => Promise.resolve(true), release: () => Promise.resolve() },
+      notifier: ports.notifier,
+      now: () => clock,
+    });
+    const levels = Array.from({ length: 12 }, (_, i) => ({
+      sku: i === 7 ? 'MOCK-BAD-7' : `MOCK-P-${String(i)}`,
+      quantity: i,
+    }));
+    const w = await amazonWrite(
+      'amazon.stock_push',
+      { levels },
+      {
+        governor: real,
+        clock: () => clock,
+        adapter: (a) => ({
+          ...a,
+          patchQuantity: (access, seller, level) => {
+            patched.push(level.sku);
+            return a.patchQuantity(access, seller, level);
+          },
+        }),
+      },
+    );
+    let sends = 0;
+    for (;;) {
+      sends += 1;
+      const out = await w.send();
+      if (!('deferred' in out)) {
+        expect(out).toEqual({ sent: true });
+        break;
+      }
+      expect(out).toEqual({ deferred: 'rate_limit' });
+      expect(sends).toBeLessThan(12);
+      // The queue brings it back when the bucket said, and no sooner than a second later.
+      clock = new Date(Math.max(w.dispatched.at(-1)?.getTime() ?? 0, clock.getTime() + 1_000));
+    }
+    expect(patched).toEqual(levels.map((l) => l.sku));
+    expect(await w.result()).toEqual({
+      accepted: levels.filter((l) => l.sku !== 'MOCK-BAD-7').map((l) => l.sku),
+      refused: [{ sku: 'MOCK-BAD-7', code: 'amazon.4000001' }],
+    });
+    // Waiting for the governor is no failed attempt.
+    expect((await w.row())?.attempts).toBe(1);
   });
 
   it('[INV-8][AMZ-9] more than 20 levels go as one JSON_LISTINGS_FEED: the write waits while Amazon processes it, with no attempt spent, then settles per SKU', async () => {

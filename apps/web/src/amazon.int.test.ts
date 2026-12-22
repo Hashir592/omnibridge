@@ -565,6 +565,44 @@ describe('connecting an Amazon seller (T-1801)', () => {
     expect(await accountsOf(a)).toEqual([first]);
   });
 
+  it('[AMZ-2] a Connect under way takes one of the 25 places until it comes back or expires; starting again replaces the user’s own', async () => {
+    const used = await tenancy.runWorkspace({ workspaceId: b.workspaceId }, (ctx) =>
+      new AmazonAccountRepository(db.db).authorisationsUsed(ctx),
+    );
+    // Every other start of this file is long over; one place is left.
+    await root.query(`UPDATE app.amazon_connect_states SET expires_at = created_at`);
+    const states = new OAuthStateRepository(db.db);
+    const start = (who: Shop, limit: number) =>
+      tenancy.runWorkspace({ workspaceId: who.workspaceId }, (ctx) =>
+        states.createForNew(
+          ctx,
+          { companyId: who.companyId, displayName: 'Amazon UK', userId: who.admin },
+          clock,
+          limit,
+        ),
+      );
+    // Two sellers start at once on the last place: exactly one may go on.
+    const both = await Promise.all([start(a, used + 1), start(b, used + 1)]);
+    expect(both.filter((s) => s !== undefined)).toHaveLength(1);
+    const [winner, loser] = both[0] === undefined ? [b, a] : [a, b];
+    // The one under way may start again (its earlier start goes); the other still may not.
+    const again = await start(winner, used + 1);
+    expect(again).toBeDefined();
+    expect(await start(loser, used + 1)).toBeUndefined();
+    const first = both.find((s) => s !== undefined) ?? '';
+    const take = (state: string) =>
+      tenancy.runWorkspace({ workspaceId: winner.workspaceId }, (ctx) =>
+        states.takeNew(ctx, state, clock),
+      );
+    expect(await take(first)).toBeUndefined();
+    // Come back without an account made (the seller said no): the place is free again.
+    expect(await take(again ?? '')).toBeDefined();
+    expect(await start(loser, used + 1)).toBeDefined();
+    // Or never come back: free once the 10 minutes are over.
+    clock = new Date(clock.getTime() + 10 * 60_000);
+    expect(await start(winner, used + 1)).toBeDefined();
+  });
+
   it('[AMZ-2] with all 25 authorisations used, in any workspace, a new seller is refused before the consent page', async () => {
     const used = async () =>
       tenancy.runWorkspace({ workspaceId: b.workspaceId }, (ctx) =>
