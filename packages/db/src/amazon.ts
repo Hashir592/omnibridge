@@ -33,6 +33,7 @@ export interface AmazonAccount {
 export interface AmazonWatchedAccount {
   channelAccountId: string;
   companyId: string;
+  displayName: string;
   authorisedAt: Date;
   /** AMZ-12: when the account was marked Needs re-authorisation; null while it works. */
   needsReauthAt: Date | null;
@@ -192,6 +193,27 @@ export class AmazonAccountRepository {
   }
 
   /**
+   * AMZ-7: the first call did not confirm this authorisation. An account that no call has ever
+   * confirmed gives its seller ID up, and with it its place among the 25 (AMZ-2). False, and
+   * nothing changes, for an account confirmed before or when a newer authorisation came meanwhile.
+   */
+  async releaseUnconfirmed(
+    ctx: TenantContext,
+    channelAccountId: string,
+    authorisedAt: Date,
+  ): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<object>`UPDATE app.amazon_accounts SET selling_partner_id = NULL
+           WHERE workspace_id = ${ctx.workspaceId}::uuid
+             AND channel_account_id = ${channelAccountId}::uuid
+             AND authorised_at = ${authorisedAt}
+             AND checked_at IS NULL AND uk_confirmed_at IS NULL
+         RETURNING 1`.execute(trx),
+    );
+    return rows.length > 0;
+  }
+
+  /**
    * AMZ-13 (ADR-104 6): starts the account's 10-day clock, revoked or disconnected. A running or
    * finished clock is kept as it is, so day 10 never moves later. False when nothing started.
    */
@@ -218,6 +240,7 @@ export class AmazonAccountRepository {
       sql<{
         channel_account_id: string;
         company_id: string;
+        display_name: string;
         authorised_at: Date;
         needs_reauth_at: Date | null;
         last_success_at: Date | null;
@@ -225,8 +248,9 @@ export class AmazonAccountRepository {
         deletion_started_at: Date | null;
         deletion_warned: string | null;
       }>`
-        SELECT a.channel_account_id, a.company_id, a.authorised_at, c.needs_reauth_at,
-               c.last_success_at, a.deletion_cause, a.deletion_started_at, a.deletion_warned
+        SELECT a.channel_account_id, a.company_id, c.display_name, a.authorised_at,
+               c.needs_reauth_at, c.last_success_at, a.deletion_cause, a.deletion_started_at,
+               a.deletion_warned
           FROM app.amazon_accounts a
           JOIN app.channel_accounts c
             ON c.workspace_id = a.workspace_id AND c.id = a.channel_account_id
@@ -237,6 +261,7 @@ export class AmazonAccountRepository {
     return rows.map((r) => ({
       channelAccountId: r.channel_account_id,
       companyId: r.company_id,
+      displayName: r.display_name,
       authorisedAt: r.authorised_at,
       needsReauthAt: r.needs_reauth_at,
       lastSuccessAt: r.last_success_at,
@@ -292,6 +317,24 @@ export class AmazonAccountRepository {
          RETURNING 1`.execute(trx),
     );
     return rows.length > 0;
+  }
+
+  /**
+   * AMZ-13, day 10: deletes everything db-main holds of an account that `markDeleted` marked, but
+   * the statutory finance subset (PRD 7.3), and records the counts for its certificate (DEL-3).
+   * Answers the rows deleted per store. The rule itself is app.amazon_account_purge, which a
+   * restore runs again. As ob_worker.
+   */
+  async purge(
+    ctx: TenantContext,
+    channelAccountId: string,
+    at: Date,
+  ): Promise<Record<string, number>> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ deleted: Record<string, number> }>`
+        SELECT app.amazon_account_purge(${channelAccountId}::uuid, ${at}) AS deleted`.execute(trx),
+    );
+    return rows[0]?.deleted ?? {};
   }
 }
 

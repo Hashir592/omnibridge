@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto';
 import {
   AMAZON_AUTH_LIMIT,
   AMAZON_AUTH_WARN_AT,
@@ -22,13 +21,13 @@ import {
   type ChannelAccountRepository,
   type OAuthStateRepository,
 } from '@omnibridge/db';
-import { readCookie } from './auth/cookies.ts';
 import type { ConnectionOptions } from './connections.ts';
 import type { Handlers } from './contract.ts';
+import { browserState } from './oauth-browser.ts';
 
 /** What connecting an Amazon seller needs beyond the shared OAuth parts (T-1801). */
 export interface AmazonConnectOptions {
-  accounts: Pick<AmazonAccountRepository, 'get' | 'authorise' | 'authorisationsUsed'>;
+  accounts: Pick<AmazonAccountRepository, 'get' | 'authorise'>;
   channelAccounts: Pick<ChannelAccountRepository, 'create' | 'restore'>;
   /**
    * AMZ-6 (6): queues the first call (marketplace participations) in the caller's transaction. The
@@ -53,11 +52,7 @@ export type AmazonOptions = Pick<ConnectionOptions, 'connections' | 'logger' | '
   amazon: AmazonConnectOptions;
 };
 
-const COOKIE = '__Host-ob_amazon';
-const COOKIE_SECONDS = 600;
-/** Lax, not Strict: it has to come back with the browser that Amazon sends here. */
-const cookie = (value: string, seconds: number) =>
-  `${COOKIE}=${value}; Path=/; Max-Age=${String(seconds)}; HttpOnly; Secure; SameSite=Lax`;
+const browser = browserState('__Host-ob_amazon');
 
 /** AMZ-5: the pages Amazon's login step may name. Anything else is not followed. */
 const AMAZON_HOSTS: ReadonlySet<string> = new Set([
@@ -76,11 +71,6 @@ function amazonConfirmUrl(value: string): URL | undefined {
   return AMAZON_HOSTS.has(url.hostname) && url.pathname.startsWith(CONFIRM_PATH) ? url : undefined;
 }
 
-function sameState(a: string, b: string): boolean {
-  const [x, y] = [Buffer.from(a), Buffer.from(b)];
-  return x.length === y.length && timingSafeEqual(x, y);
-}
-
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 const notFound = () => new ApiError({ status: 404, code: 'not_found' });
 
@@ -89,8 +79,7 @@ export const amazonCallback = (appOrigin: string) => `${appOrigin}/connect/amazo
 
 /**
  * Starts the consent round trip (AMZ-6 1 and 2): the page to send the browser to, and the cookie
- * that ties the return to this browser. Without it, a link made in one workspace could be opened by
- * a seller who never asked for it, and their account would end up in that workspace.
+ * that ties the return to this browser.
  */
 async function begin(o: AmazonOptions, state: string) {
   const url = await o.oauth.flows.consent('amazon', state, amazonCallback(o.oauth.appOrigin));
@@ -104,7 +93,7 @@ async function begin(o: AmazonOptions, state: string) {
   return {
     status: 200 as const,
     body: { redirect_url: url },
-    headers: { 'set-cookie': cookie(state, COOKIE_SECONDS) },
+    headers: { 'set-cookie': browser.set(state) },
   };
 }
 
@@ -182,19 +171,12 @@ export function amazonHandlers(
   });
   const fail = (code: OAuthReturnError) => back(`error=${code}`);
   /** The round trip is over: the browser forgets the state. */
-  const ended = (query: string) => back(query, cookie('', 0));
+  const ended = (query: string) => back(query, browser.clear);
 
   return {
     connectAmazon: async ({ body, tenant, session }) => {
       // A company of another workspace, or one this admin does not see, is not there.
       if (!tenant.companyIds.includes(body.company_id)) throw notFound();
-      if ((await o.amazon.accounts.authorisationsUsed(tenant)) >= AMAZON_AUTH_LIMIT) {
-        throw new ApiError({
-          status: 409,
-          code: 'amazon_auth_limit',
-          detail: 'OmniBridge cannot connect more Amazon accounts right now',
-        });
-      }
       const state = await o.oauth.states.createForNew(
         tenant,
         {
@@ -203,7 +185,15 @@ export function amazonHandlers(
           userId: session.userId,
         },
         now(),
+        AMAZON_AUTH_LIMIT,
       );
+      if (state === undefined) {
+        throw new ApiError({
+          status: 409,
+          code: 'amazon_auth_limit',
+          detail: 'OmniBridge cannot connect more Amazon accounts right now',
+        });
+      }
       return begin(o, state);
     },
 
@@ -232,7 +222,7 @@ export function amazonHandlers(
     },
 
     amazonConnectLogin: ({ query, request }) => {
-      const state = readCookie(request.headers, COOKIE);
+      const state = browser.read(request.headers);
       const to = amazonConfirmUrl(query.amazon_callback_uri);
       if (state === undefined || oauthStateWorkspace(state) === undefined || to === undefined) {
         return Promise.resolve(fail('start_in_app'));
@@ -245,14 +235,14 @@ export function amazonHandlers(
     },
 
     amazonConnectCallback: async ({ query, request }) => {
-      const mine = readCookie(request.headers, COOKIE);
+      const mine = browser.read(request.headers);
       // AMZ-6 (4): the state must be there, be ours, and be the one this browser was given. Any
       // other return is turned away before it can use a state up or reach Amazon.
       if (query.state === undefined) {
         return fail(mine === undefined ? 'start_in_app' : 'state_invalid');
       }
       const workspaceId = oauthStateWorkspace(query.state);
-      if (workspaceId === undefined || mine === undefined || !sameState(mine, query.state)) {
+      if (workspaceId === undefined || !browser.holds(request.headers, query.state)) {
         return fail('state_invalid');
       }
       const state = query.state;

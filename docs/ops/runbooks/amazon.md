@@ -39,6 +39,8 @@ The secret expires 180 days after it is set. Rotation is manual, in the Solution
 
 One seller account belongs to one workspace (AMZ-7). A second workspace is told only that the account is connected elsewhere. Re-authorising keeps the old token, inactive, for 7 days (AMZ-8).
 
+If OmniBridge refuses a return after the seller agreed (another seller account, already connected, the account limit, or no longer an admin), it keeps nothing. Amazon still lists OmniBridge among the seller's authorised apps until the seller removes it there. That is harmless.
+
 ## "Needs re-authorisation" (AMZ-12)
 
 Amazon sends no revocation signal. An account is marked **Needs re-authorisation** when token refresh answers `invalid_grant`, or after 3 authorisation errors in an hour. Then:
@@ -56,14 +58,16 @@ Amazon requires an account's data to be deleted within 30 days of revocation or 
 
 1. **Day 0.** The account is marked Needs re-authorisation, or an admin disconnects it.
 2. **Days 1, 5 and 9.** Its admins get a warning (`channel.deletion_scheduled`). Each warning goes once.
-3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the same transaction, the account's tokens and seller ID are removed.
+3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the transaction that queues it, the account is archived, as Disconnect does it, and its data goes from db-main: listing details, stock and tracking updates with their content and feed records, stock comparisons and settings, sync positions, request and usage counters, its notifications, the tokens and the seller ID.
 4. **By day 24.** Main-database backups keep 14 days, so every copy is gone (P-013).
 
 After that:
-- an admin can download the account's deletion certificate (DEL-3);
+- an admin can download the account's deletion certificate (DEL-3). It gives the counts per store and names what stays;
 - the seller can connect again only as a new account.
 
-Re-authorising before day 10 stops the clock. What stays is the statutory finance subset, with no PII: the order records and their VAT and money snapshots.
+Re-authorising before day 10 stops the clock. What stays is the statutory finance subset (PRD 7.3), with no PII: the account's order records and order lines, whole, and the listings those lines point to, as IDs only. The workspace's own stock log and audit log stay too; a stock movement no longer names a deleted listing. The rule is in one place, the database function `app.amazon_account_purge`.
+
+A restore of an older db-main brings the account back, so the restore runbook applies the deletion again (step 5).
 
 If a deletion run fails after its retries, it waits in the dead-letter queue (console, Jobs). Fix the cause and re-send it. The run ID comes from the job's key, so a re-sent run is the same run.
 

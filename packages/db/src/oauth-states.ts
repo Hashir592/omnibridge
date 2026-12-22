@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { OAuthProvider, TenantContext } from '@omnibridge/core';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -78,19 +78,33 @@ export class OAuthStateRepository {
     });
   }
 
-  /** AMZ-6 (1): for an Amazon account that does not exist yet (app.amazon_connect_states). */
+  /**
+   * AMZ-6 (1): for an Amazon account that does not exist yet (app.amazon_connect_states). It takes
+   * one of Amazon's `limit` places until it is used or expires (AMZ-2); undefined, and nothing is
+   * stored, when none is left. Starting again replaces the user's own unfinished start, so nobody
+   * takes more than one place at a time.
+   */
   createForNew(
     ctx: TenantContext,
     input: { companyId: string; displayName: string; userId: string },
     now: Date,
-  ): Promise<string> {
+    limit: number,
+  ): Promise<string | undefined> {
     const state = newState(ctx);
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       await trx
         .deleteFrom('app.amazon_connect_states')
         .where('workspace_id', '=', ctx.workspaceId)
-        .where('expires_at', '<', dayAgo(now))
+        .where((eb) =>
+          eb.or([
+            eb('expires_at', '<', dayAgo(now)),
+            eb.and([eb('user_id', '=', input.userId), eb('used_at', 'is', null)]),
+          ]),
+        )
         .execute();
+      const { rows } = await sql<{ taken: string }>`
+        SELECT app.amazon_places_taken(${now}) AS taken`.execute(trx);
+      if (Number(rows[0]?.taken ?? 0) >= limit) return undefined;
       await trx
         .insertInto('app.amazon_connect_states')
         .values({
