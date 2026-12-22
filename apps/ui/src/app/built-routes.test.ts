@@ -53,4 +53,11 @@ describe('the production routes and the list of built screens (F-T0323-01)', () 
     const page = routes.find((r) => pathOf(r) === '/finance')?.options.component;
     expect(page !== undefined).toBe(BUILT.has('finance-vat') || BUILT.has('finance-pnl'));
   });
+
+  it('[AT-22] [HLT-3] no route of a production build leads to eBay health or the message mock-ups', () => {
+    expect(inShell()).toContain('/account-health');
+    expect(inShell()).not.toContain('/account-health/ebay');
+    const service = routes.find((r) => pathOf(r) === '/customer-service')?.options.component;
+    expect(service !== undefined).toBe(BUILT.has('service-messages'));
+  });
 });

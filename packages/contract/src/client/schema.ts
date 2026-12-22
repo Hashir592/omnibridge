@@ -86,6 +86,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/account-health/ebay': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** eBay seller standards, one card per eBay account */
+    get: operations['getEbayHealth'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-events': {
     parameters: {
       query?: never;
@@ -1057,6 +1074,143 @@ export interface paths {
     get?: never;
     /** Turn Amazon review requests on or off for an account */
     put: operations['updateReviewRequests'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/conversations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** eBay conversations, newest first (no message text) */
+    get: operations['listEbayConversations'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/conversations/{conversationId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Mark an eBay conversation read, unread, archived or open */
+    patch: operations['updateEbayConversation'];
+    trace?: never;
+  };
+  '/customer-service/ebay/conversations/{conversationId}/replies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reply to an eBay buyer */
+    post: operations['replyEbayConversation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/conversations/{conversationId}/view': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show one eBay conversation with its messages (logged) */
+    post: operations['viewEbayConversation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/feedback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** eBay seller feedback, newest first */
+    get: operations['listEbayFeedback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/feedback/{feedbackId}/reply': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reply in public to an eBay feedback */
+    post: operations['replyEbayFeedback'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/feedback/counts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** eBay feedback counts, one row per eBay account */
+    get: operations['getEbayFeedbackCounts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/reply-templates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Saved replies of the workspace */
+    get: operations['getReplyTemplates'];
+    /** Change the saved replies of the workspace */
+    put: operations['updateReplyTemplates'];
     post?: never;
     delete?: never;
     options?: never;
@@ -4034,6 +4188,219 @@ export interface components {
     EbayChallengeResponseInput: {
       challengeResponse: string;
     };
+    EbayConversation: {
+      archived: boolean;
+      buyer_masked: string | null;
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      /** @enum {string} */
+      content: 'present' | 'deleted';
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      last_message_at: string;
+      /** @enum {string} */
+      last_message_from: 'buyer' | 'seller';
+      listing: {
+        item_id: string;
+        title: string | null;
+      } | null;
+      order: {
+        /** Format: uuid */
+        id: string;
+        order_ref: string;
+      } | null;
+      unread: number;
+    };
+    EbayConversationInput: {
+      archived: boolean;
+      buyer_masked: string | null;
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      /** @enum {string} */
+      content: 'present' | 'deleted';
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      last_message_at: string;
+      /** @enum {string} */
+      last_message_from: 'buyer' | 'seller';
+      listing: {
+        item_id: string;
+        title: string | null;
+      } | null;
+      order: {
+        /** Format: uuid */
+        id: string;
+        order_ref: string;
+      } | null;
+      unread: number;
+    };
+    EbayFeedback: {
+      buyer_masked: string | null;
+      can_reply: boolean;
+      /** Format: uuid */
+      channel_account_id: string;
+      comment: string | null;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      item_title: string | null;
+      /** Format: date-time */
+      left_at: string;
+      order: {
+        /** Format: uuid */
+        id: string;
+        order_ref: string;
+      } | null;
+      rating: components['schemas']['EbayFeedbackRating'];
+      reply: {
+        at: string | null;
+        by: string | null;
+        state: components['schemas']['EbaySendState'];
+        text: string;
+      } | null;
+    };
+    EbayFeedbackCounts: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      periods: {
+        negative: number;
+        neutral: number;
+        /** @enum {string} */
+        period: '30d' | '6m' | '12m';
+        positive: number;
+      }[];
+      updated_at: string | null;
+    };
+    EbayFeedbackCountsInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      periods: {
+        negative: number;
+        neutral: number;
+        /** @enum {string} */
+        period: '30d' | '6m' | '12m';
+        positive: number;
+      }[];
+      updated_at: string | null;
+    };
+    EbayFeedbackInput: {
+      buyer_masked: string | null;
+      can_reply: boolean;
+      /** Format: uuid */
+      channel_account_id: string;
+      comment: string | null;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      item_title: string | null;
+      /** Format: date-time */
+      left_at: string;
+      order: {
+        /** Format: uuid */
+        id: string;
+        order_ref: string;
+      } | null;
+      rating: components['schemas']['EbayFeedbackRatingInput'];
+      reply: {
+        at: string | null;
+        by: string | null;
+        state: components['schemas']['EbaySendStateInput'];
+        text: string;
+      } | null;
+    };
+    /** @enum {string} */
+    EbayFeedbackRating: 'positive' | 'neutral' | 'negative' | 'withdrawn';
+    /** @enum {string} */
+    EbayFeedbackRatingInput: 'positive' | 'neutral' | 'negative' | 'withdrawn';
+    EbayHealthCard: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      current: components['schemas']['EbayStandards'] | null;
+      next_evaluation: string | null;
+      projected: components['schemas']['EbayStandards'] | null;
+      read_failed_at: string | null;
+      updated_at: string | null;
+    };
+    EbayHealthCardInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      current: components['schemas']['EbayStandardsInput'] | null;
+      next_evaluation: string | null;
+      projected: components['schemas']['EbayStandardsInput'] | null;
+      read_failed_at: string | null;
+      updated_at: string | null;
+    };
+    EbayMessage: {
+      /** Format: date-time */
+      at: string;
+      attachments: number;
+      /** @enum {string} */
+      from: 'buyer' | 'seller';
+      /** Format: uuid */
+      id: string;
+      sent_by: string | null;
+      state: components['schemas']['EbaySendState'];
+      text: string;
+    };
+    EbayMessageInput: {
+      /** Format: date-time */
+      at: string;
+      attachments: number;
+      /** @enum {string} */
+      from: 'buyer' | 'seller';
+      /** Format: uuid */
+      id: string;
+      sent_by: string | null;
+      state: components['schemas']['EbaySendStateInput'];
+      text: string;
+    };
+    EbayMetric: {
+      count: number | null;
+      key: components['schemas']['EbayMetricKey'];
+      level: components['schemas']['EbaySellerLevel'] | null;
+      of: number | null;
+      period: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      value: number | null;
+    };
+    EbayMetricInput: {
+      count: number | null;
+      key: components['schemas']['EbayMetricKeyInput'];
+      level: components['schemas']['EbaySellerLevelInput'] | null;
+      of: number | null;
+      period: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      value: number | null;
+    };
+    /** @enum {string} */
+    EbayMetricKey: 'transaction_defect_rate' | 'cases_without_resolution' | 'late_delivery_rate';
+    /** @enum {string} */
+    EbayMetricKeyInput:
+      'transaction_defect_rate' | 'cases_without_resolution' | 'late_delivery_rate';
     EbayRateLimit: {
       api_context: string;
       api_name: string;
@@ -4060,6 +4427,24 @@ export interface components {
       resource: string;
       time_window_s: number;
     };
+    /** @enum {string} */
+    EbaySellerLevel: 'top_rated' | 'above_standard' | 'below_standard';
+    /** @enum {string} */
+    EbaySellerLevelInput: 'top_rated' | 'above_standard' | 'below_standard';
+    /** @enum {string} */
+    EbaySendState: 'sending' | 'sent' | 'failed';
+    /** @enum {string} */
+    EbaySendStateInput: 'sending' | 'sent' | 'failed';
+    EbayStandards: {
+      evaluated_at: string | null;
+      level: components['schemas']['EbaySellerLevel'];
+      metrics: components['schemas']['EbayMetric'][];
+    };
+    EbayStandardsInput: {
+      evaluated_at: string | null;
+      level: components['schemas']['EbaySellerLevelInput'];
+      metrics: components['schemas']['EbayMetricInput'][];
+    };
     EbayTermination: {
       accounts_done: number;
       accounts_total: number;
@@ -4083,6 +4468,18 @@ export interface components {
       records_deleted: number;
       /** Format: date-time */
       started_at: string;
+    };
+    EbayThread: {
+      conversation: components['schemas']['EbayConversation'];
+      delete_after: string | null;
+      messages: components['schemas']['EbayMessage'][];
+      older_on_ebay: boolean;
+    };
+    EbayThreadInput: {
+      conversation: components['schemas']['EbayConversationInput'];
+      delete_after: string | null;
+      messages: components['schemas']['EbayMessageInput'][];
+      older_on_ebay: boolean;
     };
     EmailPreference: {
       email: boolean;
@@ -6160,6 +6557,24 @@ export interface components {
       safety_days: number;
       target_cover_days: number;
     };
+    ReplyTemplate: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      text: string;
+    };
+    ReplyTemplateInput: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      text: string;
+    };
+    ReplyTemplates: {
+      templates: components['schemas']['ReplyTemplate'][];
+    };
+    ReplyTemplatesInput: {
+      templates: components['schemas']['ReplyTemplateInput'][];
+    };
     ResetTokenInfo: {
       emailMasked: string;
       /** Format: date-time */
@@ -7541,6 +7956,48 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['AmazonThresholds'];
+        };
+      };
+    };
+  };
+  getEbayHealth: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            accounts: components['schemas']['EbayHealthCard'][];
+          };
         };
       };
     };
@@ -10555,6 +11012,419 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ReviewRequestAccount'];
+        };
+      };
+    };
+  };
+  listEbayConversations: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        view?: 'open' | 'unread' | 'archived';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['EbayConversation'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+            updated_at: string | null;
+            view_counts: {
+              archived: components['schemas']['CappedCount'];
+              open: components['schemas']['CappedCount'];
+              unread: components['schemas']['CappedCount'];
+            };
+          };
+        };
+      };
+    };
+  };
+  updateEbayConversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          archived?: boolean;
+          read?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EbayConversation'];
+        };
+      };
+    };
+  };
+  replyEbayConversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          client_ref: string;
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EbayMessage'];
+        };
+      };
+    };
+  };
+  viewEbayConversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EbayThread'];
+        };
+      };
+    };
+  };
+  listEbayFeedback: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        rating?: components['schemas']['EbayFeedbackRatingInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['EbayFeedback'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  replyEbayFeedback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        feedbackId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EbayFeedback'];
+        };
+      };
+    };
+  };
+  getEbayFeedbackCounts: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            accounts: components['schemas']['EbayFeedbackCounts'][];
+          };
+        };
+      };
+    };
+  };
+  getReplyTemplates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReplyTemplates'];
+        };
+      };
+    };
+  };
+  updateReplyTemplates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ReplyTemplatesInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReplyTemplates'];
         };
       };
     };

@@ -69,6 +69,17 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **Loading** on these screens is `LoadingRows`: grey rows the height of the real ones, after 300 ms.
 - **Drift test (F-T0323-01):** `app/built-routes.test.ts` reads the production router. A `BUILT` key without a route fails it, and so does a route without a key.
 
+## Amazon health, feedback and returns (T-0327)
+
+- **Account Health is Amazon's page.** eBay health is still a mock-up on its own address, `/account-health/ebay`, and production has no link or route to it. No screen, table or chart holds figures of both (AT-22).
+- **One card per account:** status and rating band (no score), then the metrics in Amazon's order. The band stands next to the value; the range shows how near the figure is to its two thresholds, and is left out below 768 px because the thresholds say it in words. A figure Amazon does not give is a dash, never 0.
+- **Estimates** (the recovery line, the A-to-z answer day) carry the Estimate label. The age of the figures is in the card's title line, with a failed report named beside it.
+- **Thresholds:** one dialog for the workspace, admins only. Amber may not be past red; Valid Tracking Rate counts the other way round.
+- **Feedback:** a short list on the card and the full list at `/customer-service/amazon-feedback`. Only neutral and negative carry a word; a positive has its stars alone.
+- **Review requests:** a switch per account (`kit/Switch.tsx`). Turning it on asks first, because a sent request cannot be taken back; turning it off is immediate.
+- **Unknown positives:** Amazon's report documents 1 to 3 star ratings only, so a real account usually has no average and no positive count. Both are unknown, never 0: the card leads with the neutral and negative count, positives are a dash, and no percentage is shown.
+- **Returns:** "Answer by" is the day to answer an A-to-z claim, an Estimate. An Amazon return without a refund shows a dash, not £0.00.
+
 ## Public site (M06, S2 with Hashir, 17 Nov 2026)
 
 - `apps/site`: same tokens as the app (petrol accent, graphite for the one dark band), Inter Variable self-hosted from `@fontsource-variable/inter` 5.3.0 (ADR-036, now also a site dependency) with the latin file preloaded. Page width 84rem; prose 42rem.

@@ -16,6 +16,8 @@ describe('the list of built screens (ADR-103)', () => {
       'orders',
       'shipping',
       'stock-catalogue',
+      'customer-service',
+      'account-health',
       'finance',
       'connections',
       'users',
@@ -47,12 +49,22 @@ describe('the list of built screens (ADR-103)', () => {
     expect(isShown('finance-vat', true)).toBe(true);
   });
 
+  it('[AT-22] [HLT-3] eBay health and the message mock-ups stay out of production', () => {
+    for (const s of ['account-health-ebay', 'service-messages']) {
+      expect(isShown(s, false), s).toBe(false);
+      expect(isShown(s, true), s).toBe(true);
+    }
+  });
+
   it('[NTF-1] a notice about an unbuilt screen does not link to a missing page', () => {
     const ads = { type: 'ads.rule_changes', tab: 'advertising' } as const;
     expect(targetOf(ads, false)).toEqual({ to: '/notifications' });
     expect(targetOf(ads, true).to).toBe('/advertising');
     expect(targetOf({ type: 'inventory.oversold', tab: 'stock-catalogue' }, false).to).toBe(
       '/stock',
+    );
+    expect(targetOf({ type: 'cs.negative_feedback', tab: 'customer-service' }, false).to).toBe(
+      '/customer-service/amazon-feedback',
     );
     expect(targetOf({ type: 'platform.queue_depth', tab: null }, false).to).toBe('/platform');
   });
