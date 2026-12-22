@@ -11,4 +11,15 @@ describe('runbooks that an alert names', () => {
     expect(runbook).toMatch(/Needs re-authorisation/);
     expect(runbook).toMatch(/evriclientdesk@evri\.com/);
   });
+
+  it('[PLAT-1] the first-operator runbook has every command as the command itself takes it', () => {
+    const runbook = readRepoFile('docs/ops/runbooks/first-operator.md');
+    const run = 'docker compose -f infra/compose/compose.yaml --profile ops run --rm operator';
+    for (const words of ['add --email', 'new-link --email', 'remove --email']) {
+      expect(runbook).toContain(`${run} ${words}`);
+    }
+    expect(runbook).toContain('--reset-two-step');
+    expect(runbook).toContain('PLATFORM_IP_ALLOWLIST');
+    expect(runbook).toMatch(/leaves/i);
+  });
 });

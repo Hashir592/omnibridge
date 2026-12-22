@@ -110,6 +110,9 @@ describe('secrets handling (SEC-5)', () => {
     // Only web holds the role with every auth definer (ADR-051); the one-off jobs use ob_ops.
     expect(holders('ob_app_password')).toEqual(['db-main', 'web']);
     expect(holders('ob_ops_password')).toEqual(['db-main', 'rewrap-keys', 'seed']);
+    // The owner's login: migrations, the operator command by hand (T-2203), and the DEV ONLY seed,
+    // which makes its synthetic operator the way the command does.
+    expect(holders('ob_owner_password')).toEqual(['db-main', 'migrate-main', 'operator', 'seed']);
     expect(service('worker').environment?.DB_MAIN_USER).toBe('ob_worker');
     expect(service('worker').environment?.DB_PLATFORM_USER).toBe('ob_platform');
     expect(service('web').environment?.DB_PLATFORM_USER).toBeUndefined();

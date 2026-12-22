@@ -45,6 +45,7 @@ describe('compose stack: limits (OPS-10)', () => {
       site: ['24m', 0.1],
       'migrate-main': ['192m', 0.5],
       'migrate-pii': ['192m', 0.5],
+      operator: ['192m', 0.5],
     };
     for (const [name, [mem, cpus]] of Object.entries(budget)) {
       expect({ name, mem: service(name).mem_limit, cpus: service(name).cpus }).toEqual({
@@ -109,6 +110,16 @@ describe('compose stack: limits (OPS-10)', () => {
   it('[OPS-10] the KEK re-wrap job is opt-in through the ops profile and exits when done', () => {
     expect(service('rewrap-keys').profiles).toEqual(['ops']);
     expect(service('rewrap-keys').restart).toBe('no');
+  });
+
+  it('[PLAT-1][SEC-5] the operator command is opt-in, holds only the owner’s login, and Docker keeps no copy of what it prints', () => {
+    const operator = service('operator');
+    expect(operator.profiles).toEqual(['ops']);
+    expect(operator.restart).toBe('no');
+    expect(operator.environment?.DB_MAIN_USER).toBe('ob_owner');
+    expect((operator.secrets ?? []).map((s) => s.source)).toEqual(['ob_owner_password']);
+    // It prints a one-time link: the container's own log must not hold it.
+    expect(operator.logging?.driver).toBe('none');
   });
 
   it('[OPS-10] clamd is opt-in through the scan profile', () => {
