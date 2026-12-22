@@ -59,6 +59,7 @@ describe('Settings, Edit company', () => {
     api.update.mockResolvedValue(answer(200, stored));
     render();
     await screen.findByRole('heading', { name: 'Edit Example One' });
+    expect(screen.getByText('Quarters end Jan, Apr, Jul, Oct')).toBeTruthy();
     // A colour that is none of the swatches stays chosen.
     expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Current colour' }).checked).toBe(
       true,

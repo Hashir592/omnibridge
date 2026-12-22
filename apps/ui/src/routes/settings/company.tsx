@@ -7,7 +7,7 @@ import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { companiesApi, type CompanyDetail } from '../../auth/api.ts';
 import { Card } from '../../components/Card.tsx';
-import { CompanyFields } from '../../components/CompanyFields.tsx';
+import { CompanyFields, FieldGroup } from '../../components/CompanyFields.tsx';
 import { LoadingRows } from '../../components/LoadingRows.tsx';
 import { SaveForm, useWrite } from '../../components/SaveForm.tsx';
 import { Button } from '../../kit/Button.tsx';
@@ -18,6 +18,7 @@ import {
   companyEdit,
   draftOf,
   serverErrors,
+  VAT_PERIOD,
   type CompanyErrors,
 } from '../../lib/companyForm.ts';
 
@@ -149,7 +150,11 @@ function EditForm({
         }}
         errors={errors}
         storedColour={draftOf(company).colour}
-      />
+      >
+        <FieldGroup title="VAT quarters" note="Cannot be changed here.">
+          <p className="text-13 sm:col-span-2">{VAT_PERIOD[company.vat_period]}</p>
+        </FieldGroup>
+      </CompanyFields>
     </SaveForm>
   );
 }
