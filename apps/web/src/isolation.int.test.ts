@@ -1143,6 +1143,21 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           params: { accountId: b.amazon },
           body: { enabled: true, excluded_skus: [] },
         },
+        // T-1502: B's conversations, feedback and eBay account do not exist for A.
+        listEbayConversations: { query: { channel_account_id: b.account } },
+        viewEbayConversation: { params: { conversationId: b.account } },
+        replyEbayConversation: {
+          params: { conversationId: b.account },
+          body: { client_ref: randomUUID(), text: 'From the walk' },
+        },
+        updateEbayConversation: { params: { conversationId: b.account }, body: { read: true } },
+        getReplyTemplates: {},
+        // The workspace's own list: it names nothing of B's.
+        updateReplyTemplates: { body: { templates: [] }, searchText: true },
+        listEbayFeedback: { query: { channel_account_id: b.account } },
+        getEbayFeedbackCounts: { query: { company_id: b.company } },
+        replyEbayFeedback: { params: { feedbackId: b.account }, body: { text: 'From the walk' } },
+        getEbayHealth: { query: { company_id: b.company } },
         amazonConnectLogin: {
           query: {
             amazon_callback_uri: 'https://sellercentral.amazon.co.uk/apps/authorize/confirm/x',
