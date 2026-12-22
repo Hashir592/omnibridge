@@ -426,6 +426,30 @@ export const ebayMessagesKeepJob = defineJob({
 });
 
 /**
+ * T-1502 (CS-3): one eBay account's seller feedback, every 2 hours (EBAY-6), queued by
+ * orders.sync_accounts. A retry reads again from the newest; what is stored stays.
+ */
+export const ebayFeedbackJob = defineJob({
+  type: 'ebay.feedback',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 2, delaySeconds: 300, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 840,
+});
+
+/**
+ * T-1502 (HLT-2): one eBay account's seller standards, once a London day. eBay allows 100 of these
+ * calls a day for the whole app and a run makes two, so it is tried again only once.
+ */
+export const ebayStandardsJob = defineJob({
+  type: 'ebay.standards',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 1, delaySeconds: 3_600, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/**
  * CS-5: one Amazon account's review requests, once a day while they are switched on. What is done
  * is kept per order, so a wait for the rate limit or a retry goes on with the next order.
  */
@@ -538,6 +562,8 @@ export const JOBS: readonly JobDefinition[] = [
   amazonReviewRequestsJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
+  ebayFeedbackJob,
+  ebayStandardsJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,

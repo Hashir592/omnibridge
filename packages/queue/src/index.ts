@@ -105,6 +105,8 @@ export {
   amazonReportJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
+  ebayFeedbackJob,
+  ebayStandardsJob,
   amazonReviewRequestsJob,
   type AmazonReportPayload,
   amazonAppWatchJob,
