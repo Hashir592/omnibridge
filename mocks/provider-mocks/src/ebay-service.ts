@@ -332,7 +332,7 @@ export function ebayStandardsMock(
       return reply.code(400).send({ error: 'account and cycle' });
     }
     if (level !== undefined) s.level = level;
-    Object.assign(s.rates, rates);
+    s.rates = { ...s.rates, ...rates };
     return s;
   });
 }
