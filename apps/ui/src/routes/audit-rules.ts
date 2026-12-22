@@ -47,6 +47,8 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'company.edited': 'Company edited',
   'health.thresholds_changed': 'Amazon health thresholds changed',
   'review_requests.changed': 'Amazon review requests changed',
+  'ebay_conversation.viewed': 'eBay conversation viewed',
+  'reply_templates.changed': 'Saved replies changed',
   'kill_switch.changed': 'Kill switch changed',
   'stock.adjusted': 'Stock adjusted',
   'stock.stocked_in': 'Stock added',
