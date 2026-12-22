@@ -10,11 +10,12 @@ import {
 import { Card, SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { StatusLabel, type StatusTone } from '../../kit/Badge.tsx';
 import { Button } from '../../kit/Button.tsx';
+import { LoadingRows } from '../../components/LoadingRows.tsx';
 import { ConfirmDialog } from '../../kit/Dialog.tsx';
 import { EmptyState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { formatDate, formatInt } from '../../lib/format.ts';
-import { CONSOLE, ConsoleFailure, LoadingRows, refusal } from './parts.tsx';
+import { CONSOLE, ConsoleFailure, refusal } from './parts.tsx';
 import { allowedMoves } from './rules.ts';
 
 export const WORKSPACES_KEY = [CONSOLE, 'workspaces'] as const;

@@ -56,7 +56,7 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **After sign-in** the first built screen the user may see opens. A user with none sees "You have no pages yet" (PERM-6).
 - **Company colours** are the hex `badge_colour` of the company, not a class name.
 - **Account menu** (`components/AccountMenu.tsx`): Change password, Sign out everywhere, Sign out, for every user. Settings is for admins only, so a child had no way to sign out.
-- **Removed until their routes exist:** the Buyer messages setup on Connections (C6), adding and editing companies, the stock sync choices and the list of signed-in devices in Settings. The C6 prototype is in git before T-0323.
+- **Removed until their routes exist:** the Buyer messages setup on Connections (C6), the stock sync choices and the list of signed-in devices in Settings. The C6 prototype is in git before T-0323.
 
 ## Setting up a client in the console (T-0326, ADR-105)
 
@@ -64,6 +64,7 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **What it can show (PLAT-3):** the server gives the console new ids only. The page lists the companies added while it is open, and says that it cannot show the others.
 - **No answer from the server** is never called a failure: the text says the record may exist, because a second try would make a second one.
 - **Company form:** `components/CompanyFields.tsx` and `lib/companyForm.ts`, for the console and for Settings. Field groups have their title on the left from 768 px. The badge colours are the 8 `co-` swatches, and the first free one is chosen.
+- **Edit company** (`routes/settings/company.tsx`, admins): `/settings?section=companies&edit=<company id>`, the same fields in the same card. The VAT quarters and the roles are not on it. A stored colour that is none of the swatches is offered as Current colour.
 - **Roles** are sent only when someone sets them, so the server's own rule holds: a workspace's first company gets both.
 - **Loading** on these screens is `LoadingRows`: grey rows the height of the real ones, after 300 ms.
 - **Drift test (F-T0323-01):** `app/built-routes.test.ts` reads the production router. A `BUILT` key without a route fails it, and so does a route without a key.

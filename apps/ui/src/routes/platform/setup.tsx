@@ -7,11 +7,13 @@
  * was added while it is open.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Check, CircleAlert, CircleCheck, Plus } from 'lucide-react';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, Check, CircleCheck, Plus } from 'lucide-react';
+import { useState } from 'react';
 import { platformApi, type ApiProblem, type ApiReply } from '../../auth/api.ts';
 import { Card } from '../../components/Card.tsx';
 import { CompanyFields, FieldGroup } from '../../components/CompanyFields.tsx';
+import { LoadingRows } from '../../components/LoadingRows.tsx';
+import { SaveForm, useWrite } from '../../components/SaveForm.tsx';
 import { Button } from '../../kit/Button.tsx';
 import { Field, Input } from '../../kit/Field.tsx';
 import { Select } from '../../kit/Select.tsx';
@@ -27,7 +29,7 @@ import {
   type CompanyErrors,
   type VatPeriod,
 } from '../../lib/companyForm.ts';
-import { ConsoleFailure, LoadingRows, refusal } from './parts.tsx';
+import { ConsoleFailure, refusal } from './parts.tsx';
 import { limitOf, looksLikeEmail, type SetupStep } from './rules.ts';
 import { WORKSPACES_KEY } from './workspaces.tsx';
 
@@ -272,95 +274,6 @@ function commonRefusal(r: ApiReply<unknown>, fallback: string): string {
   return refusal(r.status) ?? fallback;
 }
 
-/** One card per step: the form, one refusal line, and the buttons in a foot of their own. */
-function StepForm({
-  title,
-  error,
-  footer,
-  onSubmit,
-  invalid,
-  children,
-}: {
-  title: string;
-  error: string | undefined;
-  footer: ReactNode;
-  onSubmit: () => void;
-  /** Changes each time a submit found something wrong: the first wrong field gets the focus. */
-  invalid: number;
-  children: ReactNode;
-}) {
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    if (invalid > 0)
-      form.current?.querySelector<HTMLElement>('input[aria-invalid="true"]')?.focus();
-  }, [invalid]);
-  return (
-    <Card title={title}>
-      <form
-        ref={form}
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSubmit();
-        }}
-      >
-        <div className="px-5 py-5">{children}</div>
-        {error !== undefined && (
-          <p role="alert" className="flex items-start gap-2 px-5 pb-4 text-13 text-danger">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-            <span>{error}</span>
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2 rounded-b-card border-t border-divider bg-rail px-5 py-3">
-          {footer}
-        </div>
-      </form>
-    </Card>
-  );
-}
-
-/**
- * Runs one write at a time. `lost` is for no answer at all: it may or may not have been saved.
- * `done` is not called once the step has gone (browser Back, another tab): an answer that comes
- * late must not pull someone back in.
- */
-function useWrite<T>(onSaving: (busy: boolean) => void) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string>();
-  const running = useRef(false);
-  const here = useRef(true);
-  useEffect(() => {
-    here.current = true;
-    return () => {
-      here.current = false;
-    };
-  }, []);
-  const run = async (
-    call: () => Promise<ApiReply<T>>,
-    lost: string,
-    done: (r: ApiReply<T>) => string | undefined,
-  ) => {
-    // A second submit before the button is disabled would create a second record.
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    onSaving(true);
-    setError(undefined);
-    let r: ApiReply<T> | undefined;
-    try {
-      r = await call();
-    } catch {
-      r = undefined;
-    }
-    running.current = false;
-    onSaving(false);
-    if (!here.current) return;
-    setBusy(false);
-    setError(r === undefined ? lost : done(r));
-  };
-  return { busy, error, setError, run };
-}
-
 /* ---------- 1. the workspace ---------- */
 
 const WORKSPACE_ERROR_FIELDS = ['name', 'max_users', 'max_channel_accounts'];
@@ -427,7 +340,7 @@ function WorkspaceStep({
   };
 
   return (
-    <StepForm
+    <SaveForm
       title="Workspace"
       error={w.error}
       invalid={invalid}
@@ -471,7 +384,7 @@ function WorkspaceStep({
           />
         </Field>
       </FieldGroup>
-    </StepForm>
+    </SaveForm>
   );
 }
 
@@ -589,7 +502,7 @@ function CompaniesStep({
         </Card>
       )}
       {adding && (
-        <StepForm
+        <SaveForm
           title={added.length > 0 ? 'Add another company' : 'Add a company'}
           error={w.error}
           invalid={invalid}
@@ -629,7 +542,7 @@ function CompaniesStep({
               <CompanyExtras draft={draft} set={set} first={knownEmpty} known={added.length > 0} />
             </CompanyFields>
           </div>
-        </StepForm>
+        </SaveForm>
       )}
     </div>
   );
@@ -827,7 +740,7 @@ function AdminStep({
   };
 
   return (
-    <StepForm
+    <SaveForm
       title="First admin"
       error={w.error}
       invalid={invalid}
@@ -861,6 +774,6 @@ function AdminStep({
           />
         </Field>
       </FieldGroup>
-    </StepForm>
+    </SaveForm>
   );
 }

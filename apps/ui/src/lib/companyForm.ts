@@ -3,7 +3,14 @@
  * They mirror NewCompanySchema in the contract, which the server checks again; errors are keyed by
  * the contract's field path, so an answer from the server lands on the same field.
  */
-import type { ApiProblem, ApiReply, CompanyRecord, NewCompany } from '../auth/api.ts';
+import type {
+  ApiProblem,
+  ApiReply,
+  CompanyDetail,
+  CompanyEdit,
+  CompanyRecord,
+  NewCompany,
+} from '../auth/api.ts';
 
 export type VatPeriod = CompanyRecord['vat_period'];
 
@@ -77,14 +84,34 @@ export function emptyCompany(usedColours: readonly string[] = []): CompanyDraft 
   };
 }
 
+/** The form filled with a company as it is stored. */
+export function draftOf(c: CompanyDetail): CompanyDraft {
+  const a = c.registered_address;
+  return {
+    legalName: c.legal_name,
+    tradingName: c.trading_name,
+    companyNumber: c.company_number ?? '',
+    vatNumber: c.vat_number ?? '',
+    line1: a.line1,
+    line2: a.line2 ?? '',
+    city: a.city,
+    postcode: a.postcode,
+    country: a.country ?? 'GB',
+    colour: c.badge_colour.toUpperCase(),
+    vatPeriod: c.vat_period,
+    purchasing: c.is_purchasing_company,
+    fulfilment: c.is_fulfilment_provider,
+  };
+}
+
 export type CompanyErrors = Partial<Record<string, string>>;
 
 const compact = (s: string) => s.replace(/\s/g, '').toUpperCase();
 
-/** The body to send, or what is wrong with each field. */
-export function companyBody(
-  d: CompanyDraft,
-): { ok: true; body: NewCompany } | { ok: false; errors: CompanyErrors } {
+type Checked<T> = { ok: true; body: T } | { ok: false; errors: CompanyErrors };
+
+/** What an edit sends (TEN-2), or what is wrong with each field: never the VAT period or a role. */
+export function companyEdit(d: CompanyDraft): Checked<CompanyEdit> {
   const errors: CompanyErrors = {};
   const need = (path: string, value: string, message: string) => {
     const v = value.trim();
@@ -126,8 +153,20 @@ export function companyBody(
         postcode: postcode.toUpperCase(),
         country,
       },
-      vat_period: d.vatPeriod,
       badge_colour: d.colour,
+    },
+  };
+}
+
+/** What a new company sends: the same fields, with its VAT quarters and any role someone set. */
+export function companyBody(d: CompanyDraft): Checked<NewCompany> {
+  const r = companyEdit(d);
+  if (!r.ok) return r;
+  return {
+    ok: true,
+    body: {
+      ...r.body,
+      vat_period: d.vatPeriod,
       ...(d.purchasing === undefined ? {} : { is_purchasing_company: d.purchasing }),
       ...(d.fulfilment === undefined ? {} : { is_fulfilment_provider: d.fulfilment }),
     },

@@ -7,17 +7,21 @@ import { companiesApi, type CompanyRecord } from '../auth/api.ts';
 import { Card, DetailRow, PageHeader, SimpleTable, Stack, Td, Tr } from '../components/Card.tsx';
 import { EmailPreferences } from '../components/EmailPreferences.tsx';
 import { SignOutEverywhereDialog } from '../components/SignOutEverywhere.tsx';
+import { LoadingRows } from '../components/LoadingRows.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { Badge, StatusLabel } from '../kit/Badge.tsx';
 import { Button, buttonClass } from '../kit/Button.tsx';
 import { ErrorState } from '../kit/states.tsx';
 import { Tabs } from '../kit/Tabs.tsx';
 import { VAT_PERIOD } from '../lib/companyForm.ts';
+import { EditCompany } from './settings/company.tsx';
 
 export type SettingsSection = 'workspace' | 'companies' | 'notifications' | 'security';
 
 export interface SettingsSearch {
   section?: SettingsSection | undefined;
+  /** The company being edited, in the companies section. */
+  edit?: string;
 }
 
 const route = getRouteApi('/settings');
@@ -34,6 +38,20 @@ function Settings() {
   const search = route.useSearch();
   const navigate = useNavigate({ from: '/settings' });
   const section = search.section ?? 'workspace';
+  const openCompany = (edit?: string) =>
+    void navigate({ search: { section: 'companies', ...(edit === undefined ? {} : { edit }) } });
+  const companies =
+    search.edit === undefined ? (
+      <Companies onEdit={openCompany} />
+    ) : (
+      <EditCompany
+        key={search.edit}
+        companyId={search.edit}
+        onClose={() => {
+          openCompany();
+        }}
+      />
+    );
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1080px] px-4 pt-3 pb-12 lg:px-6">
@@ -50,7 +68,7 @@ function Settings() {
             }}
             items={[
               { value: 'workspace', label: 'Workspace', content: <Workspace /> },
-              { value: 'companies', label: 'Companies', content: <Companies /> },
+              { value: 'companies', label: 'Companies', content: companies },
               { value: 'notifications', label: 'Notifications', content: <EmailPreferences /> },
               { value: 'security', label: 'My account', content: <Security /> },
             ]}
@@ -96,8 +114,8 @@ function roles(c: CompanyRecord): string {
   return c.is_fulfilment_provider ? 'Fulfilment' : 'Sells only';
 }
 
-/** TEN-2: the workspace's companies as GET /companies gives them. Read only for now. */
-function Companies() {
+/** TEN-2: the workspace's companies as GET /companies gives them, each with its edit form. */
+function Companies({ onEdit }: { onEdit: (companyId: string) => void }) {
   const { session, persona } = useAppState();
   const list = useQuery({
     queryKey: ['companies', persona],
@@ -114,7 +132,7 @@ function Companies() {
           action={{ label: 'Try again', onClick: () => void list.refetch() }}
         />
       ) : !list.data ? (
-        <div aria-busy className="h-40" />
+        <LoadingRows rows={3} />
       ) : (
         <SimpleTable
           label="Companies"
@@ -123,6 +141,7 @@ function Companies() {
             { label: 'VAT period' },
             { label: 'Roles' },
             { label: 'Channel accounts', align: 'right' },
+            { label: 'Actions', align: 'right' },
           ]}
         >
           {list.data.map((c) => (
@@ -144,6 +163,17 @@ function Companies() {
               <Td className="text-ink-muted">{roles(c)}</Td>
               <Td align="right">
                 {(session?.channelAccounts ?? []).filter((a) => a.companyId === c.id).length}
+              </Td>
+              <Td align="right">
+                <Button
+                  size="sm"
+                  aria-label={`Edit ${c.trading_name}`}
+                  onClick={() => {
+                    onEdit(c.id);
+                  }}
+                >
+                  Edit
+                </Button>
               </Td>
             </Tr>
           ))}

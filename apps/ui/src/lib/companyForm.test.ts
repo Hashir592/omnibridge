@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   BADGE_COLOURS,
   companyBody,
+  companyEdit,
   COMPANY_ERROR_FIELDS,
   COUNTRIES,
+  draftOf,
   emptyCompany,
   serverErrors,
   type CompanyDraft,
@@ -73,6 +75,37 @@ describe('the company form (TEN-2)', () => {
     const body = bodyOf();
     expect(body).not.toHaveProperty('is_purchasing_company');
     expect(body).not.toHaveProperty('is_fulfilment_provider');
+  });
+
+  it('[TEN-2] an edit sends back what is stored, and never the VAT period or a role', () => {
+    const stored = {
+      id: '7b0c2f0e-1d4a-4c1b-9a51-000000000001',
+      legal_name: 'Example One Ltd',
+      trading_name: 'Example One',
+      company_number: '01234567',
+      vat_number: null,
+      vat_period: 'stagger_2' as const,
+      is_fulfilment_provider: true,
+      is_purchasing_company: false,
+      badge_colour: '#0F6B66',
+      registered_address: {
+        line1: '1 Example Street',
+        city: 'Dublin',
+        postcode: 'D01',
+        country: 'IE',
+      },
+    };
+    expect(companyEdit(draftOf(stored))).toEqual({
+      ok: true,
+      body: {
+        legal_name: 'Example One Ltd',
+        trading_name: 'Example One',
+        company_number: '01234567',
+        vat_number: null,
+        registered_address: stored.registered_address,
+        badge_colour: '#0F6B66',
+      },
+    });
   });
 
   it('[TEN-2] adds GB to a VAT number typed without it, and takes 9 or 12 digits only', () => {

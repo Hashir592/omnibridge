@@ -88,7 +88,9 @@ test('[TEN-7] [TEN-2] [PLAT-2] a client is set up in three steps, each offering 
   await page.getByRole('textbox', { name: 'Address line 1' }).fill('1 Example Street');
   await page.getByRole('textbox', { name: /^Town or city/ }).fill('Leeds');
   await page.getByRole('textbox', { name: /^Postcode/ }).fill('LS1 1AA');
-  await page.getByRole('radio', { name: 'Olive' }).check();
+  // As a person does: the swatch is what they see, the radio in it is for the keyboard.
+  await page.getByTitle('Olive').click();
+  await expect(page.getByRole('radio', { name: 'Olive' })).toBeChecked();
   await page.getByRole('button', { name: 'Add company' }).click();
   await expect(page.getByRole('list', { name: 'Companies added now' })).toContainText(
     'Example One',

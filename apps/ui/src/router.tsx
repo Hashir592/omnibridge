@@ -453,7 +453,11 @@ const settings = createRoute({
   path: '/settings',
   validateSearch: (s: Record<string, unknown>): SettingsSearch => {
     const section = oneOf(s.section, ['companies', 'notifications', 'security'] as const);
-    return section ? { section } : {};
+    if (!section) return {};
+    // T-0326: the company being edited, so Back and reload work.
+    return section === 'companies' && typeof s.edit === 'string' && /^[\w-]{1,64}$/.test(s.edit)
+      ? { section, edit: s.edit }
+      : { section };
   },
   component: lazyRouteComponent(() => import('./routes/settings.tsx'), 'SettingsPage'),
 });

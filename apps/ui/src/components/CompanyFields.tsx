@@ -36,14 +36,21 @@ export function CompanyFields({
   draft,
   set,
   errors,
+  storedColour,
   children,
 }: {
   draft: CompanyDraft;
   set: (patch: Partial<CompanyDraft>) => void;
   errors: CompanyErrors;
+  /** The colour the company has now: on offer too when it is none of the swatches. */
+  storedColour?: string;
   /** More groups, before the badge colour. */
   children?: ReactNode;
 }) {
+  const colours: ReadonlyArray<{ value: string; label: string }> =
+    storedColour === undefined || BADGE_COLOURS.some((c) => c.value === storedColour)
+      ? BADGE_COLOURS
+      : [{ value: storedColour, label: 'Current colour' }, ...BADGE_COLOURS];
   return (
     <>
       <FieldGroup title="Company" note="As registered at Companies House.">
@@ -169,14 +176,14 @@ export function CompanyFields({
 
       <FieldGroup title="Badge colour" note="Marks the company in lists.">
         <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-          {BADGE_COLOURS.map((c) => {
+          {colours.map((c) => {
             const on = draft.colour === c.value;
             return (
               <label
                 key={c.value}
                 title={c.label}
                 className={cn(
-                  'grid size-9 cursor-pointer place-items-center rounded-full border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-600',
+                  'relative grid size-9 cursor-pointer place-items-center rounded-full border has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-brand-600',
                   on ? 'border-side' : 'border-transparent hover:border-border',
                 )}
               >
@@ -199,7 +206,7 @@ export function CompanyFields({
             );
           })}
           <span className="ml-1 text-13 text-ink-muted" aria-hidden>
-            {BADGE_COLOURS.find((c) => c.value === draft.colour)?.label}
+            {colours.find((c) => c.value === draft.colour)?.label}
           </span>
         </div>
       </FieldGroup>

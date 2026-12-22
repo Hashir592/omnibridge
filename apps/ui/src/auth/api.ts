@@ -357,6 +357,9 @@ export const authApi = {
 export type CompanyRecord = components['schemas']['Company'];
 /** TEN-2: what a new company sends. */
 export type NewCompany = components['schemas']['NewCompany'];
+/** One company with its registered address (admins). */
+export type CompanyDetail = components['schemas']['CompanyDetail'];
+export type CompanyEdit = components['schemas']['CompanyEdit'];
 
 export const companiesApi = {
   list: async (): Promise<CompanyRecord[]> => {
@@ -364,6 +367,24 @@ export const companiesApi = {
     if (!r.ok) throw new Error(String(r.status));
     return (r.body as { items: CompanyRecord[] }).items;
   },
+  /** Null when it is not one of the caller's own (404). */
+  get: async (companyId: string): Promise<CompanyDetail | null> => {
+    const r = await reply<CompanyDetail>(
+      api.GET('/companies/{companyId}', { params: { path: { companyId } } }),
+    );
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(String(r.status));
+    return r.body as CompanyDetail;
+  },
+  /** The whole form (TEN-2); 200 with the new state. Audited by the server. */
+  update: async (companyId: string, body: CompanyEdit) =>
+    reply<CompanyDetail>(
+      api.PUT('/companies/{companyId}', {
+        params: { path: { companyId } },
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
 };
 
 /* ---------- platform console (T-0504, T-0505 routes; T-0313 screens: PLAT-1, PLAT-2, PLAT-4) ---------- */
