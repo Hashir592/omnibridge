@@ -110,7 +110,7 @@ test('[TEN-7] [TEN-2] [PLAT-2] a client is set up in three steps, each offering 
     .getByRole('row', { name: /Example client/ });
   await expect(row).toContainText('No admin yet');
   await row.getByRole('button', { name: 'Set up Example client' }).click();
-  await expect(page.getByText('does not show which companies')).toBeVisible();
+  await expect(page.getByText('already has 1 company')).toBeVisible();
   // Back goes to the list, not to a form that would create the workspace again.
   await page.goBack();
   await expect(page.getByRole('table', { name: 'Workspaces' })).toBeVisible();

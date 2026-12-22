@@ -100,6 +100,7 @@ export const AUDIT_EVENTS = {
   'mfa.recovery_codes_regenerated': spec('user', []),
   // Users and permissions (USR-1, USR-8, PERM-1 to PERM-7), written by T-0204.
   'user.invited': spec('invite', ['role', 'tabs', 'company_ids', 'expires_at']),
+  'user.invite_revoked': spec('invite', []),
   'user.joined': spec('membership', ['role']),
   'user.removed': spec('membership', ['role']),
   'user.role_changed': spec('membership', ['role']),

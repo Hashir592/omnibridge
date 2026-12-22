@@ -16,7 +16,7 @@ import { EmptyState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { formatDate, formatInt } from '../../lib/format.ts';
 import { CONSOLE, ConsoleFailure, refusal } from './parts.tsx';
-import { allowedMoves } from './rules.ts';
+import { allowedMoves, counted } from './rules.ts';
 
 export const WORKSPACES_KEY = [CONSOLE, 'workspaces'] as const;
 
@@ -156,6 +156,7 @@ export function WorkspacesSection({ onSetUp }: { onSetUp: (target: string) => vo
             head={[
               { label: 'Workspace' },
               { label: 'Status' },
+              { label: 'Companies', align: 'right' },
               { label: 'Users', align: 'right' },
               { label: 'Channel accounts', align: 'right' },
               { label: 'Orders per day', align: 'right' },
@@ -184,12 +185,15 @@ export function WorkspacesSection({ onSetUp }: { onSetUp: (target: string) => vo
                       }
                     />
                   </Td>
+                  <Td align="right">{formatInt(ws.counts.companies)}</Td>
                   <Td align="right">
                     <Stack
                       value={formatInt(ws.counts.users)}
                       sub={
                         ws.counts.users === 0 && ws.status !== 'archived'
-                          ? 'No admin yet'
+                          ? ws.counts.open_invites > 0
+                            ? `No admin yet, ${counted(ws.counts.open_invites, 'invite', 'invites')} open`
+                            : 'No admin yet'
                           : undefined
                       }
                     />

@@ -54,6 +54,21 @@ const serialJob = defineJob({
   serialPerAccount: true,
   retry: { limit: 1, delaySeconds: 0 },
 });
+// T-2203: the last (only) try ends because pg-boss gives up on it, not because the handler failed.
+const crashJob = defineJob({
+  type: 'test.crash',
+  payload: z.object({ hang: z.boolean() }),
+  serialPerAccount: true,
+  retry: { limit: 0, delaySeconds: 0 },
+  heartbeatSeconds: 10,
+});
+const slowJob = defineJob({
+  type: 'test.slow',
+  payload: z.object({ hang: z.boolean() }),
+  serialPerAccount: true,
+  retry: { limit: 0, delaySeconds: 0 },
+  expireInSeconds: 2,
+});
 const cappedJob = defineJob({
   type: 'test.capped',
   payload: z.object({ n: z.number() }),
@@ -120,6 +135,8 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
       onceJob,
       flakyJob,
       serialJob,
+      crashJob,
+      slowJob,
       cappedJob,
       wideA,
       wideB,
@@ -275,6 +292,110 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
     expect((await record('test.serial', 'serial:false'))?.state).toBe('failed');
     expect(attempts).toBe(2);
     expect(await boss.fetch('test.serial.dlq')).toHaveLength(1);
+  });
+
+  it('[NFR-3] a serial job whose worker died on the last try reaches the DLQ, and the account’s next job runs', async () => {
+    const first = await startBoss();
+    const channelAccountId = randomUUID();
+    // Like the restart test: the dead worker's handler connection is never released.
+    const dying = createMainDb({ ...cluster.connection('ob_app'), max: 1 });
+    let started = false;
+    await queueOn(first, dying).work(
+      crashJob,
+      () =>
+        new Promise<never>(() => {
+          started = true;
+        }),
+      FAST,
+    );
+    for (const hang of [true, false]) {
+      await queueOn(first, dying).send(crashJob, {
+        ctx: ws,
+        channelAccountId,
+        idempotencyKey: `crash:${String(hang)}`,
+        payload: { hang },
+      });
+    }
+    await expect.poll(() => started, { timeout: 30_000 }).toBe(true);
+    await first.stop({ graceful: false, close: true });
+
+    const second = await startBoss();
+    const queue = queueOn(second);
+    const failed: string[] = [];
+    await queue.work(
+      crashJob,
+      {
+        prepare: () => Promise.resolve(),
+        commit: () => Promise.resolve(),
+        failed: (job) => {
+          failed.push(job.envelope.idempotency_key);
+          return Promise.resolve();
+        },
+      },
+      FAST,
+    );
+    // What the worker's minute sweep calls.
+    await expect
+      .poll(
+        async () => {
+          await queue.releaseFailed();
+          return (await record('test.crash', 'crash:false'))?.state;
+        },
+        { timeout: 60_000, interval: 1_000 },
+      )
+      .toBe('completed');
+    expect(await record('test.crash', 'crash:true')).toMatchObject({
+      state: 'failed',
+      error_code: 'not_finished',
+    });
+    // The work the job stood for is told once, and there is one copy to redrive.
+    expect(failed).toEqual(['crash:true']);
+    expect(await second.fetch('test.crash.dlq', { batchSize: 10 })).toHaveLength(1);
+    expect(await queue.releaseFailed()).toBe(0);
+  });
+
+  it('[NFR-3] a serial job that ran out of time on the last try reaches the DLQ once, and the account’s next job runs', async () => {
+    const boss = await startBoss();
+    const queue = queueOn(boss);
+    const channelAccountId = randomUUID();
+    const failed: string[] = [];
+    await queue.work(
+      slowJob,
+      {
+        // Longer than the job's 2 seconds, then it fails by itself, too late to matter.
+        prepare: async (job) => {
+          if (!job.payload.hang) return;
+          await new Promise((resolve) => setTimeout(resolve, 4_000));
+          throw new Error('too late');
+        },
+        commit: () => Promise.resolve(),
+        failed: (job) => {
+          failed.push(job.envelope.idempotency_key);
+          return Promise.resolve();
+        },
+      },
+      FAST,
+    );
+    for (const hang of [true, false]) {
+      await queue.send(slowJob, {
+        ctx: ws,
+        channelAccountId,
+        idempotencyKey: `slow:${String(hang)}`,
+        payload: { hang },
+      });
+    }
+    await expect
+      .poll(
+        async () => {
+          await queue.releaseFailed();
+          return (await record('test.slow', 'slow:false'))?.state;
+        },
+        { timeout: 60_000, interval: 1_000 },
+      )
+      .toBe('completed');
+    expect((await record('test.slow', 'slow:true'))?.state).toBe('failed');
+    expect(failed).toEqual(['slow:true']);
+    expect(await boss.fetch('test.slow.dlq', { batchSize: 10 })).toHaveLength(1);
   });
 
   it('[PLAT-2] the console redrives one dead-lettered job and leaves the others', async () => {

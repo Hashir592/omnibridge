@@ -14,6 +14,7 @@ export const READ_BY_TESTS = [
   'docs/ops/mailboxes.md',
   'docs/design/reference/',
   'docs/ops/runbooks/evri.md',
+  'docs/ops/runbooks/first-operator.md',
 ];
 
 /** Docs the `coverage` step reads; it runs on the fast path too, so they may stay docs-only. */

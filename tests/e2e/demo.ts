@@ -25,6 +25,21 @@ export const DEMO_CHILD: DemoUser = {
   totpSecret: Buffer.from('DEV-ONLY-TOTP-CHILD!', 'utf8'),
 };
 
+/** A platform operator with no workspace: only the console opens for them (PLAT-1). */
+export const DEMO_OPERATOR: DemoUser = {
+  email: 'demo.operator@example.test',
+  password: 'DEV ONLY lantern harbour 2026',
+  totpSecret: Buffer.from('DEV-ONLY-TOTP-OPERAT', 'utf8'),
+};
+
+/** The key an authenticator app is given, as the set-up screen shows it (base32, in groups). */
+export function base32(text: string): Buffer {
+  const bits = Array.from(text.replaceAll(/\s/g, ''))
+    .map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'))
+    .join('');
+  return Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => Number.parseInt(b, 2)));
+}
+
 /** RFC 6238 TOTP (SHA-1, 30 s, 6 digits), as the authenticator app computes it. */
 export function totp(secret: Buffer, step: number): string {
   const counter = Buffer.alloc(8);
@@ -38,22 +53,18 @@ export function totp(secret: Buffer, step: number): string {
 export const step = () => Math.floor(Date.now() / 30_000);
 
 /**
- * DEV ONLY: makes a demo user a platform operator in the dev stack, or takes it back. Only the
- * database owner may set the flag (SEC-3): neither the app nor the dev seed can, so there is no
- * seeded operator and the test sets it here. On a stack with another name, set
- * COMPOSE_PROJECT_NAME.
+ * Runs the operator command (T-2203) the way the runbook does, in its own one-off container, and
+ * returns what it printed. On a stack with another name, set COMPOSE_PROJECT_NAME.
  */
-export function setOperator(user: DemoUser, on: boolean): void {
+export function operatorCommand(...args: string[]): string {
   const compose = join(import.meta.dirname, '../../infra/compose');
-  const out = execFileSync(
+  return execFileSync(
     'docker',
     [
       'compose',
       ...['-f', join(compose, 'compose.yaml'), '-f', join(compose, 'compose.dev.yaml')],
-      ...['exec', '-T', 'db-main', 'psql', '-U', 'postgres', '-d', 'omnibridge', '-Atc'],
-      `UPDATE app.users SET platform_admin = ${String(on)} WHERE email = '${user.email}' RETURNING 1`,
+      ...['--profile', 'ops', 'run', '--rm', '-T', 'operator', ...args],
     ],
     { encoding: 'utf8' },
   );
-  if (!out.startsWith('1')) throw new Error(`no demo user ${user.email} in this stack: ${out}`);
 }

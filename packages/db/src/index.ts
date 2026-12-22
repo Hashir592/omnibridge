@@ -180,6 +180,12 @@ export {
   type TakenOAuthState,
 } from './oauth-states.ts';
 export {
+  OperatorAccounts,
+  OperatorRefused,
+  type OperatorLink,
+  type OperatorRefusal,
+} from './operators.ts';
+export {
   OutboundWriteRepository,
   type NewOutboundWrite,
   type OutboundState,

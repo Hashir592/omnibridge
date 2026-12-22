@@ -3,10 +3,12 @@ import {
   AuthStore,
   MemberAccessRepository,
   MembershipRepository,
+  OperatorRefused,
   Tenancy,
   UserRepository,
   type Access,
   type MainDbHandle,
+  type OperatorAccounts,
 } from '@omnibridge/db';
 import type { Passwords } from './passwords.ts';
 import { PlatformKeys, totpAad } from './platform-keys.ts';
@@ -73,6 +75,32 @@ export const DEV_ONLY_DEMO_CHILD = {
   },
 } as const;
 
+/**
+ * DEV ONLY. A platform operator with no workspace (T-2203): the console is all their sign-in
+ * opens, as for a real one. Synthetic, like the admin.
+ */
+export const DEV_ONLY_DEMO_OPERATOR = {
+  email: 'demo.operator@example.test',
+  name: 'Demo Operator',
+  /** DEV ONLY password. */
+  password: 'DEV ONLY lantern harbour 2026',
+  /** DEV ONLY TOTP secret. */
+  totpSecret: Buffer.from('DEV-ONLY-TOTP-OPERAT', 'utf8'),
+  /** DEV ONLY recovery codes. */
+  recoveryCodes: [
+    'DEVA-OPER-AAAA-AAAA',
+    'DEVB-OPER-BBBB-BBBB',
+    'DEVC-OPER-CCCC-CCCC',
+    'DEVD-OPER-DDDD-DDDD',
+    'DEVE-OPER-EEEE-EEEE',
+    'DEVF-OPER-FFFF-FFFF',
+    'DEVG-OPER-GGGG-GGGG',
+    'DEVH-OPER-HHHH-HHHH',
+    'DEVJ-OPER-JJJJ-JJJJ',
+    'DEVK-OPER-KKKK-KKKK',
+  ],
+} as const;
+
 interface DemoUser {
   readonly id: string;
   readonly email: string;
@@ -112,8 +140,6 @@ export async function seedDemoUser(deps: {
   // Read through auth_user, not the sign-in lookup: ob_ops never sees a password hash (ADR-051).
   if ((await store.user(demo.id))?.passwordSetAt != null) return { created: false };
   const now = deps.now ?? new Date();
-  // Older than a day, so a password change can be tried at once (USR-3 minimum age).
-  const setAt = new Date(now.getTime() - 2 * 24 * 3_600_000);
   await new Tenancy(deps.db).run(
     { workspaceId: deps.workspaceId, companyIds: [], userId: demo.id },
     async (ctx) => {
@@ -139,6 +165,51 @@ export async function seedDemoUser(deps: {
       new MemberAccessRepository(deps.db).set(ctx, demo.id, access),
     );
   }
+  await setSignIn(deps, demo, now);
+  return { created: true };
+}
+
+/**
+ * Adds the DEV ONLY operator, the way the operator command does (T-2203): `operators` is the
+ * owner's login, which only the dev stack gives the seed. Then their password and confirmed MFA.
+ * Running it again changes nothing.
+ */
+export async function seedDemoOperator(deps: {
+  db: MainDbHandle['db'];
+  operators: Pick<OperatorAccounts, 'add'>;
+  keyring: Keyring;
+  hmacKey: Buffer;
+  passwords: Passwords;
+  now?: Date;
+}): Promise<{ created: boolean }> {
+  const { email, name } = DEV_ONLY_DEMO_OPERATOR;
+  const now = deps.now ?? new Date();
+  try {
+    const { userId } = await deps.operators.add({ email, name }, now);
+    await setSignIn(deps, { ...DEV_ONLY_DEMO_OPERATOR, id: userId }, now);
+    return { created: true };
+  } catch (err) {
+    if (err instanceof OperatorRefused && err.code === 'already_operator') {
+      return { created: false };
+    }
+    throw err;
+  }
+}
+
+/** A DEV ONLY password, confirmed two-step sign-in and recovery codes. */
+async function setSignIn(
+  deps: {
+    db: MainDbHandle['db'];
+    keyring: Keyring;
+    hmacKey: Buffer;
+    passwords: Passwords;
+  },
+  demo: Pick<DemoUser, 'id' | 'password' | 'totpSecret' | 'recoveryCodes'>,
+  now: Date,
+): Promise<void> {
+  const store = new AuthStore(deps.db);
+  // Older than a day, so a password change can be tried at once (USR-3 minimum age).
+  const setAt = new Date(now.getTime() - 2 * 24 * 3_600_000);
   await store.setPassword(demo.id, await deps.passwords.hash(demo.password), setAt);
   const key = await new PlatformKeys(store, deps.keyring).current();
   await store.setPendingTotp(demo.id, key.encrypt(demo.totpSecret, totpAad(demo.id)), key.version);
@@ -149,5 +220,4 @@ export async function seedDemoUser(deps: {
     demo.recoveryCodes.map((c) => recoveryCodeHmac(deps.hmacKey, demo.id, c)),
     now,
   );
-  return { created: true };
 }

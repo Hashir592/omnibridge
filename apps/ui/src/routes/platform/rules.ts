@@ -42,6 +42,11 @@ export function incidentProblem(message: string): string | undefined {
   return undefined;
 }
 
+/** "1 invite", "2 invites": a count with its word. */
+export function counted(n: number, one: string, many: string): string {
+  return `${String(n)} ${n === 1 ? one : many}`;
+}
+
 /** Share of a daily cap used, as a whole percent; null when the provider has no cap. */
 export function capShare(calls: number, cap: number | null): number | null {
   if (cap === null || cap === 0) return null;

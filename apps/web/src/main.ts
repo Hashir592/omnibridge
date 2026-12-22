@@ -184,6 +184,7 @@ const app = buildWebApp({
     members: new MemberAccessRepository(main.db),
     invites: new InviteRepository(main.db),
     reviews: new AccessReviewRepository(main.db),
+    console: new PlatformConsole(main.db),
     workspaces: new WorkspaceRepository(main.db),
     store: authStore,
     notifier: queueNotifier(queue),

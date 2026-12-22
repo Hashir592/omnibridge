@@ -329,6 +329,35 @@ services:
     cpus: 0.5
     pids_limit: 64
 
+  # Makes, helps and removes platform operators (T-2203, docs/ops/runbooks/first-operator.md).
+  # One-off and opt-in, run by hand on the server:
+  #   docker compose -f infra/compose/compose.yaml --profile ops run --rm operator add ...
+  # Besides the migrations, the only container that logs in as ob_owner, the one role that may make
+  # an operator. It prints a one-time link, so Docker keeps no log of it.
+  operator:
+    <<: *job-hardening
+    image: omnibridge/web:dev
+    build:
+      context: ../..
+      dockerfile: infra/docker/node-app.Dockerfile
+      args: { APP: web }
+    profiles: [ops]
+    entrypoint: [node, dist/operator.js]
+    environment:
+      <<: *db-main-env
+      DB_MAIN_USER: ob_owner
+      DB_MAIN_PASSWORD_FILE: /run/secrets/ob_owner_password
+      # The link points here, as the links in the app's own emails do.
+      APP_ORIGIN: ${APP_ORIGIN:-https://localhost:8443}
+    secrets: [ob_owner_password]
+    networks: [ob_db]
+    depends_on:
+      migrate-main: { condition: service_completed_successfully }
+    logging: { driver: none }
+    mem_limit: 192m
+    cpus: 0.5
+    pids_limit: 64
+
   pii-vault:
     <<: *app-hardening
     image: omnibridge/pii-vault:dev

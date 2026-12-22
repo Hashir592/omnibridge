@@ -9,6 +9,7 @@ import {
   InviteRepository,
   MemberAccessRepository,
   MembershipRepository,
+  PlatformConsole,
   migrateMain,
   Tenancy,
   UserRepository,
@@ -100,6 +101,7 @@ describe('users, ticks and invites over HTTP (T-0204)', () => {
         members: new MemberAccessRepository(main.db),
         invites: new InviteRepository(main.db),
         reviews: new AccessReviewRepository(main.db),
+        console: new PlatformConsole(main.db),
         workspaces: new WorkspaceRepository(main.db),
         store: new AuthStore(main.db),
         notifier: {

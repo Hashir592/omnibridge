@@ -175,6 +175,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
         members: new MemberAccessRepository(main.db),
         invites: new InviteRepository(main.db),
         reviews: new AccessReviewRepository(main.db),
+        console: new PlatformConsole(main.db),
         workspaces: new WorkspaceRepository(main.db),
         store,
         notifier: { invite: () => Promise.resolve() },

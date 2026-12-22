@@ -3,8 +3,8 @@
  * then its first admin. One path of three steps, each offering the next. Every step saves on its
  * own, so leaving halfway is safe: "Set up" on the workspace list opens it again.
  *
- * PLAT-3: the server gives the console no company or invite back, so this page can only list what
- * was added while it is open.
+ * PLAT-3: the server gives the console the number of companies and of open invites, never a name or
+ * an address, so this page can only name what was added while it is open.
  */
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Check, CircleCheck, Plus } from 'lucide-react';
@@ -15,6 +15,7 @@ import { CompanyFields, FieldGroup } from '../../components/CompanyFields.tsx';
 import { LoadingRows } from '../../components/LoadingRows.tsx';
 import { SaveForm, useWrite } from '../../components/SaveForm.tsx';
 import { Button } from '../../kit/Button.tsx';
+import { ConfirmDialog } from '../../kit/Dialog.tsx';
 import { Field, Input } from '../../kit/Field.tsx';
 import { Select } from '../../kit/Select.tsx';
 import { EmptyState } from '../../kit/states.tsx';
@@ -30,7 +31,7 @@ import {
   type VatPeriod,
 } from '../../lib/companyForm.ts';
 import { ConsoleFailure, refusal } from './parts.tsx';
-import { limitOf, looksLikeEmail, type SetupStep } from './rules.ts';
+import { counted, limitOf, looksLikeEmail, type SetupStep } from './rules.ts';
 import { WORKSPACES_KEY } from './workspaces.tsx';
 
 interface AddedCompany {
@@ -53,11 +54,13 @@ export function SetupSection({
   onStep: Go;
   onLeave: () => void;
 }) {
+  const qc = useQueryClient();
   const list = useQuery({ queryKey: WORKSPACES_KEY, queryFn: platformApi.workspaces });
+  const recount = () => void qc.invalidateQueries({ queryKey: WORKSPACES_KEY });
   // What this page did, by workspace. It outlives the steps, so going back loses nothing typed.
   const [created, setCreated] = useState<{ id: string; name: string }>();
   const [added, setAdded] = useState<Record<string, AddedCompany[]>>({});
-  const [invited, setInvited] = useState<Record<string, string>>({});
+  const [invited, setInvited] = useState<Record<string, string | undefined>>({});
   const [company, setCompany] = useState<CompanyDraft>(() => emptyCompany());
   // While a step saves, its answer needs somewhere to appear: nothing here leads away from it.
   const [saving, setSaving] = useState(false);
@@ -66,6 +69,9 @@ export function SetupSection({
   // Just created: the list may not have it yet.
   const name = found?.name ?? (created?.id === target ? created.name : undefined);
   const companies = added[target] ?? [];
+  // The list may be a moment behind what was added here.
+  const total = Math.max(found?.counts.companies ?? 0, companies.length);
+  const openInvites = found?.counts.open_invites ?? 0;
   // The last admin can never be removed (PERM-7), so a workspace with users has one.
   const hasAdmin = (found?.counts.users ?? 0) > 0;
 
@@ -116,9 +122,9 @@ export function SetupSection({
         <Steps
           step={step}
           named={name !== undefined}
-          companies={companies.length}
+          companies={total}
           hasAdmin={hasAdmin}
-          invited={invited[target]}
+          invited={invited[target] !== undefined || openInvites > 0}
           locked={saving}
           onPick={(s) => {
             onStep(target, s, false);
@@ -147,8 +153,7 @@ export function SetupSection({
             onSaving={setSaving}
             workspaceId={target}
             added={companies}
-            // Only a workspace made on this page is known to have no company yet.
-            knownEmpty={created?.id === target && companies.length === 0}
+            total={total}
             draft={company}
             setDraft={setCompany}
             onAdded={(c) => {
@@ -156,6 +161,7 @@ export function SetupSection({
               setAdded((prev) => ({ ...prev, [target]: now }));
               setCompany(emptyCompany(now.map((x) => x.colour)));
             }}
+            recount={recount}
             hasAdmin={hasAdmin}
             onNext={() => {
               if (hasAdmin) onLeave();
@@ -172,6 +178,11 @@ export function SetupSection({
             onInvited={(email) => {
               setInvited((prev) => ({ ...prev, [target]: email }));
             }}
+            openInvites={openInvites}
+            onTakenBack={() => {
+              setInvited((prev) => ({ ...prev, [target]: undefined }));
+            }}
+            recount={recount}
             onDone={onLeave}
           />
         )}
@@ -195,7 +206,7 @@ function Steps({
   named: boolean;
   companies: number;
   hasAdmin: boolean;
-  invited: string | undefined;
+  invited: boolean;
   locked: boolean;
   onPick: (s: SetupStep) => void;
 }) {
@@ -209,14 +220,14 @@ function Steps({
     {
       key: 'companies',
       label: 'Companies',
-      note: companies > 0 ? `${String(companies)} added now` : 'Add at least one',
+      note: companies > 0 ? counted(companies, 'company', 'companies') : 'Add at least one',
       done: companies > 0,
     },
     {
       key: 'admin',
       label: 'First admin',
       note: hasAdmin ? 'Has an admin' : invited ? 'Invited' : 'Invite by email',
-      done: hasAdmin || invited !== undefined,
+      done: hasAdmin || invited,
     },
   ];
   return (
@@ -272,6 +283,15 @@ function Steps({
 function commonRefusal(r: ApiReply<unknown>, fallback: string): string {
   if (r.status === 404) return 'This workspace no longer exists.';
   return refusal(r.status) ?? fallback;
+}
+
+/** Sends a write, then reads the counts again: also with no answer, so what was saved shows. */
+async function thenCount<T>(write: Promise<T>, recount: () => void): Promise<T> {
+  try {
+    return await write;
+  } finally {
+    recount();
+  }
 }
 
 /* ---------- 1. the workspace ---------- */
@@ -394,21 +414,24 @@ function CompaniesStep({
   onSaving,
   workspaceId,
   added,
-  knownEmpty,
+  total,
   hasAdmin,
   draft,
   setDraft,
   onAdded,
+  recount,
   onNext,
 }: {
   onSaving: (busy: boolean) => void;
   workspaceId: string;
   added: AddedCompany[];
-  knownEmpty: boolean;
+  /** Every company the workspace has, those added here included. */
+  total: number;
   hasAdmin: boolean;
   draft: CompanyDraft;
   setDraft: (next: CompanyDraft) => void;
   onAdded: (c: AddedCompany) => void;
+  recount: () => void;
   onNext: () => void;
 }) {
   // After a company is saved, the next step comes first and another form only when asked for.
@@ -431,7 +454,7 @@ function CompaniesStep({
     setErrors({});
     const { body } = r;
     void w.run(
-      () => platformApi.createCompany(workspaceId, body),
+      () => thenCount(platformApi.createCompany(workspaceId, body), recount),
       hasAdmin
         ? 'The server did not answer. The company may have been saved, and adding it again would make a second one. Ask the client’s admin whether they see it in Settings, Companies.'
         : 'The server did not answer. The company may have been saved, and adding it again would make a second one. Invite the first admin next: they can see in Settings, Companies whether it is there.',
@@ -522,7 +545,7 @@ function CompaniesStep({
                 </Button>
               ) : (
                 <Button disabled={w.busy} onClick={onNext}>
-                  {hasAdmin ? 'Cancel' : knownEmpty ? 'Do this later' : 'Skip to the first admin'}
+                  {hasAdmin ? 'Cancel' : total === 0 ? 'Do this later' : 'Skip to the first admin'}
                 </Button>
               )}
               <Button type="submit" variant="primary" busy={w.busy}>
@@ -531,15 +554,15 @@ function CompaniesStep({
             </>
           }
         >
-          {!knownEmpty && added.length === 0 && (
+          {total > 0 && added.length === 0 && (
             <p className="mb-5 text-13 text-ink-muted">
-              The console does not show which companies this workspace already has. Add only one
-              that is missing.
+              This workspace already has {counted(total, 'company', 'companies')}. The console does
+              not show which, so add only one that is missing.
             </p>
           )}
           <div>
             <CompanyFields draft={draft} set={set} errors={errors}>
-              <CompanyExtras draft={draft} set={set} first={knownEmpty} known={added.length > 0} />
+              <CompanyExtras draft={draft} set={set} first={total === 0} />
             </CompanyFields>
           </div>
         </SaveForm>
@@ -553,14 +576,11 @@ function CompanyExtras({
   draft,
   set,
   first,
-  known,
 }: {
   draft: CompanyDraft;
   set: (patch: Partial<CompanyDraft>) => void;
-  /** Known to be the workspace's first company: both roles unless someone says otherwise. */
+  /** The workspace's first company: both roles unless someone says otherwise. */
   first: boolean;
-  /** Known not to be the first one. */
-  known: boolean;
 }) {
   return (
     <>
@@ -577,13 +597,7 @@ function CompanyExtras({
       </FieldGroup>
       <FieldGroup
         title="Roles"
-        note={
-          first
-            ? 'The first company has both.'
-            : known
-              ? 'Usually one company of the group has each.'
-              : 'Left alone, a first company gets both and a later one neither.'
-        }
+        note={first ? 'The first company has both.' : 'Usually one company of the group has each.'}
       >
         <div className="flex flex-col gap-3 sm:col-span-2">
           <Role
@@ -645,6 +659,9 @@ function AdminStep({
   workspaceId,
   invited,
   onInvited,
+  openInvites,
+  onTakenBack,
+  recount,
   onDone,
 }: {
   onSaving: (busy: boolean) => void;
@@ -652,6 +669,9 @@ function AdminStep({
   workspaceId: string;
   invited: string | undefined;
   onInvited: (email: string) => void;
+  openInvites: number;
+  onTakenBack: () => void;
+  recount: () => void;
   onDone: () => void;
 }) {
   const [email, setEmail] = useState('');
@@ -660,6 +680,54 @@ function AdminStep({
   const [invalid, setInvalid] = useState(0);
   const [taken, setTaken] = useState(false);
   const w = useWrite<{ id: string }>(onSaving);
+  const back = useWrite<{ ended: number }>(onSaving);
+  const [asking, setAsking] = useState(false);
+
+  const takeBack = () => {
+    void back.run(
+      () => thenCount(platformApi.revokeInvites(workspaceId), recount),
+      'The server did not answer. The invites may have ended: check the number of open invites before you try again.',
+      (r) => {
+        if (r.ok) {
+          setAgain(false);
+          onTakenBack();
+          return undefined;
+        }
+        if (r.status === 409) {
+          // Somebody accepted first, so there is an admin and nothing was ended.
+          setTaken(true);
+          return undefined;
+        }
+        return commonRefusal(r, 'The invites could not be taken back. Try again.');
+      },
+    );
+  };
+  const askTakeBack = (
+    <>
+      <Button
+        disabled={back.busy || w.busy}
+        onClick={() => {
+          setAsking(true);
+        }}
+      >
+        Take back open invites
+      </Button>
+      <ConfirmDialog
+        open={asking}
+        onOpenChange={setAsking}
+        title={`Take back ${counted(openInvites, 'invite', 'invites')}?`}
+        description="The links in the emails stop working at once. You can invite the right person afterwards."
+        confirmLabel={`Take back ${counted(openInvites, 'invite', 'invites')}`}
+        destructive
+        onConfirm={takeBack}
+      />
+    </>
+  );
+  const takeBackError = back.error && (
+    <p role="alert" className="px-5 pb-3 text-13 text-danger">
+      {back.error}
+    </p>
+  );
 
   if (taken || hasAdmin) {
     return (
@@ -686,7 +754,9 @@ function AdminStep({
             </p>
           </div>
         </div>
+        {takeBackError}
         <div className="flex flex-wrap justify-end gap-2 rounded-b-card border-t border-divider bg-rail px-5 py-3">
+          {openInvites > 0 && askTakeBack}
           <Button
             onClick={() => {
               setAgain(true);
@@ -714,7 +784,7 @@ function AdminStep({
     }
     setFieldError(undefined);
     void w.run(
-      () => platformApi.inviteFirstAdmin(workspaceId, to),
+      () => thenCount(platformApi.inviteFirstAdmin(workspaceId, to), recount),
       'The server did not answer. The invite may have been sent: ask them to check their email before you try again.',
       (r) => {
         if (r.ok) {
@@ -740,40 +810,54 @@ function AdminStep({
   };
 
   return (
-    <SaveForm
-      title="First admin"
-      error={w.error}
-      invalid={invalid}
-      onSubmit={send}
-      footer={
-        <>
-          <Button disabled={w.busy} onClick={onDone}>
-            Do this later
-          </Button>
-          <Button type="submit" variant="primary" busy={w.busy}>
-            Send invite
-          </Button>
-        </>
-      }
-    >
-      <FieldGroup title="Who runs it" note="One person, one sign-in. Never a shared mailbox.">
-        <Field
-          label="Email"
-          required
-          error={fieldError}
-          hint="Check it twice: this person controls the workspace, and the console cannot take an invite back."
-          className="sm:col-span-2"
-        >
-          <Input
-            type="email"
-            value={email}
-            onChange={setEmail}
-            maxLength={254}
-            autoComplete="off"
-            autoFocus
-          />
-        </Field>
-      </FieldGroup>
-    </SaveForm>
+    <div className="flex min-w-0 flex-col gap-5">
+      {openInvites > 0 && (
+        <Card title="Open invites">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 text-13">
+            <p>
+              {counted(openInvites, 'invite is', 'invites are')} open. Whoever opens the link first
+              becomes the admin.
+            </p>
+            {askTakeBack}
+          </div>
+          {takeBackError}
+        </Card>
+      )}
+      <SaveForm
+        title="First admin"
+        error={w.error}
+        invalid={invalid}
+        onSubmit={send}
+        footer={
+          <>
+            <Button disabled={w.busy} onClick={onDone}>
+              Do this later
+            </Button>
+            <Button type="submit" variant="primary" busy={w.busy}>
+              Send invite
+            </Button>
+          </>
+        }
+      >
+        <FieldGroup title="Who runs it" note="One person, one sign-in. Never a shared mailbox.">
+          <Field
+            label="Email"
+            required
+            error={fieldError}
+            hint="Check it twice: this person controls the workspace."
+            className="sm:col-span-2"
+          >
+            <Input
+              type="email"
+              value={email}
+              onChange={setEmail}
+              maxLength={254}
+              autoComplete="off"
+              autoFocus
+            />
+          </Field>
+        </FieldGroup>
+      </SaveForm>
+    </div>
   );
 }

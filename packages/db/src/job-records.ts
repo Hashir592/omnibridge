@@ -88,6 +88,25 @@ export class JobRecordRepository implements JobRecordStore {
     );
   }
 
+  /** Marks a record failed unless its job completed; false when it did, or there is no record. */
+  async fail(
+    ctx: TenantContext,
+    key: { type: string; idempotencyKey: string },
+    errorCode: string,
+  ): Promise<boolean> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const r = await trx
+        .updateTable('app.job_records')
+        .set({ state: 'failed', error_code: errorCode, updated_at: new Date() })
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('type', '=', key.type)
+        .where('idempotency_key', '=', key.idempotencyKey)
+        .where('state', '!=', 'completed')
+        .executeTakeFirst();
+      return r.numUpdatedRows > 0n;
+    });
+  }
+
   /**
    * Retention (F-M01-end-05): deletes this workspace's finished records (completed or failed)
    * last updated before `olderThan`, and its leases that expired before it. Queued, active and

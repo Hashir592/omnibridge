@@ -613,6 +613,16 @@ export const ordersSyncSweepJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * T-2203 (NFR-3): every minute, ends the serial jobs pg-boss itself failed, so one job whose worker
+ * died or ran out of time never holds back its account. Light: one indexed read when there is none.
+ */
+export const queueReleaseFailedJob = definePlatformJob({
+  type: 'queue.release-failed',
+  cron: '* * * * *',
+  heavy: false,
+});
+
 /** FA-10: the nightly orphan sweep, one orders.orphan_sweep job per workspace (03:40 London). */
 export const ordersOrphanSweepPlatformJob = definePlatformJob({
   type: 'orders.orphan-sweep',
@@ -635,6 +645,7 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   outboundRecoverSweepJob,
   listingsDiscoverSweepJob,
   ordersSyncSweepJob,
+  queueReleaseFailedJob,
   ordersOrphanSweepPlatformJob,
   shippingWatchSweepJob,
   tokenWatchSweepJob,

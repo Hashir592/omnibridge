@@ -88,6 +88,7 @@ describe('JobQueue per-account lease', () => {
       let failNext = true;
       const records: JobRecordStore = {
         createAndEnqueue: () => Promise.reject(new Error('unused')),
+        fail: () => Promise.reject(new Error('unused')),
         update: (_ctx, _key, patch) => {
           if (patch.state === 'active' && failNext) {
             failNext = false;
@@ -155,6 +156,7 @@ describe('JobQueue final failure of a phased handler (A-006)', () => {
   async function setup(failedHook: (jobId: string, ctx: TenantContext) => Promise<void>) {
     const records: JobRecordStore = {
       createAndEnqueue: () => Promise.reject(new Error('unused')),
+      fail: () => Promise.reject(new Error('unused')),
       update: () => Promise.resolve(),
     };
     let run: ((jobs: JobWithMetadata<unknown>[]) => Promise<void>) | undefined;
@@ -216,6 +218,7 @@ describe('JobQueue tenant transactions (TEN-1)', () => {
     } as unknown as PgBoss;
     const records: JobRecordStore = {
       createAndEnqueue: () => Promise.reject(new Error('unused')),
+      fail: () => Promise.reject(new Error('unused')),
       update: (ctx) => {
         updates.push(ctx);
         return Promise.resolve();
@@ -340,6 +343,7 @@ describe('JobQueue permanent failure (INT-5)', () => {
     } as unknown as PgBoss;
     const records: JobRecordStore = {
       createAndEnqueue: () => Promise.reject(new Error('unused')),
+      fail: () => Promise.reject(new Error('unused')),
       update: (_ctx, _key, patch) => {
         patches.push({ state: patch.state, errorCode: patch.errorCode });
         return Promise.resolve();
@@ -406,6 +410,7 @@ describe('JobQueue governor wait (RL-4)', () => {
     } as unknown as PgBoss;
     const records: JobRecordStore = {
       createAndEnqueue: () => Promise.reject(new Error('unused')),
+      fail: () => Promise.reject(new Error('unused')),
       update: (_ctx, _key, patch) => {
         patches.push({ state: patch.state, errorCode: patch.errorCode });
         return Promise.resolve();
@@ -442,4 +447,149 @@ describe('JobQueue governor wait (RL-4)', () => {
     expect(failed).toBe(0);
     expect(opened).toEqual([]);
   });
+});
+
+// T-2203: jobs pg-boss itself ended, because the worker died or the time ran out.
+describe('JobQueue and jobs that did not finish (NFR-3)', () => {
+  const serial = defineJob({ type: 'test.serial', payload: z.object({}), serialPerAccount: true });
+  const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
+  const data = (key: string) => ({
+    workspace_id: WORKSPACE,
+    channel_account_id: ACCOUNT,
+    idempotency_key: key,
+    attempt: 0,
+    type: serial.type,
+    payload: {},
+  });
+
+  /** The last try of a job whose time is up. */
+  const lateJob = (key: string) =>
+    ({
+      id: 'late',
+      name: serial.type,
+      data: data(key),
+      retryCount: 3,
+      retryLimit: 3,
+      signal: AbortSignal.abort(),
+    }) as unknown as JobWithMetadata<unknown>;
+
+  function setUp(failed: { id: string; key: string }[]) {
+    const sent: string[] = [];
+    const deleted: string[] = [];
+    const patches: string[] = [];
+    let run: ((jobs: JobWithMetadata<unknown>[]) => Promise<void>) | undefined;
+    const boss = {
+      work: (_name: string, _opts: unknown, cb: typeof run) => {
+        run = cb;
+        return Promise.resolve('worker-1');
+      },
+      send: (name: string) => {
+        sent.push(name);
+        return Promise.resolve('sent');
+      },
+      getDb: () => ({
+        executeSql: () =>
+          Promise.resolve({
+            rows: failed.map((f) => ({
+              name: serial.type,
+              id: f.id,
+              data: data(f.key),
+              retryCount: 2,
+            })),
+          }),
+      }),
+      deleteJob: (_name: string, id: string) => {
+        deleted.push(id);
+        return Promise.resolve();
+      },
+    } as unknown as PgBoss;
+    const records: JobRecordStore = {
+      createAndEnqueue: () => Promise.reject(new Error('unused')),
+      update: (_ctx, _key, patch) => {
+        patches.push(patch.state);
+        return Promise.resolve();
+      },
+      fail: (_ctx, key) =>
+        key.idempotencyKey === 'broken'
+          ? Promise.reject(new Error('db is away'))
+          : Promise.resolve(key.idempotencyKey !== 'finished-late'),
+    };
+    const queue = new JobQueue({ boss, records, tenancy: spyTenancy().tenancy, logger });
+    return { queue, sent, deleted, patches, start: (j: JobWithMetadata<unknown>[]) => run?.(j) };
+  }
+
+  it('[NFR-3] one failed job that cannot be recorded stays for the next minute; the others end', async () => {
+    const t = setUp([
+      { id: 'j1', key: 'broken' },
+      { id: 'j2', key: 'lost' },
+      { id: 'j3', key: 'finished-late' },
+    ]);
+    const told: string[] = [];
+    await t.queue.work(serial, {
+      prepare: () => Promise.resolve(),
+      commit: () => Promise.resolve(),
+      failed: (job) => {
+        told.push(job.envelope.idempotency_key);
+        return Promise.resolve();
+      },
+    });
+    expect(await t.queue.releaseFailed()).toBe(2);
+    expect(t.deleted).toEqual(['j2', 'j3']);
+    // The one that finished after its time did its work, so nothing is told that it failed.
+    expect(told).toEqual(['lost']);
+  });
+
+  it('[NFR-3] a job still running here past its time keeps its account until it returns', async () => {
+    const t = setUp([{ id: 'late', key: 'lost' }]);
+    let finish: () => void = () => undefined;
+    await t.queue.work(
+      serial,
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const running = t.start([lateJob('lost')]);
+    await vi.waitFor(() => {
+      expect(t.patches).toEqual(['active']);
+    });
+    expect(await t.queue.releaseFailed()).toBe(0);
+    expect(t.deleted).toEqual([]);
+    finish();
+    await running;
+    expect(await t.queue.releaseFailed()).toBe(1);
+    expect(t.deleted).toEqual(['late']);
+  });
+
+  it('[NFR-3] a job that never returns holds its account for ten minutes, not for good', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T12:00:00Z') });
+    try {
+      const t = setUp([{ id: 'late', key: 'lost' }]);
+      await t.queue.work(serial, () => new Promise<void>(() => undefined));
+      void t.start([lateJob('lost')]);
+      expect(await t.queue.releaseFailed()).toBe(0);
+      vi.setSystemTime(new Date('2026-12-22T12:09:00Z'));
+      expect(await t.queue.releaseFailed()).toBe(0);
+      vi.setSystemTime(new Date('2026-12-22T12:10:00Z'));
+      expect(await t.queue.releaseFailed()).toBe(1);
+      expect(t.deleted).toEqual(['late']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['an error', new Error('late')],
+    ['a permanent error', new PermanentJobError('provider.parser_failed')],
+    ['a governor wait', new GovernorWait(new Date('2026-12-22T12:00:00Z'))],
+  ])(
+    '[NFR-3] a try that ends after its time with %s settles nothing itself',
+    async (_what, err) => {
+      const t = setUp([]);
+      await t.queue.work(serial, () => Promise.reject(err));
+      await expect(t.start([lateJob('late')])).rejects.toBe(err);
+      expect(t.sent).toEqual([]);
+      expect(t.patches).toEqual(['active']);
+    },
+  );
 });

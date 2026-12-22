@@ -3,6 +3,7 @@ import type { TenantContext, TenantRunner } from '@omnibridge/core';
 import type { Logger } from '@omnibridge/logger';
 import type { Db, JobWithMetadata, PgBoss, SendOptions, WorkOptions } from 'pg-boss';
 import type { z } from 'zod';
+import { QUEUE_SCHEMA } from './schema.ts';
 import { deadLetterName, parseEnvelope, type JobDefinition, type JobEnvelope } from './job.ts';
 
 export type JobState = 'queued' | 'active' | 'retrying' | 'completed' | 'failed';
@@ -34,6 +35,12 @@ export interface JobRecordStore {
     key: { type: string; idempotencyKey: string },
     patch: JobRecordPatch,
   ): Promise<void>;
+  /** Marks a record failed unless its job completed; false when it did, or there is no record. */
+  fail(
+    ctx: TenantContext,
+    key: { type: string; idempotencyKey: string },
+    errorCode: string,
+  ): Promise<boolean>;
 }
 
 /**
@@ -79,6 +86,20 @@ class Gate {
     else this.#running -= 1;
   }
 }
+
+/** A job pg-boss marked failed after its last try, as its table holds it. */
+interface FailedJob {
+  name: string;
+  id: string;
+  data: unknown;
+  retryCount: number;
+}
+
+/** Most failed jobs one `releaseFailed` ends; the next minute takes the rest. */
+const RELEASE_BATCH = 100;
+
+/** How long `releaseFailed` waits for a handler that still runs past its time. */
+const LATE_HANDLER_MS = 10 * 60_000;
 
 /** How often a capped job retries for a free slot while all are taken. */
 const SLOT_POLL_MS = 100;
@@ -193,6 +214,13 @@ export class JobQueue {
   readonly #limiter: ConcurrencyLimiter | undefined;
   readonly #gate: Gate | undefined;
   readonly #log: Logger;
+  /** The serial types this process works, each with how to record that one of its jobs failed. */
+  readonly #serial = new Map<string, (job: FailedJob) => Promise<void>>();
+  /**
+   * The serial jobs whose handler runs here now, by job id: how many tries, since one may overlap
+   * the next, and when `releaseFailed` first found the job failed all the same.
+   */
+  readonly #running = new Map<string, { tries: number; foundFailedAt?: number }>();
 
   constructor(options: {
     boss: PgBoss;
@@ -284,6 +312,9 @@ export class JobQueue {
     if (def.perAccountCap !== undefined && this.#limiter === undefined) {
       throw new Error(`Job type ${def.type} has a perAccountCap, so the queue needs a limiter`);
     }
+    if (def.serialPerAccount) {
+      this.#serial.set(def.type, (job) => this.#recordFailed(def, handler, job));
+    }
     const options: WorkOptions & { includeMetadata: true } = {
       ...tuning,
       batchSize: 1,
@@ -296,9 +327,11 @@ export class JobQueue {
       async (jobs: JobWithMetadata<unknown>[]) => {
         for (const job of jobs) {
           await this.#gate?.enter();
+          const ran = def.serialPerAccount ? this.#started(job.id) : undefined;
           try {
             await this.#run(def, handler, job);
           } finally {
+            ran?.();
             this.#gate?.leave();
           }
         }
@@ -366,6 +399,12 @@ export class JobQueue {
       });
       this.#log.info({ event: 'job.completed', ...fields }, 'job completed');
     } catch (err) {
+      if (def.serialPerAccount && job.signal.aborted) {
+        // pg-boss ended this try already (out of time, or the worker is stopping): it retries the
+        // job, or `releaseFailed` ends it. Settling it here too would dead-letter it twice.
+        this.#log.warn({ event: 'job.too_late', ...fields, err }, 'job failed after its time');
+        throw err;
+      }
       if (err instanceof GovernorWait) {
         await this.#sendLater(def, envelope, job.data, err.until);
         await this.#records
@@ -411,29 +450,7 @@ export class JobQueue {
             'job record update failed',
           );
         });
-      if (last && typeof handler !== 'function' && handler.failed !== undefined) {
-        const failed = handler.failed.bind(handler);
-        await this.#tenancy
-          .runWorkspace({ workspaceId: envelope.workspace_id }, (tenant) =>
-            failed(
-              {
-                jobId: job.id,
-                envelope: { ...envelope, attempt },
-                payload: envelope.payload,
-                attempt,
-                ctx: tenant,
-                progress: () => Promise.resolve(),
-              },
-              err,
-            ),
-          )
-          .catch((hookErr: unknown) => {
-            this.#log.error(
-              { event: 'job.failed_hook_failed', ...fields, err: hookErr },
-              'job failure could not be recorded',
-            );
-          });
-      }
+      if (last) await this.#failedHook(handler, job.id, envelope, attempt, err, fields);
       if (settle) return;
       throw err; // pg-boss retries, or moves the job to <type>.dlq after the last attempt
     } finally {
@@ -509,6 +526,127 @@ export class JobQueue {
       clearInterval(timer);
       await limiter.release(ctx, scope, job.id);
     };
+  }
+
+  /**
+   * Ends the serial jobs pg-boss itself failed on their last try (T-2203): the worker died, or the
+   * time ran out, so `#run` never settled them. pg-boss has put the copy in the dead-letter queue,
+   * but the failed job stays in its queue and holds back every later job of its account. Records
+   * the failure, runs the `failed` hook, and removes the job. Returns how many it ended.
+   *
+   * Called every minute by the worker, for the types this process works. The job goes last, so a
+   * worker that stops halfway does the rest next time: a hook may run twice (invariant 19).
+   *
+   * pg-boss stops waiting for a handler that is out of time, but cannot stop the handler. While it
+   * still runs here its job stays, so the account's next job does not run beside it; after ten
+   * minutes the job goes all the same, so a handler that never returns holds nobody for good.
+   */
+  async releaseFailed(): Promise<number> {
+    if (this.#serial.size === 0) return 0;
+    const { rows }: { rows: FailedJob[] } = await this.#boss.getDb().executeSql(
+      `SELECT name, id, data, retry_count AS "retryCount" FROM ${QUEUE_SCHEMA}.job
+        WHERE state = 'failed' AND policy = 'key_strict_fifo' AND name = ANY($1::text[])
+        ORDER BY completed_on LIMIT ${String(RELEASE_BATCH)}`,
+      [[...this.#serial.keys()]],
+    );
+    let ended = 0;
+    for (const job of rows) {
+      if (this.#stillRuns(job.id)) continue;
+      try {
+        await this.#serial.get(job.name)?.(job);
+        await this.#boss.deleteJob(job.name, job.id);
+        ended += 1;
+      } catch (err) {
+        // The next minute tries it again; the other accounts do not wait for it.
+        this.#log.error(
+          { event: 'job.release_failed', jobId: job.id, jobName: job.name, err },
+          'failed job could not be ended',
+        );
+      }
+    }
+    return ended;
+  }
+
+  /** Notes that a try of a serial job runs here; the answer ends the note. */
+  #started(jobId: string): () => void {
+    const entry = this.#running.get(jobId) ?? { tries: 0 };
+    entry.tries += 1;
+    this.#running.set(jobId, entry);
+    return () => {
+      entry.tries -= 1;
+      if (entry.tries === 0) this.#running.delete(jobId);
+    };
+  }
+
+  /** Whether a failed job's handler still runs here and has not had its ten minutes yet. */
+  #stillRuns(jobId: string): boolean {
+    const entry = this.#running.get(jobId);
+    if (entry === undefined) return false;
+    entry.foundFailedAt ??= Date.now();
+    return Date.now() - entry.foundFailedAt < LATE_HANDLER_MS;
+  }
+
+  /** What `#run` would have written, had pg-boss not ended the job first. */
+  async #recordFailed<P extends z.ZodType, O>(
+    def: JobDefinition<P>,
+    handler: JobHandler<z.infer<P>> | PhasedHandler<z.infer<P>, O>,
+    job: FailedJob,
+  ): Promise<void> {
+    let envelope: JobEnvelope<z.infer<P>>;
+    try {
+      envelope = parseEnvelope(def, job.data);
+    } catch {
+      await this.#failInvalid(def, job.data);
+      return;
+    }
+    const attempt = job.retryCount + 1;
+    const ctx: TenantContext = { workspaceId: envelope.workspace_id, companyIds: [] };
+    const fields = { workspaceId: ctx.workspaceId, jobId: job.id, jobName: def.type, attempt };
+    const recorded = await this.#records.fail(
+      ctx,
+      { type: def.type, idempotencyKey: envelope.idempotency_key },
+      'not_finished',
+    );
+    this.#log.warn(
+      { event: 'job.dead_lettered', ...fields, errorCode: 'not_finished' },
+      'job did not finish its last try; moved to the dead-letter queue',
+    );
+    // A handler that ran out of time may still have finished after it: then nothing failed.
+    if (!recorded) return;
+    await this.#failedHook(handler, job.id, envelope, attempt, new Error('not finished'), fields);
+  }
+
+  /** A-006: tells the work the job stands for that it failed; never throws. */
+  async #failedHook<P, O>(
+    handler: JobHandler<P> | PhasedHandler<P, O>,
+    jobId: string,
+    envelope: JobEnvelope<P>,
+    attempt: number,
+    err: unknown,
+    fields: Readonly<Record<string, unknown>>,
+  ): Promise<void> {
+    if (typeof handler === 'function' || handler.failed === undefined) return;
+    const failed = handler.failed.bind(handler);
+    await this.#tenancy
+      .runWorkspace({ workspaceId: envelope.workspace_id }, (tenant) =>
+        failed(
+          {
+            jobId,
+            envelope: { ...envelope, attempt },
+            payload: envelope.payload,
+            attempt,
+            ctx: tenant,
+            progress: () => Promise.resolve(),
+          },
+          err,
+        ),
+      )
+      .catch((hookErr: unknown) => {
+        this.#log.error(
+          { event: 'job.failed_hook_failed', ...fields, err: hookErr },
+          'job failure could not be recorded',
+        );
+      });
   }
 
   /** Moves every dead-lettered job of a type back to its queue (the redrive API, NFR-3). */

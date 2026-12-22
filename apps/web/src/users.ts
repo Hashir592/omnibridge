@@ -13,6 +13,7 @@ import {
   type Invite,
   type InviteRepository,
   type MemberAccessRepository,
+  type PlatformConsole,
   type WorkspaceRepository,
 } from '@omnibridge/db';
 import type { AuthService } from './auth/service.ts';
@@ -27,6 +28,8 @@ export interface PeopleOptions {
   store: Pick<AuthStore, 'memberAuthStatus' | 'revokeUserSessions'>;
   notifier: Pick<AuthNotifier, 'invite'>;
   audit: Pick<AuditLog, 'record'>;
+  /** The platform's own audit, for what an operator does here (PLAT-2). */
+  console: Pick<PlatformConsole, 'audit'>;
   tenancy: TenantRunner;
   now?: () => Date;
 }
@@ -116,6 +119,7 @@ export function peopleHandlers(
       listAccessReviews: unavailable,
       completeAccessReview: unavailable,
       inviteFirstAdmin: unavailable,
+      revokeFirstAdminInvites: unavailable,
       getInvite: unavailable,
       acceptInvite: unavailable,
     };
@@ -302,6 +306,45 @@ export function peopleHandlers(
       );
       if (invite === undefined) throw notFound();
       return { status: 201, body: { id: invite.id } };
+    },
+
+    revokeFirstAdminInvites: async ({ platform, params, request }) => {
+      const ended = await p.tenancy.run(
+        { workspaceId: params.workspaceId, companyIds: [] },
+        async (ctx) => {
+          if ((await p.workspaces.get(ctx)) === undefined) return undefined;
+          const at = now();
+          // End first, then look for an admin: somebody accepting at this moment holds their
+          // invite's row, so this waits for them, sees the admin and undoes everything (409).
+          const ids = await p.invites.revokeAll(ctx, at);
+          if (await p.members.hasAdmin(ctx)) {
+            throw new ApiError({ status: 409, code: 'conflict' });
+          }
+          if (ids.length === 0) return 0;
+          for (const id of ids) {
+            await p.audit.record(ctx, {
+              action: 'user.invite_revoked',
+              actor: { kind: 'platform', userId: platform.userId },
+              entityId: id,
+              ip: request.ip,
+            });
+          }
+          await p.console.audit(
+            platform.userId,
+            {
+              action: 'workspace.invites_revoked',
+              workspaceId: params.workspaceId,
+              params: { ended: ids.length },
+              ip: request.ip,
+            },
+            at,
+            ctx,
+          );
+          return ids.length;
+        },
+      );
+      if (ended === undefined) throw notFound();
+      return { status: 200, body: { ended } };
     },
 
     getInvite: async ({ params }) => {
