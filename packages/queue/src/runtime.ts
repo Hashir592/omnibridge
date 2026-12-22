@@ -511,6 +511,11 @@ export class JobQueue {
     };
   }
 
+  /** T-2203: a stub, so the tests fail on what it does. */
+  releaseFailed(): Promise<number> {
+    return Promise.resolve(0);
+  }
+
   /** Moves every dead-lettered job of a type back to its queue (the redrive API, NFR-3). */
   async redrive(def: JobDefinition): Promise<number> {
     const count = await this.#boss.redrive(deadLetterName(def));
