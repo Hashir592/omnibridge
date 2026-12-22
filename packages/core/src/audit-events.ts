@@ -128,6 +128,16 @@ export const AUDIT_EVENTS = {
   // The platform console (PLAT-2, T-0504): a platform admin changed the workspace.
   'workspace.status_changed': spec('workspace', ['status']),
   'workspace.module_changed': spec('workspace', ['module', 'enabled']),
+  // Settings, Edit company (TEN-2, T-1804). `registered_office` is the company's own address, line
+  // by line; never a buyer's.
+  'company.edited': spec('company', [
+    'legal_name',
+    'trading_name',
+    'company_number',
+    'vat_number',
+    'registered_office',
+    'badge_colour',
+  ]),
   // Kill switch (invariant 13).
   // SAFE-2 (T-0702): one account's automated writes paused or resumed.
   'kill_switch.changed': spec('channel_account', ['paused']),

@@ -77,6 +77,22 @@ const shipB: Record<'carrier' | 'batch' | 'shipment' | 'parcel', string> = {
 };
 const PDF = Buffer.from('%PDF-1.7\n% synthetic marker file\n%%EOF\n');
 const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' };
+/** T-1804 (TEN-2): Settings, Edit company, as its form sends it. */
+const companyEdit = {
+  legal_name: 'A Trading Ltd',
+  trading_name: 'A Trading',
+  company_number: '01234567',
+  vat_number: 'GB123456789',
+  registered_address: {
+    line1: '2 New Street',
+    line2: 'Unit 2',
+    city: 'Newtown',
+    postcode: 'NE1 1ST',
+    country: 'GB',
+  },
+  badge_colour: '#AA3300',
+};
+
 /** A whole website order (WEB-3) whose every free field carries the marker. */
 const websiteOrder = (marker: string) => ({
   externalOrderId: marker,
@@ -906,6 +922,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getJob: { params: { id: b.job } },
         getFile: { params: { id: b.file }, query: { exp: link.exp, sig: link.sig } },
         listCompanies: {},
+        // T-1804 (TEN-2): B's company is neither read with its address nor edited from A.
+        getCompany: { params: { companyId: b.company } },
+        updateCompany: { params: { companyId: b.company }, body: companyEdit },
         createWorkspace: { body: { name: `${MARKER} new` } },
         createCompany: {
           params: { workspaceId: B },
@@ -1454,6 +1473,72 @@ ${MARKER}-SKU,99`,
     expect(Object.keys(company.json<object>())).toEqual(['id']);
     await server.close();
   });
+  it('[TEN-2][PERM-5][AUD-1] an admin reads and edits their own company, audited; nobody else can', async () => {
+    const server = app();
+    const sessionA = sessionHeaders({ workspaceId: A, userId: userA, sessionId: 'session-a' });
+    const child = sessionHeaders({ workspaceId: A, userId: childA, sessionId: 'session-child' });
+    const call = (method: 'GET' | 'PUT', headers: Record<string, string>, id = a.company) =>
+      server.inject({
+        method,
+        url: `/api/companies/${id}`,
+        headers,
+        ...(method === 'PUT' ? { payload: companyEdit } : {}),
+      });
+    const events = async () =>
+      (
+        await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+          new AuditLog(main.db).list(ctx, { action: 'company.edited' }, { limit: 10 }),
+        )
+      ).items;
+
+    const form = await call('GET', sessionA);
+    expect(form.statusCode).toBe(200);
+    expect(form.json()).toMatchObject({
+      id: a.company,
+      legal_name: 'A Ltd',
+      registered_address: { ...address, country: 'GB' },
+    });
+    for (const method of ['GET', 'PUT'] as const) {
+      expect((await call(method, {})).statusCode, method).toBe(401);
+      expect((await call(method, child)).statusCode, method).toBe(403);
+      expect((await call(method, sessionA, b.company)).statusCode, method).toBe(404);
+    }
+    expect(await events()).toEqual([]);
+
+    const saved = await call('PUT', sessionA);
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toEqual({
+      id: a.company,
+      ...companyEdit,
+      registered_address: { ...companyEdit.registered_address, country: 'GB' },
+      vat_period: 'stagger_1',
+      is_fulfilment_provider: true,
+      is_purchasing_company: true,
+    });
+    expect((await call('GET', sessionA)).json()).toEqual(saved.json());
+
+    // Who, which company, and only what changed.
+    const [event, ...more] = await events();
+    expect(more).toEqual([]);
+    expect(event).toMatchObject({ entityType: 'company', entityId: a.company });
+    expect(event?.before).toEqual({
+      legal_name: 'A Ltd',
+      trading_name: 'A',
+      company_number: null,
+      vat_number: null,
+      registered_office: [address.line1, address.city, address.postcode, 'GB'],
+      badge_colour: '#0F6B66',
+    });
+    expect(event?.after).toMatchObject({
+      legal_name: companyEdit.legal_name,
+      registered_office: ['2 New Street', 'Unit 2', 'Newtown', 'NE1 1ST', 'GB'],
+    });
+    // Saving the form with nothing changed is not an edit.
+    expect((await call('PUT', sessionA)).statusCode).toBe(200);
+    expect(await events()).toHaveLength(1);
+    await server.close();
+  });
+
   // Last: it suspends and archives B through the console.
   it('[PLAT-3] no platform route returns tenant business data, even aimed at another workspace', async () => {
     const server = app();

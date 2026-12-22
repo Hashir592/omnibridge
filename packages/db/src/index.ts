@@ -51,6 +51,7 @@ export {
   CompanyRepository,
   type Company,
   type CompanyAddress,
+  type CompanyEdit,
   type NewCompany,
 } from './companies.ts';
 export {
