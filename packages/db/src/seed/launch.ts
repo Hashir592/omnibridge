@@ -164,4 +164,29 @@ export async function seedConsoleRows(
   });
 }
 
+/**
+ * DEV ONLY (T-1804): each demo Amazon account was authorised once, as every real one was before it
+ * exists. It has no token, so it waits for its first call and nothing syncs. The seller IDs are
+ * made up. Safe to run again: existing rows are left as they are.
+ */
+export async function seedAmazonAccounts(
+  db: Kysely<MainDb>,
+  deps: { now?: Date } = {},
+): Promise<void> {
+  const now = deps.now ?? new Date();
+  await new Tenancy(db).runWorkspace({ workspaceId: LAUNCH_WORKSPACE_ID }, (ctx) =>
+    withTenantTransaction(db, ctx, async (trx) => {
+      for (const [i, a] of ACCOUNTS.filter((x) => x.provider === 'amazon').entries()) {
+        await sql`
+          INSERT INTO app.amazon_accounts (workspace_id, channel_account_id, company_id,
+                                           selling_partner_id, authorised_at, uk_confirmed_at,
+                                           created_at)
+          VALUES (${LAUNCH_WORKSPACE_ID}, ${a.id}, ${a.companyId}, ${`DEMOSELLER${String(i + 1)}`},
+                  ${now}, ${now}, ${now})
+          ON CONFLICT DO NOTHING`.execute(trx);
+      }
+    }),
+  );
+}
+
 export { seedFinance } from './finance.ts';
