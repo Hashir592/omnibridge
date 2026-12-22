@@ -761,6 +761,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         members: new MemberAccessRepository(main.db),
         invites: new InviteRepository(main.db),
         reviews: new AccessReviewRepository(main.db),
+        console: new PlatformConsole(main.db),
         workspaces: r.workspaces,
         store: new AuthStore(main.db),
         notifier: { invite: () => Promise.resolve() },
@@ -1045,6 +1046,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         listAccessReviews: {},
         completeAccessReview: { params: { reviewId: b.review } },
         inviteFirstAdmin: { params: { workspaceId: B }, body: { email: 'walker@example.test' } },
+        revokeFirstAdminInvites: { params: { workspaceId: B } },
         getInvite: { params: { token: `${MARKER}-not-a-real-token` } },
         acceptInvite: {
           body: {
@@ -1717,6 +1719,7 @@ ${MARKER}-SKU,99`,
           body: { legal_name: 'Walker Ltd', trading_name: 'Walker', registered_address: address },
         },
         inviteFirstAdmin: { params: { workspaceId: B }, body: { email: 'walker@example.test' } },
+        revokeFirstAdminInvites: { params: { workspaceId: B } },
         listPlatformNotifications: {},
         countUnreadPlatformNotifications: {},
         markPlatformNotificationRead: { params: { id: b.notification } },
@@ -1759,6 +1762,8 @@ ${MARKER}-SKU,99`,
         getEbayTerminationCertificate: [409],
         // B already has an admin: an operator cannot make themselves a member of a live tenant.
         inviteFirstAdmin: [409],
+        // For the same reason it cannot touch the invites of B's own admins (T-2203).
+        revokeFirstAdminInvites: [409],
         // The id is B's own workspace notification, not a platform notice.
         markPlatformNotificationRead: [404],
         // The walk archives B before this route (contract order), and archive is final.

@@ -22,6 +22,9 @@ export interface ConsoleWorkspace {
   modules: { website_connector: boolean };
   users: number;
   channelAccounts: number;
+  companies: number;
+  /** Invites that still work: not accepted, not ended and not run out. */
+  openInvites: number;
 }
 
 export type StatusOutcome =
@@ -110,7 +113,7 @@ export class PlatformConsole {
     this.#db = db;
   }
 
-  async workspaces(userId: string): Promise<ConsoleWorkspace[]> {
+  async workspaces(userId: string, now: Date): Promise<ConsoleWorkspace[]> {
     const { rows } = await sql<{
       id: string;
       name: string;
@@ -120,7 +123,9 @@ export class PlatformConsole {
       modules: Record<string, unknown>;
       users: string;
       channel_accounts: string;
-    }>`SELECT * FROM app.console_workspaces(${userId}::uuid)`.execute(this.#db);
+      companies: string;
+      open_invites: string;
+    }>`SELECT * FROM app.console_workspace_list(${userId}::uuid, ${now})`.execute(this.#db);
     return rows.map((r) => ({
       id: r.id,
       name: r.name,
@@ -130,6 +135,8 @@ export class PlatformConsole {
       modules: { website_connector: r.modules.website_connector === true },
       users: num(r.users),
       channelAccounts: num(r.channel_accounts),
+      companies: num(r.companies),
+      openInvites: num(r.open_invites),
     }));
   }
 

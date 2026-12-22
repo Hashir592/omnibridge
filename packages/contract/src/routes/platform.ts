@@ -34,6 +34,10 @@ export const ConsoleWorkspaceSchema = z
     counts: z.object({
       users: z.number().int().min(0),
       channel_accounts: z.number().int().min(0),
+      /** T-2203: numbers only, never a company's name or an invited address (PLAT-3). */
+      companies: z.number().int().min(0),
+      /** Invites that still work: not accepted, not taken back and not run out. */
+      open_invites: z.number().int().min(0),
       orders_per_day: z.number().int().min(0).nullable(),
     }),
   })

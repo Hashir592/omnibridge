@@ -338,7 +338,7 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     await tenancy.run({ workspaceId, companyIds: [], userId }, async (ctx) => {
       await new WorkspaceRepository(web.db).create(ctx, { name: 'Members' });
       await new UserRepository(web.db).create(ctx, { id: userId, email, name: 'Mo Member' });
-      await new MembershipRepository(web.db).add(ctx, { userId, role: 'admin' });
+      await new MembershipRepository(web.db).add(ctx, { userId, role: 'member' });
     });
     for (const argv of [
       ['add', '--email', email, '--name', 'Mo Member'],
@@ -401,7 +401,7 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     ).toBe(401);
     later(HOUR / 60);
     // The last 10 passwords still count (USR-3).
-    expect((await setPassword(reset.token)).statusCode).toBe(400);
+    expect((await setPassword(reset.token)).statusCode).toBe(422);
     const next = 'copper orchard lantern 20';
     expect((await setPassword(reset.token, next)).statusCode).toBe(204);
     const b = browser();
