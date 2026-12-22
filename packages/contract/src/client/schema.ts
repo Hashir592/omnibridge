@@ -2425,6 +2425,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/platform/workspaces/{workspaceId}/invites/revoke': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Take back a workspace's open first-admin invites */
+    post: operations['revokeFirstAdminInvites'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/platform/workspaces/{workspaceId}/modules': {
     parameters: {
       query?: never;
@@ -3940,6 +3957,8 @@ export interface components {
     ConsoleWorkspace: {
       counts: {
         channel_accounts: number;
+        companies: number;
+        open_invites: number;
         orders_per_day: number | null;
         users: number;
       };
@@ -3956,6 +3975,8 @@ export interface components {
     ConsoleWorkspaceInput: {
       counts: {
         channel_accounts: number;
+        companies: number;
+        open_invites: number;
         orders_per_day: number | null;
         users: number;
       };
@@ -7993,6 +8014,7 @@ export interface operations {
           | 'mfa.reset'
           | 'mfa.recovery_codes_regenerated'
           | 'user.invited'
+          | 'user.invite_revoked'
           | 'user.joined'
           | 'user.removed'
           | 'user.role_changed'
@@ -8142,6 +8164,7 @@ export interface operations {
           | 'mfa.reset'
           | 'mfa.recovery_codes_regenerated'
           | 'user.invited'
+          | 'user.invite_revoked'
           | 'user.joined'
           | 'user.removed'
           | 'user.role_changed'
@@ -15188,6 +15211,48 @@ export interface operations {
           'application/json': {
             /** Format: uuid */
             id: string;
+          };
+        };
+      };
+    };
+  };
+  revokeFirstAdminInvites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        workspaceId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            ended: number;
           };
         };
       };

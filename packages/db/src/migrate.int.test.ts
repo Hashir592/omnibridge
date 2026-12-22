@@ -146,6 +146,7 @@ describe('db-main roles and migrations', () => {
       '0086_account_data_indexes',
       '0087_account_deletions',
       '0088_amazon_health',
+      '0089_first_operator',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

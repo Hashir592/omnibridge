@@ -69,7 +69,13 @@ export function resetPlatformMock(): void {
       status_changed_at: null,
       created_at: iso(-200 * DAY),
       modules: { website_connector: true },
-      counts: { users: 6, channel_accounts: 5, orders_per_day: null },
+      counts: {
+        users: 6,
+        channel_accounts: 5,
+        companies: 3,
+        open_invites: 0,
+        orders_per_day: null,
+      },
     },
     {
       id: MOCK_WS.second,
@@ -78,7 +84,13 @@ export function resetPlatformMock(): void {
       status_changed_at: null,
       created_at: iso(-90 * DAY),
       modules: { website_connector: false },
-      counts: { users: 2, channel_accounts: 1, orders_per_day: null },
+      counts: {
+        users: 2,
+        channel_accounts: 1,
+        companies: 1,
+        open_invites: 0,
+        orders_per_day: null,
+      },
     },
     {
       id: MOCK_WS.trial,
@@ -87,7 +99,13 @@ export function resetPlatformMock(): void {
       status_changed_at: iso(-3 * DAY),
       created_at: iso(-40 * DAY),
       modules: { website_connector: false },
-      counts: { users: 1, channel_accounts: 0, orders_per_day: null },
+      counts: {
+        users: 1,
+        channel_accounts: 0,
+        companies: 1,
+        open_invites: 0,
+        orders_per_day: null,
+      },
     },
     {
       id: MOCK_WS.closed,
@@ -96,7 +114,13 @@ export function resetPlatformMock(): void {
       status_changed_at: iso(-20 * DAY),
       created_at: iso(-300 * DAY),
       modules: { website_connector: false },
-      counts: { users: 0, channel_accounts: 0, orders_per_day: null },
+      counts: {
+        users: 0,
+        channel_accounts: 0,
+        companies: 0,
+        open_invites: 0,
+        orders_per_day: null,
+      },
     },
   ];
   deadLetters = [
@@ -296,7 +320,13 @@ export const platformHandlers = [
         status_changed_at: null,
         created_at: new Date().toISOString(),
         modules: { website_connector: false },
-        counts: { users: 0, channel_accounts: 0, orders_per_day: null },
+        counts: {
+          users: 0,
+          channel_accounts: 0,
+          companies: 0,
+          open_invites: 0,
+          orders_per_day: null,
+        },
       },
     ];
     return HttpResponse.json({ id }, { status: 201 });
@@ -307,7 +337,19 @@ export const platformHandlers = [
     const ws = workspaces.find((w) => w.id === params.id);
     if (!ws) return problem(404, 'not_found', 'workspace');
     if (ws.status === 'archived') return problem(409, 'conflict', 'The workspace is archived');
+    ws.counts = { ...ws.counts, companies: ws.counts.companies + 1 };
     return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
+  }),
+  http.post('*/api/platform/workspaces/:id/invites/revoke', ({ params }) => {
+    const denied = gate();
+    if (denied) return denied;
+    const ws = workspaces.find((w) => w.id === params.id);
+    if (!ws) return problem(404, 'not_found', 'workspace');
+    // Once there is an admin, the invites are theirs (PLAT-3).
+    if (ws.counts.users > 0) return problem(409, 'conflict', '');
+    const ended = ws.counts.open_invites;
+    ws.counts = { ...ws.counts, open_invites: 0 };
+    return HttpResponse.json({ ended });
   }),
   http.post('*/api/platform/workspaces/:id/invites', ({ params }) => {
     const denied = gate();
@@ -317,6 +359,7 @@ export const platformHandlers = [
     if (ws.status === 'archived') return problem(409, 'conflict', 'The workspace is archived');
     // Only the first admin (TEN-7): the server gives no detail here.
     if (ws.counts.users > 0) return problem(409, 'conflict', '');
+    ws.counts = { ...ws.counts, open_invites: ws.counts.open_invites + 1 };
     return HttpResponse.json({ id: crypto.randomUUID() }, { status: 201 });
   }),
 
@@ -333,7 +376,7 @@ export const platformHandlers = [
       }
       ws.status = move.to;
       ws.status_changed_at = new Date().toISOString();
-      if (move.to === 'archived') ws.counts = { ...ws.counts, users: 0 };
+      if (move.to === 'archived') ws.counts = { ...ws.counts, users: 0, open_invites: 0 };
       return HttpResponse.json({ id: ws.id, status: ws.status }, { status: 202 });
     }),
   ),

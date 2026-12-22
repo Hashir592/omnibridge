@@ -202,7 +202,7 @@ export function platformHandlers(
 
   return {
     listConsoleWorkspaces: async ({ platform }) => {
-      const rows = await p.console.workspaces(platform.userId);
+      const rows = await p.console.workspaces(platform.userId, now());
       return {
         status: 200,
         body: {
@@ -216,6 +216,8 @@ export function platformHandlers(
             counts: {
               users: w.users,
               channel_accounts: w.channelAccounts,
+              companies: w.companies,
+              open_invites: w.openInvites,
               // Orders arrive in M10; until then there is nothing to count.
               orders_per_day: null,
             },
@@ -629,7 +631,7 @@ export function platformHandlers(
       if (!started) throw conflict('The eBay termination was already started');
       // One job per workspace: each queues its eBay accounts' deletions (the worker's hourly
       // watch queues any the start missed again, under the same key).
-      for (const w of await p.console.workspaces(platform.userId)) {
+      for (const w of await p.console.workspaces(platform.userId, now())) {
         await p.tenancy.runWorkspace({ workspaceId: w.id }, (ctx) =>
           p.queue.send(ebayTerminateJob, {
             ctx,

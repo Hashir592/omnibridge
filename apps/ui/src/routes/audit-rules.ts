@@ -26,6 +26,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'mfa.reset': 'Two-step sign-in reset',
   'mfa.recovery_codes_regenerated': 'New recovery codes made',
   'user.invited': 'User invited',
+  'user.invite_revoked': 'Invite taken back',
   'user.joined': 'User joined',
   'user.removed': 'User removed',
   'user.role_changed': 'Role changed',

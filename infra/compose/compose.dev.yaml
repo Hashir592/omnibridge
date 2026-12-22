@@ -74,7 +74,9 @@ services:
       DB_MAIN_PASSWORD_FILE: /run/secrets/ob_ops_password
       SECRETS_KEK_FILE: /run/secrets/secrets_kek
       AUTH_HMAC_KEY_FILE: /run/secrets/auth_hmac_key
-    secrets: [ob_ops_password, secrets_kek, auth_hmac_key]
+      # DEV ONLY: the synthetic operator is made the way the operator command does (T-2203).
+      DB_OWNER_PASSWORD_FILE: /run/secrets/ob_owner_password
+    secrets: [ob_ops_password, ob_owner_password, secrets_kek, auth_hmac_key]
     networks: [ob_db]
     depends_on:
       migrate-main: { condition: service_completed_successfully }

@@ -138,7 +138,11 @@ export function useSignOut() {
     // 401: the session had already ended, which is what was asked for.
     if (!r || (!r.ok && r.status !== 401)) return false;
     await navigate({ to: '/sign-in' });
-    qc.clear();
+    qc.removeQueries({ type: 'inactive' });
+    qc.getMutationCache().clear();
+    // Anything still on screen (somebody went back at that moment) reads the session again and is
+    // sent to the sign-in page; dropping its queries would leave the old page standing.
+    void qc.resetQueries();
     return true;
   };
 }

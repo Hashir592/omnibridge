@@ -20,6 +20,7 @@ export interface ComposeService {
   pids_limit?: number;
   profiles?: string[];
   restart?: string;
+  logging?: { driver?: string };
   ports?: { host_ip?: string; published?: string; target: number }[];
   volumes?: { type: string; source?: string; target: string; read_only?: boolean }[];
 }

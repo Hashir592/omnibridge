@@ -20,6 +20,10 @@ const CONSOLE_FIELDS = new Set([
   'counts',
   'users',
   'channel_accounts',
+  // T-2203: how many companies and open invites, never a name or an address
+  'companies',
+  'open_invites',
+  'ended',
   'orders_per_day',
   'items',
   // flags and the incident banner

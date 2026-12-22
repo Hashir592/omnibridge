@@ -1,5 +1,14 @@
-import { expect, test, type Page, type Request } from '@playwright/test';
-import { DEMO, DEMO_CHILD, setOperator, step, totp, type DemoUser } from './demo.ts';
+import { expect, test, type APIRequestContext, type Page, type Request } from '@playwright/test';
+import {
+  base32,
+  DEMO,
+  DEMO_CHILD,
+  DEMO_OPERATOR,
+  operatorCommand,
+  step,
+  totp,
+  type DemoUser,
+} from './demo.ts';
 
 // T-0323 (ADR-103): the app shell on the real stack, with no mock server anywhere. It failed
 // before the shell read GET /auth/session: the menu was empty and the app asked for a mock.
@@ -66,8 +75,8 @@ function watch(page: Page): { problems: string[]; arm: () => void; settled: () =
   };
 }
 
-/** Signs in through the real screens: password, code, and the terms on a fresh stack (WWW-7). */
-async function signIn(page: Page, user: DemoUser, beforeLastStep: () => void): Promise<void> {
+/** The first two sign-in screens: the password, then a code that was not used before. */
+async function enterCode(page: Page, user: DemoUser): Promise<void> {
   await page.goto('/sign-in');
   await page.getByRole('textbox', { name: 'Email' }).fill(user.email);
   await page.getByLabel('Password').fill(user.password);
@@ -82,6 +91,11 @@ async function signIn(page: Page, user: DemoUser, beforeLastStep: () => void): P
     verified = (await reply).ok();
     if (!verified) await page.waitForTimeout((used + 1) * 30_000 - Date.now() + 500);
   }
+}
+
+/** Signs in through the real screens: password, code, and the terms on a fresh stack (WWW-7). */
+async function signIn(page: Page, user: DemoUser, beforeLastStep: () => void): Promise<void> {
+  await enterCode(page, user);
   // From here on nothing may fail: every request is the signed-in app's own.
   beforeLastStep();
   const terms = page.getByRole('heading', { name: 'Accept the terms' });
@@ -143,27 +157,110 @@ for (const { who, user, menu, companies } of CASES) {
   });
 }
 
-// T-0326 (ADR-105): a new client is set up from the console alone, with the real server, database
-// and mail. The child is the operator here, because auth.spec.ts signs the demo admin in meanwhile.
-test.describe('the platform console', () => {
-  test.beforeAll(() => {
-    setOperator(DEMO_CHILD, true);
-  });
-  test.afterAll(() => {
-    setOperator(DEMO_CHILD, false);
-  });
+/** The console of an operator without a workspace: it is the only thing their sign-in opens. */
+async function openConsole(page: Page): Promise<void> {
+  await page.getByRole('button', { name: /^Platform console/ }).click();
+  await expect(page.getByRole('table', { name: 'Workspaces' })).toBeVisible();
+}
 
-  test('[PLAT-1] [TEN-7] [TEN-2] an operator creates a workspace, adds a company and invites its first admin', async ({
+/** Accepts the terms where they are asked for, then waits for the way into the console. */
+async function acceptTerms(page: Page): Promise<void> {
+  const terms = page.getByRole('heading', { name: 'Accept the terms' });
+  const console = page.getByRole('button', { name: /^Platform console/ });
+  await expect(terms.or(console)).toBeVisible();
+  if (await terms.isVisible()) {
+    await page
+      .getByLabel('I have read and accept the terms of service and the privacy policy')
+      .check();
+    await page.getByRole('button', { name: 'Accept and continue' }).click();
+  }
+  await expect(console).toBeVisible();
+}
+
+/** The dev stack's mail catcher; OB_MAILPIT_URL names another when that port is taken. */
+const MAILPIT = process.env.OB_MAILPIT_URL ?? 'http://localhost:8025';
+const mailTo = async (request: APIRequestContext, email: string): Promise<number> => {
+  const found = await request.get(`${MAILPIT}/api/v1/search`, {
+    params: { query: `to:${email}` },
+  });
+  return ((await found.json()) as { messages: unknown[] }).messages.length;
+};
+
+const workspaceRow = (page: Page, name: string) =>
+  page.getByRole('table', { name: 'Workspaces' }).getByRole('row', { name: new RegExp(name) });
+
+// T-2203 (ADR-107): how the live system starts. Nothing is set by hand in the database.
+test('[PLAT-1] [USR-4] [USR-7] [TEN-7] the command makes an operator, whose link leads to two-step sign-in, the console, a new workspace and an invite', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const run = String(Date.now());
+  const operator = `first.operator.${run}@example.test`;
+  const password = `DEV ONLY orchard lantern ${run}`;
+  const printed = operatorCommand('add', '--email', operator, '--name', 'Olive Example');
+  const link = /https:\/\/\S+\/reset-password\?token=[\w-]+/.exec(printed)?.[0] ?? '';
+
+  const { problems, arm, settled } = watch(page);
+  arm();
+  await page.goto(link);
+  await page.getByLabel('New password', { exact: true }).fill(password);
+  await page.getByLabel('Confirm new password').fill(password);
+  await page.getByRole('button', { name: 'Save new password' }).click();
+  await page.getByRole('link', { name: 'Go to sign in' }).click();
+  await page.getByRole('textbox', { name: 'Email' }).fill(operator);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Set up two-step sign in' })).toBeVisible();
+  const key = await page.getByText(/^[A-Z2-7]{4}( [A-Z2-7]{1,4})+$/).innerText();
+  await page
+    .getByRole('textbox')
+    .first()
+    .fill(totp(base32(key), step()));
+  await page.getByRole('button', { name: 'Turn on two-step sign in' }).click();
+  await expect(page.getByRole('list', { name: 'Recovery codes' })).toBeVisible();
+  await page.getByLabel('I have saved these codes somewhere safe').check();
+  await page.getByRole('button', { name: 'Continue to OmniBridge' }).click();
+  await acceptTerms(page);
+  await openConsole(page);
+
+  const client = `First client ${run}`;
+  const admin = `new.admin.${run}@example.test`;
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await page.getByRole('textbox', { name: /^Workspace name/ }).fill(client);
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await page.getByRole('button', { name: 'Do this later' }).click();
+  await page.getByRole('textbox', { name: /^Email/ }).fill(admin);
+  await page.getByRole('button', { name: 'Send invite' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'on its way' })).toContainText(admin);
+  await page.getByRole('button', { name: 'Back to workspaces' }).click();
+  await expect(workspaceRow(page, client)).toContainText('1 invite open');
+  await settled();
+  expect(problems).toEqual([]);
+  await expect.poll(() => mailTo(request, admin), { timeout: 45_000 }).toBe(1);
+
+  // The link was for once, and whoever runs the command can end it all again.
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'This link no longer works' })).toBeVisible();
+  operatorCommand('remove', '--email', operator);
+  await page.goto('/platform');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
+// T-0326 (ADR-105): a new client is set up from the console alone, with the real server, database
+// and mail, by the dev seed's operator, who belongs to no workspace.
+test.describe('the platform console', () => {
+  test('[PLAT-1] [TEN-7] [TEN-2] an operator creates a workspace, adds a company, invites its first admin and takes the invite back', async ({
     page,
     request,
   }) => {
     test.setTimeout(150_000);
     const { problems, arm, settled } = watch(page);
-    await signIn(page, DEMO_CHILD, arm);
-    // A full page load would cut off requests that are still running.
-    await settled();
-    await page.goto('/platform');
-    await page.getByRole('button', { name: 'Open the console' }).click();
+    await enterCode(page, DEMO_OPERATOR);
+    arm();
+    await acceptTerms(page);
+    await openConsole(page);
 
     // Unique, so the test can run again on the same stack.
     const run = String(Date.now());
@@ -194,24 +291,24 @@ test.describe('the platform console', () => {
     await expect(page.getByRole('status').filter({ hasText: 'on its way' })).toContainText(email);
 
     await page.getByRole('button', { name: 'Back to workspaces' }).click();
-    const row = page
-      .getByRole('table', { name: 'Workspaces' })
-      .getByRole('row', { name: new RegExp(client) });
+    const row = workspaceRow(page, client);
     await expect(row).toContainText('No admin yet');
+    await expect(row).toContainText('1 invite open');
     await settled();
     expect(problems).toEqual([]);
 
     // The invite really reaches them (Mailpit catches the dev stack's mail).
-    await expect
-      .poll(
-        async () => {
-          const found = await request.get('http://localhost:8025/api/v1/search', {
-            params: { query: `to:${email}` },
-          });
-          return ((await found.json()) as { messages: unknown[] }).messages.length;
-        },
-        { timeout: 45_000 },
-      )
-      .toBe(1);
+    await expect.poll(() => mailTo(request, email), { timeout: 45_000 }).toBe(1);
+
+    // It went to the wrong person: the console takes it back.
+    await page.getByRole('button', { name: `Set up ${client}` }).click();
+    await page.getByRole('button', { name: /First admin/ }).click();
+    await page.getByRole('button', { name: 'Take back open invites' }).click();
+    await page.getByRole('button', { name: 'Take back 1 invite' }).click();
+    await expect(page.getByText(/invite is open/)).toHaveCount(0);
+    await page.getByRole('button', { name: /^Workspaces$/ }).click();
+    await expect(row).not.toContainText('invite open');
+    await settled();
+    expect(problems).toEqual([]);
   });
 });

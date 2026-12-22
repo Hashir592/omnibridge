@@ -250,6 +250,22 @@ export class InviteRepository {
     });
   }
 
+  /** Revokes every open invite of the workspace (TEN-7); returns the ids of those it ended. */
+  async revokeAll(ctx: TenantContext, now: Date): Promise<string[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) =>
+      (
+        await trx
+          .updateTable('app.invites')
+          .set({ revoked_at: now })
+          .where('workspace_id', '=', ctx.workspaceId)
+          .where('accepted_at', 'is', null)
+          .where('revoked_at', 'is', null)
+          .returning('id')
+          .execute()
+      ).map((r) => r.id),
+    );
+  }
+
   /** The worker stores the hash of the token it is about to mail; a retry replaces it. */
   async setToken(ctx: TenantContext, id: string, tokenHash: Buffer): Promise<boolean> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {

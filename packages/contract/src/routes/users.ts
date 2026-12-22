@@ -142,6 +142,25 @@ export const inviteFirstAdmin = defineRoute({
   companyScoped: false,
 });
 
+/**
+ * Takes back every open invite of a workspace that has no admin yet (T-2203), for an invite sent
+ * to the wrong person: the links stop working. 409 once it has an admin, whose own invites the
+ * console never touches (PLAT-3).
+ */
+export const revokeFirstAdminInvites = defineRoute({
+  id: 'revokeFirstAdminInvites',
+  method: 'POST',
+  path: '/platform/workspaces/:workspaceId/invites/revoke',
+  summary: "Take back a workspace's open first-admin invites",
+  params: z.object({ workspaceId: z.uuid() }),
+  /** How many open invites it ended; 0 when there was none. */
+  responses: { 200: z.object({ ended: z.number().int().min(0) }) },
+  auth: 'platform',
+  tab: 'none',
+  adminOnly: false,
+  companyScoped: false,
+});
+
 export const InviteInfoSchema = z
   .object({
     workspaceName: z.string(),
@@ -198,6 +217,7 @@ export const userRoutes = [
   listAccessReviews,
   completeAccessReview,
   inviteFirstAdmin,
+  revokeFirstAdminInvites,
   getInvite,
   acceptInvite,
 ] as const;

@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   createWorkspace: vi.fn(),
   createCompany: vi.fn(),
   inviteFirstAdmin: vi.fn(),
+  revokeInvites: vi.fn(),
 }));
 vi.mock('../../kit/Toast.tsx', () => ({ useToast: () => vi.fn() }));
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }));
@@ -35,7 +36,11 @@ const workspace = (over: Partial<ConsoleWorkspace> = {}): ConsoleWorkspace => ({
   status_changed_at: null,
   created_at: '2026-12-01T09:00:00.000Z',
   modules: { website_connector: false },
-  counts: { users: 0, channel_accounts: 0, orders_per_day: null },
+  counts: { users: 0, channel_accounts: 0, companies: 0, open_invites: 0, orders_per_day: null },
+  ...over,
+});
+const counts = (over: Partial<ConsoleWorkspace['counts']>): ConsoleWorkspace['counts'] => ({
+  ...workspace().counts,
   ...over,
 });
 const answer = (status: number, body?: unknown) => ({
@@ -145,9 +150,47 @@ describe('setting up a client in the console', () => {
     expect(screen.getByLabelText<HTMLInputElement>(/^Purchasing company/).checked).toBe(false);
   });
 
-  it('[TEN-2] says so when the console cannot know which companies there are', async () => {
+  it('[TEN-2] [PLAT-3] says how many companies the workspace has, a number and no names', async () => {
+    api.workspaces.mockResolvedValue([workspace({ counts: counts({ companies: 2 }) })]);
     render(WS, 'companies');
-    expect(await screen.findByText(/does not show which companies/)).toBeTruthy();
+    expect(await screen.findByText(/already has 2 companies/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Companies/ }).textContent).toContain('2 companies');
+    // Not the first company, so neither role is offered as the default.
+    expect(screen.getByLabelText<HTMLInputElement>(/^Purchasing company/).checked).toBe(false);
+  });
+
+  it('[TEN-2] a workspace known to be empty starts its first company with both roles', async () => {
+    render(WS, 'companies');
+    await screen.findByRole('heading', { name: 'Set up Example workspace' });
+    expect(screen.queryByText(/already has/)).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>(/^Purchasing company/).checked).toBe(true);
+  });
+
+  it('[TEN-7] an open invite is shown, and can be taken back after a question', async () => {
+    api.workspaces.mockResolvedValue([workspace({ counts: counts({ open_invites: 2 }) })]);
+    api.revokeInvites.mockResolvedValue(answer(200, { ended: 2 }));
+    render(WS, 'admin');
+    expect(await screen.findByText(/2 invites are open/)).toBeTruthy();
+    await press('Take back open invites');
+    expect(api.revokeInvites).not.toHaveBeenCalled();
+    api.workspaces.mockResolvedValue([workspace()]);
+    await press('Take back 2 invites');
+    expect(api.revokeInvites).toHaveBeenCalledWith(WS);
+    await waitFor(() => {
+      expect(screen.queryByText(/invites are open/)).toBeNull();
+    });
+    // The form is there for the right address.
+    expect(screen.getByLabelText(/^Email/)).toBeTruthy();
+  });
+
+  it('[TEN-7] an invite taken back when its reader had already joined says so', async () => {
+    api.workspaces.mockResolvedValue([workspace({ counts: counts({ open_invites: 1 }) })]);
+    api.revokeInvites.mockResolvedValue(answer(409, { code: 'conflict' }));
+    render(WS, 'admin');
+    await screen.findByText(/1 invite is open/);
+    await press('Take back open invites');
+    await press('Take back 1 invite');
+    expect(await screen.findByText('This workspace has its admin')).toBeTruthy();
   });
 
   it('[TEN-2] [NFR-8] a wrong field is named, focused, and nothing is sent', async () => {
@@ -196,6 +239,40 @@ describe('setting up a client in the console', () => {
     expect(screen.getByRole('alert').textContent).toContain('Invite the first admin next');
     // What was typed is still there.
     expect(screen.getByLabelText<HTMLInputElement>(/^Trading name/).value).toBe('Example One');
+  });
+
+  it('[TEN-2] with no answer the companies are counted again, so a saved one shows', async () => {
+    api.createCompany.mockImplementation(() => {
+      api.workspaces.mockResolvedValue([workspace({ counts: counts({ companies: 1 }) })]);
+      return Promise.reject(new TypeError('network'));
+    });
+    render(WS, 'companies');
+    await screen.findByRole('heading', { name: 'Set up Example workspace' });
+    fillCompany();
+    await press('Add company');
+    expect(await screen.findByText(/already has 1 company/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('may have been saved');
+  });
+
+  it('[TEN-7] with no answer the open invites are counted again, sent and taken back', async () => {
+    api.inviteFirstAdmin.mockImplementation(() => {
+      api.workspaces.mockResolvedValue([workspace({ counts: counts({ open_invites: 1 }) })]);
+      return Promise.reject(new TypeError('network'));
+    });
+    api.revokeInvites.mockImplementation(() => {
+      api.workspaces.mockResolvedValue([workspace()]);
+      return Promise.reject(new TypeError('network'));
+    });
+    render(WS, 'admin');
+    await screen.findByLabelText(/^Email/);
+    type(/^Email/, 'new.admin@example.test');
+    await press('Send invite');
+    expect(await screen.findByText(/1 invite is open/)).toBeTruthy();
+    await press('Take back open invites');
+    await press('Take back 1 invite');
+    await waitFor(() => {
+      expect(screen.queryByText(/invite is open/)).toBeNull();
+    });
   });
 
   it('[TEN-7] with no answer the workspace list is read again, so it shows what was created', async () => {
@@ -284,7 +361,15 @@ describe('setting up a client in the console', () => {
 
   it('[TEN-7] [PLAT-3] a workspace that has an admin takes no invite from the console', async () => {
     api.workspaces.mockResolvedValue([
-      workspace({ counts: { users: 2, channel_accounts: 0, orders_per_day: null } }),
+      workspace({
+        counts: {
+          users: 2,
+          channel_accounts: 0,
+          companies: 0,
+          open_invites: 0,
+          orders_per_day: null,
+        },
+      }),
     ]);
     render(WS, 'admin');
     expect(await screen.findByText('This workspace has its admin')).toBeTruthy();
@@ -293,7 +378,15 @@ describe('setting up a client in the console', () => {
 
   it('[TEN-2] [TEN-7] a workspace with an admin gets its company and no invite step', async () => {
     api.workspaces.mockResolvedValue([
-      workspace({ counts: { users: 2, channel_accounts: 0, orders_per_day: null } }),
+      workspace({
+        counts: {
+          users: 2,
+          channel_accounts: 0,
+          companies: 0,
+          open_invites: 0,
+          orders_per_day: null,
+        },
+      }),
     ]);
     api.createCompany.mockResolvedValue(answer(201, { id: 'c1' }));
     render(WS, 'companies');

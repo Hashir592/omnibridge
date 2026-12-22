@@ -18,7 +18,7 @@ Production dates are set when each secret is first created in M22. "Next rotatio
 | Secret | What | Owner | Dev | Production | Containers | Rotation | Next rotation |
 |---|---|---|---|---|---|---|---|
 | `db_main_superuser_password` | PostgreSQL superuser of db-main (init only) | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-main | 12 months | set in M22 |
-| `ob_owner_password` | db-main migration role `ob_owner` | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-main, migrate-main | 12 months | set in M22 |
+| `ob_owner_password` | db-main owner role `ob_owner`: migrations, and making or removing operators | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-main, migrate-main, operator (one-off, by hand) | 12 months | set in M22 |
 | `ob_app_password` | db-main web role `ob_app`: groups `ob_tenant_rw` and `ob_auth` (ADR-051), no BYPASSRLS | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-main, web | 12 months | set in M22 |
 | `ob_worker_password` | db-main worker role `ob_worker`: group `ob_tenant_rw`, the reset-link definer and the audit purge (ADR-049, ADR-051), no BYPASSRLS | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-main, worker | 12 months | set in M22 |
 | `ob_ops_password` | db-main role `ob_ops` for the one-off jobs (rewrap-keys, dev seed): group `ob_tenant_rw` plus the platform-key and seed definers, never sessions (ADR-051), no BYPASSRLS | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-main, rewrap-keys (ops job), seed (dev only) | 12 months | set in M22 |

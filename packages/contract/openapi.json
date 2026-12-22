@@ -4052,6 +4052,8 @@
             "properties": {
               "users": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "channel_accounts": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "companies": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "open_invites": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "orders_per_day": {
                 "anyOf": [
                   { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
@@ -4059,7 +4061,7 @@
                 ]
               }
             },
-            "required": ["users", "channel_accounts", "orders_per_day"]
+            "required": ["users", "channel_accounts", "companies", "open_invites", "orders_per_day"]
           }
         },
         "required": ["id", "name", "status", "status_changed_at", "created_at", "modules", "counts"]
@@ -10624,6 +10626,8 @@
             "properties": {
               "users": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "channel_accounts": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "companies": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "open_invites": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "orders_per_day": {
                 "anyOf": [
                   { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
@@ -10631,7 +10635,13 @@
                 ]
               }
             },
-            "required": ["users", "channel_accounts", "orders_per_day"],
+            "required": [
+              "users",
+              "channel_accounts",
+              "companies",
+              "open_invites",
+              "orders_per_day"
+            ],
             "additionalProperties": false
           }
         },
@@ -13601,6 +13611,7 @@
                 "mfa.reset",
                 "mfa.recovery_codes_regenerated",
                 "user.invited",
+                "user.invite_revoked",
                 "user.joined",
                 "user.removed",
                 "user.role_changed",
@@ -13801,6 +13812,7 @@
                 "mfa.reset",
                 "mfa.recovery_codes_regenerated",
                 "user.invited",
+                "user.invite_revoked",
                 "user.joined",
                 "user.removed",
                 "user.role_changed",
@@ -15127,6 +15139,59 @@
                     }
                   },
                   "required": ["id"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/platform/workspaces/{workspaceId}/invites/revoke": {
+      "post": {
+        "operationId": "revokeFirstAdminInvites",
+        "summary": "Take back a workspace's open first-admin invites",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "workspaceId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "platform",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ended": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+                  },
+                  "required": ["ended"],
                   "additionalProperties": false
                 }
               }
