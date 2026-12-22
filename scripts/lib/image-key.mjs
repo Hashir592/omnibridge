@@ -3,7 +3,7 @@
 //
 // An image's inputs: its Dockerfile and build arg, every root-level file (package.json, the
 // lockfile, tsconfig, ...), and the tracked files of its workspace package and of every
-// workspace package it depends on, transitively. File contents come from git's blob ids, so a
+// workspace package it depends on, transitively, plus any package its Dockerfile adds (`also`). File contents come from git's blob ids, so a
 // key is cheap and exact for a clean checkout (CI). Uncommitted edits are not seen: the cache is
 // used only where OB_IMAGE_CACHE_DIR is set (CI).
 //
@@ -14,7 +14,12 @@ import { readFileSync } from 'node:fs';
 
 /** Compose build target → its workspace package and Dockerfile (infra/compose/*.yaml). */
 export const TARGETS = {
-  web: { pkg: '@omnibridge/web', dockerfile: 'infra/docker/node-app.Dockerfile' },
+  // web carries the built SPA too (ADR-060). The Dockerfile builds it; no package.json says so.
+  web: {
+    pkg: '@omnibridge/web',
+    also: ['@omnibridge/ui'],
+    dockerfile: 'infra/docker/node-app.Dockerfile',
+  },
   worker: { pkg: '@omnibridge/worker', dockerfile: 'infra/docker/node-app.Dockerfile' },
   'pii-vault': { pkg: '@omnibridge/pii-vault', dockerfile: 'infra/docker/node-app.Dockerfile' },
   'provider-mocks': {
@@ -38,8 +43,8 @@ function workspacePackages() {
   return dirs;
 }
 
-/** The package and every workspace package it depends on, transitively. */
-function closure(name, packages) {
+/** The packages and every workspace package they depend on, transitively. */
+function closure(names, packages) {
   const seen = new Set();
   const visit = (n) => {
     const pkg = packages.get(n);
@@ -54,18 +59,24 @@ function closure(name, packages) {
       if (String(range).startsWith('workspace:')) visit(dep);
     }
   };
-  visit(name);
+  names.forEach(visit);
   return [...seen].map((n) => packages.get(n).dir);
 }
 
-export function imageKey(target, packages = workspacePackages()) {
+/** Every path below the root that the target's image is built from. */
+export function imagePaths(target, packages = workspacePackages()) {
   const spec = TARGETS[target];
   if (spec === undefined) throw new Error(`image-key: unknown target '${target}'`);
+  return ['infra/docker', ...closure([spec.pkg, ...(spec.also ?? [])], packages)];
+}
+
+export function imageKey(target, packages = workspacePackages()) {
+  const inputs = imagePaths(target, packages);
+  const spec = TARGETS[target];
   const rootFiles = git('ls-files')
     .split('\n')
     .filter((f) => f !== '' && !f.includes('/'));
-  const paths = [...rootFiles, 'infra/docker', ...closure(spec.pkg, packages)];
-  const blobs = git('ls-files', '-s', '--', ...paths);
+  const blobs = git('ls-files', '-s', '--', ...rootFiles, ...inputs);
   return createHash('sha256')
     .update(`${target}\0${spec.pkg}\0${spec.dockerfile}\0${blobs}`)
     .digest('hex')

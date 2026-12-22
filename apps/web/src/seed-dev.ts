@@ -3,6 +3,7 @@ import { loadKeyring } from '@omnibridge/crypto';
 import { createMainDb, FinanceRepository, mainDbConfig, WorkspaceDataKeys } from '@omnibridge/db';
 import {
   LAUNCH_WORKSPACE_ID,
+  seedAmazonAccounts,
   seedConsoleRows,
   seedFinance,
   seedLaunch,
@@ -27,6 +28,7 @@ try {
   const keyring = loadKeyring('secrets');
   // PLAT-2: API usage for the console, until M07 feeds it.
   await seedConsoleRows(main.db);
+  await seedAmazonAccounts(main.db);
   // T-1601: a few bills, a recurring rent and an employee to look at.
   const finance = await seedFinance(main.db, {
     workspaceId: LAUNCH_WORKSPACE_ID,
