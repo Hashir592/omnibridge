@@ -14,6 +14,7 @@ import {
   AMAZON_DELETE_WARNING_DAYS,
   AMAZON_KEEPALIVE_DAYS,
   amazonReauthoriseBy,
+  londonDate,
   type Notifier,
   type TenantContext,
 } from '@omnibridge/core';
@@ -28,6 +29,7 @@ import type {
 import type { Logger } from '@omnibridge/logger';
 import {
   amazonKeepaliveJob,
+  amazonReportJob,
   amazonWatchJob,
   requestDeletion,
   type JobHandler,
@@ -110,7 +112,8 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
   /**
    * An account in use. AMZ-12: 330 days after authorising, its admins are asked to authorise
    * again (the notice stays open until they do; the return resolves it). AMZ-11: with no
-   * successful call for 7 days, one keepalive call this week (keyed by the week).
+   * successful call for 7 days, one keepalive call this week (keyed by the week). Its daily reports
+   * are queued here too (HLT-1, CS-4).
    */
   async function working(ctx: TenantContext, a: AmazonWatchedAccount, at: Date): Promise<void> {
     if (a.needsReauthAt !== null) return;
@@ -121,6 +124,17 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
         companyId: a.companyId,
         channelAccountId: a.channelAccountId,
       });
+    }
+    // T-1802: each daily report once per London day.
+    if (a.checkedAt !== null) {
+      for (const report of ['health', 'feedback'] as const) {
+        await deps.queue.send(amazonReportJob, {
+          ctx,
+          channelAccountId: a.channelAccountId,
+          idempotencyKey: `amazon.report:${report}:${a.channelAccountId}:${londonDate(at)}`,
+          payload: { report },
+        });
+      }
     }
     const idle = at.getTime() - (a.lastSuccessAt ?? a.authorisedAt).getTime();
     if (idle < AMAZON_KEEPALIVE_DAYS * DAY_MS) return;

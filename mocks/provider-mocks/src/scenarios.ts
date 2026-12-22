@@ -28,7 +28,13 @@ export const SCENARIOS = [
   'no_uk_marketplace',
   /** Amazon: the token is not the claimed seller's own; their listings answer 403 (AMZ-7). */
   'seller_mismatch',
-  /** Amazon: the listings report ends FATAL. */
+  /** Amazon: the health report has a late shipment rate past the target, and the account AT_RISK. */
+  'health_at_risk',
+  /** Amazon: the health report and the feedback report come in a format we do not know. */
+  'report_changed_format',
+  /** Amazon: a report is CANCELLED, as it is when there is no data. */
+  'report_cancelled',
+  /** Amazon: any report ends FATAL. */
   'report_fatal',
   /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
   'feed_fatal',

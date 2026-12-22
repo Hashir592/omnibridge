@@ -46,7 +46,7 @@ import { catalogueHandlers, type CatalogueOptions } from './catalogue.ts';
 import { stockHandlers, type StockOptions } from './stock.ts';
 import { ordersHandlers, type OrdersOptions } from './orders.ts';
 import { amazonHandlers } from './amazon.ts';
-import { amazonHealthHandlers } from './amazon-health.ts';
+import { amazonHealthHandlers, type AmazonHealthOptions } from './amazon-health.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
@@ -154,6 +154,8 @@ export interface WebAppOptions {
   /** The website connector (T-1101); without it those routes answer 404. */
   website?: WebsiteOptions;
   /** Shipping, Evri and labels (T-1201); without it those routes answer 404. */
+  /** T-1802: Amazon health and feedback. */
+  amazonHealth?: AmazonHealthOptions;
   shipping?: ShippingOptions;
   /** Finance I (T-1601); without it those routes answer 404. */
   finance?: FinanceOptions;
@@ -255,6 +257,7 @@ export function buildWebApp({
   stock,
   orders,
   website,
+  amazonHealth,
   shipping,
   finance,
   modules,
@@ -326,7 +329,7 @@ export function buildWebApp({
         : { ...connections, amazon: connections.amazon },
       platform?.amazonApp,
     ),
-    ...amazonHealthHandlers(),
+    ...amazonHealthHandlers(amazonHealth),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),
     ...ordersHandlers(orders),

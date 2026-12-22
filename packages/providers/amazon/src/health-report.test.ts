@@ -1,6 +1,9 @@
 import { ProviderParserError } from '@omnibridge/provider-kit';
 import { describe, expect, it } from 'vitest';
-import { parseHealthReport } from './health-report.ts';
+import { parseHealthReport as parse } from './health-report.ts';
+
+const parseHealthReport = (body: unknown) =>
+  parse(typeof body === 'string' ? body : JSON.stringify(body));
 
 const UK = 'A1F83G8C2ARO7P';
 const range = (from: string, to: string) => ({

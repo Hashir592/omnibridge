@@ -1,0 +1,300 @@
+import { randomUUID } from 'node:crypto';
+import { Notifier, type TenantContext } from '@omnibridge/core';
+import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
+import {
+  AccountCredentials,
+  AmazonAccountRepository,
+  AmazonHealthRepository,
+  ChannelAccountRepository,
+  CompanyRepository,
+  ConnectionRepository,
+  createMainDb,
+  CredentialRepository,
+  migrateMain,
+  NotificationRepository,
+  Tenancy,
+  WorkspaceRepository,
+  type MainDbHandle,
+} from '@omnibridge/db';
+import { createLogger } from '@omnibridge/logger';
+import { createAmazonAdapter } from '@omnibridge/provider-amazon';
+import { AccessTokenCache, ProviderHttp, type SyncPorts } from '@omnibridge/provider-kit';
+import { buildMockServer, ScenarioStore } from '@omnibridge/provider-mocks';
+import { GovernorWait, type AmazonReportPayload, type PreparingJob } from '@omnibridge/queue';
+import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
+import pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { amazonReportHandler } from './amazon-reports.ts';
+import { gateAmazonAccounts } from './amazon.ts';
+
+const logger = createLogger({ service: 'test', version: '0', level: 'silent' });
+/** The mock dates its reports from today. */
+const NOW = new Date();
+const TODAY = NOW.toISOString().slice(0, 10);
+
+/** T-1802 in the worker, against the Amazon mock: the daily reports, what they store and alert. */
+describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
+  let cluster: RoleCluster;
+  let root: pg.Pool;
+  let db: MainDbHandle;
+  let tenancy: Tenancy;
+  let http: ProviderHttp;
+  let ports: Omit<SyncPorts, 'cursors'>;
+  let connections: ConnectionRepository;
+  let credentials: AccountCredentials;
+  let amazon: AmazonAccountRepository;
+  let health: AmazonHealthRepository;
+  let company = '';
+  let clock = NOW;
+  const scenarios = new ScenarioStore();
+  const mock = buildMockServer(
+    createLogger({ service: 'mock', version: '0', level: 'silent' }),
+    scenarios,
+  );
+  const A = randomUUID();
+  const calls: string[] = [];
+  const inA = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
+    tenancy.runWorkspace({ workspaceId: A }, fn);
+
+  const run = async (id: string, report: AmazonReportPayload['report']) => {
+    const job: PreparingJob<AmazonReportPayload> = {
+      jobId: randomUUID(),
+      envelope: {
+        workspace_id: A,
+        channel_account_id: id,
+        idempotency_key: randomUUID(),
+        attempt: 1,
+        type: 'amazon.report',
+        payload: { report },
+      },
+      payload: { report },
+      attempt: 1,
+      progress: () => Promise.resolve(),
+    };
+    return amazonReportHandler({
+      ports,
+      adapter: () =>
+        Promise.resolve(
+          createAmazonAdapter({
+            http,
+            clientId: new Secret('synthetic-client-id'),
+            clientSecret: new Secret('synthetic-client-secret'),
+          }),
+        ),
+      health,
+      notifier: ports.notifier,
+      logger,
+    })
+      .prepare(job)
+      .catch((err: unknown) => err);
+  };
+  /** Asked for, still being built, then read: what the third run answers. */
+  const readReport = async (id: string, report: AmazonReportPayload['report']) => {
+    expect(await run(id, report)).toBeInstanceOf(GovernorWait);
+    expect(await run(id, report)).toBeInstanceOf(GovernorWait);
+    return run(id, report);
+  };
+  const connect = async () => {
+    const id = await inA((c) =>
+      new ChannelAccountRepository(db.db).create(c, {
+        companyId: company,
+        provider: 'amazon',
+        displayName: 'Amazon UK',
+      }),
+    );
+    const refresh = new Secret(`${TOKEN_MARKER}${randomUUID()}`);
+    await inA((c) => credentials.replace(c, id, 'amazon', refresh));
+    const sellingPartnerId = `A${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`;
+    await inA((c) =>
+      amazon.authorise(c, { channelAccountId: id, companyId: company, sellingPartnerId }, NOW),
+    );
+    await inA((c) => amazon.confirm(c, id, NOW, NOW));
+    return { id, seller: refresh.reveal() };
+  };
+  const card = async (id: string) =>
+    (await inA((c) => health.cards(c, {}, TODAY))).find((c) => c.channelAccountId === id);
+  /** The account's notices: type, record kind, params, and whether each is still open. */
+  const notices = async (id: string) =>
+    (
+      await root.query<{ type: string; kind: string; open: boolean; version: string }>(
+        `SELECT type, record_kind AS kind, resolved_at IS NULL AS open, version
+           FROM app.notifications WHERE channel_account_id = $1 ORDER BY type, record_kind`,
+        [id],
+      )
+    ).rows.map((n) => [n.type, n.kind, n.open, Number(n.version)]);
+
+  beforeAll(async () => {
+    cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_worker']);
+    await migrateMain(cluster.connection('ob_owner'));
+    root = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
+    db = createMainDb({ ...cluster.connection('ob_worker'), max: 4 });
+    tenancy = new Tenancy(db.db);
+    amazon = new AmazonAccountRepository(db.db, { environment: 'mock' });
+    health = new AmazonHealthRepository(db.db);
+    http = new ProviderHttp({
+      mode: 'mock',
+      mocksUrl: await mock.listen({ host: '127.0.0.1', port: 0 }),
+    });
+    connections = new ConnectionRepository(db.db, { environment: 'mock' });
+    credentials = new AccountCredentials(
+      db.db,
+      new CredentialRepository({
+        keyring: parseKeyring('secrets', generateKekLine(1)),
+        logger,
+        environment: 'mock',
+      }),
+    );
+    ports = {
+      tenancy,
+      accounts: gateAmazonAccounts(connections, amazon),
+      credentials,
+      health: connections,
+      notifier: new Notifier({ store: new NotificationRepository(db.db) }),
+      tokens: new AccessTokenCache(),
+      governor: {
+        admit: ({ api }) => {
+          calls.push(api);
+          return Promise.resolve({ ok: true, usageRecorded: false });
+        },
+        run: (_input, fn) => fn(),
+      },
+      now: () => clock,
+    };
+    await tenancy.run({ workspaceId: A, companyIds: [] }, (c) =>
+      new WorkspaceRepository(db.db).create(c, { name: 'Amazon reports test' }),
+    );
+    company = await inA((c) =>
+      new CompanyRepository(db.db).create(c, {
+        legalName: 'Rep Ltd',
+        tradingName: 'Rep',
+        registeredAddress: { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' },
+      }),
+    );
+  });
+
+  beforeEach(() => {
+    clock = NOW;
+    calls.length = 0;
+    scenarios.clear();
+  });
+
+  afterAll(async () => {
+    await mock.close();
+    await db.destroy();
+    await root.end();
+    await cluster.container.stop();
+  });
+
+  it('[HLT-1] the health report is asked for once, waited for through the queue, then on the card', async () => {
+    const { id } = await connect();
+    expect(await readReport(id, 'health')).toEqual({ report: 'read', stored: 1 });
+    expect(calls.filter((c) => c.startsWith('reports.'))).toEqual([
+      'reports.createReport',
+      'reports.getReport',
+      'reports.getReport',
+      'reports.getReportDocument',
+    ]);
+    const c = await card(id);
+    expect(c?.health).toMatchObject({ status: 'normal', rating: 'good' });
+    expect(c?.health?.metrics.late_shipment_rate.value).toBe(1.2);
+    expect(c?.failedAt).toBeNull();
+    // Every metric is good: nothing to tell anyone.
+    expect(await notices(id)).toEqual([]);
+  });
+
+  it('[HLT-4] a band and the account status that change alert once, clear when good again, and alert anew', async () => {
+    const { id, seller } = await connect();
+    scenarios.set('amazon', seller, 'health_at_risk');
+    await readReport(id, 'health');
+    const bad = (open: boolean, version: number) => [
+      ['health.band_changed', 'amazon_late_shipment_rate', open, version],
+      ['health.status_changed', 'channel_account', open, version],
+    ];
+    expect(await notices(id)).toEqual(bad(true, 1));
+    // The next day it is the same: no new notice.
+    await readReport(id, 'health');
+    expect(await notices(id)).toEqual(bad(true, 1));
+    scenarios.clear();
+    await readReport(id, 'health');
+    expect(await notices(id)).toEqual(bad(false, 1));
+    scenarios.set('amazon', seller, 'health_at_risk');
+    await readReport(id, 'health');
+    expect(await notices(id)).toEqual(bad(true, 2));
+  });
+
+  it('[CS-4][HLT-6] feedback is stored without the rater’s email; only recent 3 stars or fewer alert, once', async () => {
+    const { id } = await connect();
+    expect(await readReport(id, 'feedback')).toEqual({ report: 'read', stored: 3 });
+    const feedback = (await card(id))?.feedback;
+    expect(feedback?.recent.map((f) => [f.stars, f.comment])).toEqual([
+      [3, 'Arrived a day late'],
+      [1, 'Wrong colour, write to [removed]'],
+      [2, null],
+    ]);
+    // The older two are history from before the account was connected.
+    expect(await notices(id)).toEqual([['cs.negative_feedback', 'amazon_feedback', true, 1]]);
+    await readReport(id, 'feedback');
+    expect(await notices(id)).toEqual([['cs.negative_feedback', 'amazon_feedback', true, 1]]);
+    const { rows } = await root.query<{ found: string }>(
+      `SELECT count(*) AS found FROM app.amazon_feedback f WHERE f::text LIKE '%PIIMARK%'`,
+    );
+    expect(rows).toEqual([{ found: '0' }]);
+  });
+
+  it('[HLT-4] a report in a format we do not know keeps the older figures, says so, and tells the platform', async () => {
+    const { id, seller } = await connect();
+    await readReport(id, 'health');
+    scenarios.set('amazon', seller, 'report_changed_format');
+    for (const report of ['health', 'feedback'] as const) {
+      expect(await readReport(id, report)).toMatchObject({ code: 'provider.parser_failed' });
+    }
+    const c = await card(id);
+    expect(c?.failedAt).toEqual(NOW);
+    expect(c?.health?.metrics.late_shipment_rate.value).toBe(1.2);
+    const { rows } = await root.query<{ kind: string }>(
+      `SELECT record_kind AS kind FROM app.platform_notifications
+        WHERE type = 'platform.report_failure' ORDER BY record_kind`,
+    );
+    expect(rows.map((r) => r.kind)).toEqual([
+      'parser_amazon_seller_feedback',
+      'parser_amazon_seller_performance',
+    ]);
+    // The next good report clears it.
+    scenarios.clear();
+    await readReport(id, 'health');
+    expect((await card(id))?.failedAt).toBeNull();
+  });
+
+  it('[HLT-4] a report Amazon could not build is asked for anew on the next try; a cancelled one ends the day', async () => {
+    const { id, seller } = await connect();
+    await run(id, 'health');
+    scenarios.set('amazon', seller, 'report_fatal');
+    expect(await run(id, 'health')).toMatchObject({ code: 'report_failed' });
+    expect((await card(id))?.failedAt).toEqual(NOW);
+    scenarios.clear();
+    calls.length = 0;
+    await run(id, 'health');
+    expect(calls).toContain('reports.createReport');
+    scenarios.set('amazon', seller, 'report_cancelled');
+    expect(await run(id, 'health')).toEqual({ report: 'none' });
+  });
+
+  it('[HLT-1] a report Amazon has not built in 6 hours is given up for a new one', async () => {
+    const { id } = await connect();
+    await run(id, 'health');
+    calls.length = 0;
+    clock = new Date(NOW.getTime() + 7 * 3_600_000);
+    expect(await run(id, 'health')).toBeInstanceOf(GovernorWait);
+    expect(calls).toContain('reports.createReport');
+  });
+
+  it('[AMZ-6] nothing is asked for an account whose first call has not confirmed it', async () => {
+    const { id } = await connect();
+    await root.query(
+      `UPDATE app.amazon_accounts SET checked_at = NULL WHERE channel_account_id = $1`,
+      [id],
+    );
+    expect(await run(id, 'health')).toEqual({ skipped: 'disconnected' });
+    expect(calls).toEqual([]);
+  });
+});

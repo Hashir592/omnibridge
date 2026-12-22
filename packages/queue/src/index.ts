@@ -102,6 +102,8 @@ export {
   amazonWatchJob,
   amazonWatchSweepJob,
   amazonKeepaliveJob,
+  amazonReportJob,
+  type AmazonReportPayload,
   amazonAppWatchJob,
   ebayTerminateJob,
   ebayTerminationWatchJob,

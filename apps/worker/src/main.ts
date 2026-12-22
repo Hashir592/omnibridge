@@ -10,6 +10,7 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonHealthRepository,
   AmazonAppCount,
   AmazonBucketRepository,
   EbayBudgetRepository,
@@ -116,6 +117,7 @@ import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import { watchAmazonApp } from './amazon-app.ts';
+import { amazonReportHandler } from './amazon-reports.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
@@ -434,6 +436,14 @@ await registerHandlers(queue, {
   'amazon.keepalive': amazonKeepaliveHandler({
     ports: syncPorts,
     adapter: amazonAdapter,
+    logger: log,
+  }),
+  // T-1802 (HLT-1, CS-4): the daily health and feedback reports, through the gate.
+  'amazon.report': amazonReportHandler({
+    ports: syncPorts,
+    adapter: amazonAdapter,
+    health: new AmazonHealthRepository(handlerDb.db),
+    notifier,
     logger: log,
   }),
   // T-1801 (AMZ-12, AMZ-13, AT-11): the revoked and disconnected Amazon accounts' 10 days.

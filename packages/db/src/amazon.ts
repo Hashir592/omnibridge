@@ -35,6 +35,8 @@ export interface AmazonWatchedAccount {
   companyId: string;
   displayName: string;
   authorisedAt: Date;
+  /** Null until the first call proved the present token: nothing is read before that (AMZ-6). */
+  checkedAt: Date | null;
   /** AMZ-12: when the account was marked Needs re-authorisation; null while it works. */
   needsReauthAt: Date | null;
   lastSuccessAt: Date | null;
@@ -242,6 +244,7 @@ export class AmazonAccountRepository {
         company_id: string;
         display_name: string;
         authorised_at: Date;
+        checked_at: Date | null;
         needs_reauth_at: Date | null;
         last_success_at: Date | null;
         deletion_cause: 'revoked' | 'disconnected' | null;
@@ -249,7 +252,7 @@ export class AmazonAccountRepository {
         deletion_warned: string | null;
       }>`
         SELECT a.channel_account_id, a.company_id, c.display_name, a.authorised_at,
-               c.needs_reauth_at, c.last_success_at, a.deletion_cause, a.deletion_started_at,
+               a.checked_at, c.needs_reauth_at, c.last_success_at, a.deletion_cause, a.deletion_started_at,
                a.deletion_warned
           FROM app.amazon_accounts a
           JOIN app.channel_accounts c
@@ -263,6 +266,7 @@ export class AmazonAccountRepository {
       companyId: r.company_id,
       displayName: r.display_name,
       authorisedAt: r.authorised_at,
+      checkedAt: r.checked_at,
       needsReauthAt: r.needs_reauth_at,
       lastSuccessAt: r.last_success_at,
       deletion:

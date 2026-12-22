@@ -47,10 +47,13 @@ const Metrics = z.object({
 const PerMarketplace = z.array(z.looseObject({ marketplaceId: z.string() }));
 
 /** The whole report: a row per marketplace. */
+/** Stored with each reading (PRD 11.1). */
+export const HEALTH_PARSER_VERSION = 1;
+
 const HealthReportV1 = defineParser(
   'amazon',
   'seller_performance',
-  1,
+  HEALTH_PARSER_VERSION,
   z.object({ accountStatuses: PerMarketplace, performanceMetrics: PerMarketplace }),
 );
 
@@ -103,7 +106,14 @@ const reading = (range: z.infer<typeof Range>, value: number | null): AmazonMetr
 const rated = (m: z.infer<typeof Range> & { rate?: number | undefined }, of: number) =>
   reading(m, of === 0 || m.rate === undefined ? null : percent(m.rate));
 
-export function parseHealthReport(body: unknown): AmazonHealthReading {
+/** The report's text, which is JSON; text that is not fails the parser like any other change. */
+export function parseHealthReport(text: string): AmazonHealthReading {
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    body = undefined;
+  }
   const report = HealthReportV1.parse(body);
   const uk = (rows: z.infer<typeof PerMarketplace>) =>
     rows.find((r) => r.marketplaceId === UK_MARKETPLACE_ID);

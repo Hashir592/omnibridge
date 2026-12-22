@@ -122,6 +122,14 @@ export const AUDIT_EVENTS = {
   // T-1202: the ordered rules (SHP-3) and an admin's re-send of a dead-lettered push (TRK-2).
   'shipping.rules_changed': spec('workspace', ['rule_count']),
   'tracking.resent': spec('outbound_write', ['operation']),
+  // Amazon health (T-1802, HLT-1): each metric as "amber / red".
+  'health.thresholds_changed': spec('workspace', [
+    'order_defect_rate',
+    'late_shipment_rate',
+    'cancel_rate',
+    'valid_tracking_rate',
+    'policy_violations',
+  ]),
   // The website connector (T-1101, WEB-1): never a key, only that one changed.
   'website.settings_changed': spec('channel_account', ['base_url', 'outbound_key_changed']),
   'website.keys_reissued': spec('channel_account', ['keys_issued_at']),

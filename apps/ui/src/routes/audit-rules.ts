@@ -44,6 +44,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'workspace.status_changed': 'Workspace status changed',
   'workspace.module_changed': 'Workspace module changed',
   'company.edited': 'Company edited',
+  'health.thresholds_changed': 'Amazon health thresholds changed',
   'kill_switch.changed': 'Kill switch changed',
   'stock.adjusted': 'Stock adjusted',
   'stock.stocked_in': 'Stock added',

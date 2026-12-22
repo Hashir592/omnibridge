@@ -3167,7 +3167,7 @@ export interface components {
         neutral: number;
         /** @enum {string} */
         period: '30d' | '90d' | '12m';
-        positive: number;
+        positive: number | null;
       }[];
       recent: components['schemas']['AmazonFeedback'][];
       updated_at: string | null;
@@ -3180,7 +3180,7 @@ export interface components {
         neutral: number;
         /** @enum {string} */
         period: '30d' | '90d' | '12m';
-        positive: number;
+        positive: number | null;
       }[];
       recent: components['schemas']['AmazonFeedbackInput'][];
       updated_at: string | null;
@@ -7549,6 +7549,7 @@ export interface operations {
           | 'label.voided'
           | 'shipping.rules_changed'
           | 'tracking.resent'
+          | 'health.thresholds_changed'
           | 'website.settings_changed'
           | 'website.keys_reissued'
           | 'workspace.status_changed'
@@ -7696,6 +7697,7 @@ export interface operations {
           | 'label.voided'
           | 'shipping.rules_changed'
           | 'tracking.resent'
+          | 'health.thresholds_changed'
           | 'website.settings_changed'
           | 'website.keys_reissued'
           | 'workspace.status_changed'

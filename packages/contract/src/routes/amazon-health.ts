@@ -120,14 +120,18 @@ export const AmazonFeedbackSchema = z
 
 export const AmazonFeedbackSummarySchema = z
   .object({
-    /** Stars over 12 months, one decimal; null with no ratings. */
+    /**
+     * Stars over 12 months, one decimal. Null when it cannot be known: Amazon documents its report
+     * as neutral and negative feedback only, so with no 4 or 5 star rating in it there is no
+     * average and no `positive`. Show a dash, never 0.
+     */
     average_12m: z.number().min(1).max(5).nullable(),
     count_12m: Count,
     /** Positive is 4 or 5 stars, neutral 3, negative 1 or 2. */
     periods: z.array(
       z.object({
         period: z.enum(['30d', '90d', '12m']),
-        positive: Count,
+        positive: Count.nullable(),
         neutral: Count,
         negative: Count,
       }),

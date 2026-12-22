@@ -12,6 +12,7 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AmazonAccountRepository,
+  AmazonHealthRepository,
   AmazonAppCount,
   AppSecretStore,
   AuditLog,
@@ -209,6 +210,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           file: await new FileRepository(main.db).get(ctx, b.file),
           accounts: await new ChannelAccountRepository(main.db).list(ctx),
           amazon: await new AmazonAccountRepository(main.db).get(ctx, b.amazon, new Date()),
+          // T-1802: its health reading, feedback and thresholds.
+          amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
+          amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
           users: await r.users.list(ctx),
           audit: await new AuditLog(main.db).list(ctx, {}, { limit: 200 }),
           members: await new MemberAccessRepository(main.db).list(ctx),
@@ -406,6 +410,30 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       const account = { channelAccountId: id, companyId: b.company, sellingPartnerId: SELLER_B };
       await amazon.authorise(ctx, account, at);
       await amazon.confirm(ctx, id, at, at);
+      const health = new AmazonHealthRepository(main.db);
+      const metric = { value: 1, from: TODAY, to: TODAY };
+      await health.storeHealth(
+        ctx,
+        account,
+        {
+          status: 'normal',
+          rating: 'good',
+          metrics: {
+            order_defect_rate: metric,
+            late_shipment_rate: metric,
+            cancel_rate: metric,
+            valid_tracking_rate: metric,
+            policy_violations: metric,
+          },
+        },
+        { day: TODAY, now: at, parserVersion: 1 },
+      );
+      await health.storeFeedback(
+        ctx,
+        account,
+        [{ leftOn: TODAY, stars: 1, comment: MARKER, orderId: `${MARKER}-A1` }],
+        { day: TODAY, now: at },
+      );
       return id;
     });
     // M08: B's Master SKU with a COGS, and a listing of B's account mapped to it.
@@ -804,6 +832,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         logger,
       },
       modules: r.workspaces,
+      // T-1802: the real health and feedback handlers.
+      amazonHealth: {
+        health: new AmazonHealthRepository(main.db),
+        reads: new OrderReads(main.db),
+        audit: new AuditLog(main.db),
+      },
       // T-1201: shipping. A label job, a label merge or an Evri exchange in the walk would act for
       // B: each fails.
       shipping: {
