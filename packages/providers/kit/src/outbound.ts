@@ -5,6 +5,7 @@ import type { AccessToken } from './adapters.ts';
 import {
   AuthFailed,
   isProviderError,
+  isUnreadable,
   ProviderParserError,
   ProviderPending,
   providerErrorCode,
@@ -223,6 +224,7 @@ function limitsOf(op: OutboundOperation<unknown>) {
 const retryable = (err: unknown) =>
   err instanceof RateLimited ||
   err instanceof ProviderUnavailable ||
+  isUnreadable(err) ||
   // The Amazon governor's own error (the kit never imports a governor, RL-3).
   (err instanceof Error && err.name === 'AmazonBackoffSpent');
 

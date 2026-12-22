@@ -21,7 +21,9 @@ import { Secret } from '@omnibridge/crypto';
 import {
   AuthFailed,
   defineParser,
+  isUnreadable,
   ProviderRejected,
+  ProviderUnavailable,
   readJson,
   type AccessToken,
   type CarrierService,
@@ -285,7 +287,12 @@ export function createEvriAdapter(options: {
       await res.body?.cancel();
       return { state: 'duplicate' };
     }
-    const summary = SummariesV1.parse(await readJson('evri', res)).parcelSummaries.find(
+    const answer = await readJson('evri', res).catch((err: unknown) => {
+      // The parcel may exist: never "refused". The retry posts the same clientUID (EVRI-3).
+      if (isUnreadable(err)) throw new ProviderUnavailable('evri', res.status);
+      throw err;
+    });
+    const summary = SummariesV1.parse(answer).parcelSummaries.find(
       (s) => s.clientUID === p.clientUid,
     );
     if (summary === undefined) throw new ProviderRejected('evri', 'evri.summary_missing');

@@ -323,18 +323,25 @@ export class AmazonAccountRepository {
    * AMZ-13, day 10: deletes everything db-main holds of an account that `markDeleted` marked, but
    * the statutory finance subset (PRD 7.3), and records the counts for its certificate (DEL-3).
    * Answers the rows deleted per store. The rule itself is app.amazon_account_purge, which a
-   * restore runs again. As ob_worker.
+   * restore runs again. As ob_worker. It is one statement over the account's whole history, so it
+   * gets a limit of its own, under the job's 10 minutes, instead of a job's usual 60 seconds.
    */
   async purge(
     ctx: TenantContext,
     channelAccountId: string,
     at: Date,
   ): Promise<Record<string, number>> {
-    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql<{ deleted: Record<string, number> }>`
-        SELECT app.amazon_account_purge(${channelAccountId}::uuid, ${at}) AS deleted`.execute(trx),
-    );
-    return rows[0]?.deleted ?? {};
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const before = await sql<{ limit: string }>`
+        SELECT current_setting('statement_timeout') AS limit`.execute(trx);
+      const limit = (value: string) =>
+        sql`SELECT set_config('statement_timeout', ${value}, true)`.execute(trx);
+      await limit('9min');
+      const { rows } = await sql<{ deleted: Record<string, number> }>`
+        SELECT app.amazon_account_purge(${channelAccountId}::uuid, ${at}) AS deleted`.execute(trx);
+      await limit(before.rows[0]?.limit ?? '60s');
+      return rows[0]?.deleted ?? {};
+    });
   }
 }
 
