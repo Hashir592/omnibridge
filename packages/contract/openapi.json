@@ -5036,6 +5036,78 @@
           "badge_colour"
         ]
       },
+      "CompanyDetailInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "legal_name": { "type": "string" },
+          "trading_name": { "type": "string" },
+          "company_number": { "type": ["string", "null"] },
+          "vat_number": { "type": ["string", "null"] },
+          "vat_period": {
+            "type": "string",
+            "enum": ["stagger_1", "stagger_2", "stagger_3", "monthly"]
+          },
+          "is_fulfilment_provider": { "type": "boolean" },
+          "is_purchasing_company": { "type": "boolean" },
+          "badge_colour": { "type": "string" },
+          "registered_address": { "$ref": "#/components/schemas/AddressInput" }
+        },
+        "required": [
+          "id",
+          "legal_name",
+          "trading_name",
+          "company_number",
+          "vat_number",
+          "vat_period",
+          "is_fulfilment_provider",
+          "is_purchasing_company",
+          "badge_colour",
+          "registered_address"
+        ]
+      },
+      "CompanyEditAddressInput": {
+        "type": "object",
+        "properties": {
+          "line1": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "line2": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "postcode": { "type": "string", "minLength": 2, "maxLength": 10 },
+          "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+        },
+        "required": ["line1", "city", "postcode", "country"]
+      },
+      "CompanyEditInput": {
+        "type": "object",
+        "properties": {
+          "legal_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "trading_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "company_number": {
+            "anyOf": [{ "type": "string", "pattern": "^[A-Z0-9]{8}$" }, { "type": "null" }]
+          },
+          "vat_number": {
+            "anyOf": [
+              { "type": "string", "pattern": "^GB([0-9]{9}|[0-9]{12})$" },
+              { "type": "null" }
+            ]
+          },
+          "registered_address": { "$ref": "#/components/schemas/CompanyEditAddressInput" },
+          "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
+        },
+        "required": [
+          "legal_name",
+          "trading_name",
+          "company_number",
+          "vat_number",
+          "registered_address",
+          "badge_colour"
+        ],
+        "additionalProperties": false
+      },
       "CreatedInput": {
         "type": "object",
         "properties": {
@@ -10819,6 +10891,80 @@
         ],
         "additionalProperties": false
       },
+      "CompanyDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "legal_name": { "type": "string" },
+          "trading_name": { "type": "string" },
+          "company_number": { "type": ["string", "null"] },
+          "vat_number": { "type": ["string", "null"] },
+          "vat_period": {
+            "type": "string",
+            "enum": ["stagger_1", "stagger_2", "stagger_3", "monthly"]
+          },
+          "is_fulfilment_provider": { "type": "boolean" },
+          "is_purchasing_company": { "type": "boolean" },
+          "badge_colour": { "type": "string" },
+          "registered_address": { "$ref": "#/components/schemas/Address" }
+        },
+        "required": [
+          "id",
+          "legal_name",
+          "trading_name",
+          "company_number",
+          "vat_number",
+          "vat_period",
+          "is_fulfilment_provider",
+          "is_purchasing_company",
+          "badge_colour",
+          "registered_address"
+        ],
+        "additionalProperties": false
+      },
+      "CompanyEditAddress": {
+        "type": "object",
+        "properties": {
+          "line1": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "line2": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "city": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "postcode": { "type": "string", "minLength": 2, "maxLength": 10 },
+          "country": { "type": "string", "pattern": "^[A-Z]{2}$" }
+        },
+        "required": ["line1", "city", "postcode", "country"],
+        "additionalProperties": false
+      },
+      "CompanyEdit": {
+        "type": "object",
+        "properties": {
+          "legal_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "trading_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "company_number": {
+            "anyOf": [{ "type": "string", "pattern": "^[A-Z0-9]{8}$" }, { "type": "null" }]
+          },
+          "vat_number": {
+            "anyOf": [
+              { "type": "string", "pattern": "^GB([0-9]{9}|[0-9]{12})$" },
+              { "type": "null" }
+            ]
+          },
+          "registered_address": { "$ref": "#/components/schemas/CompanyEditAddress" },
+          "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
+        },
+        "required": [
+          "legal_name",
+          "trading_name",
+          "company_number",
+          "vat_number",
+          "registered_address",
+          "badge_colour"
+        ],
+        "additionalProperties": false
+      },
       "Created": {
         "type": "object",
         "properties": {
@@ -11641,6 +11787,98 @@
         }
       }
     },
+    "/companies/{companyId}": {
+      "get": {
+        "operationId": "getCompany",
+        "summary": "One company with its registered address",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "companyId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CompanyDetail" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateCompany",
+        "summary": "Edit a company's details",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CompanyEditInput" } }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "companyId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/CompanyDetail" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
     "/platform/workspaces": {
       "post": {
         "operationId": "createWorkspace",
@@ -11849,6 +12087,7 @@
                 "website.keys_reissued",
                 "workspace.status_changed",
                 "workspace.module_changed",
+                "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
                 "stock.stocked_in",
@@ -11907,6 +12146,7 @@
                 "workspace",
                 "shipment",
                 "outbound_write",
+                "company",
                 "master_sku",
                 "stock_take",
                 "stock_buffer",
@@ -12045,6 +12285,7 @@
                 "website.keys_reissued",
                 "workspace.status_changed",
                 "workspace.module_changed",
+                "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
                 "stock.stocked_in",
@@ -12103,6 +12344,7 @@
                 "workspace",
                 "shipment",
                 "outbound_write",
+                "company",
                 "master_sku",
                 "stock_take",
                 "stock_buffer",

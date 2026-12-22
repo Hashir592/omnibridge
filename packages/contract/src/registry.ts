@@ -14,7 +14,13 @@ import { platformRoutes } from './routes/platform.ts';
 import { privacyRoutes } from './routes/privacy.ts';
 import { shippingRoutes } from './routes/shipping.ts';
 import { stockRoutes } from './routes/stock.ts';
-import { createCompany, createWorkspace, listCompanies } from './routes/tenancy.ts';
+import {
+  createCompany,
+  createWorkspace,
+  getCompany,
+  listCompanies,
+  updateCompany,
+} from './routes/tenancy.ts';
 import { userRoutes } from './routes/users.ts';
 import { webhookRoutes } from './routes/webhooks.ts';
 import { websiteRoutes } from './routes/website.ts';
@@ -28,6 +34,8 @@ export const contractRoutes = [
   getJob,
   getFile,
   listCompanies,
+  getCompany,
+  updateCompany,
   createWorkspace,
   createCompany,
   listAuditEvents,

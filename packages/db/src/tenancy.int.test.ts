@@ -429,6 +429,67 @@ describe('tenancy core (TEN-1, TEN-2, TEN-3, TEN-6, TEN-10)', () => {
     });
   });
 
+  it('[TEN-2][TEN-1] an edit changes one company in scope and answers what it was before', async () => {
+    const C = randomUUID();
+    await tenancy.run(none(C), (ctx) => workspaces.create(ctx, { name: 'Workspace edit' }));
+    const [first, second] = await tenancy.runWorkspace({ workspaceId: C }, async (ctx) => [
+      await companies.create(
+        ctx,
+        company('Delta', {
+          vatPeriod: 'stagger_2',
+          registeredAddress: { ...address, line2: 'Unit 2' },
+        }),
+      ),
+      await companies.create(ctx, company('Echo')),
+    ]);
+    const edit = {
+      legalName: 'Delta Trading Ltd',
+      tradingName: 'Delta Trading',
+      companyNumber: '07654321',
+      vatNumber: 'GB987654321',
+      registeredAddress: { line1: '2 New Street', city: 'Newtown', postcode: 'NE1 1ST' },
+      badgeColour: '#AA3300',
+    };
+    const done = await tenancy.runWorkspace({ workspaceId: C }, (ctx) =>
+      companies.update(ctx, first, edit),
+    );
+    expect(done?.before).toMatchObject({ legalName: 'Delta Ltd', companyNumber: null });
+    const after = await tenancy.runWorkspace({ workspaceId: C }, (ctx) =>
+      companies.get(ctx, first),
+    );
+    expect(after).toEqual(done?.after);
+    // The second address line is gone, and what the edit does not cover is as it was.
+    expect(after).toEqual({
+      id: first,
+      ...edit,
+      registeredAddress: { ...edit.registeredAddress, country: 'GB' },
+      vatPeriod: 'stagger_2',
+      isFulfilmentProvider: true,
+      isPurchasingCompany: true,
+    });
+    const other = await tenancy.runWorkspace({ workspaceId: C }, (ctx) =>
+      companies.get(ctx, second),
+    );
+    expect(other).toMatchObject({ legalName: 'Echo Ltd' });
+
+    // Out of the caller's companies, or in another workspace: not there, and unchanged.
+    const outside: [string, TenantContext][] = [
+      ['company scope', { workspaceId: C, companyIds: [second] }],
+      ['workspace', { workspaceId: A, companyIds: [first] }],
+    ];
+    for (const [label, scope] of outside) {
+      const seen = await tenancy.run(scope, async (ctx) => [
+        await companies.get(ctx, first),
+        await companies.update(ctx, first, { ...edit, legalName: 'Taken Ltd' }),
+      ]);
+      expect(seen, label).toEqual([undefined, undefined]);
+    }
+    const still = await tenancy.runWorkspace({ workspaceId: C }, (ctx) =>
+      companies.get(ctx, first),
+    );
+    expect(still).toEqual(after);
+  });
+
   it('[TEN-3] a channel account cannot change company once it has orders; it can be archived', async () => {
     const inA = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
       tenancy.runWorkspace({ workspaceId: A }, fn);

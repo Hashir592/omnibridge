@@ -5,6 +5,7 @@ import {
   type AuditEvent as AuditEventBody,
   type AuditFilters,
   type Company,
+  type CompanyDetail,
   type Health,
   type AnyRoute,
   type JobProgress,
@@ -22,6 +23,8 @@ import {
   type AuditCursor,
   type AuditFilter,
   type AuditLog,
+  type Company as CompanyRecord,
+  type CompanyAddress,
   type CompanyRepository,
   type WorkspaceRepository,
   type ChannelAccountRepository,
@@ -82,7 +85,7 @@ export interface JobProgressReader {
 /** Workspaces and companies, for the platform routes and the company switcher (TEN-2, TEN-5). */
 export interface TenantDirectory {
   workspaces: Pick<WorkspaceRepository, 'create' | 'get'>;
-  companies: Pick<CompanyRepository, 'create' | 'list'>;
+  companies: Pick<CompanyRepository, 'create' | 'list' | 'get' | 'update'>;
 }
 
 /**
@@ -185,6 +188,44 @@ async function check(fn: () => Promise<boolean>): Promise<Health['db_main']> {
     return 'error';
   }
 }
+
+const companyView = (c: CompanyRecord): Company => ({
+  id: c.id,
+  legal_name: c.legalName,
+  trading_name: c.tradingName,
+  company_number: c.companyNumber,
+  vat_number: c.vatNumber,
+  vat_period: c.vatPeriod,
+  is_fulfilment_provider: c.isFulfilmentProvider,
+  is_purchasing_company: c.isPurchasingCompany,
+  badge_colour: c.badgeColour,
+});
+
+const companyDetail = (c: CompanyRecord): CompanyDetail => ({
+  ...companyView(c),
+  registered_address: c.registeredAddress,
+});
+
+const companyAddress = (a: CompanyDetail['registered_address']): CompanyAddress => ({
+  line1: a.line1,
+  city: a.city,
+  postcode: a.postcode,
+  ...(a.line2 === undefined ? {} : { line2: a.line2 }),
+  ...(a.country === undefined ? {} : { country: a.country }),
+});
+
+/** What an edit may change, as the audit log names it (AUD-1). */
+const auditedCompany = (c: CompanyRecord) => {
+  const { line1, line2, city, postcode, country } = c.registeredAddress;
+  return {
+    legal_name: c.legalName,
+    trading_name: c.tradingName,
+    company_number: c.companyNumber,
+    vat_number: c.vatNumber,
+    registered_office: [line1, ...(line2 === undefined ? [] : [line2]), city, postcode, country],
+    badge_colour: c.badgeColour,
+  };
+};
 
 export function buildWebApp({
   logger,
@@ -362,18 +403,38 @@ export function buildWebApp({
     },
     listCompanies: async ({ tenant }) => {
       // RLS returns only the companies in the context's explicit list (invariant 4).
-      const items: Company[] = (await needDirectory().companies.list(tenant)).map((c) => ({
-        id: c.id,
-        legal_name: c.legalName,
-        trading_name: c.tradingName,
-        company_number: c.companyNumber,
-        vat_number: c.vatNumber,
-        vat_period: c.vatPeriod,
-        is_fulfilment_provider: c.isFulfilmentProvider,
-        is_purchasing_company: c.isPurchasingCompany,
-        badge_colour: c.badgeColour,
-      }));
+      const items = (await needDirectory().companies.list(tenant)).map(companyView);
       return { status: 200, body: { items } };
+    },
+    getCompany: async ({ params, tenant }) => {
+      const found = await needDirectory().companies.get(tenant, params.companyId);
+      // Another workspace's company, or one outside the caller's own, is not there.
+      if (found === undefined) throw new ApiError({ status: 404, code: 'not_found' });
+      return { status: 200, body: companyDetail(found) };
+    },
+    updateCompany: async ({ params, body, tenant, session, request }) => {
+      const saved = await needDirectory().companies.update(tenant, params.companyId, {
+        legalName: body.legal_name,
+        tradingName: body.trading_name,
+        companyNumber: body.company_number,
+        vatNumber: body.vat_number,
+        registeredAddress: companyAddress(body.registered_address),
+        badgeColour: body.badge_colour,
+      });
+      if (saved === undefined) throw new ApiError({ status: 404, code: 'not_found' });
+      const [before, after] = [auditedCompany(saved.before), auditedCompany(saved.after)];
+      // Saving the form as it was is not an edit (AUD-1).
+      if (JSON.stringify(before) !== JSON.stringify(after)) {
+        await needAudit().record(tenant, {
+          action: 'company.edited',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: params.companyId,
+          before,
+          after,
+          ip: request.ip,
+        });
+      }
+      return { status: 200, body: companyDetail(saved.after) };
     },
     createWorkspace: async ({ body, platform }) => {
       const { workspaces } = needDirectory();
@@ -394,7 +455,6 @@ export function buildWebApp({
     },
     createCompany: async ({ params, body, platform }) => {
       const { workspaces, companies } = needDirectory();
-      const address = body.registered_address;
       const id = await needTenancy().runWorkspace(
         { workspaceId: params.workspaceId },
         async (ctx) => {
@@ -414,13 +474,7 @@ export function buildWebApp({
             tradingName: body.trading_name,
             companyNumber: body.company_number ?? null,
             vatNumber: body.vat_number ?? null,
-            registeredAddress: {
-              line1: address.line1,
-              city: address.city,
-              postcode: address.postcode,
-              ...(address.line2 === undefined ? {} : { line2: address.line2 }),
-              ...(address.country === undefined ? {} : { country: address.country }),
-            },
+            registeredAddress: companyAddress(body.registered_address),
             ...(body.vat_period === undefined ? {} : { vatPeriod: body.vat_period }),
             ...(body.is_fulfilment_provider === undefined
               ? {}

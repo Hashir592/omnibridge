@@ -34,12 +34,18 @@ export { getJob, JobProgressSchema, type JobProgress } from './routes/jobs.ts';
 export { getFile } from './routes/files.ts';
 export {
   AddressSchema,
+  CompanyDetailSchema,
+  CompanyEditSchema,
   CompanySchema,
   createCompany,
   createWorkspace,
+  getCompany,
   listCompanies,
   NewCompanySchema,
+  updateCompany,
   type Company,
+  type CompanyDetail,
+  type CompanyEdit,
 } from './routes/tenancy.ts';
 export { FileDownloadSchema, type FileDownload } from './download.ts';
 export {

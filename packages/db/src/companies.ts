@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '@omnibridge/core';
-import type { Kysely } from 'kysely';
-import type { MainDb, VatPeriod } from './schema.ts';
+import type { Kysely, Selectable } from 'kysely';
+import type { CompaniesTable, MainDb, VatPeriod } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
 export interface CompanyAddress {
@@ -47,6 +47,37 @@ export interface Company {
   isFulfilmentProvider: boolean;
   isPurchasingCompany: boolean;
   badgeColour: string;
+}
+
+/** Settings, Edit company (TEN-2). The VAT period is not here: VQ-1 confirms its change (M17). */
+export interface CompanyEdit {
+  legalName: string;
+  tradingName: string;
+  companyNumber: string | null;
+  vatNumber: string | null;
+  registeredAddress: CompanyAddress;
+  badgeColour: string;
+}
+
+function toCompany(row: Selectable<CompaniesTable>): Company {
+  return {
+    id: row.id,
+    legalName: row.legal_name,
+    tradingName: row.trading_name,
+    companyNumber: row.company_number,
+    vatNumber: row.vat_number,
+    registeredAddress: {
+      line1: row.address_line1,
+      ...(row.address_line2 === null ? {} : { line2: row.address_line2 }),
+      city: row.address_city,
+      postcode: row.address_postcode,
+      country: row.address_country,
+    },
+    vatPeriod: row.vat_period,
+    isFulfilmentProvider: row.is_fulfilment_provider,
+    isPurchasingCompany: row.is_purchasing_company,
+    badgeColour: row.badge_colour,
+  };
 }
 
 /**
@@ -104,23 +135,57 @@ export class CompanyRepository {
         .orderBy('id')
         .execute(),
     );
-    return rows.map((row) => ({
-      id: row.id,
-      legalName: row.legal_name,
-      tradingName: row.trading_name,
-      companyNumber: row.company_number,
-      vatNumber: row.vat_number,
-      registeredAddress: {
-        line1: row.address_line1,
-        ...(row.address_line2 === null ? {} : { line2: row.address_line2 }),
-        city: row.address_city,
-        postcode: row.address_postcode,
-        country: row.address_country,
-      },
-      vatPeriod: row.vat_period,
-      isFulfilmentProvider: row.is_fulfilment_provider,
-      isPurchasingCompany: row.is_purchasing_company,
-      badgeColour: row.badge_colour,
-    }));
+    return rows.map(toCompany);
+  }
+
+  /** One company in scope; undefined for any other. */
+  async get(ctx: TenantContext, id: string): Promise<Company | undefined> {
+    const row = await withTenantTransaction(this.#db, ctx, (trx) =>
+      trx
+        .selectFrom('app.companies')
+        .selectAll()
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .executeTakeFirst(),
+    );
+    return row === undefined ? undefined : toCompany(row);
+  }
+
+  /** Edits one company in scope, and answers it before and after (AUD-1); undefined for any other. */
+  async update(
+    ctx: TenantContext,
+    id: string,
+    edit: CompanyEdit,
+  ): Promise<{ before: Company; after: Company } | undefined> {
+    const address = edit.registeredAddress;
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const before = await trx
+        .selectFrom('app.companies')
+        .selectAll()
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .forNoKeyUpdate()
+        .executeTakeFirst();
+      if (before === undefined) return undefined;
+      const after = await trx
+        .updateTable('app.companies')
+        .set({
+          legal_name: edit.legalName,
+          trading_name: edit.tradingName,
+          company_number: edit.companyNumber,
+          vat_number: edit.vatNumber,
+          address_line1: address.line1,
+          address_line2: address.line2 ?? null,
+          address_city: address.city,
+          address_postcode: address.postcode,
+          address_country: address.country ?? 'GB',
+          badge_colour: edit.badgeColour,
+        })
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .returningAll()
+        .executeTakeFirstOrThrow();
+      return { before: toCompany(before), after: toCompany(after) };
+    });
   }
 }
