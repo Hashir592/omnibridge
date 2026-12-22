@@ -1,6 +1,7 @@
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  AmazonAccountRepository,
   ChannelAccountRepository,
   CompanyRepository,
   createMainDb,
@@ -9,7 +10,7 @@ import {
   WorkspaceRepository,
   type MainDbHandle,
 } from '../index.ts';
-import { LAUNCH_WORKSPACE_ID, seedLaunch } from './launch.ts';
+import { LAUNCH_WORKSPACE_ID, seedAmazonAccounts, seedLaunch } from './launch.ts';
 
 describe('launch seed (PRD §0.3)', () => {
   let cluster: RoleCluster;
@@ -60,5 +61,33 @@ describe('launch seed (PRD §0.3)', () => {
     expect(perCompany('amazon_ads')).toBe(3);
     expect(perCompany('ebay')).toBe(3);
     expect(seen.accounts.filter((a) => a.provider === 'website')).toHaveLength(1);
+  });
+
+  it('[AMZ-6] every demo Amazon account was authorised once, as a real one always was, and waits for its first call so nothing syncs', async () => {
+    await seedLaunch(main.db);
+    const at = new Date('2026-12-01T09:00:00.000Z');
+    await seedAmazonAccounts(main.db, { now: at });
+    await seedAmazonAccounts(main.db, { now: new Date('2026-12-02T09:00:00.000Z') });
+
+    const amazon = new AmazonAccountRepository(main.db, { environment: 'mock' });
+    const seen = await new Tenancy(main.db).runWorkspace(
+      { workspaceId: LAUNCH_WORKSPACE_ID },
+      async (ctx) => {
+        const accounts = await new ChannelAccountRepository(main.db).list(ctx);
+        return Promise.all(
+          accounts.filter((a) => a.provider === 'amazon').map((a) => amazon.get(ctx, a.id, at)),
+        );
+      },
+    );
+    expect(seen).toHaveLength(3);
+    for (const a of seen) {
+      expect(a).toMatchObject({
+        authorisedAt: at,
+        ukConfirmedAt: at,
+        checkedAt: null,
+        deletion: null,
+      });
+    }
+    expect(new Set(seen.map((a) => a?.sellingPartnerId)).size).toBe(3);
   });
 });
