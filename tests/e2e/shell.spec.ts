@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Request } from '@playwright/test';
-import { DEMO, DEMO_CHILD, step, totp, type DemoUser } from './demo.ts';
+import { DEMO, DEMO_CHILD, setOperator, step, totp, type DemoUser } from './demo.ts';
 
 // T-0323 (ADR-103): the app shell on the real stack, with no mock server anywhere. It failed
 // before the shell read GET /auth/session: the menu was empty and the app asked for a mock.
@@ -140,3 +140,76 @@ for (const { who, user, menu, companies } of CASES) {
     await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   });
 }
+
+// T-0326 (ADR-105): a new client is set up from the console alone, with the real server, database
+// and mail. The child is the operator here, because auth.spec.ts signs the demo admin in meanwhile.
+test.describe('the platform console', () => {
+  test.beforeAll(() => {
+    setOperator(DEMO_CHILD, true);
+  });
+  test.afterAll(() => {
+    setOperator(DEMO_CHILD, false);
+  });
+
+  test('[PLAT-1] [TEN-7] [TEN-2] an operator creates a workspace, adds a company and invites its first admin', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const { problems, arm, settled } = watch(page);
+    await signIn(page, DEMO_CHILD, arm);
+    // A full page load would cut off requests that are still running.
+    await settled();
+    await page.goto('/platform');
+    await page.getByRole('button', { name: 'Open the console' }).click();
+
+    // Unique, so the test can run again on the same stack.
+    const run = String(Date.now());
+    const client = `Example client ${run}`;
+    const email = `first.admin.${run}@example.test`;
+    await page.getByRole('button', { name: 'New workspace' }).click();
+    await page.getByRole('textbox', { name: /^Workspace name/ }).fill(client);
+    await page.getByRole('textbox', { name: 'Maximum users' }).fill('5');
+    await page.getByRole('button', { name: 'Create workspace' }).click();
+
+    await expect(page.getByRole('heading', { name: `Set up ${client}` })).toBeVisible();
+    await page.getByRole('textbox', { name: /^Legal name/ }).fill('Example One Ltd');
+    await page.getByRole('textbox', { name: /^Trading name/ }).fill('Example One');
+    await page.getByRole('textbox', { name: 'Company number' }).fill('01234567');
+    await page.getByRole('textbox', { name: 'VAT number' }).fill('123 4567 89');
+    await page.getByRole('textbox', { name: /^Address line 1/ }).fill('1 Example Street');
+    await page.getByRole('textbox', { name: 'Address line 2' }).fill('Unit 2');
+    await page.getByRole('textbox', { name: /^Town or city/ }).fill('Leeds');
+    await page.getByRole('textbox', { name: /^Postcode/ }).fill('ls1 1aa');
+    await page.getByRole('button', { name: 'Add company' }).click();
+    await expect(page.getByRole('list', { name: 'Companies added now' })).toContainText(
+      'Example One',
+    );
+
+    await page.getByRole('button', { name: 'Invite the first admin' }).click();
+    await page.getByRole('textbox', { name: /^Email/ }).fill(email);
+    await page.getByRole('button', { name: 'Send invite' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'on its way' })).toContainText(email);
+
+    await page.getByRole('button', { name: 'Back to workspaces' }).click();
+    const row = page
+      .getByRole('table', { name: 'Workspaces' })
+      .getByRole('row', { name: new RegExp(client) });
+    await expect(row).toContainText('No admin yet');
+    await settled();
+    expect(problems).toEqual([]);
+
+    // The invite really reaches them (Mailpit catches the dev stack's mail).
+    await expect
+      .poll(
+        async () => {
+          const found = await request.get('http://localhost:8025/api/v1/search', {
+            params: { query: `to:${email}` },
+          });
+          return ((await found.json()) as { messages: unknown[] }).messages.length;
+        },
+        { timeout: 45_000 },
+      )
+      .toBe(1);
+  });
+});

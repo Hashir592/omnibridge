@@ -70,6 +70,52 @@ test('[PLAT-1] the console is not linked from the app, and a non-operator is ref
   await expect(page.getByRole('tab', { name: 'Workspaces' })).toHaveCount(0);
 });
 
+test('[TEN-7] [TEN-2] [PLAT-2] a client is set up in three steps, each offering the next', async ({
+  page,
+}) => {
+  await openConsole(page);
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await expectNoSeriousA11yIssues(page);
+  await page.getByRole('textbox', { name: /^Workspace name/ }).fill('Example client');
+  await page.keyboard.press('Enter');
+
+  await expect(page.getByRole('heading', { name: 'Set up Example client' })).toBeVisible();
+  await page.getByRole('button', { name: 'Add company' }).click();
+  await expect(page.getByRole('textbox', { name: /^Legal name/ })).toBeFocused();
+  await expectNoSeriousA11yIssues(page);
+  await page.getByRole('textbox', { name: /^Legal name/ }).fill('Example One Ltd');
+  await page.getByRole('textbox', { name: /^Trading name/ }).fill('Example One');
+  await page.getByRole('textbox', { name: 'Address line 1' }).fill('1 Example Street');
+  await page.getByRole('textbox', { name: /^Town or city/ }).fill('Leeds');
+  await page.getByRole('textbox', { name: /^Postcode/ }).fill('LS1 1AA');
+  // As a person does: the swatch is what they see, the radio in it is for the keyboard.
+  await page.getByTitle('Olive').click();
+  await expect(page.getByRole('radio', { name: 'Olive' })).toBeChecked();
+  await page.getByRole('button', { name: 'Add company' }).click();
+  await expect(page.getByRole('list', { name: 'Companies added now' })).toContainText(
+    'Example One',
+  );
+  await expectNoSeriousA11yIssues(page);
+
+  await page.getByRole('button', { name: 'Invite the first admin' }).click();
+  await page.getByRole('textbox', { name: /^Email/ }).fill('first.admin@example.test');
+  await expectNoSeriousA11yIssues(page);
+  await page.getByRole('button', { name: 'Send invite' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'on its way' })).toBeVisible();
+  await page.getByRole('button', { name: 'Back to workspaces' }).click();
+
+  // Leaving halfway is safe: the list shows it has no admin yet, and opens it again.
+  const row = page
+    .getByRole('table', { name: 'Workspaces' })
+    .getByRole('row', { name: /Example client/ });
+  await expect(row).toContainText('No admin yet');
+  await row.getByRole('button', { name: 'Set up Example client' }).click();
+  await expect(page.getByText('does not show which companies')).toBeVisible();
+  // Back goes to the list, not to a form that would create the workspace again.
+  await page.goBack();
+  await expect(page.getByRole('table', { name: 'Workspaces' })).toBeVisible();
+});
+
 test('[PLAT-2] status moves ask first; archive is final; counts only', async ({ page }) => {
   await openConsole(page);
   const table = page.getByRole('table', { name: 'Workspaces' });

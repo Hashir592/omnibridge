@@ -355,6 +355,11 @@ export const authApi = {
 /* ---------- companies (TEN-5): the user's permitted companies, by name (ADR-072) ---------- */
 
 export type CompanyRecord = components['schemas']['Company'];
+/** TEN-2: what a new company sends. */
+export type NewCompany = components['schemas']['NewCompany'];
+/** One company with its registered address (admins). */
+export type CompanyDetail = components['schemas']['CompanyDetail'];
+export type CompanyEdit = components['schemas']['CompanyEdit'];
 
 export const companiesApi = {
   list: async (): Promise<CompanyRecord[]> => {
@@ -362,6 +367,24 @@ export const companiesApi = {
     if (!r.ok) throw new Error(String(r.status));
     return (r.body as { items: CompanyRecord[] }).items;
   },
+  /** Null when it is not one of the caller's own (404). */
+  get: async (companyId: string): Promise<CompanyDetail | null> => {
+    const r = await reply<CompanyDetail>(
+      api.GET('/companies/{companyId}', { params: { path: { companyId } } }),
+    );
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(String(r.status));
+    return r.body as CompanyDetail;
+  },
+  /** The whole form (TEN-2); 200 with the new state. Audited by the server. */
+  update: async (companyId: string, body: CompanyEdit) =>
+    reply<CompanyDetail>(
+      api.PUT('/companies/{companyId}', {
+        params: { path: { companyId } },
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
 };
 
 /* ---------- platform console (T-0504, T-0505 routes; T-0313 screens: PLAT-1, PLAT-2, PLAT-4) ---------- */
@@ -416,10 +439,38 @@ async function read<T>(
 
 const wsPath = (workspaceId: string) => ({ params: { path: { workspaceId } } });
 
+/** TEN-10: a limit left out is no limit. */
+export interface NewWorkspace {
+  name: string;
+  max_channel_accounts: number | null;
+  max_users: number | null;
+}
+
 /** Every route is `auth: platform` (PS-032, PS-033): IDs, names, statuses, dates and counts only. */
 export const platformApi = {
   workspaces: async () =>
     (await read<{ items: ConsoleWorkspace[] }>(api.GET('/platform/workspaces'))).items,
+  /** 201 with the new id only (TEN-7). */
+  createWorkspace: async (body: NewWorkspace) =>
+    reply<{ id: string }>(api.POST('/platform/workspaces', { body, headers: await csrfHeaders() })),
+  /** 201 with the new id only; 409 for an archived workspace (TEN-2, PLAT-3). */
+  createCompany: async (workspaceId: string, body: NewCompany) =>
+    reply<{ id: string }>(
+      api.POST('/platform/workspaces/{workspaceId}/companies', {
+        ...wsPath(workspaceId),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** 201; 409 once the workspace has an admin, or when it is archived (TEN-7, PLAT-3). */
+  inviteFirstAdmin: async (workspaceId: string, email: string) =>
+    reply<{ id: string }>(
+      api.POST('/platform/workspaces/{workspaceId}/invites', {
+        ...wsPath(workspaceId),
+        body: { email },
+        headers: await csrfHeaders(),
+      }),
+    ),
   /** 202 { id, status }; 409 for a move the current status does not allow (archive is final). */
   moveWorkspace: async (workspaceId: string, move: StatusMove) => {
     const init = { ...wsPath(workspaceId), headers: await csrfHeaders() };

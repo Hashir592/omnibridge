@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Plus } from 'lucide-react';
 import { useState } from 'react';
 import {
   platformApi,
@@ -9,11 +10,12 @@ import {
 import { Card, SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { StatusLabel, type StatusTone } from '../../kit/Badge.tsx';
 import { Button } from '../../kit/Button.tsx';
+import { LoadingRows } from '../../components/LoadingRows.tsx';
 import { ConfirmDialog } from '../../kit/Dialog.tsx';
 import { EmptyState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { formatDate, formatInt } from '../../lib/format.ts';
-import { CONSOLE, ConsoleFailure, Loading, refusal } from './parts.tsx';
+import { CONSOLE, ConsoleFailure, refusal } from './parts.tsx';
 import { allowedMoves } from './rules.ts';
 
 export const WORKSPACES_KEY = [CONSOLE, 'workspaces'] as const;
@@ -56,8 +58,11 @@ function confirmText(move: StatusMove, name: string): { title: string; body: str
   return { title: `Reactivate ${name}?`, body: 'Its members can sign in again.' };
 }
 
-/** PLAT-2: every workspace with status, modules and counts only; suspend, reactivate, archive. */
-export function WorkspacesSection() {
+/**
+ * PLAT-2: every workspace with status, modules and counts only; suspend, reactivate, archive.
+ * `onSetUp` opens the set-up path (T-0326) for a new workspace or an existing one.
+ */
+export function WorkspacesSection({ onSetUp }: { onSetUp: (target: string) => void }) {
   const qc = useQueryClient();
   const toast = useToast();
   const list = useQuery({ queryKey: WORKSPACES_KEY, queryFn: platformApi.workspaces });
@@ -118,17 +123,26 @@ export function WorkspacesSection() {
     <Card
       title="Workspaces"
       aside={
-        <span className="text-xs text-ink-muted">Orders per day appear once orders exist</span>
+        <Button
+          variant="primary"
+          size="sm"
+          icon={<Plus />}
+          onClick={() => {
+            onSetUp('new');
+          }}
+        >
+          New workspace
+        </Button>
       }
     >
       {list.isError ? (
         <ConsoleFailure error={list.error} retry={() => void list.refetch()} />
       ) : list.isPending ? (
-        <Loading />
+        <LoadingRows rows={4} />
       ) : list.data.length === 0 ? (
         <EmptyState
           title="No workspaces yet"
-          body="Workspaces are created by invitation. The first one appears here."
+          body="Create the first one, then add its companies and invite its admin."
         />
       ) : (
         <>
@@ -170,7 +184,16 @@ export function WorkspacesSection() {
                       }
                     />
                   </Td>
-                  <Td align="right">{formatInt(ws.counts.users)}</Td>
+                  <Td align="right">
+                    <Stack
+                      value={formatInt(ws.counts.users)}
+                      sub={
+                        ws.counts.users === 0 && ws.status !== 'archived'
+                          ? 'No admin yet'
+                          : undefined
+                      }
+                    />
+                  </Td>
                   <Td align="right">{formatInt(ws.counts.channel_accounts)}</Td>
                   <Td align="right">
                     {ws.counts.orders_per_day === null ? (
@@ -201,20 +224,36 @@ export function WorkspacesSection() {
                       {moves.length === 0 ? (
                         <span className="text-xs text-ink-muted">Final</span>
                       ) : (
-                        moves.map((m) => (
+                        <>
                           <Button
-                            key={m}
                             size="sm"
-                            variant={m === 'archive' ? 'danger' : 'secondary'}
-                            disabled={busy}
-                            aria-label={`${MOVE_LABEL[m]} ${ws.name}`}
+                            variant="secondary"
+                            aria-label={
+                              ws.counts.users === 0
+                                ? `Set up ${ws.name}`
+                                : `Add company to ${ws.name}`
+                            }
                             onClick={() => {
-                              setAsk({ ws, move: m });
+                              onSetUp(ws.id);
                             }}
                           >
-                            {MOVE_LABEL[m]}
+                            {ws.counts.users === 0 ? 'Set up' : 'Add company'}
                           </Button>
-                        ))
+                          {moves.map((m) => (
+                            <Button
+                              key={m}
+                              size="sm"
+                              variant={m === 'archive' ? 'danger' : 'secondary'}
+                              disabled={busy}
+                              aria-label={`${MOVE_LABEL[m]} ${ws.name}`}
+                              onClick={() => {
+                                setAsk({ ws, move: m });
+                              }}
+                            >
+                              {MOVE_LABEL[m]}
+                            </Button>
+                          ))}
+                        </>
                       )}
                     </span>
                   </Td>

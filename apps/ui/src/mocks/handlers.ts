@@ -3,6 +3,7 @@
  * matches the real contract route. Lists page at 50 rows, as the server will (DIRECTION §5).
  */
 import type { Health } from '@omnibridge/contract/client';
+import type { CompanyEdit } from '../auth/api.ts';
 import { passthrough } from 'msw';
 import { HttpResponse, http } from 'msw/http';
 import { daysFromToday } from '../lib/format.ts';
@@ -38,6 +39,34 @@ function permitted(companyParam: string | null): OrderRow[] {
   );
 }
 
+const companyEdits = new Map<string, CompanyEdit>();
+
+/** GET /companies/:id as the real route answers: admins only, 404 for any other company. */
+function companyReply(id: string) {
+  if (!currentSession().user.isAdmin)
+    return HttpResponse.json({ code: 'forbidden' }, { status: 403 });
+  const c = currentSession().companies.find((x) => x.id === id);
+  if (!c) return HttpResponse.json({ code: 'not_found' }, { status: 404 });
+  return HttpResponse.json({
+    id,
+    legal_name: `${c.tradingName} Ltd`,
+    trading_name: c.tradingName,
+    company_number: '01234567',
+    vat_number: 'GB123456789',
+    registered_address: {
+      line1: '1 Example Street',
+      city: 'Leeds',
+      postcode: 'LS1 1AA',
+      country: 'GB',
+    },
+    badge_colour: c.badgeColour,
+    ...companyEdits.get(id),
+    vat_period: 'stagger_1',
+    is_fulfilment_provider: id === 'co_1',
+    is_purchasing_company: id === 'co_1',
+  });
+}
+
 const hasOrdersTab = () => {
   const s = currentSession();
   return s.tabs.includes('orders') || s.tabs.includes('shipping');
@@ -68,7 +97,7 @@ export const handlers = [
     HttpResponse.json({
       items: currentSession().companies.map((c) => ({
         id: c.id,
-        legal_name: `${c.tradingName} Ltd`,
+        legal_name: companyEdits.get(c.id)?.legal_name ?? `${c.tradingName} Ltd`,
         trading_name: c.tradingName,
         company_number: null,
         vat_number: null,
@@ -79,6 +108,19 @@ export const handlers = [
       })),
     }),
   ),
+  // Edit company (TEN-2): admins, and their own companies only. An edit lives until a full reload.
+  http.get('*/api/companies/:id', ({ params }) => companyReply(String(params.id))),
+  http.put('*/api/companies/:id', async ({ params, request }) => {
+    const id = String(params.id);
+    const body = (await request.json()) as CompanyEdit;
+    const c = currentSession().companies.find((x) => x.id === id);
+    if (c && currentSession().user.isAdmin) {
+      companyEdits.set(id, body);
+      c.tradingName = body.trading_name;
+      c.badgeColour = body.badge_colour;
+    }
+    return companyReply(id);
+  }),
 
   http.get('*/healthz', () =>
     HttpResponse.json<Health>({ status: 'ok', db_main: 'ok', db_pii: 'ok', version: 'mock' }),
