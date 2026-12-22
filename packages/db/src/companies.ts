@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '@omnibridge/core';
-import type { Kysely } from 'kysely';
-import type { MainDb, VatPeriod } from './schema.ts';
+import type { Kysely, Selectable } from 'kysely';
+import type { CompaniesTable, MainDb, VatPeriod } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
 export interface CompanyAddress {
@@ -47,6 +47,37 @@ export interface Company {
   isFulfilmentProvider: boolean;
   isPurchasingCompany: boolean;
   badgeColour: string;
+}
+
+/** Settings, Edit company (TEN-2). The VAT period is not here: VQ-1 confirms its change (M17). */
+export interface CompanyEdit {
+  legalName: string;
+  tradingName: string;
+  companyNumber: string | null;
+  vatNumber: string | null;
+  registeredAddress: CompanyAddress;
+  badgeColour: string;
+}
+
+function toCompany(row: Selectable<CompaniesTable>): Company {
+  return {
+    id: row.id,
+    legalName: row.legal_name,
+    tradingName: row.trading_name,
+    companyNumber: row.company_number,
+    vatNumber: row.vat_number,
+    registeredAddress: {
+      line1: row.address_line1,
+      ...(row.address_line2 === null ? {} : { line2: row.address_line2 }),
+      city: row.address_city,
+      postcode: row.address_postcode,
+      country: row.address_country,
+    },
+    vatPeriod: row.vat_period,
+    isFulfilmentProvider: row.is_fulfilment_provider,
+    isPurchasingCompany: row.is_purchasing_company,
+    badgeColour: row.badge_colour,
+  };
 }
 
 /**
@@ -104,23 +135,22 @@ export class CompanyRepository {
         .orderBy('id')
         .execute(),
     );
-    return rows.map((row) => ({
-      id: row.id,
-      legalName: row.legal_name,
-      tradingName: row.trading_name,
-      companyNumber: row.company_number,
-      vatNumber: row.vat_number,
-      registeredAddress: {
-        line1: row.address_line1,
-        ...(row.address_line2 === null ? {} : { line2: row.address_line2 }),
-        city: row.address_city,
-        postcode: row.address_postcode,
-        country: row.address_country,
-      },
-      vatPeriod: row.vat_period,
-      isFulfilmentProvider: row.is_fulfilment_provider,
-      isPurchasingCompany: row.is_purchasing_company,
-      badgeColour: row.badge_colour,
-    }));
+    return rows.map(toCompany);
+  }
+
+  /** One company in scope; undefined for any other. */
+  get(ctx: TenantContext, id: string): Promise<Company | undefined> {
+    return Promise.reject(new Error(`Not built yet: company ${id} of ${ctx.workspaceId}`));
+  }
+
+  /** Edits one company in scope, and answers it before and after (AUD-1); undefined for any other. */
+  update(
+    ctx: TenantContext,
+    id: string,
+    edit: CompanyEdit,
+  ): Promise<{ before: Company; after: Company } | undefined> {
+    return Promise.reject(
+      new Error(`Not built yet: ${edit.legalName}, company ${id} of ${ctx.workspaceId}`),
+    );
   }
 }

@@ -652,6 +652,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/companies/{companyId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One company with its registered address */
+    get: operations['getCompany'];
+    /** Edit a company's details */
+    put: operations['updateCompany'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/connect/amazon/callback': {
     parameters: {
       query?: never;
@@ -3319,6 +3337,50 @@ export interface components {
       vat_number: string | null;
       /** @enum {string} */
       vat_period: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+    };
+    CompanyDetail: {
+      badge_colour: string;
+      company_number: string | null;
+      /** Format: uuid */
+      id: string;
+      is_fulfilment_provider: boolean;
+      is_purchasing_company: boolean;
+      legal_name: string;
+      registered_address: components['schemas']['Address'];
+      trading_name: string;
+      vat_number: string | null;
+      /** @enum {string} */
+      vat_period: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+    };
+    CompanyDetailInput: {
+      badge_colour: string;
+      company_number: string | null;
+      /** Format: uuid */
+      id: string;
+      is_fulfilment_provider: boolean;
+      is_purchasing_company: boolean;
+      legal_name: string;
+      registered_address: components['schemas']['AddressInput'];
+      trading_name: string;
+      vat_number: string | null;
+      /** @enum {string} */
+      vat_period: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+    };
+    CompanyEdit: {
+      badge_colour: string;
+      company_number: string | null;
+      legal_name: string;
+      registered_address: components['schemas']['Address'];
+      trading_name: string;
+      vat_number: string | null;
+    };
+    CompanyEditInput: {
+      badge_colour: string;
+      company_number: string | null;
+      legal_name: string;
+      registered_address: components['schemas']['AddressInput'];
+      trading_name: string;
+      vat_number: string | null;
     };
     CompanyInput: {
       badge_colour: string;
@@ -7019,6 +7081,7 @@ export interface operations {
           | 'website.keys_reissued'
           | 'workspace.status_changed'
           | 'workspace.module_changed'
+          | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
           | 'stock.stocked_in'
@@ -7071,6 +7134,7 @@ export interface operations {
           | 'workspace'
           | 'shipment'
           | 'outbound_write'
+          | 'company'
           | 'master_sku'
           | 'stock_take'
           | 'stock_buffer'
@@ -7164,6 +7228,7 @@ export interface operations {
           | 'website.keys_reissued'
           | 'workspace.status_changed'
           | 'workspace.module_changed'
+          | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
           | 'stock.stocked_in'
@@ -7214,6 +7279,7 @@ export interface operations {
           | 'workspace'
           | 'shipment'
           | 'outbound_write'
+          | 'company'
           | 'master_sku'
           | 'stock_take'
           | 'stock_buffer'
@@ -8914,6 +8980,90 @@ export interface operations {
           'application/json': {
             items: components['schemas']['Company'][];
           };
+        };
+      };
+    };
+  };
+  getCompany: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CompanyDetail'];
+        };
+      };
+    };
+  };
+  updateCompany: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CompanyEditInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CompanyDetail'];
         };
       };
     };

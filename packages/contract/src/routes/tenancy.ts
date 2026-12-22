@@ -18,32 +18,24 @@ export const AddressSchema = z
   .meta({ id: 'Address' });
 
 const VatPeriod = z.enum(['stagger_1', 'stagger_2', 'stagger_3', 'monthly']);
+const CompanyNumber = z.string().regex(/^[A-Z0-9]{8}$/);
+const VatNumber = z.string().regex(/^GB([0-9]{9}|[0-9]{12})$/);
+const BadgeColour = z.string().regex(/^#[0-9A-F]{6}$/);
 
 /** A new company (TEN-2). Created by a platform admin today; the first-run wizard later (TEN-9). */
 export const NewCompanySchema = z
   .object({
     legal_name: Name,
     trading_name: Name,
-    company_number: z
-      .string()
-      .regex(/^[A-Z0-9]{8}$/)
-      .nullable()
-      .optional(),
-    vat_number: z
-      .string()
-      .regex(/^GB([0-9]{9}|[0-9]{12})$/)
-      .nullable()
-      .optional(),
+    company_number: CompanyNumber.nullable().optional(),
+    vat_number: VatNumber.nullable().optional(),
     registered_address: AddressSchema,
     /** VAT quarter stagger (section 5.8); stagger 1 when left out. */
     vat_period: VatPeriod.optional(),
     /** Left out: false, except for the first company of a workspace, which is both (TEN-2). */
     is_fulfilment_provider: z.boolean().optional(),
     is_purchasing_company: z.boolean().optional(),
-    badge_colour: z
-      .string()
-      .regex(/^#[0-9A-F]{6}$/)
-      .optional(),
+    badge_colour: BadgeColour.optional(),
   })
   .meta({ id: 'NewCompany' });
 
@@ -62,6 +54,31 @@ export const CompanySchema = z
   .meta({ id: 'Company' });
 
 export type Company = z.infer<typeof CompanySchema>;
+
+/** One company with its registered address: what fills Settings, Edit company (admins). */
+export const CompanyDetailSchema = CompanySchema.extend({
+  registered_address: AddressSchema,
+}).meta({ id: 'CompanyDetail' });
+
+export type CompanyDetail = z.infer<typeof CompanyDetailSchema>;
+
+/**
+ * Edit company (TEN-2, ADR-105 4): the whole form, every field said, null for a number the company
+ * does not have. The VAT period comes with VQ-1's confirmation (M17), so it is refused here.
+ */
+export const CompanyEditSchema = z
+  .object({
+    legal_name: Name,
+    trading_name: Name,
+    company_number: CompanyNumber.nullable(),
+    vat_number: VatNumber.nullable(),
+    registered_address: AddressSchema,
+    badge_colour: BadgeColour,
+  })
+  .strict()
+  .meta({ id: 'CompanyEdit' });
+
+export type CompanyEdit = z.infer<typeof CompanyEditSchema>;
 
 const Created = z.object({ id: z.uuid() }).meta({ id: 'Created' });
 
@@ -115,4 +132,35 @@ export const listCompanies = defineRoute({
   tab: 'none',
   adminOnly: false,
   companyScoped: true,
+});
+
+const companySettings = {
+  auth: 'session',
+  tab: 'settings',
+  adminOnly: true,
+  companyScoped: true,
+} as const;
+const CompanyParams = z.object({ companyId: z.uuid() });
+
+/** One company, registered address included, for the edit form. 404 outside the caller's own. */
+export const getCompany = defineRoute({
+  id: 'getCompany',
+  method: 'GET',
+  path: '/companies/:companyId',
+  summary: 'One company with its registered address',
+  params: CompanyParams,
+  responses: { 200: CompanyDetailSchema },
+  ...companySettings,
+});
+
+/** Edits a company's details (TEN-2). Audited with what changed (AUD-1); answers the new state. */
+export const updateCompany = defineRoute({
+  id: 'updateCompany',
+  method: 'PUT',
+  path: '/companies/:companyId',
+  summary: "Edit a company's details",
+  params: CompanyParams,
+  body: CompanyEditSchema,
+  responses: { 200: CompanyDetailSchema },
+  ...companySettings,
 });
