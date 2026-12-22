@@ -215,7 +215,11 @@ describe('the Amazon health card', () => {
     expect(table.textContent).not.toContain('%');
     expect(within(table).getByRole('row', { name: /^Negative/ }).textContent).toContain('2');
     expect(screen.getByText('3 neutral or negative')).toBeTruthy();
-    expect(screen.getByText(/leaves out 4 and 5 star ratings/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        /leaves out 4 and 5 star ratings. See the full star rating in Seller Central/,
+      ),
+    ).toBeTruthy();
     expect(screen.queryByText(/No ratings|out of 5$/)).toBeNull();
   });
 

@@ -2959,20 +2959,62 @@
       "scope": [
         "CRITICAL (ADR-077): Hashir's go, S4 on its PR alone, S5 check. S1 writes the step-by-step plan when the servers are ordered (docs/ops/external-checklist.md part B)",
         "Every item in the M22 entry of docs/plan/MODULES.md, with the devops person: host set-up, edge and TLS, deploy pipeline with GitHub approval, backups to B2, observability, restore drill, S5's edge checks, the verify-live lists",
-        "The first release tag, cut from main after T-2201 and T-0323 have passed S4"
+        "The first release tag, cut from main after T-2201 and T-0323 have passed S4",
+        "First operator with T-2203's command and runbook, before the client's workspace is made in the console (ADR-107)"
       ],
       "out_of_scope": [
         "Real customer data (after DP-9)"
       ],
       "depends_on": [
         "T-2201",
-        "T-0323"
+        "T-0323",
+        "T-2203"
       ],
       "acceptance": [
         "Every check of the M22 entry ticked with its evidence; [AT-23] the public site answers over HTTPS; a deploy and a rollback rehearsed on staging",
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "critical",
+      "status": "todo"
+    },
+    {
+      "id": "T-2203",
+      "module": "M22",
+      "session": "S3",
+      "title": "First operator command, console gaps and the stuck queue job (ADR-107)",
+      "goal": "The live server can get its first platform operator safely, an operator can see and undo a half-finished client set-up, and no crashed job can silently stop an account.",
+      "prd_ids": [],
+      "supports": [
+        "PLAT-1",
+        "PLAT-2",
+        "PLAT-3",
+        "TEN-7",
+        "USR-4",
+        "USR-7",
+        "NFR-3"
+      ],
+      "scope": [
+        "Operator command: one-off, run on the server as the database owner, reachable by no route. Email and name are typed in, never in code. Add: creates the user with platform_admin and no workspace, and prints a one-time set-password link (USR-7's lifetime). New link: for an existing operator, with an option that also clears their two-step sign-in. Remove: takes the flag away and ends their sessions. It refuses an email that belongs to a normal user, stores only the link's hash, never logs the link, and leaves an audit row",
+        "Runbook docs/ops/runbooks/first-operator.md: who runs it, each command, two-step sign-in, the VPN address in PLATFORM_IP_ALLOWLIST, and what to do when an operator leaves",
+        "Console (from S2's 20261222-1430 block): counts.companies and counts.open_invites on ConsoleWorkspace, counts only (PLAT-3); a route that ends every open invite of a workspace that has no admin yet, audited; both shown on S2's existing screen with its existing components",
+        "Dev seed: a synthetic operator with no workspace, dev and test only; the console browser test uses it and no longer changes the child user",
+        "Queue: a serial job that pg-boss itself fails (crash or time limit on the last try) goes to the dead-letter queue within minutes and the account's next job runs"
+      ],
+      "out_of_scope": [
+        "Making operators from the console",
+        "Any other console screen"
+      ],
+      "depends_on": [
+        "T-0326",
+        "T-1802"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: [PLAT-1] from an empty database, the command, the link, two-step sign-in and the console, to a first workspace with its admin invited; a normal user's email is refused; the link works once and is in no log",
+        "[TEN-7] a taken-back invite no longer works; a workspace that has an admin is refused",
+        "[NFR-3] a crashed and a timed-out last try both reach the dead-letter queue, and the next job of that account runs",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
       "status": "todo"
     },
     {
@@ -3315,6 +3357,41 @@
       "status": "review"
     },
     {
+      "id": "T-0328",
+      "module": "M03",
+      "session": "S2",
+      "title": "eBay messages, feedback and health screens (Release 2/3)",
+      "goal": "Sellers read and answer eBay buyer messages and see feedback and account health for each eBay account.",
+      "prd_ids": [],
+      "supports": [
+        "CS-1",
+        "CS-2",
+        "CS-3",
+        "HLT-2",
+        "HLT-3",
+        "HLT-4",
+        "HLT-5"
+      ],
+      "scope": [
+        "From T-1502's contract PR: the messages inbox per eBay account with the thread and reply, seller feedback, one health card per eBay account with its data age; Amazon and eBay never side by side (HLT-3)",
+        "An eBay feedback notice opens the eBay feedback screen, an Amazon one the Amazon screen",
+        "Each part that becomes real leaves the mock-up routes (ADR-105)"
+      ],
+      "out_of_scope": [
+        "Server logic",
+        "Amazon buyer messages (T-1803)"
+      ],
+      "depends_on": [
+        "T-1502"
+      ],
+      "acceptance": [
+        "Tests cite CS-1 and HLT-3",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
       "id": "T-1502",
       "module": "M15",
       "session": "S3",
@@ -3337,7 +3414,9 @@
         "Messages inbox per account (CS-1) with content in the vault, deleted 30 days after the conversation's last activity (CS-2)",
         "Seller feedback (CS-3); health card per account (HLT-2), never side by side with Amazon (HLT-3), band and status alerts (HLT-4), data age on every card (HLT-5); finances reads",
         "S5's T-1001 hardening 4 for the inbox record kinds",
-        "S4's note on T-1504: a test that a write deferred for hours by the budget is never joined to a batch (ADR-101)"
+        "S4's note on T-1504: a test that a write deferred for hours by the budget is never joined to a batch (ADR-101)",
+        "An eBay feedback notice has its own record kind, so its link opens the eBay feedback screen (ADR-107)",
+        "S5's note of 22 Dec 2026: eBay's key reader (packages/providers/ebay/src/account-deletion.ts) reads its body through readJson, so no provider text reaches an error"
       ],
       "out_of_scope": [
         "Amazon health (M18)"
@@ -3349,7 +3428,7 @@
         "Tests first, citing IDs: message content only in the vault and gone at 30 days; [AT-22] no eBay and Amazon metrics side by side",
         "CI full gate green at merge (Semgrep included)"
       ],
-      "risk": "normal",
+      "risk": "high",
       "status": "todo"
     },
     {

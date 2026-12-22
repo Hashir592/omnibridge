@@ -23,7 +23,7 @@ This PRD is the single locked source of truth for OmniBridge v1. It replaces eve
 | Term | Meaning |
 | --- | --- |
 | OmniBridge | The product. Public site and app on `omnibridge.co.uk`. |
-| Operator | The legal company that runs OmniBridge and holds the Amazon developer profile, the Amazon Ads app and the eBay developer account. Placeholder: `[OPERATOR_LEGAL_NAME]`, `[OPERATOR_COMPANY_NUMBER]`, `[OPERATOR_REGISTERED_ADDRESS]`. Expected to be Sidson; to be confirmed by the client. |
+| Operator | The legal company that runs OmniBridge and holds the Amazon developer profile, the Amazon Ads app and the eBay developer account. Placeholder: `[OPERATOR_LEGAL_NAME]`, `[OPERATOR_COMPANY_NUMBER]`, `[OPERATOR_REGISTERED_ADDRESS]`. A new Ltd formed for OmniBridge, applied for by the client (Hashir, 20 Dec 2026); its details follow. |
 | Dev team | The developers in Pakistan who build and run OmniBridge for the Operator. Named security contact: Hashir. |
 | Platform admin | A member of the dev team using the platform admin console (section 2.7). |
 | Workspace | One customer business (a tenant). All its data is isolated from other workspaces. |
@@ -189,7 +189,7 @@ OmniBridge connects to six outside systems. Amazon, Amazon Ads and eBay are link
 
 **Registration (done outside the code, by people)**
 
-- **AMZ-1** One **public** SP-API application, registered under the Operator's developer profile in the Solution Provider Portal. Sidson's owner (primary user) completes the first registration and identity check. Raja is then added through Permissions Management → "Add Employee" with Admin rights, completes his own identity check, and runs the developer profile, role requests, security answers and the architecture review. The administrator email on file is `developer@omnibridge.co.uk`, which the dev team can read.
+- **AMZ-1** One **public** SP-API application, registered under the Operator's developer profile in the Solution Provider Portal. The Operator's owner (primary user) completes the first registration and identity check. Hashir is then added through Permissions Management → "Add Employee" with Admin rights, completes their own identity check, and runs the developer profile, role requests, security answers and the architecture review. The administrator email on file is `developer@omnibridge.co.uk`, which the dev team can read.
 - **AMZ-2** The app stays in Draft (unlisted) at launch. Amazon allows a maximum of 25 seller OAuth authorisations for an unlisted app. The platform console shows authorisations used out of 25 and warns at 20. Listing on the Selling Partner Appstore (about 3–4 weeks review) is required before passing 25.
 - **AMZ-3** Roles requested in **one** submission (adding a role later forces resubmission and re-authorisation):
   - Product Listing (stock quantity updates)
@@ -227,7 +227,7 @@ OmniBridge connects to six outside systems. Amazon, Amazon Ads and eBay are link
 | Fees and payouts | Finances API transactions; settlement report `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2` | Every 6 h; settlements when available |
 | Account health | Report `GET_V2_SELLER_PERFORMANCE_REPORT` (format may change; version the parser) | Daily **\[Verify in testing\]** whether more often is allowed |
 | Seller feedback | Report `GET_SELLER_FEEDBACK_DATA` | Daily |
-| Returns and A-to-z flag | Report `GET_XML_RETURNS_DATA_BY_RETURN_DATE` (max 60 days per request) | Daily |
+| Returns and A-to-z flag | Report `GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE` (max 60 days per request) | Daily |
 | Review requests | Solicitations `getSolicitationActionsForOrder` then `createProductReviewAndSellerFeedbackSolicitation` | Daily job (4.6) |
 | Keepalive | Sellers API marketplace participations | Weekly per account |
 
@@ -473,7 +473,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   - The **PII record** (separate encrypted store, 7.2) holds: name, address lines, town, county, postcode, country, phone, email, buyer channel ID or username, delivery instructions.
 - **ORD-5** In lists, PII is masked (for example "J. S\*\*\*, G2"). It is shown in full only on the order detail page and the shipping desk, to users with the Orders or Shipping tab. Every full PII view is logged (user, order, time).
 - **ORD-6** The order detail page shows lines, money breakdown, status history, labels and tracking, the tracking push state, and internal notes. The notes field warns: no customer details. When PII has been deleted, the page says "Customer details deleted on {date} under the 30-day rule".
-- **ORD-7** Returns view: Amazon returns from the returns report (reason, status, A-to-z flag, inferred claim deadline labelled **Estimate**), plus refunds from every channel. It is read-only.
+- **ORD-7** Returns view: Amazon returns from the returns report (reason, status, A-to-z flag, inferred claim deadline labelled **Estimate**), plus refunds from every channel. It is read-only. Amazon does not say when a claim was opened and gives 72 hours to answer, so the Estimate is 2 days after OmniBridge first saw the claim. A claim already on the account's first report has none.
 - **ORD-8** Order export to CSV contains no PII.
 - **ORD-9** **Same-buyer groups.** Awaiting-dispatch orders on the **same channel account** with the same buyer and delivery address (exact match after normalising; no fuzzy matching) are shown together as one group, when placed on the same Europe/London day or within 3 hours across midnight (setting `group_midnight_grace_hours`). Matching happens inside pii-vault (capability `match`); db-main stores only the group link. Each order can still be shipped on its own, and a group can be dismissed as "Not the same buyer". Full rules: `docs/plan/client-changes-20261112.md` C3.
 
@@ -517,6 +517,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   - Candidate orders are those where today is between (earliest delivery date + 5 days) and (latest delivery date + 30 days), with no request sent yet, and not cancelled or fully refunded **\[Claude default to skip refunded\]**.
   - For each candidate, call `getSolicitationActionsForOrder`. If a solicitation is allowed, send it.
   - Maximum one per order, ever. Record the result: Sent / Not eligible / Error.
+  - An order for which Amazon gave no delivery dates is never asked about.
   - Optional per-SKU exclusion list.
   - The job uses order IDs only, never PII.
 - **CS-6** **Amazon buyer messages** through Amazon's buyer–seller email relay (not the send-only API): each Amazon account gets its own inbound address on `omnibridge.co.uk`, added by the seller under Buyer Messages in Seller Central, and replies are sent from an approved-sender address to the buyer's relay address only. An inbox per Amazon account with thread view, plain-text reply, read/unread/done, order link and a 24-hour reply timer. Content lives only in the PII store and is deleted 30 days after the last activity (as CS-2). Inbound mail is verified (DKIM, relay domain, token, order belongs to the account) and removed from the mailbox after ingest. OmniBridge never starts a conversation. Full design: `docs/plan/client-changes-20261112.md` C6.
@@ -539,8 +540,8 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
 - **HLT-3** Amazon and eBay are on **separate screens**. No chart or table may put eBay and Amazon performance metrics side by side.
 - **HLT-4** Alerts fire when a metric changes band, when account status changes, and when a report fails to parse.
 - **HLT-5** Data age is shown on every card ("updated 3 h ago").
-- **HLT-6** Each Amazon account card shows seller feedback: star rating over 12 months with the number of ratings, positive / neutral / negative counts and % for 30 days, 90 days and 12 months, and the 5 newest comments with stars, date and order link (data from CS-4; the rater email is discarded at parse time). Display only.
-- **HLT-7** (SHOULD) On an amber or red Amazon metric, an **Estimate** of when it recovers, from OmniBridge's own merchant-fulfilled orders: how many defects leave the 30-day window and on which date the rate returns inside the target if no new defects occur.
+- **HLT-6** Each Amazon account card shows seller feedback from the daily report: neutral and negative counts for 30 days, 90 days and 12 months, the 5 newest comments with stars, date and order link, and where to see the full star rating (Seller Central). Amazon documents the report as 1 to 3 star feedback only, so the 12-month star rating, the positive counts and the percentages show as unknown, never as 0, unless the report holds 4 or 5 star ratings **\[Verify in testing\]**. Data from CS-4; the rater email is discarded at parse time. Display only.
+- **HLT-7** (SHOULD) On an amber or red Late Shipment Rate, an **Estimate** of when it recovers, from OmniBridge's own merchant-fulfilled orders: how many late orders leave the 30-day window and on which date the rate is back under the amber figure if nothing more ships late. The other metrics have none: OmniBridge does not hold what Amazon counts for them.
 
 ### 4.7 Advertising (Amazon Ads; module flag)
 
@@ -1401,3 +1402,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 15 Dec 2026:** P-013 (4) and (6), approved on 12 Nov 2026, written in: AMZ-13, AT-11 and section 7.3 (Amazon deletion on day 10), SEC-11 (14 daily main snapshots, 6-hourly dumps for 48 hours). NTF-4: `bill due` is emailed by default, as EXP-5 asks (ADR-103).
 
 **v1.4 addendum, 20 Dec 2026:** AMZ-13 and section 7.3 say what the statutory finance subset is (the order records and lines; ended listings as IDs only) and that a revoked account is archived on day 10. Section 6 gains the platform notice for an Amazon account that needs re-authorisation (AMZ-12). No scope change (ADR-105).
+
+**v1.4 addendum, 22 Dec 2026:** what Amazon's data allows (ADR-107): HLT-6 (star rating and positive counts unknown unless the report holds them), HLT-7 (late shipments only), ORD-7 (returns report name and the claim Estimate), CS-5 (no delivery dates, no request). AMZ-1 and the Operator entry now name the new Ltd and Hashir.

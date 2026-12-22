@@ -80,7 +80,8 @@ function Summary({ f }: { f: AmazonFeedbackSummary }) {
                 <span className="text-ink-muted"> over 12 months</span>
               </p>
               <p className="mt-1 text-xs text-ink-muted">
-                Amazon&apos;s report leaves out 4 and 5 star ratings, so there is no average here.
+                Amazon&apos;s report leaves out 4 and 5 star ratings. See the full star rating in
+                Seller Central.
               </p>
             </>
           ) : (

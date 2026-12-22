@@ -13,7 +13,7 @@ S3, 22 Dec 2026. Normal tier. S4 reviews it in Release 3, with M14 (S1, 22 Dec).
 - **Daily reports** (`amazon.report`): health, feedback and returns, once per London day per account, each with a versioned parser. The rater's email, the tracking ID and the item name are dropped while parsing.
 - **Health card (HLT-1, HLT-4, HLT-5):** five metrics with thresholds an admin can change; one alert when a metric gets worse, cleared when it recovers.
 - **Recovery Estimate (HLT-7):** for the Late Shipment Rate, the day it is under the amber figure again if nothing more ships late.
-- **Feedback (HLT-6, CS-4):** counts, the newest comments, and an alert for new feedback of 1 or 2 stars.
+- **Feedback (HLT-6, CS-4):** counts, the newest comments, and an alert for new feedback of 3 stars or fewer.
 - **Returns (ORD-7):** Amazon's returns beside refunds in Orders > Returns, with the reason, status and A-to-z flag, one alert per new claim, and an Estimate of the day to answer by.
 - **Review requests (CS-5):** a daily job, off until an admin turns it on per account, with SKUs to leave out. An order is asked about from 5 days after its earliest promised delivery day to 30 days after its latest.
 

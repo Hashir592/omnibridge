@@ -1,12 +1,12 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S2 (T-1802 merged, T-0327 in review).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S2 (ADR-107; T-0327 in review).
 
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15, M16 (M06 waits on the client's legal details).
-- **First release tag (ADR-103):** M16, T-2201 and T-0323 (#230, #232) merged and approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`; F-T0323-01 is fixed in T-0326 (`apps/ui/src/app/built-routes.test.ts`).
-- **M18:** T-1801 (#231, #235) and **T-1804** (critical, ADR-105; #241, #243) merged 22 Dec. Resolution lines are in `docs/reviews/M18-T1801-findings.md` and `docs/reviews/security/20261220-M18-T1801.md`, private details public. S5's re-check is done: S3-20261219-01 is closed (High, maps to Major), and its new Major S5-20261222-01 (AMZ-7) is fixed (#248). Next: S4's M18 milestone review, which also checks #248. **T-1802** (health, feedback, returns, review requests) is merged (#251; `docs/reviews/M18-T1802-end-report.md`; PS-046 and PS-047 wait for S1); S4 reviews it in Release 3. M17 waits on FA-17, M13 on DPD's official spec.
+- **First release tag (ADR-103, ADR-105, ADR-107):** still needs T-2203 merged, S4's M18 milestone APPROVED and the servers. M16, T-2201 and T-0323 (#230, #232) merged and approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`; F-T0323-01 is fixed in T-0326 (`apps/ui/src/app/built-routes.test.ts`).
+- **M18:** T-1801 (#231, #235) and **T-1804** (critical, ADR-105; #241, #243) merged 22 Dec. Resolution lines are in `docs/reviews/M18-T1801-findings.md` and `docs/reviews/security/20261220-M18-T1801.md`, private details public. S5's re-check is done: S3-20261219-01 is closed (High, maps to Major), and its new Major S5-20261222-01 (AMZ-7) is fixed (#248). Next: S4's M18 milestone review, which also checks #248. **T-1802** (health, feedback, returns, review requests) is merged (#251, `docs/reviews/M18-T1802-end-report.md`; PS-046 and PS-047 accepted, ADR-107); S4 reviews it in Release 3. **Next for S3:** T-1502's contract PR (S2 then builds T-0328), T-2203 (first operator command, console gaps, stuck queue job), T-1502, then T-1803. M17 waits on FA-17, M13 on DPD's official spec.
 - **Gate (PS-045, #242):** main was red from 22 Dec: a parse5 advisory, and CI had tested an old UI, because the saved web image was keyed without `apps/ui`.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
 - **S2:** T-0326 is merged (#246): the console sets up a client in three steps, and Settings has Edit company. T-0327 (Amazon health, feedback, review requests and returns screens, #249) merges itself once its CI is green. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`; its `setOperator` makes a demo user an operator, since none is seeded.
@@ -88,7 +88,6 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 
 ## Follow-ups noted (for S1 to place)
 
-- **Queue:** a serial job that pg-boss itself fails (crash or time limit on the last try) blocks its account's later jobs. **T-1502:** eBay feedback notices need their own target.
 - **From M07 to M10:** CS-6 (T-1803); credentials environment index (M22); settings route for `group_midnight_grace_hours`; return-to-stock flag on refunds; a visible flag for a channel total that does not add up.
 - **M15 leftover:** the eBay endpoint's token and keyset into app secrets. **M21:** platform-audit read route. **M22:** the Amazon verify-live list in `docs/ops/runbooks/amazon.md`.
 - **M22 (backups):** apply `infra/backup/b2.md`; nightly `backup.sh` and `retention.sh`; the 6-hourly `main-6h.sh` and 15-minute journal timers; pin restic by digest on `ob_backup`; backup-age alert. Check eBay's live carrier code for Evri.
