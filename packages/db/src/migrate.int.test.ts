@@ -148,6 +148,7 @@ describe('db-main roles and migrations', () => {
       '0088_amazon_health',
       '0089_first_operator',
       '0090_ebay_service',
+      '0091_ebay_feedback_health',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

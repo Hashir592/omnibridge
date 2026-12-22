@@ -1,5 +1,6 @@
 import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
+import { forgetEbayFeedback } from './ebay-feedback.ts';
 import { forgetEbayMessages } from './ebay-inbox.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
@@ -87,11 +88,9 @@ export class DeletionLog {
         )
         .onConflict((oc) => oc.columns(['workspace_id', 'pii_ref']).doNothing())
         .execute();
-      await forgetEbayMessages(
-        trx,
-        ctx,
-        tombstones.map((t) => t.piiRef),
-      );
+      const gone = tombstones.map((t) => t.piiRef);
+      await forgetEbayMessages(trx, ctx, gone);
+      await forgetEbayFeedback(trx, ctx, gone);
       // ADR-086 (3): the accounts whose open same-buyer groups held one of these orders. Their
       // recompute leaves a tombstoned order out (applyGroups), so the buyer leaves at once.
       const { rows } = await sql<{ channel_account_id: string }>`
