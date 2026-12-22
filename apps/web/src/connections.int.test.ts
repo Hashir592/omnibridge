@@ -54,6 +54,8 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
   let ebay = '';
   let evri = '';
 
+  /** One master key for every server of this file: they share the workspace's data key. */
+  const keyring = parseKeyring('secrets', generateKekLine(1));
   const app = () =>
     buildWebApp({
       logger,
@@ -74,7 +76,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
           credentials: new AccountCredentials(
             db.db,
             new CredentialRepository({
-              keyring: parseKeyring('secrets', generateKekLine(1)),
+              keyring,
               logger,
             }),
           ),
@@ -88,6 +90,10 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
       },
     });
   const asAdmin = sessionHeaders({ workspaceId: A, userId: admin, sessionId: 'session-admin' });
+  /** What the browser that started Connect sends back with the return. */
+  const browser = (res: { headers: Record<string, unknown> }) => ({
+    cookie: String(res.headers['set-cookie']).split(';')[0] ?? '',
+  });
 
   beforeAll(async () => {
     cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_app']);
@@ -185,9 +191,13 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     expect(back.pathname).toBe('/connect/ebay/callback');
     const callback = `${back.pathname}${back.search}`;
 
-    const done = await server.inject({ method: 'GET', url: callback });
+    const done = await server.inject({ method: 'GET', url: callback, headers: browser(start) });
     expect(done.statusCode).toBe(303);
     expect(done.headers.location).toBe(`${APP}/connections?connected=${ebay}`);
+    // The round trip is over: the browser forgets it.
+    expect(String(done.headers['set-cookie'])).toContain(
+      '__Host-ob_oauth_ebay=; Path=/; Max-Age=0',
+    );
 
     const detail = await server.inject({
       method: 'GET',
@@ -221,12 +231,13 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     expect(audit.rows).toEqual([{ action: 'connection.reauthorised' }]);
 
     // The same return again: the state is spent.
-    const replay = await server.inject({ method: 'GET', url: callback });
+    const replay = await server.inject({ method: 'GET', url: callback, headers: browser(start) });
     expect(replay.headers.location).toBe(`${APP}/connections?error=state_invalid`);
     // A made-up state goes nowhere.
     const forged = await server.inject({
       method: 'GET',
       url: `/connect/ebay/callback?state=${A}.${'x'.repeat(43)}&code=abc`,
+      headers: { cookie: `__Host-ob_oauth_ebay=${A}.${'x'.repeat(43)}` },
     });
     expect(forged.headers.location).toBe(`${APP}/connections?error=state_invalid`);
     // The seller declines on the provider page: access_denied, and nothing is stored.
@@ -242,12 +253,14 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     const declined = await server.inject({
       method: 'GET',
       url: `/connect/ebay/declined?state=${state ?? ''}`,
+      headers: browser(again),
     });
     expect(declined.statusCode).toBe(303);
     expect(declined.headers.location).toBe(`${APP}/connections?error=access_denied`);
     const late = await server.inject({
       method: 'GET',
       url: `/connect/ebay/callback?state=${state ?? ''}&code=abc`,
+      headers: browser(again),
     });
     expect(late.headers.location).toBe(`${APP}/connections?error=state_invalid`);
     // The older return path still answers a provider error the same way.
@@ -262,6 +275,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     const refused = await server.inject({
       method: 'GET',
       url: `/api/oauth/ebay/callback?state=${apiState ?? ''}&error=access_denied`,
+      headers: browser(viaApi),
     });
     expect(refused.headers.location).toBe(`${APP}/connections?error=access_denied`);
     expect(
@@ -270,6 +284,53 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     ).toHaveLength(1);
     await server.close();
   });
+
+  it.each([
+    ['/connect/ebay/callback', 'eBay’s RuName accept URL'],
+    ['/api/oauth/ebay/callback', 'the API’s own return path'],
+  ])(
+    '[INT-2][EBAY-3][SEC-1] %s (%s) needs the cookie of the browser that started; without it nothing is stored and the state stays unused',
+    async (path) => {
+      const server = app();
+      const start = () =>
+        server.inject({
+          method: 'POST',
+          url: `/api/connections/${ebay}/authorise`,
+          headers: { ...asAdmin, origin: APP },
+        });
+      const mine = await start();
+      const set = String(mine.headers['set-cookie']);
+      expect(set).toMatch(/^__Host-ob_oauth_ebay=/);
+      for (const part of ['Path=/', 'Max-Age=600', 'HttpOnly', 'Secure', 'SameSite=Lax']) {
+        expect(set).toContain(part);
+      }
+      const consent = mine.json<{ redirect_url: string }>().redirect_url;
+      const agreed = await fetch(consent, { redirect: 'manual' });
+      const { search } = new URL(agreed.headers.get('location') ?? '');
+      const held = () =>
+        root
+          .query<{ id: string }>(
+            'SELECT id FROM app.credentials WHERE channel_account_id = $1 AND is_active',
+            [ebay],
+          )
+          .then((r) => r.rows);
+      const before = await held();
+      const arrive = (headers: Record<string, string>) =>
+        server.inject({ method: 'GET', url: `${path}${search}`, headers });
+      const other = await start();
+      for (const headers of [{}, browser(other), { cookie: '__Host-ob_oauth_ebay=x' }]) {
+        const refused = await arrive(headers);
+        expect(refused.headers.location).toBe(`${APP}/connections?error=state_invalid`);
+      }
+      expect(await held()).toEqual(before);
+      // The state was not used up by those: the browser that started still finishes.
+      const done = await arrive(browser(mine));
+      expect(done.statusCode, done.body).toBe(303);
+      expect(done.headers.location).toBe(`${APP}/connections?connected=${ebay}`);
+      expect(await held()).not.toEqual(before);
+      await server.close();
+    },
+  );
 
   it('[INT-4] an API-key account is not connected through a provider sign-in', async () => {
     const server = app();
@@ -310,7 +371,11 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     ]);
     const count = 'SELECT count(*)::int AS n FROM app.credentials';
     const before = (await root.query(count)).rows;
-    const done = await server.inject({ method: 'GET', url: `${back.pathname}${back.search}` });
+    const done = await server.inject({
+      method: 'GET',
+      url: `${back.pathname}${back.search}`,
+      headers: browser(start),
+    });
     expect(done.statusCode).toBe(303);
     expect(done.headers.location).toBe(`${APP}/connections?error=forbidden`);
     expect((await root.query(count)).rows).toEqual(before);

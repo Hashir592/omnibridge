@@ -91,7 +91,7 @@ export function gateAmazonAccounts(
 export function amazonFirstCallHandler(deps: {
   /** Not gated: this job is what opens the gate. */
   ports: Omit<SyncPorts, 'cursors'>;
-  amazon: Pick<AmazonAccountRepository, 'get' | 'confirm' | 'refuseSeller'>;
+  amazon: Pick<AmazonAccountRepository, 'get' | 'confirm' | 'refuseSeller' | 'releaseUnconfirmed'>;
   credentials: { removeAll(ctx: TenantContext, channelAccountId: string): Promise<number> };
   adapter: () => Promise<Pick<AmazonAdapter, 'authenticate' | 'sellsInUk' | 'isSeller'>>;
   queue: Pick<JobQueue, 'send'>;
@@ -113,6 +113,13 @@ export function amazonFirstCallHandler(deps: {
       idempotencyKey: `sync.poll:amazon.orders:${id}:first:${first}`,
       payload: { stream: 'amazon.orders' },
     });
+  };
+
+  /** AMZ-7: a claim no call has ever confirmed is not kept: the seller ID goes, and the token. */
+  const release = async (ctx: TenantContext, id: string, authorisedAt: Date) => {
+    if (!(await deps.amazon.releaseUnconfirmed(ctx, id, authorisedAt))) return;
+    await deps.credentials.removeAll(ctx, id);
+    deps.ports.tokens.invalidate(id);
   };
 
   return {
@@ -164,11 +171,17 @@ export function amazonFirstCallHandler(deps: {
           );
         }
       } catch (err) {
+        if (err instanceof AuthFailed) {
+          await deps.ports.tenancy.runWorkspace(actor, (ctx) =>
+            release(ctx, id, start.authorisedAt),
+          );
+        }
         return callFailed(deps, session, err, { workspaceId, channelAccountId: id });
       }
 
       return deps.ports.tenancy.runWorkspace(actor, async (ctx): Promise<FirstCallResult> => {
         if (!uk) {
+          await release(ctx, id, start.authorisedAt);
           await deps.ports.health.recordError(ctx, id, 'amazon.no_uk_marketplace', now());
           await session.recordCalls(ctx);
           return { checked: 'no_uk_marketplace' };

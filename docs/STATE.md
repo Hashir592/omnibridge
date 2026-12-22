@@ -1,14 +1,15 @@
 # STATE
 
-This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 20 Dec 2026 by S4 (T-1801 review).
+This file is overwritten at each update, never appended. Keep it under 100 lines. Last updated: 22 Dec 2026 by S3 (T-1804).
 
 ## Now
 
 - **Phase:** B, local Docker only. Plan of 12 Nov 2026 (ADR-054), fast lane from M07 (ADR-077), halfway pause (ADR-080). Module order is in `docs/plan/MODULES.md`. Closed: M01 to M05, M07 to M12, M15, M16 (M06 waits on the client's legal details).
 - **First release tag (ADR-103):** M16, T-2201 and T-0323 (#230, #232) merged and approved by S4 (19 Dec). `docs/reviews/M16-T2201-T0323-findings.md`; F-T0323-01 waits for S2's next BUILT change.
-- **M18 Amazon core, T-1801 (critical, ADR-104):** built; status `review`. Contract #231 and #235 merged. **Review (S4, 20 Dec):** #235 FIX REQUIRED, 0 Blockers, 3 Majors (`docs/reviews/M18-T1801-findings.md`; F-01 is S5-20261220-01, private); S3 fixes them in its next task's first commit, and the M18 milestone review (with T-0324, #236) checks them. M17 waits on FA-17, M13 on DPD's official spec.
+- **M18:** T-1801 (critical, ADR-104) merged (#231, #235). **T-1804 (critical, ADR-105), status `review`:** #241 (company contract, for T-0326) and the fixes PR: the review findings, S5-20261220-01, S3-20261219-01, day 10 and the 25 places. When it has merged: Resolution lines, the private details made public (ADR-081), then the S4 milestone block (after T-0326) and the S5 re-check. **Next for S3: T-1802** (health, feedback, returns, review requests). M17 waits on FA-17, M13 on DPD's official spec.
+- **Gate (PS-045, #242):** main was red from 22 Dec: a parse5 advisory, and CI had tested an old UI, because the saved web image was keyed without `apps/ui`.
 - **Fault runs (ADR-085):** S3 proves tests by red-first commits and plants a fault by hand only for a guard, on that test alone; task-wide runs are S4's. Provider specs are in `docs/private/specs/` (git-ignored).
-- **S2:** T-0324 (Amazon screens) next; still left are ADR-096's gaps and the eBay screens. `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`.
+- **S2:** T-0326 (company edit, console set-up), then T-0327 (Amazon health screens). `BUILT` in `apps/ui/src/app/nav.ts` is the one list of built screens. Real-stack test: `tests/e2e/shell.spec.ts`.
 
 ## M18 in short (what later modules use)
 
@@ -16,9 +17,9 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 - **Gate:** `gateAmazonAccounts` (worker): an Amazon account reads as disconnected until its first call (`amazon.first_call`) confirms it, and once its clock runs or its data is gone.
 - **Calls:** adapter `packages/providers/amazon/src/adapter.ts`, operations in `apis.ts`. Orders v2026-01-01 every 2 minutes (`amazon.orders`); listings report `GET_MERCHANT_LISTINGS_ALL_DATA`; FBA stores no buyer and moves no stock.
 - **Governor:** per seller and operation; each retry after a 429 takes a token (`beforeRetry` in the kit's `governor.run`); 8 spent attempts become a provider rate limit.
-- **Stock:** `amazon.stock_push` waits 30 s and joins pending writes (max 500); up to 20 go as patches, more as one feed (`ProviderPending`, checked every minute for 2 hours).
+- **Stock:** `amazon.stock_push` waits 30 s and joins pending writes (max 500); up to 20 go as patches (answered SKUs stay in `progress` and are never sent again), more as one feed (`ProviderPending`, checked every minute for 2 hours).
 - **Tracking:** `amazon.shipment_confirmation` (v0 confirmShipment) on TRK-2's schedule; `getOrder` PACKAGES before a retry.
-- **Deletion:** hourly `amazon.watch`: a revoked account's clock starts from `needs_reauth_at`; Disconnect starts it in web; warnings days 1, 5, 9; day 10 `requestDeletion('amazon_revocation', channel_account)` with tokens and seller ID removed. It also queues `amazon.keepalive` (7 idle days) and raises the 330-day warning.
+- **Deletion:** hourly `amazon.watch`: a revoked account's clock starts from `needs_reauth_at`; Disconnect starts it in web; warnings days 1, 5, 9; day 10 `requestDeletion('amazon_revocation', channel_account)`, then `app.amazon_account_purge` (0087) removes everything but the order records, their lines and the listing IDs those point to; `app.account_deletions` holds the counts for the certificate, and a restore replays it (`infra/backup/apply-account-deletions.sql`). It also queues `amazon.keepalive` (7 idle days) and raises the 330-day warning.
 - **Platform:** daily `amazon.app-watch`: LWA secret reminders (150, 165, 173) and 20 of 25 authorisations. `getAmazonApp` in the console. Runbook and verify-live list: `docs/ops/runbooks/amazon.md`.
 
 ## T-2201 in short (what later modules use)
@@ -87,8 +88,7 @@ This file is overwritten at each update, never appended. Keep it under 100 lines
 ## Follow-ups noted (for S1 to place)
 
 - **From M07 to M10:** CS-6 and the Amazon returns report (later M18 task); credentials environment index (M22); settings route for `group_midnight_grace_hours`; return-to-stock flag on refunds; a visible flag for a channel total that does not add up.
-- **M15 leftovers:** the eBay endpoint's token and keyset into app secrets.
-- **M21:** platform-audit read route. **M22:** the Amazon verify-live list in `docs/ops/runbooks/amazon.md`.
+- **M15 leftover:** the eBay endpoint's token and keyset into app secrets. **M21:** platform-audit read route. **M22:** the Amazon verify-live list in `docs/ops/runbooks/amazon.md`.
 - **M22 (backups):** apply `infra/backup/b2.md`; nightly `backup.sh` and `retention.sh`; the 6-hourly `main-6h.sh` and 15-minute journal timers; pin restic by digest on `ob_backup`; backup-age alert. Check eBay's live carrier code for Evri.
 
 ## Rules in force

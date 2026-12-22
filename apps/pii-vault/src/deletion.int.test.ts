@@ -179,6 +179,22 @@ describe('deletion service in the vault [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     expect(termination.deleted.map((d) => d.pii_ref)).toEqual([b]);
   });
 
+  it('[AMZ-13][DEL-2] an Amazon account deletion is journalled itself, buyers or none, so a restored db-main learns of it', async () => {
+    const accounts = () =>
+      journalled()
+        .filter((l) => l.type === 'account_deleted')
+        .map((l) => [l.run_id, l.channel_account_id]);
+    const before = accounts();
+    // An account with no buyer record left: its orders all expired before day 10.
+    const [empty, runId] = [randomUUID(), randomUUID()];
+    const scope = { type: 'channel_account', channel_account_id: empty } as const;
+    expect((await del(scope, 'amazon_revocation', runId)).counts.records).toBe(0);
+    expect(accounts()).toEqual([...before, [runId, empty]]);
+    // Only that trigger deletes the account's data in db-main (T-1804).
+    await del(scope, 'ebay_termination');
+    expect(accounts()).toHaveLength(before.length + 1);
+  });
+
   it('[AT-8] expiry deletes at day 25 after delivery and not at day 24', async () => {
     const delivered = new Date('2026-11-02T09:00:00.000Z');
     const ref = await ingest('o-expiry', { deleteAfter: new Date(delivered.getTime() + 25 * DAY) });

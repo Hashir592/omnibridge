@@ -5,6 +5,7 @@ import type { AccessToken } from './adapters.ts';
 import {
   AuthFailed,
   isProviderError,
+  isUnreadable,
   ProviderParserError,
   ProviderPending,
   providerErrorCode,
@@ -96,8 +97,13 @@ export interface OutboundSend {
   id: string;
   workspaceId: string;
   channelAccountId: string;
-  /** What an earlier attempt learned from a ProviderPending (an Amazon feed ID); null before. */
+  /** What an earlier attempt kept, or learned from a ProviderPending (an Amazon feed ID). */
   progress: Record<string, unknown> | null;
+  /**
+   * INV-8: how far this attempt has got (IDs and codes only, invariant 7a). When it ends before
+   * the write is done, the next attempt gets it as `progress`, so nothing answered is sent again.
+   */
+  keep: (progress: Record<string, unknown>) => void;
   /** One provider call, admitted by the governor and counted under `api` (RL-1, RL-5). */
   call: <R>(api: string, fn: () => Promise<R>) => Promise<R>;
 }
@@ -138,7 +144,7 @@ export interface OutboundPorts {
         attempted: boolean;
         at: Date;
         errorCode?: string;
-        /** INV-8: kept for the next attempt of a write the provider is still working on. */
+        /** INV-8: kept for the next attempt: a feed's ID, or the SKUs answered so far. */
         progress?: Record<string, unknown>;
       },
     ): Promise<{ dispatchSeq: number; attempts: number }>;
@@ -218,6 +224,7 @@ function limitsOf(op: OutboundOperation<unknown>) {
 const retryable = (err: unknown) =>
   err instanceof RateLimited ||
   err instanceof ProviderUnavailable ||
+  isUnreadable(err) ||
   // The Amazon governor's own error (the kit never imports a governor, RL-3).
   (err instanceof Error && err.name === 'AmazonBackoffSpent');
 
@@ -359,6 +366,9 @@ export async function runOutboundSend(
   // EBAY-9: a write's revisions are counted once, after the governor admitted the send and just
   // before it goes: a delivery the budget defers spends none.
   let revisionTaken = false;
+  /** INV-8: what the send kept so far; stored with whatever wait ends this run. */
+  let kept: Record<string, unknown> | undefined;
+  const keptSoFar = () => (kept === undefined ? {} : { progress: kept });
   const send = async () => {
     // F-M15-end-02: a write to a listing already on hold waits for eBay's reset before the
     // governor, so it reserves nothing from the budget each time it comes round.
@@ -374,7 +384,10 @@ export async function runOutboundSend(
       id: write.id,
       workspaceId: job.workspaceId,
       channelAccountId: write.channelAccountId,
-      progress: write.progress,
+      progress: kept ?? write.progress,
+      keep: (progress) => {
+        kept = progress;
+      },
       call: async (api, fn) => {
         await admit(api);
         return ports.governor.run(call(api), fn, { beforeRetry: () => admit(api) });
@@ -453,6 +466,7 @@ export async function runOutboundSend(
           until: err.until,
           attempted: false,
           at: now(),
+          ...keptSoFar(),
         });
         await ports.dispatch(ctx, write, dispatchSeq, err.until);
         return { deferred: 'rate_limit' };
@@ -498,6 +512,7 @@ export async function runOutboundSend(
           attempted: false,
           at: now(),
           errorCode: code,
+          ...keptSoFar(),
         });
         await ports.dispatch(ctx, write, dispatchSeq, until);
         return { deferred: 'rate_limit' };
@@ -520,6 +535,7 @@ export async function runOutboundSend(
         attempted: true,
         at: now(),
         errorCode: code,
+        ...keptSoFar(),
       });
       await ports.dispatch(ctx, write, dispatchSeq, until);
       return { deferred: 'retry' };

@@ -265,6 +265,19 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     expect(ok.resolved).toEqual(['website.delivery_failed']);
   });
 
+  it('[INT-2][INV-8] an answer that cannot be read is not a refusal: the write may have landed, so it is tried again', async () => {
+    let calls = 0;
+    const h = harness({
+      send: () =>
+        calls++ === 0
+          ? Promise.reject(new ProviderRejected('ebay', 'not_json'))
+          : Promise.resolve({}),
+    });
+    expect(await h.run()).toEqual({ deferred: 'retry' });
+    expect(h.row).toMatchObject({ state: 'pending', attempts: 1 });
+    expect(await h.run()).toEqual({ sent: true });
+  });
+
   it('[WEB-6] a website write is sent only for a website account: any other is refused before a send', async () => {
     const h = harness({ website: true, accountProvider: 'ebay' });
     expect(await h.run()).toEqual({ failed: 'outbound.wrong_provider' });
@@ -471,6 +484,62 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     expect(await h.run()).toEqual({ sent: true });
     expect(seen).toEqual([null, { feed_id: 'MOCK-FEED-1' }, { feed_id: 'MOCK-FEED-1' }]);
     expect(h.row).toMatchObject({ state: 'sent', attempts: 1 });
+  });
+
+  it('[INV-8][RL-1] what a send keeps part way through is given to the next attempt, after a governor wait, a failure that may pass and a renewed token alike', async () => {
+    const until = new Date(NOW.getTime() + 200);
+    let tokens = 0;
+    const governor: ProviderGovernor = {
+      admit: (input) => {
+        if (input.api !== 'patch') return Promise.resolve({ ok: true, usageRecorded: false });
+        tokens -= 1;
+        return Promise.resolve(
+          tokens < 0 ? { ok: false, retryAt: until } : { ok: true, usageRecorded: false },
+        );
+      },
+      run: (_input, fn) => fn(),
+    };
+    const seen: unknown[] = [];
+    const patched: string[] = [];
+    /** What the provider answers at a SKU, once. */
+    const answers = new Map<string, Error>([
+      ['C', new ProviderUnavailable('ebay', 503)],
+      ['D', new AuthFailed('ebay', false)],
+    ]);
+    const h = harness({
+      governor,
+      custom: {
+        governsCalls: true,
+        send: async (...[, , write]) => {
+          seen.push(write.progress);
+          const done = [...((write.progress?.done ?? []) as string[])];
+          for (const sku of ['A', 'B', 'C', 'D', 'E']) {
+            if (done.includes(sku)) continue;
+            await write.call('patch', () => {
+              const err = answers.get(sku);
+              answers.delete(sku);
+              if (err !== undefined) return Promise.reject(err);
+              patched.push(sku);
+              return Promise.resolve();
+            });
+            done.push(sku);
+            write.keep({ done: [...done] });
+          }
+          return { accepted: done, refused: [] };
+        },
+      },
+    });
+    tokens = 1;
+    expect(await h.run()).toEqual({ deferred: 'rate_limit' });
+    expect(h.row).toMatchObject({ state: 'pending', attempts: 0, progress: { done: ['A'] } });
+    tokens = 2;
+    expect(await h.run()).toEqual({ deferred: 'retry' });
+    expect(h.row).toMatchObject({ state: 'pending', attempts: 1, progress: { done: ['A', 'B'] } });
+    // The cached token is refused at D: renewed once, and the same run goes on from D.
+    tokens = 9;
+    expect(await h.run()).toEqual({ sent: true });
+    expect(seen).toEqual([null, { done: ['A'] }, { done: ['A', 'B'] }, { done: ['A', 'B', 'C'] }]);
+    expect(patched).toEqual(['A', 'B', 'C', 'D', 'E']);
   });
 
   it('[RL-1][RL-5] a write that makes several calls has each admitted and counted under its own API; an empty bucket part way waits', async () => {

@@ -60,6 +60,17 @@ const FeedProgress = z
   .object({ feed_id: z.string().min(1).max(200), submitted_at: z.iso.datetime() })
   .strict();
 
+/** INV-8: the SKUs of a write Amazon has answered so far, each with its refusal if it had one. */
+const PatchProgress = z
+  .object({
+    patched: z.array(
+      z.object({ sku: z.string().min(1).max(200), refused: z.string().min(1).optional() }).strict(),
+    ),
+  })
+  .strict();
+
+const AmazonStockProgress = z.union([FeedProgress, PatchProgress]);
+
 /** ADR-104 4: up to this many levels go one patchListingsItem each; more go as one feed. */
 export const AMAZON_PATCH_MAX = 20;
 /** How long after sending a feed, or finding it still processing, it is looked at again. */
@@ -200,8 +211,8 @@ function stockPush(
  * engine never queues an FBA one). Up to 20 levels go one patchListingsItem each; more go as one
  * JSON_LISTINGS_FEED, which Amazon processes over some minutes: the write then waits, with no
  * attempt spent, and is looked at every minute until Amazon has a result per SKU. Every call is
- * admitted and counted on its own (RL-1, RL-5). A send whose answer was lost sends the same
- * quantities again, which changes nothing on Amazon.
+ * admitted and counted on its own (RL-1, RL-5). A SKU Amazon has answered is never sent again by
+ * the same write; one whose answer was lost is, which changes nothing on Amazon.
  */
 function amazonStockPush(
   amazon: NonNullable<Parameters<typeof outboundOperations>[0]['amazon']>,
@@ -221,18 +232,30 @@ function amazonStockPush(
       const sellerId = await amazon.sellerId(write.workspaceId, write.channelAccountId);
       // The gate lets no write through for an account without its seller; never guess one.
       if (sellerId === undefined) throw new ProviderRejected('amazon', 'amazon.no_seller');
-      const sent = write.progress === null ? undefined : FeedProgress.parse(write.progress);
+      const before =
+        write.progress === null ? undefined : AmazonStockProgress.parse(write.progress);
+      const sent = before !== undefined && 'feed_id' in before ? before : undefined;
       if (sent === undefined && payload.levels.length <= AMAZON_PATCH_MAX) {
-        const accepted: string[] = [];
-        const refused: { sku: string; code: string }[] = [];
+        // The seller's bucket holds 5: a longer write waits part way, and goes on from there.
+        const patched = before !== undefined && 'patched' in before ? [...before.patched] : [];
+        const answered = new Set(patched.map((p) => p.sku));
         for (const level of payload.levels) {
+          if (answered.has(level.sku)) continue;
           const out = await write.call(AMAZON_APIS.listings, () =>
             adapter.patchQuantity(token, sellerId, level),
           );
-          if ('accepted' in out) accepted.push(level.sku);
-          else refused.push({ sku: level.sku, code: out.refused });
+          patched.push({
+            sku: level.sku,
+            ...('accepted' in out ? {} : { refused: out.refused }),
+          });
+          write.keep({ patched: [...patched] });
         }
-        return { accepted, refused };
+        return {
+          accepted: patched.flatMap((p) => (p.refused === undefined ? [p.sku] : [])),
+          refused: patched.flatMap((p) =>
+            p.refused === undefined ? [] : [{ sku: p.sku, code: p.refused }],
+          ),
+        };
       }
       if (sent === undefined) {
         const feedId = await adapter.submitStockFeed(token, sellerId, payload.levels, write.call);

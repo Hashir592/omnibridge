@@ -14,6 +14,7 @@ import {
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
 
@@ -98,6 +99,19 @@ describe('GET /channel-accounts/:id/deletion-certificate [DEL-3]', () => {
         ],
       ),
     );
+    // What day 10 of an Amazon account records (AMZ-13): written by the worker's function alone.
+    const root = new pg.Client({ connectionString: cluster.container.getConnectionUri() });
+    await root.connect();
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, '2026-11-17T09:00:00Z',
+              '{"listings": 12, "outbound_writes": 340, "credentials": 2, "later_store": 1}',
+              '{"orders": 51, "order_lines": 60, "listing_ids": 7}'
+         FROM app.channel_accounts WHERE id = $1`,
+      [accountA],
+    );
+    await root.end();
   }, 300_000);
 
   afterAll(async () => {
@@ -133,6 +147,22 @@ describe('GET /channel-accounts/:id/deletion-certificate [DEL-3]', () => {
     expect(res.body).toContain(`Channel account: ${accountA} (amazon)`);
     expect(res.body).toContain('Buyer records deleted for this account: 2');
     expect(res.body).toContain(`17/11/2026, 09:00  amazon_revocation  records: 2  run: ${runId}`);
+  });
+
+  it('[DEL-3][AMZ-13] it gives the main-database counts per store and names what stays', async () => {
+    const { body } = await get(accountA, ADMIN);
+    expect(body).toContain('deleted from the main database: 17/11/2026, 09:00 (London time)');
+    expect(body).toContain('  Listings: 12\n');
+    expect(body).toContain(
+      '  Stock and tracking updates sent to the channel, with their content: 340\n',
+    );
+    expect(body).toContain('  Access tokens: 2\n');
+    // A store added later is never left out for want of a label.
+    expect(body).toContain('  later_store: 1\n');
+    expect(body).toContain('What stays, as the finance records the law requires:');
+    expect(body).toContain('  Order records, with no buyer data: 51\n');
+    expect(body).toContain('  Order lines: 60\n');
+    expect(body).toContain('  Listings those lines point to, as IDs only: 7\n');
   });
 
   it('[DEL-3] a child gets 403 and another workspace’s account is 404', async () => {
