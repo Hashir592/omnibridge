@@ -10,8 +10,10 @@ import {
   LabelStoreResponse,
   MaskResponse,
   MatchResponse,
+  ReadConversationResponse,
   ReadFullResponse,
   ReplaceResponse,
+  SameBuyerResponse,
   SearchResponse,
   SubjectsResponse,
   type DeleteRequest,
@@ -21,6 +23,7 @@ import {
   type MatchRequest,
   type ReadPurpose,
   type ReplaceRequest,
+  type SameBuyerRequest,
   type SearchPurpose,
   type SearchRequest,
   type SubjectsRequest,
@@ -141,6 +144,30 @@ export class VaultClient {
 
   match(request: MatchRequest): Promise<MatchResponse> {
     return this.#post('/v1/match', request, MatchResponse);
+  }
+
+  /** CS-1: the text of one conversation's messages, logged as one read. */
+  readConversation(request: {
+    workspaceId: string;
+    conversationId: string;
+    piiRefs: readonly string[];
+    actorUserId?: string;
+  }): Promise<ReadConversationResponse> {
+    return this.#post(
+      '/v1/read-conversation',
+      {
+        workspace_id: request.workspaceId,
+        conversation_id: request.conversationId,
+        pii_refs: request.piiRefs,
+        ...(request.actorUserId === undefined ? {} : { actor_user_id: request.actorUserId }),
+      },
+      ReadConversationResponse,
+    );
+  }
+
+  /** CS-1: which of these records are of the same eBay buyer (references only). */
+  sameBuyer(request: SameBuyerRequest): Promise<SameBuyerResponse> {
+    return this.#post('/v1/same-buyer', request, SameBuyerResponse);
   }
 
   /** Invariant 11: stores a label PDF for buyer records (the worker's token only). */

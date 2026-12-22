@@ -2006,6 +2006,164 @@ describe('pii-vault core [DP-4][DP-5][DP-6][DP-7]', () => {
     expect((refused as VaultError).status).toBe(403);
   });
 
+  /** A message of an eBay conversation, as the inbox stores it: the buyer's own, or the seller's. */
+  const message = (
+    workspaceId: string,
+    conversation: string,
+    text: string,
+    buyer: Record<string, string>,
+    more: { placed_at?: string; channel_account_id?: string } = {},
+  ) =>
+    clients.worker.ingest({
+      workspace_id: workspaceId,
+      kind: 'ebay_message',
+      channel_account_id: account,
+      subject_type: 'conversation',
+      subject_id: conversation,
+      ...more,
+      fields: { message_body: `${PII_MARKER}${text}`, ...buyer },
+    });
+
+  it('[DP-5][CS-2][AT-10] messages and feedback of a deleted eBay buyer are refused, the seller’s replies too', async () => {
+    const W = randomUUID();
+    const name = `PIIMARK-gone-${randomUUID().slice(0, 8)}`;
+    const id = `PIIMARK-gone-id-${randomUUID().slice(0, 8)}`;
+    await message(W, 'conv-gone', 'before', { sender_username: name });
+    // The seller's reply is about the same buyer, so a notice finds it as well.
+    await message(W, 'conv-gone', 'our reply', { buyer_username: name });
+    const match = await clients.web.ebayUserMatch({ username: name });
+    expect(match.workspaces.find((w) => w.workspace_id === W)?.matches).toHaveLength(2);
+    await clients.web.ebayUserMatch({ user_id: id });
+
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const later = new Date(Date.now() + 60_000).toISOString();
+    const code = (p: Promise<unknown>) =>
+      p.then(
+        () => 'stored',
+        (err: unknown) => (err as VaultError).code,
+      );
+    const feedback = (fields: Record<string, string>, placedAt: string) =>
+      clients.worker.ingest({
+        workspace_id: W,
+        kind: 'ebay_feedback',
+        channel_account_id: account,
+        subject_type: 'feedback',
+        subject_id: randomUUID(),
+        placed_at: placedAt,
+        fields,
+      });
+    const at = (placed_at: string) => ({ placed_at });
+    expect(await code(message(W, 'c1', 'x', { sender_username: name }, at(past)))).toBe(
+      'buyer_deleted',
+    );
+    expect(await code(message(W, 'c1', 'x', { buyer_username: name }, at(past)))).toBe(
+      'buyer_deleted',
+    );
+    expect(await code(feedback({ buyer_username: name }, past))).toBe('buyer_deleted');
+    // No date is the safe side, and a deleted user ID is refused whenever it comes.
+    expect(await code(message(W, 'c1', 'x', { sender_username: name }))).toBe('buyer_deleted');
+    expect(await code(message(W, 'c1', 'x', { sender_username: id }, at(later)))).toBe(
+      'buyer_deleted',
+    );
+    expect(await code(feedback({ buyer_username: id }, later))).toBe('buyer_deleted');
+    // Someone else who took the freed username later writes as normal.
+    expect(await code(message(W, 'c2', 'x', { sender_username: name }, at(later)))).toBe('stored');
+  });
+
+  it('[CS-1][DP-7] a thread is one logged read of its own messages, for the inbox only', async () => {
+    const W = randomUUID();
+    const user = randomUUID();
+    const mine = [
+      (await message(W, 'conv-1', 'one', { sender_username: 'buyer_one' })).pii_ref,
+      (await message(W, 'conv-1', 'two', { buyer_username: 'buyer_one' })).pii_ref,
+    ];
+    const other = (await message(W, 'conv-2', 'other', { sender_username: 'buyer_two' })).pii_ref;
+    const order = (await ingest(W, `${account}:THREAD`, contact('901'))).pii_ref;
+    const ask = { workspaceId: W, conversationId: 'conv-1', actorUserId: user };
+
+    const { messages } = await clients.web.readConversation({
+      ...ask,
+      piiRefs: [...mine, other, order, randomUUID()],
+    });
+    expect(new Map(messages.map((m) => [m.pii_ref, m.text]))).toEqual(
+      new Map([
+        [mine[0], `${PII_MARKER}one`],
+        [mine[1], `${PII_MARKER}two`],
+      ]),
+    );
+    const log = await raw(
+      ownerPool,
+      W,
+      `SELECT capability, purpose, caller, result_count AS n FROM vault.access_log
+        WHERE actor_user_id = $1`,
+      [user],
+    );
+    expect(log).toEqual([{ capability: 'read_full', purpose: 'inbox', caller: 'web', n: '2' }]);
+    // Another workspace finds nothing, and the deletion token may not read.
+    await expect(
+      clients.web.readConversation({ ...ask, workspaceId: randomUUID(), piiRefs: mine }),
+    ).resolves.toEqual({ messages: [] });
+    const refused = await clients.deletion
+      .readConversation({ ...ask, piiRefs: mine })
+      .catch((e: unknown) => e);
+    expect((refused as VaultError).status).toBe(403);
+  });
+
+  it('[CS-1][ORD-5] an eBay username is masked to its first and last character, a message to stars', async () => {
+    const W = randomUUID();
+    const long = (await message(W, 'c', 'secret', { sender_username: 'jolly_buyer7' })).pii_ref;
+    const short = (await message(W, 'c', 'secret', { buyer_username: 'jo7' })).pii_ref;
+    const { records } = await clients.web.mask(W, [long, short]);
+    const of = (ref: string) => records.find((r) => r.pii_ref === ref)?.fields;
+    expect(of(long)).toEqual({ message_body: '***', sender_username: 'j***7' });
+    expect(of(short)).toEqual({ message_body: '***', buyer_username: '***' });
+  });
+
+  it('[CS-1] the orders of a message’s buyer are found by reference, on its account only', async () => {
+    const W = randomUUID();
+    const buyer = `PIIMARK-same-${randomUUID().slice(0, 8)}`;
+    const of = (n: string, username: string, channel = account) =>
+      ingest(W, `${channel}:${n}`, contact('911', { channel_username: username }), channel);
+    const own = (await of('SAME-1', buyer)).pii_ref;
+    const stranger = (await of('SAME-2', `${buyer}-x`)).pii_ref;
+    const elsewhere = (await of('SAME-3', buyer, otherAccount)).pii_ref;
+    const unasked = (await of('SAME-4', buyer)).pii_ref;
+    const ref = (await message(W, 'conv-same', 'hi', { sender_username: buyer })).pii_ref;
+    const ask = {
+      workspace_id: W,
+      channel_account_id: account,
+      pii_ref: ref,
+      among: [own, stranger, elsewhere],
+    };
+    expect(await clients.worker.sameBuyer(ask)).toEqual({ pii_refs: [own] });
+    expect((await clients.worker.sameBuyer({ ...ask, among: [unasked] })).pii_refs).toEqual([
+      unasked,
+    ]);
+    expect(await clients.worker.sameBuyer({ ...ask, workspace_id: randomUUID() })).toEqual({
+      pii_refs: [],
+    });
+    const refused = await clients.deletion.sameBuyer(ask).catch((e: unknown) => e);
+    expect((refused as VaultError).status).toBe(403);
+  });
+
+  it('[CS-2] activity in a conversation moves its messages’ date, for the worker only', async () => {
+    const W = randomUUID();
+    const ref = (await message(W, 'conv-moves', 'hi', { sender_username: 'someone' })).pii_ref;
+    const date = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    const ask = {
+      workspace_id: W,
+      pii_refs: [ref],
+      delete_after: date,
+      reason: 'activity' as const,
+    };
+    expect(await clients.worker.setExpiry(ask)).toEqual({ updated: 1 });
+    expect(journalLines().filter((l) => l.pii_ref === ref)).toMatchObject([
+      { type: 'expiry', delete_after: date, reason: 'activity' },
+    ]);
+    const refused = await clients.web.setExpiry(ask).catch((e: unknown) => e);
+    expect((refused as VaultError).status).toBe(403);
+  });
+
   it('[DP-4] the vault holds the only db-pii credentials: web and worker cannot reach it', async () => {
     // The compose config test proves web and worker get no db-pii secret or network; here the
     // vault_app role itself can neither change keys nor rewrite the access log.
