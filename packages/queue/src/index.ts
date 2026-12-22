@@ -3,11 +3,11 @@
  * migrate job as ob_owner; the worker consumes them as ob_app.
  */
 import { PgBoss, type ConstructorOptions } from 'pg-boss';
+import { QUEUE_SCHEMA } from './schema.ts';
 
 export const PACKAGE_NAME = '@omnibridge/queue';
 
-/** pg-boss schema in db-main (ADR-009). Installed by the migrate job as ob_owner. */
-export const QUEUE_SCHEMA = 'pgboss';
+export { QUEUE_SCHEMA };
 
 /** Platform heartbeat: no workspace, runs every minute, proves the worker is consuming jobs. */
 export const HEARTBEAT_QUEUE = 'platform-heartbeat';

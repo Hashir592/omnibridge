@@ -71,7 +71,7 @@ export async function startPlatformJobs({
   watchAmazonApp,
 }: {
   boss: PgBoss;
-  queue: Pick<JobQueue, 'send'>;
+  queue: Pick<JobQueue, 'send' | 'releaseFailed'>;
   /** The worker's own role (ob_worker), the only one allowed to purge sessions and resets. */
   auth: Pick<AuthStore, 'purgeExpired'>;
   logger: Logger;
@@ -133,6 +133,11 @@ export async function startPlatformJobs({
       },
       'platform.health-digest': async () => {
         await sendDigest();
+      },
+      // T-2203: a serial job that pg-boss itself failed must not hold back its account.
+      'queue.release-failed': async () => {
+        const ended = await queue.releaseFailed();
+        if (ended > 0) logger.warn({ event: 'queue.released', count: ended }, 'failed jobs ended');
       },
       'outbound.recover-sweep': async () => {
         await recoverOutbound(directory);
