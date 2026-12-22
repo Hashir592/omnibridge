@@ -727,6 +727,9 @@ importers:
 
   packages/providers/amazon:
     dependencies:
+      '@omnibridge/core':
+        specifier: workspace:*
+        version: link:../../core
       '@omnibridge/crypto':
         specifier: workspace:*
         version: link:../../crypto
@@ -751,6 +754,9 @@ importers:
 
   packages/providers/ebay:
     dependencies:
+      '@omnibridge/core':
+        specifier: workspace:*
+        version: link:../../core
       '@omnibridge/crypto':
         specifier: workspace:*
         version: link:../../crypto
