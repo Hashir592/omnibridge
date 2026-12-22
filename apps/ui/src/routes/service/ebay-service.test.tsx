@@ -22,7 +22,7 @@ import { Counts, EbayRating, FeedbackDetail } from './ebay-feedback.tsx';
 import { NothingHere } from './ebay-messages.tsx';
 import { aboutOf, textError, withTemplate } from './ebay-rules.ts';
 import { RECHECK_MS, Thread } from './ebay-thread.tsx';
-import { TemplatesForm } from './reply-templates.tsx';
+import { TemplatesDialog, TemplatesForm } from './reply-templates.tsx';
 
 const api = vi.hoisted(() => ({
   thread: vi.fn(),
@@ -33,7 +33,8 @@ const api = vi.hoisted(() => ({
   replyFeedback: vi.fn(),
 }));
 const state = vi.hoisted(() => ({ isAdmin: true }));
-vi.mock('../../kit/Toast.tsx', () => ({ useToast: () => vi.fn() }));
+const toast = vi.hoisted(() => vi.fn());
+vi.mock('../../kit/Toast.tsx', () => ({ useToast: () => toast }));
 vi.mock('../../auth/api.ts', async (real) => {
   const actual = await real<typeof import('../../auth/api.ts')>();
   return { ...actual, ebayServiceApi: { ...actual.ebayServiceApi, ...api } };
@@ -291,6 +292,39 @@ describe('an eBay conversation', () => {
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 
+  it('[CS-1] a reply that fails after its conversation was closed is still reported', async () => {
+    api.thread.mockResolvedValue(thread());
+    const ui = render(<Thread id="conv-1" onClose={() => undefined} />);
+    await flush();
+    let refuse: (r: unknown) => void = () => undefined;
+    api.reply.mockReturnValue(new Promise((done) => (refuse = done)));
+    write('Hello');
+    await send();
+    ui.unmount();
+    refuse(answer(503));
+    await flush();
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'The reply was not sent', tone: 'error' }),
+    );
+  });
+
+  it('[CS-1] a read that started before a reply does not take the reply away', async () => {
+    const first = message({ id: 'm-2', from: 'seller', text: 'One', state: 'sending' });
+    await open(thread({ messages: [message(), first] }));
+    let old: (t: EbayThread) => void = () => undefined;
+    api.thread.mockReturnValue(new Promise((done) => (old = done)));
+    await act(() => vi.advanceTimersByTimeAsync(RECHECK_MS));
+    expect(api.thread).toHaveBeenCalledTimes(2);
+    api.reply.mockResolvedValue(
+      answer(202, message({ id: 'm-3', from: 'seller', text: 'Two', state: 'sending' })),
+    );
+    write('Two');
+    await send();
+    old(thread({ messages: [message(), first] }));
+    await flush();
+    expect(screen.getByRole('log').textContent).toContain('Two');
+  });
+
   it('[CS-1] not found and an unreachable buyer store each say what happened', async () => {
     api.thread.mockRejectedValue(new ConsoleError(404));
     render(<Thread id="conv-1" onClose={() => undefined} />);
@@ -334,6 +368,21 @@ describe('the eBay inbox words', () => {
     expect(withTemplate('Hello,', 'Thanks')).toBe('Hello,\n\nThanks');
     expect(textError('  ', 10, 'Empty')).toBe('Empty');
     expect(textError(`  ${'x'.repeat(10)}  `, 10, 'Empty')).toBeUndefined();
+  });
+
+  it('[CS-1] the saved replies are read afresh before they are changed', async () => {
+    const one = { id: '0c0a1e9d-0000-4000-8000-000000000001', name: 'First', text: 'One' };
+    const two = { id: '0c0a1e9d-0000-4000-8000-000000000002', name: 'Second', text: 'Two' };
+    api.templates.mockResolvedValue([one, two]);
+    qc = new QueryClient();
+    qc.setQueryData(['reply-templates', 'admin'], [one]);
+    rtlRender(
+      <QueryClientProvider client={qc}>
+        <TemplatesDialog onClose={() => undefined} />
+      </QueryClientProvider>,
+    );
+    await flush();
+    expect(screen.getAllByRole('textbox', { name: 'Name' })).toHaveLength(2);
   });
 
   it('[CS-1] saved replies are saved as one whole list, each with an id of its own', async () => {

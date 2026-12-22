@@ -37,6 +37,7 @@ import {
   MESSAGE_MAX,
   aboutOf,
   filesText,
+  lateReply,
   lengthOf,
   replyRefusal,
   textError,
@@ -146,9 +147,13 @@ export function Thread({ id, onClose }: { id: string; onClose: () => void }) {
           <Composer
             id={id}
             deleteAfter={t.delete_after}
-            onSent={(m) => {
+            onSent={async (m) => {
+              // A read that is still under way does not know this reply, so it must not replace it.
+              await qc.cancelQueries({ queryKey: key });
               patch((old) => ({
                 ...old,
+                // A reply is activity, so the 30 days start again (CS-2).
+                delete_after: new Date(Date.parse(m.at) + 30 * 86_400_000).toISOString(),
                 conversation: {
                   ...old.conversation,
                   last_message_at: m.at,
@@ -396,14 +401,23 @@ function Composer({
 }: {
   id: string;
   deleteAfter: string | null;
-  onSent: (m: EbayMessage) => void;
+  onSent: (m: EbayMessage) => Promise<void>;
   onGone: () => void;
 }) {
   const { session, persona } = useAppState();
   const [text, setText] = useState('');
   const [wrong, setWrong] = useState<string>();
   const box = useRef<HTMLTextAreaElement>(null);
-  const { busy, error, setError, run } = useWrite<EbayMessage>(() => undefined);
+  const qc = useQueryClient();
+  const toast = useToast();
+  const { busy, error, setError, run } = useWrite<EbayMessage>(
+    () => undefined,
+    (r) => {
+      // Another conversation is open by now: a reply that failed must still be heard of.
+      void qc.invalidateQueries({ queryKey: ['ebay-conversations'] });
+      if (!r?.ok) toast(lateReply(r));
+    },
+  );
   // One client_ref for one reply: the same text tried again must not reach the buyer twice.
   const attempt = useRef<{ text: string; ref: string }>(undefined);
   const saved = useQuery({
@@ -434,7 +448,7 @@ function Composer({
         if (!r.ok) return replyRefusal(r);
         attempt.current = undefined;
         setText('');
-        onSent(r.body as EbayMessage);
+        void onSent(r.body as EbayMessage);
         return undefined;
       },
     );

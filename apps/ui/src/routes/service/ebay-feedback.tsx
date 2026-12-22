@@ -27,11 +27,12 @@ import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatDate, formatDateTime, formatInt } from '../../lib/format.ts';
 import type { PageSize } from '../../lib/paging.ts';
+import { useToast } from '../../kit/Toast.tsx';
 import { InlineError } from '../catalogue/parts.tsx';
 import { useFirstPageWhenEmpty } from '../finance/parts.tsx';
 import { OrderRef } from '../health/feedback.tsx';
 import { NoEbayAccount } from './ebay-messages.tsx';
-import { FEEDBACK_REPLY_MAX, lengthOf, replyRefusal, textError } from './ebay-rules.ts';
+import { FEEDBACK_REPLY_MAX, lateReply, lengthOf, replyRefusal, textError } from './ebay-rules.ts';
 import { ServiceShell } from './parts.tsx';
 
 export interface EbayFeedbackSearch {
@@ -546,7 +547,14 @@ function ReplyForm({ f, onChanged }: { f: EbayFeedback; onChanged: (f: EbayFeedb
   const [wrong, setWrong] = useState<string>();
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
-  const { busy, error, setError, run } = useWrite<EbayFeedback>(() => undefined);
+  const toast = useToast();
+  const { busy, error, setError, run } = useWrite<EbayFeedback>(
+    () => undefined,
+    (r) => {
+      void qc.invalidateQueries({ queryKey: ['ebay-feedback'] });
+      if (!r?.ok) toast(lateReply(r));
+    },
+  );
   const over = lengthOf(text) > FEEDBACK_REPLY_MAX;
   const post = () =>
     run(
@@ -555,7 +563,7 @@ function ReplyForm({ f, onChanged }: { f: EbayFeedback; onChanged: (f: EbayFeedb
       (r) => {
         if (r.status === 409) {
           void qc.invalidateQueries({ queryKey: ['ebay-feedback'] });
-          return 'This feedback already has a reply, so nothing was sent. The list is being read again.';
+          return 'This feedback already has a reply, so this one was not sent again. The list is being read again.';
         }
         if (!r.ok) return replyRefusal(r);
         const next = r.body as EbayFeedback;

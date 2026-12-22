@@ -18,9 +18,13 @@ export function TemplatesDialog({ onClose }: { onClose: () => void }) {
   const { persona } = useAppState();
   const id = useId();
   const [busy, setBusy] = useState(false);
+  // Read afresh each time it opens, and not again while someone types: the whole list is saved, so
+  // starting from an old copy would delete what another admin added meanwhile.
   const q = useQuery({
-    queryKey: ['reply-templates', persona],
+    queryKey: ['reply-templates-edit', persona],
     queryFn: () => ebayServiceApi.templates(),
+    gcTime: 0,
+    staleTime: Infinity,
   });
   return (
     <Dialog

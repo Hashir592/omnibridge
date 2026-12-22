@@ -41,3 +41,13 @@ export function replyRefusal(r: ApiReply<unknown>): string {
     return 'eBay takes plain text only, within the limit shown. Nothing was sent.';
   return 'The reply could not be sent. Try again.';
 }
+
+/** The notice for a reply that failed after its form was closed, so its text is gone from the screen. */
+export const lateReply = (r: ApiReply<unknown> | undefined) => ({
+  title: r === undefined ? 'The reply may not have been sent' : 'The reply was not sent',
+  description:
+    r === undefined
+      ? 'The server did not answer. Open it again to see whether your reply is there.'
+      : 'Open it again to see why, and write the reply again if it is still needed.',
+  tone: 'error' as const,
+});
