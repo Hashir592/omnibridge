@@ -241,6 +241,40 @@ describe('setting up a client in the console', () => {
     expect(screen.getByLabelText<HTMLInputElement>(/^Trading name/).value).toBe('Example One');
   });
 
+  it('[TEN-2] with no answer the companies are counted again, so a saved one shows', async () => {
+    api.createCompany.mockImplementation(() => {
+      api.workspaces.mockResolvedValue([workspace({ counts: counts({ companies: 1 }) })]);
+      return Promise.reject(new TypeError('network'));
+    });
+    render(WS, 'companies');
+    await screen.findByRole('heading', { name: 'Set up Example workspace' });
+    fillCompany();
+    await press('Add company');
+    expect(await screen.findByText(/already has 1 company/)).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('may have been saved');
+  });
+
+  it('[TEN-7] with no answer the open invites are counted again, sent and taken back', async () => {
+    api.inviteFirstAdmin.mockImplementation(() => {
+      api.workspaces.mockResolvedValue([workspace({ counts: counts({ open_invites: 1 }) })]);
+      return Promise.reject(new TypeError('network'));
+    });
+    api.revokeInvites.mockImplementation(() => {
+      api.workspaces.mockResolvedValue([workspace()]);
+      return Promise.reject(new TypeError('network'));
+    });
+    render(WS, 'admin');
+    await screen.findByLabelText(/^Email/);
+    type(/^Email/, 'new.admin@example.test');
+    await press('Send invite');
+    expect(await screen.findByText(/1 invite is open/)).toBeTruthy();
+    await press('Take back open invites');
+    await press('Take back 1 invite');
+    await waitFor(() => {
+      expect(screen.queryByText(/invite is open/)).toBeNull();
+    });
+  });
+
   it('[TEN-7] with no answer the workspace list is read again, so it shows what was created', async () => {
     api.createWorkspace.mockRejectedValue(new TypeError('network'));
     render('new', 'workspace');

@@ -160,8 +160,8 @@ export function SetupSection({
               const now = [...companies, c];
               setAdded((prev) => ({ ...prev, [target]: now }));
               setCompany(emptyCompany(now.map((x) => x.colour)));
-              recount();
             }}
+            recount={recount}
             hasAdmin={hasAdmin}
             onNext={() => {
               if (hasAdmin) onLeave();
@@ -177,13 +177,12 @@ export function SetupSection({
             invited={invited[target]}
             onInvited={(email) => {
               setInvited((prev) => ({ ...prev, [target]: email }));
-              recount();
             }}
             openInvites={openInvites}
             onTakenBack={() => {
               setInvited((prev) => ({ ...prev, [target]: undefined }));
-              recount();
             }}
+            recount={recount}
             onDone={onLeave}
           />
         )}
@@ -284,6 +283,15 @@ function Steps({
 function commonRefusal(r: ApiReply<unknown>, fallback: string): string {
   if (r.status === 404) return 'This workspace no longer exists.';
   return refusal(r.status) ?? fallback;
+}
+
+/** Sends a write, then reads the counts again: also with no answer, so what was saved shows. */
+async function thenCount<T>(write: Promise<T>, recount: () => void): Promise<T> {
+  try {
+    return await write;
+  } finally {
+    recount();
+  }
 }
 
 /* ---------- 1. the workspace ---------- */
@@ -411,6 +419,7 @@ function CompaniesStep({
   draft,
   setDraft,
   onAdded,
+  recount,
   onNext,
 }: {
   onSaving: (busy: boolean) => void;
@@ -422,6 +431,7 @@ function CompaniesStep({
   draft: CompanyDraft;
   setDraft: (next: CompanyDraft) => void;
   onAdded: (c: AddedCompany) => void;
+  recount: () => void;
   onNext: () => void;
 }) {
   // After a company is saved, the next step comes first and another form only when asked for.
@@ -444,7 +454,7 @@ function CompaniesStep({
     setErrors({});
     const { body } = r;
     void w.run(
-      () => platformApi.createCompany(workspaceId, body),
+      () => thenCount(platformApi.createCompany(workspaceId, body), recount),
       hasAdmin
         ? 'The server did not answer. The company may have been saved, and adding it again would make a second one. Ask the client’s admin whether they see it in Settings, Companies.'
         : 'The server did not answer. The company may have been saved, and adding it again would make a second one. Invite the first admin next: they can see in Settings, Companies whether it is there.',
@@ -651,6 +661,7 @@ function AdminStep({
   onInvited,
   openInvites,
   onTakenBack,
+  recount,
   onDone,
 }: {
   onSaving: (busy: boolean) => void;
@@ -660,6 +671,7 @@ function AdminStep({
   onInvited: (email: string) => void;
   openInvites: number;
   onTakenBack: () => void;
+  recount: () => void;
   onDone: () => void;
 }) {
   const [email, setEmail] = useState('');
@@ -673,8 +685,8 @@ function AdminStep({
 
   const takeBack = () => {
     void back.run(
-      () => platformApi.revokeInvites(workspaceId),
-      'The server did not answer. The invites may have ended: open this page again to see.',
+      () => thenCount(platformApi.revokeInvites(workspaceId), recount),
+      'The server did not answer. The invites may have ended: check the number of open invites before you try again.',
       (r) => {
         if (r.ok) {
           setAgain(false);
@@ -772,7 +784,7 @@ function AdminStep({
     }
     setFieldError(undefined);
     void w.run(
-      () => platformApi.inviteFirstAdmin(workspaceId, to),
+      () => thenCount(platformApi.inviteFirstAdmin(workspaceId, to), recount),
       'The server did not answer. The invite may have been sent: ask them to check their email before you try again.',
       (r) => {
         if (r.ok) {

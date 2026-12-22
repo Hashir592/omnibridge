@@ -98,6 +98,9 @@ interface FailedJob {
 /** Most failed jobs one `releaseFailed` ends; the next minute takes the rest. */
 const RELEASE_BATCH = 100;
 
+/** How long `releaseFailed` waits for a handler that still runs past its time. */
+const LATE_HANDLER_MS = 10 * 60_000;
+
 /** How often a capped job retries for a free slot while all are taken. */
 const SLOT_POLL_MS = 100;
 
@@ -213,6 +216,11 @@ export class JobQueue {
   readonly #log: Logger;
   /** The serial types this process works, each with how to record that one of its jobs failed. */
   readonly #serial = new Map<string, (job: FailedJob) => Promise<void>>();
+  /**
+   * The serial jobs whose handler runs here now, by job id: how many tries, since one may overlap
+   * the next, and when `releaseFailed` first found the job failed all the same.
+   */
+  readonly #running = new Map<string, { tries: number; foundFailedAt?: number }>();
 
   constructor(options: {
     boss: PgBoss;
@@ -319,9 +327,11 @@ export class JobQueue {
       async (jobs: JobWithMetadata<unknown>[]) => {
         for (const job of jobs) {
           await this.#gate?.enter();
+          const ran = def.serialPerAccount ? this.#started(job.id) : undefined;
           try {
             await this.#run(def, handler, job);
           } finally {
+            ran?.();
             this.#gate?.leave();
           }
         }
@@ -526,6 +536,10 @@ export class JobQueue {
    *
    * Called every minute by the worker, for the types this process works. The job goes last, so a
    * worker that stops halfway does the rest next time: a hook may run twice (invariant 19).
+   *
+   * pg-boss stops waiting for a handler that is out of time, but cannot stop the handler. While it
+   * still runs here its job stays, so the account's next job does not run beside it; after ten
+   * minutes the job goes all the same, so a handler that never returns holds nobody for good.
    */
   async releaseFailed(): Promise<number> {
     if (this.#serial.size === 0) return 0;
@@ -537,6 +551,7 @@ export class JobQueue {
     );
     let ended = 0;
     for (const job of rows) {
+      if (this.#stillRuns(job.id)) continue;
       try {
         await this.#serial.get(job.name)?.(job);
         await this.#boss.deleteJob(job.name, job.id);
@@ -550,6 +565,25 @@ export class JobQueue {
       }
     }
     return ended;
+  }
+
+  /** Notes that a try of a serial job runs here; the answer ends the note. */
+  #started(jobId: string): () => void {
+    const entry = this.#running.get(jobId) ?? { tries: 0 };
+    entry.tries += 1;
+    this.#running.set(jobId, entry);
+    return () => {
+      entry.tries -= 1;
+      if (entry.tries === 0) this.#running.delete(jobId);
+    };
+  }
+
+  /** Whether a failed job's handler still runs here and has not had its ten minutes yet. */
+  #stillRuns(jobId: string): boolean {
+    const entry = this.#running.get(jobId);
+    if (entry === undefined) return false;
+    entry.foundFailedAt ??= Date.now();
+    return Date.now() - entry.foundFailedAt < LATE_HANDLER_MS;
   }
 
   /** What `#run` would have written, had pg-boss not ended the job first. */

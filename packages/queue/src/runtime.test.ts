@@ -462,6 +462,17 @@ describe('JobQueue and jobs that did not finish (NFR-3)', () => {
     payload: {},
   });
 
+  /** The last try of a job whose time is up. */
+  const lateJob = (key: string) =>
+    ({
+      id: 'late',
+      name: serial.type,
+      data: data(key),
+      retryCount: 3,
+      retryLimit: 3,
+      signal: AbortSignal.abort(),
+    }) as unknown as JobWithMetadata<unknown>;
+
   function setUp(failed: { id: string; key: string }[]) {
     const sent: string[] = [];
     const deleted: string[] = [];
@@ -528,6 +539,45 @@ describe('JobQueue and jobs that did not finish (NFR-3)', () => {
     expect(told).toEqual(['lost']);
   });
 
+  it('[NFR-3] a job still running here past its time keeps its account until it returns', async () => {
+    const t = setUp([{ id: 'late', key: 'lost' }]);
+    let finish: () => void = () => undefined;
+    await t.queue.work(
+      serial,
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const running = t.start([lateJob('lost')]);
+    await vi.waitFor(() => {
+      expect(t.patches).toEqual(['active']);
+    });
+    expect(await t.queue.releaseFailed()).toBe(0);
+    expect(t.deleted).toEqual([]);
+    finish();
+    await running;
+    expect(await t.queue.releaseFailed()).toBe(1);
+    expect(t.deleted).toEqual(['late']);
+  });
+
+  it('[NFR-3] a job that never returns holds its account for ten minutes, not for good', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T12:00:00Z') });
+    try {
+      const t = setUp([{ id: 'late', key: 'lost' }]);
+      await t.queue.work(serial, () => new Promise<void>(() => undefined));
+      void t.start([lateJob('lost')]);
+      expect(await t.queue.releaseFailed()).toBe(0);
+      vi.setSystemTime(new Date('2026-12-22T12:09:00Z'));
+      expect(await t.queue.releaseFailed()).toBe(0);
+      vi.setSystemTime(new Date('2026-12-22T12:10:00Z'));
+      expect(await t.queue.releaseFailed()).toBe(1);
+      expect(t.deleted).toEqual(['late']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['an error', new Error('late')],
     ['a permanent error', new PermanentJobError('provider.parser_failed')],
@@ -537,15 +587,7 @@ describe('JobQueue and jobs that did not finish (NFR-3)', () => {
     async (_what, err) => {
       const t = setUp([]);
       await t.queue.work(serial, () => Promise.reject(err));
-      const late = {
-        id: 'late',
-        name: serial.type,
-        data: data('late'),
-        retryCount: 3,
-        retryLimit: 3,
-        signal: AbortSignal.abort(),
-      } as unknown as JobWithMetadata<unknown>;
-      await expect(t.start([late])).rejects.toBe(err);
+      await expect(t.start([lateJob('late')])).rejects.toBe(err);
       expect(t.sent).toEqual([]);
       expect(t.patches).toEqual(['active']);
     },
