@@ -39,9 +39,20 @@ S3's two items left open: (a) AMZ-2 is checked only when a consent starts. S4 ag
 ## F-M18-T1801-01 — Major — a forged seller ID can stay held after the first call
 
 Area: Security / Tenancy. IDs: AMZ-7, AMZ-6, AMZ-2.
-Evidence: details are kept private until the fix merges (ADR-074, ADR-081): `docs/private/20261220-S4-M18-T1801-F01.md`. This is the same defect as S5's S5-20261220-01, fixed once.
-Required fix: as in the private note (S5's fix, plus a check that the authorisation count drops back).
-Resolution: (S3 fills in)
+Evidence (made public after the merge, ADR-081; the attack and S5's fix are in `docs/reviews/security/20261220-M18-T1801.md`, S5-20261220-01, the same defect):
+
+- `apps/web/src/amazon.ts:266-272`: the callback checks only the shape of `selling_partner_id`. Nothing in web ties it to the code.
+- `apps/worker/src/amazon.ts:160-175`: when `sellsInUk` is false, `isSeller` is never called. The handler returns `no_uk_marketplace` with the seller ID and the token still in place. Only the `!own` branch (line 176) calls `refuseSeller`.
+- `apps/worker/src/amazon.ts:166-167`: an `AuthFailed` at the first call goes to `callFailed`, which throws `PermanentJobError`. The claim stays until the revoked clock ends on day 10, and an attacker can repeat it.
+- `apps/worker/src/amazon.int.test.ts:252`: the no-UK test checks `checkedAt` only, so the held ID goes unnoticed.
+
+What S4 adds:
+
+1. **The 25 limit is spent too (AMZ-2).** `app.amazon_authorisations()` counts every row whose `selling_partner_id` is not null (0080). Each held forged claim therefore takes one of the 25 Draft authorisations. A few repeated holds deny onboarding to every workspace, not only to the target. The fix below clears that as well; the test should assert the count.
+2. **Order of checks.** The simplest correct shape: run `isSeller` before `sellsInUk` (or whatever the outcome), and give the claim up in every outcome that does not confirm an account that was never confirmed. This is S5's fix in a different order. Either is fine.
+
+Required fix: S5's, plus a check that the authorisation count drops back.
+Resolution: fixed by S3 (#243, commit `8e3967f`, tests first in `f3a27ec`; merge `e19a26a`). The first call gives an unconfirmed claim up, seller ID and token, when the seller has no UK marketplace or Amazon refuses the token (`releaseUnconfirmed`, `apps/worker/src/amazon.ts`). The health code stays. The no-UK test now asserts the seller ID, the token and that `authorisationsUsed()` drops back; a new `[AMZ-7][AMZ-2]` test covers the refused token. An account confirmed earlier keeps both. To verify: S4 (M18 milestone), S5 (re-check).
 
 ## F-M18-T1801-02 — Major — an Amazon stock write of 6 to 20 SKUs can stall: after a governor wait, every attempt starts again at the first SKU
 
@@ -63,7 +74,7 @@ Required fix (tests first): a later attempt must never send again what an earlie
 - **(b)** Await a governor wait inside `write.call` when it is short (≤ 2 s) instead of throwing.
 
 Test, citing `[INV-8][RL-1]`: the real `AmazonGovernor` (`burst 5`) and an adapter that answers at once. A 12-level write settles with 12 results within a bounded number of sends, and each SKU is patched exactly once.
-Resolution: (S3 fills in)
+Resolution: fixed by S3 as option (a) (#243, commit `8e3967f`, tests first in `f3a27ec`; merge `e19a26a`). SKUs Amazon has answered stay in `progress` and are never sent again. Test: `[INV-8][RL-1] with the real governor (a burst of 5), a 12-level write patches each SKU exactly once…` (`apps/worker/src/amazon.int.test.ts`). To verify: S4.
 
 ## F-M18-T1801-03 — Major — the route walker does not reach the real Amazon handlers
 
@@ -76,7 +87,7 @@ Evidence:
 - The behaviour itself is proven elsewhere (`apps/web/src/amazon.int.test.ts:361, 534`) and the code reads correctly, so this is missing coverage, not a leak.
 
 Required fix: give the walker's `connections` a real `amazon` part (`AmazonAccountRepository`, `ChannelAccountRepository`, a `firstCall` stub) and an authorised Amazon account in workspace B. Then pass B's Amazon account to `getAmazonConnection` and B's company to `connectAmazon`. Expect 404 for A, 403 for a child without the Connections tab, and 401 for anonymous. The two public pages should then run the real state rules (a state A did not create: `state_invalid`, nothing stored).
-Resolution: (S3 fills in)
+Resolution: fixed by S3 (#243, commit `8e3967f`, tests first in `f3a27ec`; merge `e19a26a`). The walker's `connections` has the real `amazon` part, and workspace B has an authorised Amazon account (`apps/web/src/isolation.int.test.ts`); `getAmazonConnection` and `connectAmazon` are aimed at it and at B's company. To verify: S4.
 
 ## For S1 (not scored)
 

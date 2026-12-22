@@ -108,6 +108,16 @@ export class ProviderRejected extends Error {
   }
 }
 
+/** The code of a 2xx answer whose body is not JSON (readJson). */
+export const NOT_JSON = 'not_json';
+
+/**
+ * True when the provider took the request and its answer cannot be read. Unlike any other refusal
+ * the work may have been done, so whoever sent it tries again and never reports it as refused.
+ */
+export const isUnreadable = (err: unknown): boolean =>
+  err instanceof ProviderRejected && err.code === NOT_JSON;
+
 /** 5xx, a timeout or a broken connection: worth a retry later. */
 export class ProviderUnavailable extends Error {
   readonly provider: Provider;

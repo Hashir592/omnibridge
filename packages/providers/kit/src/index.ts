@@ -54,6 +54,7 @@ export {
   EgressRefused,
   GovernorHeld,
   isProviderError,
+  isUnreadable,
   ProviderParserError,
   ProviderPending,
   ProviderRejected,

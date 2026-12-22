@@ -60,7 +60,12 @@ export {
   type NewChannelAccount,
 } from './channel-accounts.ts';
 export { MembershipRepository, UserRepository, type User } from './users.ts';
-export { DeletionLog, type DeletionCertificate, type DeletionRun } from './deletion.ts';
+export {
+  DeletionLog,
+  type DeletionCertificate,
+  type DeletionRun,
+  type MainDbDeletion,
+} from './deletion.ts';
 export { erasureDueAt, ErasureRequestRepository, type ErasureRequest } from './erasure.ts';
 export { PlatformSecuritySignals, SecuritySignals } from './security.ts';
 export {

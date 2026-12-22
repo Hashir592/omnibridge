@@ -142,6 +142,9 @@ describe('db-main roles and migrations', () => {
       '0082_validate_usage_api_names',
       '0083_outbound_progress',
       '0084_amazon_deletion_warnings',
+      '0085_amazon_places',
+      '0086_account_data_indexes',
+      '0087_account_deletions',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

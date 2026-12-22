@@ -21,11 +21,13 @@ import type {
   OAuthStateRepository,
 } from '@omnibridge/db';
 import type { OutboundQueue } from '@omnibridge/queue';
+import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { oauthStateWorkspace } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import { amazonCallback, reauthoriseAmazon, type AmazonConnectOptions } from './amazon.ts';
 import type { Handlers } from './contract.ts';
+import { browserState } from './oauth-browser.ts';
 import type { OAuthFlows } from './oauth-exchange.ts';
 
 /**
@@ -116,6 +118,9 @@ function detail(c: ConnectionDetail) {
   };
 }
 
+/** One round trip per provider and browser; Amazon's own sign-in has its own (amazon.ts). */
+const browser = (provider: OAuthProvider) => browserState(`__Host-ob_oauth_${provider}`);
+
 const isOAuth = (provider: string): provider is OAuthProvider =>
   (OAUTH_PROVIDERS as readonly string[]).includes(provider);
 
@@ -145,10 +150,13 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
       : provider === 'amazon'
         ? amazonCallback(o.oauth.appOrigin)
         : `${o.oauth.appOrigin}/api/oauth/${provider}/callback`;
-  const back = (query: string) => ({
+  const back = (query: string, setCookie?: string) => ({
     status: 303 as const,
     body: null,
-    headers: { location: `${o.oauth.appOrigin}/connections?${query}` },
+    headers: {
+      location: `${o.oauth.appOrigin}/connections?${query}`,
+      ...(setCookie === undefined ? {} : { 'set-cookie': setCookie }),
+    },
   });
   const fail = (code: OAuthReturnError) => back(`error=${code}`);
 
@@ -156,16 +164,23 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
   const finish = async (
     provider: OAuthProvider,
     query: { state: string; code?: string | undefined; error?: string | undefined },
+    headers: FastifyRequest['headers'],
   ) => {
+    const mine = browser(provider);
+    /** The round trip is over: the browser forgets the state. */
+    const ended = (code: OAuthReturnError) => back(`error=${code}`, mine.clear);
     const workspaceId = oauthStateWorkspace(query.state);
-    if (workspaceId === undefined) return fail('state_invalid');
+    // The state must be the one this browser was given; any other return uses nothing up.
+    if (workspaceId === undefined || !mine.holds(headers, query.state)) {
+      return fail('state_invalid');
+    }
     // Single use: the state is taken first, whatever happens next.
     const taken = await o.oauth.tenancy.runWorkspace({ workspaceId }, (ctx) =>
       o.oauth.states.take(ctx, query.state, provider, now()),
     );
-    if (taken === undefined) return fail('state_invalid');
+    if (taken === undefined) return ended('state_invalid');
     const code = query.code;
-    if (query.error !== undefined || code === undefined) return fail('access_denied');
+    if (query.error !== undefined || code === undefined) return ended('access_denied');
     let grant;
     try {
       // The one web provider call (INT-2), with no transaction open (invariant 3).
@@ -181,7 +196,7 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
         },
         'OAuth code exchange failed',
       );
-      return fail('exchange_failed');
+      return ended('exchange_failed');
     }
     try {
       await o.oauth.tenancy.runMember(
@@ -228,10 +243,10 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
       );
     } catch (err) {
       // No longer an admin, or no longer a member at all: the token is not stored.
-      if (err instanceof ApiError || err instanceof NotAMember) return fail('forbidden');
+      if (err instanceof ApiError || err instanceof NotAMember) return ended('forbidden');
       throw err;
     }
-    return back(`connected=${encodeURIComponent(taken.channelAccountId)}`);
+    return back(`connected=${encodeURIComponent(taken.channelAccountId)}`, mine.clear);
   };
 
   return {
@@ -303,29 +318,44 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
           detail: 'Connecting this provider is not available here yet',
         });
       }
-      return { status: 200, body: { redirect_url: url } };
+      return {
+        status: 200,
+        body: { redirect_url: url },
+        headers: { 'set-cookie': browser(found.provider).set(state) },
+      };
     },
 
-    oauthCallback: ({ params, query }) =>
+    oauthCallback: ({ params, query, request }) =>
       // AMZ-5: Amazon returns to /connect/amazon/callback, where the browser is checked too.
       params.provider === 'amazon'
         ? Promise.resolve(fail('state_invalid'))
-        : finish(params.provider, {
-            state: query.state,
-            code: query.code ?? query.spapi_oauth_code,
-            error: query.error,
-          }),
+        : finish(
+            params.provider,
+            {
+              state: query.state,
+              code: query.code ?? query.spapi_oauth_code,
+              error: query.error,
+            },
+            request.headers,
+          ),
 
-    ebayConnectCallback: ({ query }) => finish('ebay', { state: query.state, code: query.code }),
+    ebayConnectCallback: ({ query, request }) =>
+      finish('ebay', { state: query.state, code: query.code }, request.headers),
 
-    ebayConnectDeclined: async ({ query }) => {
+    ebayConnectDeclined: async ({ query, request }) => {
+      const mine = browser('ebay');
       // The seller said no on eBay's page: the state is used up, and nothing is stored.
       const workspaceId = query.state === undefined ? undefined : oauthStateWorkspace(query.state);
-      if (query.state !== undefined && workspaceId !== undefined) {
+      if (
+        query.state !== undefined &&
+        workspaceId !== undefined &&
+        mine.holds(request.headers, query.state)
+      ) {
         const state = query.state;
         await o.oauth.tenancy.runWorkspace({ workspaceId }, (ctx) =>
           o.oauth.states.take(ctx, state, 'ebay', now()),
         );
+        return back('error=access_denied', mine.clear);
       }
       return fail('access_denied');
     },

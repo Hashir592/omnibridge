@@ -7,6 +7,8 @@
 #   1. re-applies every deletion to the restored PII store BEFORE anything reads it: db-pii's own
 #      tombstones, db-main's copy (app.pii_tombstones) and the off-site journal, plus the
 #      expiry re-run and closed workspaces (infra/backup/apply-tombstones.sql);
+#      and to the restored db-main every Amazon account deletion of day 10, from the same journal
+#      (infra/backup/apply-account-deletions.sql, AMZ-13);
 #   2. runs the AT-9 marker scan over the restored db-main and db-pii dumps, the stack's logs
 #      (a marker the logger scrubbed still counts) and every message Mailpit captured, in full;
 #   3. drops the scratch databases and fails if any step failed or it took over 10 minutes.
@@ -46,6 +48,16 @@ restore db-pii "$PII_DB" pii db-pii
 # the nightly dumps is re-applied too (S5-20261118-01).
 journal_restore "$WORK/journal"
 JOURNAL_LINES="$(find "$WORK/journal" -name 'tombstones-*.jsonl' -exec cat {} + 2>/dev/null | wc -l)"
+
+# AMZ-13: accounts deleted on day 10 after this dump was taken are deleted from it again.
+{
+  echo 'CREATE TEMP TABLE replay_journal (line text);'
+  echo 'COPY replay_journal FROM STDIN;'
+  find "$WORK/journal" -name 'tombstones-*.jsonl' -exec cat {} + 2>/dev/null || true
+  printf '\\.\n'
+  cat "$REPO_ROOT/infra/backup/apply-account-deletions.sql"
+} | psql_main -d "$MAIN_DB" -At >"$WORK/accounts.out"
+echo "drill: Amazon account deletions applied again to db-main: $(tail -1 "$WORK/accounts.out")"
 
 # db-main's tombstone copy (superuser: the drill reads every workspace).
 psql_main -d "$MAIN_DB" -Atc \

@@ -29,7 +29,8 @@ export const NO_LABEL_FILES: LabelFiles = {
 
 /**
  * The off-site tombstone journal (invariant 10): one JSON line per deleted ref (IDs only), expiry
- * change (IDs and a date) or eBay deletion entry (a MAC and dates), never a value, appended
+ * change (IDs and a date), deleted channel account (its ID) or eBay deletion entry (a MAC and
+ * dates), never a value, appended
  * and fsynced before the delete commits, so a restore can always re-apply it. In dev and CI the
  * directory is a local volume standing in for the B2 bucket (T-0405 ships it off-site).
  */
@@ -117,6 +118,24 @@ export class DeletionService {
           run_id: req.run_id,
           trigger: req.trigger,
           type: 'workspace_closed',
+        },
+      ]);
+    }
+    // T-1804 (AMZ-13): the account's data in db-main went when this run was queued. The journal is
+    // where a restore of an older db-main learns it (infra/backup/apply-account-deletions.sql).
+    if (
+      req.trigger === 'amazon_revocation' &&
+      req.scope.type === 'channel_account' &&
+      targets.length < DELETE_BATCH
+    ) {
+      await this.#journal.append([
+        {
+          at: at.toISOString(),
+          workspace_id: ws,
+          run_id: req.run_id,
+          trigger: req.trigger,
+          type: 'account_deleted',
+          channel_account_id: req.scope.channel_account_id,
         },
       ]);
     }

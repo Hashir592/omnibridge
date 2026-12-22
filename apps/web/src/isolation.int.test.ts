@@ -11,6 +11,7 @@ import {
   RecurringRepository,
   AccessReviewRepository,
   AccountCredentials,
+  AmazonAccountRepository,
   AmazonAppCount,
   AppSecretStore,
   AuditLog,
@@ -75,6 +76,8 @@ const shipB: Record<'carrier' | 'batch' | 'shipment' | 'parcel', string> = {
   shipment: randomUUID(),
   parcel: randomUUID(),
 };
+/** The seller of B's Amazon account (M18). */
+const SELLER_B = 'A1WALKERSELLERB';
 const PDF = Buffer.from('%PDF-1.7\n% synthetic marker file\n%%EOF\n');
 const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' };
 /** T-1804 (TEN-2): Settings, Edit company, as its form sends it. */
@@ -144,6 +147,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     account: '',
     /** B's website account, set up with a key A never has (M11). */
     website: '',
+    /** B's Amazon account, authorised by its seller (M18). */
+    amazon: '',
     erasure: '',
     notification: '',
   };
@@ -195,6 +200,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           job: await r.jobs.get(ctx, b.job),
           file: await new FileRepository(main.db).get(ctx, b.file),
           accounts: await new ChannelAccountRepository(main.db).list(ctx),
+          amazon: await new AmazonAccountRepository(main.db).get(ctx, b.amazon, new Date()),
           users: await r.users.list(ctx),
           audit: await new AuditLog(main.db).list(ctx, {}, { limit: 200 }),
           members: await new MemberAccessRepository(main.db).list(ctx),
@@ -378,6 +384,20 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         keyHash: createHash('sha256').update(`obw_${MARKER}-b-key`).digest(),
         keyHint: 'bkey',
       });
+      return id;
+    });
+    // M18: an Amazon account of B its seller has authorised, so A's calls reach the real handlers.
+    b.amazon = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const id = await new ChannelAccountRepository(main.db).create(ctx, {
+        companyId: b.company,
+        provider: 'amazon',
+        displayName: `${MARKER} amazon`,
+      });
+      const at = new Date();
+      const amazon = new AmazonAccountRepository(main.db);
+      const account = { channelAccountId: id, companyId: b.company, sellingPartnerId: SELLER_B };
+      await amazon.authorise(ctx, account, at);
+      await amazon.confirm(ctx, id, at, at);
       return id;
     });
     // M08: B's Master SKU with a COGS, and a listing of B's account mapped to it.
@@ -767,6 +787,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             },
           },
         },
+        // M18: the real Amazon handlers (invariant 4); a first call in the walk would act for B.
+        amazon: {
+          accounts: new AmazonAccountRepository(main.db),
+          channelAccounts: new ChannelAccountRepository(main.db),
+          firstCall: () => Promise.reject(new Error('an Amazon first call in the isolation walk')),
+        },
         logger,
       },
       modules: r.workspaces,
@@ -1054,7 +1080,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // M18 Amazon: never a new account under B's company, never B's account details; the two
         // public pages follow the same state rules.
         connectAmazon: { body: { company_id: b.company, display_name: 'Walker shop' } },
-        getAmazonConnection: { params: { accountId: b.account } },
+        getAmazonConnection: { params: { accountId: b.amazon } },
         amazonConnectLogin: {
           query: {
             amazon_callback_uri: 'https://sellercentral.amazon.co.uk/apps/authorize/confirm/x',
@@ -1383,6 +1409,8 @@ ${MARKER}-SKU,99`,
         financeB.employee,
         financeB.payroll,
         '87654321',
+        b.amazon,
+        SELLER_B,
       ],
     });
   }
@@ -1539,6 +1567,72 @@ ${MARKER}-SKU,99`,
     await server.close();
   });
 
+  it('[AT-1][AT-2][SEC-3][AMZ-6][AMZ-7] the Amazon routes run their real handlers: B’s account is 404 to A, 403 to a child, 401 to anyone else, and a return A did not start stores nothing', async () => {
+    const server = app();
+    const session = (workspaceId: string, userId: string) =>
+      sessionHeaders({ workspaceId, userId, sessionId: `session-${userId}` });
+    const callers = [
+      [{}, 401],
+      [session(A, childA), 403],
+      [session(A, userA), 404],
+    ] as const;
+    const read = { method: 'GET', url: `/api/connections/${b.amazon}/amazon` } as const;
+    const connect = (companyId: string) =>
+      ({
+        method: 'POST',
+        url: '/api/connections/amazon',
+        payload: { company_id: companyId, display_name: 'Walker shop' },
+      }) as const;
+    for (const [headers, status] of callers) {
+      const got = await server.inject({ ...read, headers });
+      expect(got.statusCode).toBe(status);
+      expect(got.body).not.toContain(SELLER_B);
+      const started = await server.inject({ ...connect(b.company), headers });
+      expect(started.statusCode).toBe(status);
+    }
+    // The same calls work for their own workspace, so the refusals are the tenancy check's.
+    const own = await server.inject({ ...read, headers: session(B, userB) });
+    expect(own.json()).toMatchObject({ selling_partner_id: SELLER_B });
+    const mine = await server.inject({ ...connect(a.company), headers: session(A, userA) });
+    expect(mine.statusCode).toBe(200);
+    const cookie = String(mine.headers['set-cookie']).split(';')[0] ?? '';
+
+    // The public pages: a state made in B, in A's browser; then one nobody made.
+    const states = new OAuthStateRepository(main.db);
+    const stateB = await tenancy.runWorkspace({ workspaceId: B }, (ctx) =>
+      states.createForNew(
+        ctx,
+        { companyId: b.company, displayName: 'B shop', userId: userB },
+        new Date(),
+        25,
+      ),
+    );
+    const madeUp = `${B}.${'x'.repeat(43)}`;
+    const before = await snapshotB();
+    const back = (state: string, headers: Record<string, string>) =>
+      server.inject({
+        method: 'GET',
+        url: `/connect/amazon/callback?state=${state}&spapi_oauth_code=x&selling_partner_id=A1OTHERSELLER01`,
+        headers,
+      });
+    for (const [state, headers] of [
+      [stateB ?? '', {}],
+      [stateB ?? '', { cookie }],
+      [madeUp, { cookie: `__Host-ob_amazon=${madeUp}` }],
+    ] as const) {
+      const res = await back(state, headers);
+      expect(res.statusCode).toBe(303);
+      expect(res.headers.location).toContain('error=state_invalid');
+    }
+    expect(await snapshotB()).toBe(before);
+    // B's state is still its own to use.
+    const left = await tenancy.runWorkspace({ workspaceId: B }, (ctx) =>
+      states.takeNew(ctx, stateB ?? '', new Date()),
+    );
+    expect(left?.userId).toBe(userB);
+    await server.close();
+  });
+
   // Last: it suspends and archives B through the console.
   it('[PLAT-3] no platform route returns tenant business data, even aimed at another workspace', async () => {
     const server = app();
@@ -1642,8 +1736,8 @@ ${MARKER}-SKU,99`,
       .items.find((w) => w.id === B);
     expect(row).toMatchObject({
       status: 'archived',
-      // B's eBay account, its website account (M11) and its Evri account (M12).
-      counts: { users: 1, channel_accounts: 3, orders_per_day: null },
+      // B's eBay account, its website account (M11), its Evri account (M12) and its Amazon one (M18).
+      counts: { users: 1, channel_accounts: 4, orders_per_day: null },
     });
     const usage = await server.inject({
       method: 'GET',

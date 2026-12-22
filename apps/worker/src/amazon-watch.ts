@@ -3,8 +3,9 @@
  * Amazon sends no revocation signal: an account marked Needs re-authorisation (invalid_grant, or 3
  * authorisation errors in an hour) starts its 10-day clock from the marking, and platform admins
  * are told. Disconnect starts the same clock in web. Admins are warned on days 1, 5 and 9; on day
- * 10 the one deletion service deletes the account's buyer records (DEL-1 trigger 5), and its
- * tokens and seller ID go in the same transaction. Re-authorising before then stops the clock
+ * 10 the one deletion service deletes the account's buyer records (DEL-1 trigger 5), and in the
+ * same transaction the account is archived and everything of it but the statutory finance subset
+ * goes from db-main (PRD 7.3, app.amazon_account_purge). Re-authorising before then stops the clock
  * (AmazonAccountRepository.authorise). An account in use gets the 330-day warning (AMZ-12) and,
  * when idle for 7 days, a keepalive call (AMZ-11). IDs and counts only (invariant 7a).
  */
@@ -16,7 +17,14 @@ import {
   type Notifier,
   type TenantContext,
 } from '@omnibridge/core';
-import type { AmazonAccountRepository, AmazonWatchedAccount } from '@omnibridge/db';
+import type {
+  AmazonAccountRepository,
+  AmazonWatchedAccount,
+  AuditLog,
+  CatalogueRepository,
+  ChannelAccountRepository,
+  StockEngine,
+} from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import {
   amazonKeepaliveJob,
@@ -29,8 +37,15 @@ import {
 const DAY_MS = 86_400_000;
 
 export interface AmazonWatchDeps {
-  amazon: Pick<AmazonAccountRepository, 'watched' | 'startDeletion' | 'markWarned' | 'markDeleted'>;
-  credentials: { removeAll(ctx: TenantContext, channelAccountId: string): Promise<number> };
+  amazon: Pick<
+    AmazonAccountRepository,
+    'watched' | 'startDeletion' | 'markWarned' | 'markDeleted' | 'purge'
+  >;
+  /** Day 10 archives the account the way Disconnect does. */
+  accounts: Pick<ChannelAccountRepository, 'archive'>;
+  listings: Pick<CatalogueRepository, 'endAll'>;
+  stock: Pick<StockEngine, 'onListingsEnded'>;
+  audit: Pick<AuditLog, 'record'>;
   notifier: Pick<Notifier, 'raise' | 'resolve' | 'raisePlatform' | 'resolvePlatform'>;
   queue: Pick<JobQueue, 'send'>;
   logger: Logger;
@@ -120,7 +135,9 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
 
   /**
    * Day 10: the deletion run is queued in this transaction (it is seen only when the account is
-   * marked deleted), keyed by the clock, so a second watch queues nothing new.
+   * marked deleted), keyed by the clock, so a second watch queues nothing new. The account is
+   * archived first, as Disconnect does it: the stock engine lets its listings' queued writes and
+   * manual settings go. Then its data goes.
    */
   async function deleteData(
     ctx: TenantContext,
@@ -134,12 +151,23 @@ export function amazonWatchHandler(deps: AmazonWatchDeps): JobHandler<Record<str
       scope: { type: 'channel_account', channel_account_id: a.channelAccountId },
       idempotencyKey: `${a.channelAccountId}:${String(startedAt.getTime())}`,
     });
-    // The present token and the one kept inactive after re-authorising (AMZ-8).
-    await deps.credentials.removeAll(ctx, a.channelAccountId);
-    const record = { kind: 'channel_account', id: a.channelAccountId };
-    await deps.notifier.resolve(ctx, 'channel.deletion_scheduled', record);
-    // Nothing is left to re-authorise (AMZ-12): the platform admins' notice goes with the data.
-    await deps.notifier.resolvePlatform(ctx, 'platform.amazon_reauth_needed', record);
+    const archived = await deps.accounts.archive(ctx, a.channelAccountId);
+    const ended = await deps.listings.endAll(ctx, a.channelAccountId, at);
+    if (ended.length > 0) await deps.stock.onListingsEnded(ctx, ended);
+    if (archived) {
+      await deps.audit.record(ctx, {
+        action: 'connection.removed',
+        actor: { kind: 'system' },
+        entityId: a.channelAccountId,
+        before: { provider: 'amazon', company_id: a.companyId, display_name: a.displayName },
+      });
+    }
+    await deps.amazon.purge(ctx, a.channelAccountId, at);
+    // Nothing is left to re-authorise (AMZ-12). The workspace's own notices went with the data.
+    await deps.notifier.resolvePlatform(ctx, 'platform.amazon_reauth_needed', {
+      kind: 'channel_account',
+      id: a.channelAccountId,
+    });
     return true;
   }
 }
