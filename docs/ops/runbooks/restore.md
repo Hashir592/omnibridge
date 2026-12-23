@@ -77,7 +77,7 @@
 
    The archived account entry, the workspace's own stock log and audit log, and the records of the deletion itself also stay. Everything else goes.
 
-   It then clears the feedback again. It prints how much feedback and how many accounts it covered, and it is safe to run twice.
+   It then clears the feedback again, and puts back the record of each erasure request, so that a later report brings no erased comment back. It prints how much feedback and how many accounts it covered, and it is safe to run twice.
 
    **If the dump is older than an eBay termination,** the console does not show the termination any more. After step 7, start it again there (Platform console, eBay termination). It covers every eBay account, the ones deleted again above included, and gives a new certificate.
 

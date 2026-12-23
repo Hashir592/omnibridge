@@ -2,11 +2,37 @@
 -- AMZ-13, EBAY-11, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 or by an eBay
 -- termination, and the feedback words of every buyer an eBay deletion notice or an erasure request
 -- named (on Amazon an erasure request only, HLT-6). Runs as the cluster superuser (restore tooling
--- only; it reads every workspace) BEFORE any app starts on the restored data. The caller fills one temporary table first:
+-- only; it reads every workspace) BEFORE any app starts on the restored data. The caller fills one
+-- temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 
 BEGIN;
+
+-- The record of each erasure request goes back first (DEL-4): feedback that comes only after the
+-- restore finds there that its words were erased.
+CREATE TEMP TABLE replay_erasures ON COMMIT DROP AS
+  SELECT DISTINCT ON (j.workspace_id, j.pii_ref) j.*
+    FROM (SELECT (line::jsonb->>'workspace_id')::uuid AS workspace_id,
+                 (line::jsonb->>'pii_ref')::uuid AS pii_ref,
+                 (line::jsonb->>'run_id')::uuid AS run_id,
+                 (line::jsonb->>'channel_account_id')::uuid AS channel_account_id,
+                 (line::jsonb->>'at')::timestamptz AS at
+            FROM replay_journal
+           WHERE btrim(line) <> '' AND line::jsonb->>'pii_ref' IS NOT NULL
+             AND line::jsonb->>'trigger' = 'erasure') AS j
+    -- A workspace opened after the backup was taken is not in this copy.
+    JOIN app.workspaces w ON w.id = j.workspace_id
+   ORDER BY j.workspace_id, j.pii_ref, j.at, j.run_id;
+INSERT INTO app.deletion_runs
+       (workspace_id, id, trigger, scope_type, scope, records_deleted, result, started_at, finished_at)
+  SELECT e.workspace_id, e.run_id, 'erasure', 'refs', '{"type": "refs"}', count(*), 'done',
+         min(e.at), max(e.at)
+    FROM replay_erasures e GROUP BY e.workspace_id, e.run_id
+  ON CONFLICT (id) DO NOTHING;
+INSERT INTO app.pii_tombstones (workspace_id, pii_ref, run_id, channel_account_id, deleted_at)
+  SELECT e.workspace_id, e.pii_ref, e.run_id, e.channel_account_id, e.at FROM replay_erasures e
+  ON CONFLICT (workspace_id, pii_ref) DO NOTHING;
 
 DO $$
 DECLARE
