@@ -1650,6 +1650,96 @@ ${MARKER}-SKU,99`,
           body: { net_paid_pence: 1 },
         },
         deletePayrollRecord: { params: { payrollId: financeB.payroll } },
+        // T-1701: B's fees, payouts and transfers do not exist for A.
+        listFinanceSources: { query: { company_id: b.company } },
+        listChannelFees: { query: { company_id: b.company, channel_account_id: b.amazon } },
+        listFeeTypes: {},
+        setFeeType: { params: { feeTypeId: b.amazon }, body: { treatment: 'no_vat' } },
+        listChannelInvoiceVat: { query: { channel_account_id: b.amazon } },
+        setChannelInvoiceVat: {
+          params: { accountId: b.amazon, month: '2026-12' },
+          body: { invoice_vat_pence: 1 },
+        },
+        listPayouts: { query: { company_id: b.company, channel_account_id: b.amazon } },
+        getPayout: { params: { payoutId: b.amazon } },
+        listTransfers: { query: { company_id: b.company } },
+        getTransfer: { params: { transferId: b.amazon } },
+        createTransfer: {
+          body: {
+            client_ref: randomUUID(),
+            from_company_id: b.company,
+            to_company_id: randomUUID(),
+            type: 'other',
+            transfer_date: '2026-12-01',
+            description: 'Walker',
+            lines: [{ description: 'Walker', net_pence: 100, vat_treatment: 'internal' }],
+          },
+        },
+        updateTransfer: {
+          params: { transferId: b.amazon },
+          body: { expected_version: 1, reason: 'Walker aims at workspace B' },
+        },
+        deleteTransfer: {
+          params: { transferId: b.amazon },
+          body: { expected_version: 1, reason: 'Walker aims at workspace B' },
+        },
+        decideTransferDraft: {
+          params: { transferId: b.amazon },
+          body: { expected_version: 1, decision: 'confirm' },
+        },
+        downloadTransferPdf: { params: { transferId: b.amazon, version: '1' } },
+        // T-1702: nor do its VAT periods, figures, reports and settings.
+        listVatPeriods: { params: { companyId: b.company } },
+        confirmVatCycle: { params: { companyId: b.company }, body: { cycle: 'monthly' } },
+        getVatSettlement: {
+          params: { companyId: b.company },
+          query: { from: '2026-10-01', to: '2026-12-31' },
+        },
+        listVatRows: {
+          params: { companyId: b.company },
+          query: { from: '2026-10-01', to: '2026-12-31', line: 'expenses_vat' },
+        },
+        fileVatPeriod: {
+          params: { companyId: b.company },
+          body: { from: '2026-07-01', to: '2026-09-30', figures_key: '0'.repeat(64) },
+        },
+        unlockVatPeriod: {
+          params: { companyId: b.company },
+          body: { from: '2026-07-01', to: '2026-09-30', reason: 'Walker aims at workspace B' },
+        },
+        getProfitAndLoss: {
+          query: { company_id: b.company, from: '2026-12-01', to: '2026-12-31' },
+        },
+        listProfitAndLossRows: {
+          query: {
+            company_id: b.company,
+            from: '2026-12-01',
+            to: '2026-12-31',
+            line: 'expenses',
+          },
+        },
+        exportFinanceReport: {
+          params: { report: 'expenses' },
+          query: { company_id: b.company, from: '2026-12-01', to: '2026-12-31' },
+        },
+        exportExpenseAttachments: {
+          query: { company_id: b.company, from: '2026-12-01', to: '2026-12-31' },
+        },
+        exportXeroJournals: {
+          params: { companyId: b.company },
+          query: { from: '2026-12-01', to: '2026-12-31' },
+        },
+        getXeroAccounts: { params: { companyId: b.company } },
+        updateXeroAccounts: {
+          params: { companyId: b.company },
+          body: { lines: [{ line: 'sales', code: '200' }] },
+        },
+        getFinanceSettings: {},
+        updateFinanceSettings: { body: { cost_basis: 'cogs' } },
+        setChannelVat: {
+          params: { accountId: b.amazon },
+          body: { accounting: 'marketplace_accounts_for_vat', from: '2026-12-01' },
+        },
         // eBay webhook (T-0602): unconfigured here, so it answers 503 or 401 and leaks nothing.
         ebayAccountDeletionChallenge: { query: { challenge_code: MARKER } },
         ebayAccountDeletion: {

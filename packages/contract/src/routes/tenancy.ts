@@ -17,7 +17,8 @@ export const AddressSchema = z
   })
   .meta({ id: 'Address' });
 
-const VatPeriod = z.enum(['stagger_1', 'stagger_2', 'stagger_3', 'monthly']);
+/** VQ-1: quarters that end Mar/Jun/Sep/Dec, Jan/Apr/Jul/Oct or Feb/May/Aug/Nov, or months. */
+export const VatPeriod = z.enum(['stagger_1', 'stagger_2', 'stagger_3', 'monthly']);
 const CompanyNumber = z.string().regex(/^[A-Z0-9]{8}$/);
 const VatNumber = z.string().regex(/^GB([0-9]{9}|[0-9]{12})$/);
 const BadgeColour = z.string().regex(/^#[0-9A-F]{6}$/);

@@ -10,6 +10,8 @@ import { ebayServiceRoutes } from './routes/ebay-service.ts';
 import { getHealth } from './routes/health.ts';
 import { getFile } from './routes/files.ts';
 import { financeRoutes } from './routes/finance.ts';
+import { financeFigureRoutes } from './routes/finance-figures.ts';
+import { financeSourceRoutes } from './routes/finance-sources.ts';
 import { getJob } from './routes/jobs.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { ordersRoutes } from './routes/orders.ts';
@@ -57,6 +59,8 @@ export const contractRoutes = [
   ...websiteRoutes,
   ...shippingRoutes,
   ...financeRoutes,
+  ...financeSourceRoutes,
+  ...financeFigureRoutes,
   ...amazonRoutes,
   ...amazonHealthRoutes,
   ...ebayServiceRoutes,
