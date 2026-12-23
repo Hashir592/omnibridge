@@ -20,6 +20,10 @@ trustPolicy: no-downgrade # refuse an update whose publish provenance is weaker 
 # Security fixes for transitive packages (ADR-092): cross-spawn GHSA-ghv9-86vm-4v8m is fixed in 7.1.0,
 # GHSA-w3gc-668g-rf8f (Windows command injection, 4 Dec 2026) in 7.1.1; 7.1.2 is its latest patch.
 # parse5 (jsdom, tests only) GHSA-wp8c-jm64-5g84 is fixed in 8.1.1.
+# es-toolkit (recharts) GHSA-mc5p-3gj7-h877 is fixed in 1.53.1. domutils (astro > svgo > css-select,
+# build time only) GHSA-42h4-gpjh-8xhf is fixed in 4.1.0 and not in 3.x; svgo brings its own adapter.
 overrides:
   cross-spawn@7: 7.1.2
   parse5@8: 8.1.1
+  es-toolkit@1: 1.53.2
+  domutils@3: 4.1.2

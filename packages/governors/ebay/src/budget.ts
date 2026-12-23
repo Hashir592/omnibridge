@@ -15,10 +15,15 @@ export const EBAY_DAILY_CAPS: Readonly<Record<string, number>> = {
   'identity.app_token': 50_000,
   'sell.fulfillment': 100_000,
   'sell.inventory': 2_000_000,
-  // EBAY-6: Trading's 5,000 a day (ReviseInventoryStatus, GetMyeBaySelling).
+  // EBAY-6: Trading's 5,000 a day (ReviseInventoryStatus, GetMyeBaySelling, GetUser,
+  // GetFeedback, RespondToFeedback).
   trading: 5_000,
   // EBAY-8: the hourly limits read itself; a ceiling until eBay's own figure is read.
   'developer.analytics': 5_000,
+  // CS-1: a ceiling until eBay's own figure is read.
+  'commerce.message': 5_000,
+  // EBAY-6 (HLT-2): eBay's hard limit on seller standards, for the whole app.
+  'sell.analytics': 100,
 };
 
 /** EBAY-8: eBay's API (context and name, as getRateLimits reports it) for each budget name. */
@@ -27,6 +32,8 @@ const BUDGET_APIS: Readonly<Record<string, string>> = {
   'sell.fulfillment': 'sell.fulfillment',
   'tradingapi.tradingapi': 'trading',
   'developer.analytics': 'developer.analytics',
+  'commerce.message': 'commerce.message',
+  'sell.analytics': 'sell.analytics',
 };
 
 /**
@@ -34,10 +41,18 @@ const BUDGET_APIS: Readonly<Record<string, string>> = {
  * (Trading lists each call; REST names are dotted context and name). Checked live at M22.
  */
 const CALLED_RESOURCES: Readonly<Record<string, ReadonlySet<string>>> = {
-  trading: new Set(['ReviseInventoryStatus', 'GetMyeBaySelling']),
+  trading: new Set([
+    'ReviseInventoryStatus',
+    'GetMyeBaySelling',
+    'GetUser',
+    'GetFeedback',
+    'RespondToFeedback',
+  ]),
   'sell.inventory': new Set(['sell.inventory', 'sell.inventory.bulk']),
   'sell.fulfillment': new Set(['sell.fulfillment', 'sell.fulfillment.order']),
   'developer.analytics': new Set(['developer.analytics', 'developer.analytics.rate_limit']),
+  'commerce.message': new Set(['commerce.message', 'commerce.message.conversation']),
+  'sell.analytics': new Set(['sell.analytics', 'sell.analytics.seller_standards_profile']),
 };
 
 /**

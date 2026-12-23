@@ -9,7 +9,9 @@ import { createEvriAdapter } from '@omnibridge/provider-evri';
 import {
   AuthFailed,
   ProviderHttp,
+  ProviderParserError,
   ProviderRejected,
+  ProviderUnavailable,
   RateLimited,
   type AccessToken,
 } from '@omnibridge/provider-kit';
@@ -90,6 +92,132 @@ describe('adapters against provider-mocks (INT-1)', () => {
       accepted: ['MOCK-SKU-1'],
       refused: [],
     });
+  });
+
+  it('[CS-1] eBay conversations page by page, without a title; messages, a reply, read and archived', async () => {
+    const adapter = ebay();
+    const token = await adapter.authenticate(account());
+    const since = new Date(Date.now() - 30 * 86_400_000);
+    const first = await adapter.conversations(token, since, 0);
+    expect(first.items.map((c) => [c.conversationId, c.itemId, c.unread, c.archived])).toEqual([
+      ['MOCK-CV-1', 'MOCK-L-1', 1, false],
+      ['MOCK-CV-2', '110000000201', 0, false],
+    ]);
+    expect(JSON.stringify(first.items)).not.toContain('Conversation with');
+    expect(first.next).toBe(2);
+    const second = await adapter.conversations(token, since, 2);
+    // The fourth has no message in these 30 days.
+    expect(second.items.map((c) => [c.conversationId, c.archived])).toEqual([['MOCK-CV-3', true]]);
+    expect(second).toMatchObject({ unreadable: 0, next: undefined });
+
+    const thread = await adapter.messages(token, 'MOCK-CV-2', 0);
+    expect(thread).toMatchObject({ total: 2, unreadable: 0 });
+    expect(thread.items.map((m) => [m.sender, m.recipient, m.attachments])).toEqual([
+      ['mock-seller', 'PIIMARK-buyer-2002', 0],
+      ['PIIMARK-buyer-2002', 'mock-seller', 1],
+    ]);
+    expect(await adapter.ownUsername(token)).toBe('mock-seller');
+
+    const sent = await adapter.sendMessage(token, 'MOCK-CV-2', 'It ships today.');
+    expect(sent.sentAt).toBeInstanceOf(Date);
+    const after = await adapter.messages(token, 'MOCK-CV-2', 0);
+    expect(after.items[0]).toMatchObject({ messageId: sent.messageId, text: 'It ships today.' });
+
+    await adapter.updateConversation(token, 'MOCK-CV-1', { read: true });
+    await adapter.updateConversation(token, 'MOCK-CV-1', { archived: true });
+    const [changed] = (await adapter.conversations(token, since, 0)).items.filter(
+      (c) => c.conversationId === 'MOCK-CV-1',
+    );
+    expect(changed ?? (await adapter.conversations(token, since, 2)).items).toMatchObject({
+      unread: 0,
+      archived: true,
+    });
+  });
+
+  it('[CS-1][DP-8] a refused or lost eBay message arrives as a typed error without its text', async () => {
+    const adapter = ebay();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    const send = () =>
+      adapter.sendMessage(token, 'MOCK-CV-1', 'PIIMARK-reply').catch((e: unknown) => e as Error);
+    on('ebay', credential, 'message_refused', 1);
+    const refused = await send();
+    expect(refused).toBeInstanceOf(ProviderRejected);
+    on('ebay', credential, 'lost_answer', 1);
+    const lost = await send();
+    expect(lost).toBeInstanceOf(ProviderUnavailable);
+    expect([refused, lost].map((e) => (e instanceof Error ? e.message : ''))).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('PIIMARK')]),
+    );
+    on('ebay', credential, 'ebay_cap_exhausted', 1);
+    await expect(send()).resolves.toMatchObject({ daily: true });
+  });
+
+  it('[CS-3][DP-8] eBay feedback is read by page, counted, and answered once', async () => {
+    const adapter = ebay();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    const first = await adapter.feedback(token, 1);
+    expect(first).toMatchObject({ pages: 3, unreadable: 0 });
+    expect(first.items.map((f) => [f.rating, f.comment, f.itemTitle, f.transactionId])).toEqual([
+      ['positive', 'Arrived next day', 'Mock mug', '10000001'],
+      ['negative', 'Broken. Ring me on [removed]', 'Mock mug', '10000002'],
+    ]);
+    const second = await adapter.feedback(token, 2);
+    // An auction's 0 is no order line, and an empty comment is none.
+    expect(second.items.map((f) => [f.rating, f.comment, f.itemTitle, f.transactionId])).toEqual([
+      ['neutral', 'It was late', 'Mock mug', null],
+      ['positive', null, null, '10000001'],
+    ]);
+    expect(await adapter.feedbackCounts(token)).toEqual({
+      '30': { positive: 1, neutral: 0, negative: 1 },
+      '180': { positive: 1, neutral: 1, negative: 1 },
+      '365': { positive: 2, neutral: 1, negative: 1 },
+    });
+
+    const bad = first.items[1];
+    if (bad === undefined) throw new Error('no feedback');
+    const words = 'Sorry & thank you <3 "Sam"';
+    on('ebay', credential, 'lost_answer', 1);
+    const reply = { feedbackId: bad.feedbackId, buyer: bad.buyer, text: words };
+    await expect(adapter.respondToFeedback(token, reply)).rejects.toThrow(ProviderUnavailable);
+    expect((await adapter.feedbackById(token, bad.feedbackId))?.reply).toBe(words);
+    expect(await adapter.feedbackById(token, '1')).toBeUndefined();
+    const again = await adapter.respondToFeedback(token, reply).catch((e: unknown) => e as Error);
+    expect(again).toBeInstanceOf(ProviderRejected);
+    expect((again as Error).message).not.toContain('PIIMARK');
+  });
+
+  it('[HLT-2][HLT-4] eBay seller standards: its own level and three rates per cycle, or none', async () => {
+    const adapter = ebay();
+    const credential = account();
+    const token = await adapter.authenticate(credential);
+    const current = await adapter.sellerStandards(token, 'CURRENT');
+    expect(current).toMatchObject({
+      level: 'top_rated',
+      metrics: {
+        transaction_defect_rate: {
+          value: 0.31,
+          count: 4,
+          of: 1290,
+          level: 'top_rated',
+          from: '2025-12-01',
+          to: '2026-11-30',
+        },
+        cases_without_resolution: { value: 0, count: 0 },
+        late_delivery_rate: { value: 2.4 },
+      },
+    });
+    const projected = await adapter.sellerStandards(token, 'PROJECTED');
+    expect(projected?.level).toBe('above_standard');
+    expect(projected?.month).toMatch(/^\d{4}-\d{2}$/);
+
+    on('ebay', credential, 'no_seller_profile', 1);
+    expect(await adapter.sellerStandards(token, 'CURRENT')).toBeNull();
+    const other = account();
+    on('ebay', other, 'report_changed_format', 1);
+    const changed = await adapter.authenticate(other);
+    await expect(adapter.sellerStandards(changed, 'CURRENT')).rejects.toThrow(ProviderParserError);
   });
 
   it('[EBAY-7] eBay inventory items page by page number, as eBay’s spec says (offset is the page)', async () => {

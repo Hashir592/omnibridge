@@ -2968,7 +2968,8 @@
       "depends_on": [
         "T-2201",
         "T-0323",
-        "T-2203"
+        "T-2203",
+        "T-1805"
       ],
       "acceptance": [
         "Every check of the M22 entry ticked with its evidence; [AT-23] the public site answers over HTTPS; a deploy and a rollback rehearsed on staging",
@@ -3166,6 +3167,46 @@
       ],
       "risk": "critical",
       "status": "done"
+    },
+    {
+      "id": "T-1805",
+      "module": "M18",
+      "session": "S3",
+      "title": "What a deletion keeps: Amazon day 10 and the eBay termination (ADR-108)",
+      "goal": "After an Amazon day 10 or an eBay termination only the list in PRD 7.3 stays, and the certificate names every part of it.",
+      "prd_ids": [
+        "AMZ-13"
+      ],
+      "supports": [
+        "EBAY-11",
+        "DEL-1",
+        "DEL-3",
+        "DEL-4",
+        "CS-3"
+      ],
+      "scope": [
+        "CRITICAL (ADR-077): Hashir's go, S4 on its PR alone, which also re-checks F-M18-milestone-01",
+        "Amazon day 10 (a new migration; 0088 holds the live purge): counts every store of PRD 7.3's list in `kept`; also deletes same-buyer groups, their exclusions and label request lists",
+        "eBay termination: the same purge and the same list for each eBay account in db-main (T-1502's rows, listings, writes, sync positions, tokens and the rest), inside the 10 days; complete only when that part is done; the account is archived; a restore re-applies it",
+        "Certificates of both name what went and what stays, with counts, in the words of PRD 7.3; docs/ops/runbooks/amazon.md and restore.md too",
+        "An eBay account deletion notice or an erasure request also clears a feedback's comment and our reply, and later reads do not bring them back; the 30-day expiry clears the username only"
+      ],
+      "out_of_scope": [
+        "Disconnecting an eBay account without a termination",
+        "Fees and payouts (M17 puts its tables on the list)"
+      ],
+      "depends_on": [
+        "T-1804",
+        "T-1502"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: [AMZ-13][DEL-3] and [EBAY-11][DEL-3] with a refund, a shipment, a same-buyer group and VAT rows: exactly the list stays, and the certificate counts each part",
+        "A table that reaches an account directly or through an order, refund, shipment or conversation fails the test until it is listed as gone or kept",
+        "The restore drill passes with an eBay termination after the backup",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "critical",
+      "status": "todo"
     },
     {
       "id": "T-1802",
@@ -3392,6 +3433,34 @@
       "status": "review"
     },
     {
+      "id": "T-0329",
+      "module": "M03",
+      "session": "S2",
+      "title": "Amazon buyer message screens (Release 3)",
+      "goal": "Sellers read and answer Amazon buyer messages for each Amazon account, and can set the mailbox link up themselves.",
+      "prd_ids": [],
+      "supports": [
+        "CS-6",
+        "AT-28"
+      ],
+      "scope": [
+        "From T-1803's contract PR: the inbox per Amazon account with thread, plain-text reply, read, unread and done, the order link and the 24-hour reply timer; the set-up steps for the seller's inbound address",
+        "The same parts as the eBay inbox (T-0328), on its own page; never both channels in one list"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-1803"
+      ],
+      "acceptance": [
+        "Tests cite CS-6",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
       "id": "T-1502",
       "module": "M15",
       "session": "S3",
@@ -3412,7 +3481,7 @@
       ],
       "scope": [
         "Messages inbox per account (CS-1) with content in the vault, deleted 30 days after the conversation's last activity (CS-2)",
-        "Seller feedback (CS-3); health card per account (HLT-2), never side by side with Amazon (HLT-3), band and status alerts (HLT-4), data age on every card (HLT-5); finances reads",
+        "Seller feedback (CS-3); health card per account (HLT-2), never side by side with Amazon (HLT-3), band and status alerts (HLT-4), data age on every card (HLT-5); the finances reads moved to M17 (ADR-108)",
         "S5's T-1001 hardening 4 for the inbox record kinds",
         "S4's note on T-1504: a test that a write deferred for hours by the budget is never joined to a batch (ADR-101)",
         "An eBay feedback notice has its own record kind, so its link opens the eBay feedback screen (ADR-107)",
@@ -3429,7 +3498,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "in_progress"
+      "status": "review"
     },
     {
       "id": "T-0307",

@@ -97,6 +97,8 @@ export interface OutboundSend {
   id: string;
   workspaceId: string;
   channelAccountId: string;
+  /** Attempts before this one that may have reached the provider, a dead worker's included. */
+  attempts: number;
   /** What an earlier attempt kept, or learned from a ProviderPending (an Amazon feed ID). */
   progress: Record<string, unknown> | null;
   /**
@@ -384,6 +386,7 @@ export async function runOutboundSend(
       id: write.id,
       workspaceId: job.workspaceId,
       channelAccountId: write.channelAccountId,
+      attempts: write.attempts,
       progress: kept ?? write.progress,
       keep: (progress) => {
         kept = progress;

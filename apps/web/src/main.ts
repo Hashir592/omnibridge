@@ -15,6 +15,9 @@ import {
   CredentialRepository,
   OAuthStateRepository,
   DeletionLog,
+  EbayFeedbackRepository,
+  EbayInboxRepository,
+  EbayStandardsRepository,
   ErasureRequestRepository,
   NotificationRepository,
   AuditLog,
@@ -369,6 +372,17 @@ const app = buildWebApp({
     reviews: new AmazonReviewRepository(main.db),
     reads: new OrderReads(main.db),
     audit: new AuditLog(main.db),
+  },
+  // T-1502: eBay messages, feedback and health. Text and buyer names from pii-vault with the web token (CS-2, DP-5).
+  ebayService: {
+    inbox: new EbayInboxRepository(main.db),
+    feedback: new EbayFeedbackRepository(main.db),
+    standards: new EbayStandardsRepository(main.db),
+    vault,
+    outbound: new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) }),
+    reads: new OrderReads(main.db),
+    audit: new AuditLog(main.db),
+    notifier: new Notifier({ store: new NotificationRepository(main.db) }),
   },
   // The catalogue (T-0801: CAT-1 to CAT-6). A mapping change is told to M09 and M10 through a
   // job sent in the request's transaction (CAT-6).

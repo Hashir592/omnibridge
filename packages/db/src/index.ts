@@ -55,6 +55,34 @@ export {
   type ReviewRequestAccount,
   type ReviewRequestResult,
 } from './amazon-reviews.ts';
+export {
+  EBAY_CONTENT_DAYS,
+  ebayChangeWrite,
+  ebayReplyWrite,
+  EbayInboxRepository,
+  type EbayAccountRef,
+  type EbayConversationChange,
+  type EbayConversationInput,
+  type EbayConversationRow,
+  type EbayInboxFilter,
+  type EbayMessageInput,
+  type EbayMessageRow,
+  type ReplyTemplate,
+} from './ebay-inbox.ts';
+export {
+  EBAY_FEEDBACK_NAME_DAYS,
+  EbayFeedbackRepository,
+  ebayFeedbackReplyWrite,
+  type EbayFeedbackCountsRow,
+  type EbayFeedbackInput,
+  type EbayFeedbackPeriods,
+  type EbayFeedbackRow,
+} from './ebay-feedback.ts';
+export {
+  EbayStandardsRepository,
+  type EbayStandardsCardRow,
+  type EbayStandardsReading,
+} from './ebay-standards.ts';
 export { ChannelAccountCompanyLocked, LastAdmin, WorkspaceLimitReached } from './errors.ts';
 export {
   setWorkspaceModule,

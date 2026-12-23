@@ -25,7 +25,8 @@ export const RECORD_FIELDS = {
     'channel_buyer_id',
     'channel_username',
   ],
-  ebay_message: ['message_body', 'sender_username'],
+  /** The buyer is the sender of their own message, and `buyer_username` on the seller's (CS-2). */
+  ebay_message: ['message_body', 'sender_username', 'buyer_username'],
   ebay_feedback: ['buyer_username'],
 } as const;
 
@@ -101,7 +102,7 @@ export const IngestRequest = z
     /** Set by the caller from delivery or dispatch + pii_expiry_days (DEL-1); may come later. */
     delete_after: z.iso.datetime({ offset: true }).optional(),
     /**
-     * When the order was placed (orders only). ADR-068: a buyer named in an eBay deletion notice
+     * When the order was placed, or the message or feedback written. ADR-068: a buyer named in an eBay deletion notice
      * by username alone is refused for orders placed before the notice; a later order under a
      * reused username belongs to someone else.
      */
@@ -158,8 +159,11 @@ export type ReplaceResponse = z.infer<typeof ReplaceResponse>;
  * (FA-10), which then goes at the next hourly expiry run. Each change is journalled off-site
  * (ADR-068), so a restore re-applies it.
  */
-/** `void`: a label void undid a dispatch, so the date moves back (ADR-089 3). */
-export const EXPIRY_REASONS = ['dispatch', 'delivery', 'orphan', 'void'] as const;
+/**
+ * `void`: a label void undid a dispatch, so the date moves back (ADR-089 3). `activity`: something
+ * was written in an eBay conversation, so all its messages go 30 days after that (CS-2).
+ */
+export const EXPIRY_REASONS = ['dispatch', 'delivery', 'orphan', 'void', 'activity'] as const;
 export type ExpiryReason = (typeof EXPIRY_REASONS)[number];
 
 export const ExpiryRequest = z
@@ -194,6 +198,26 @@ export const ReadFullResponse = z
   })
   .strict();
 export type ReadFullResponse = z.infer<typeof ReadFullResponse>;
+
+/** The most messages one read of a conversation opens. */
+export const CONVERSATION_READ_MAX = 200;
+/**
+ * CS-1: the text of a conversation's messages, in one read for the inbox, logged once with how many
+ * it opened (DP-7). A ref that is not a live message of that conversation is left out.
+ */
+export const ReadConversationRequest = z
+  .object({
+    workspace_id: uuid,
+    conversation_id: z.string().min(1).max(200),
+    pii_refs: z.array(uuid).min(1).max(CONVERSATION_READ_MAX),
+    actor_user_id: uuid.optional(),
+  })
+  .strict();
+export type ReadConversationRequest = z.infer<typeof ReadConversationRequest>;
+export const ReadConversationResponse = z
+  .object({ messages: z.array(z.object({ pii_ref: uuid, text: z.string() }).strict()) })
+  .strict();
+export type ReadConversationResponse = z.infer<typeof ReadConversationResponse>;
 
 export const MaskRequest = z
   .object({ workspace_id: uuid, pii_refs: z.array(uuid).min(1).max(200) })
@@ -288,6 +312,22 @@ export type MatchRequest = z.infer<typeof MatchRequest>;
  */
 export const MatchResponse = z.object({ groups: z.array(z.array(z.string()).min(2)) }).strict();
 export type MatchResponse = z.infer<typeof MatchResponse>;
+
+/**
+ * CS-1: which of these records belong to the same eBay buyer as this one, on one account. It links a
+ * conversation to its order: references in, references out, and never the name.
+ */
+export const SameBuyerRequest = z
+  .object({
+    workspace_id: uuid,
+    channel_account_id: uuid,
+    pii_ref: uuid,
+    among: z.array(uuid).min(1).max(500),
+  })
+  .strict();
+export type SameBuyerRequest = z.infer<typeof SameBuyerRequest>;
+export const SameBuyerResponse = z.object({ pii_refs: z.array(uuid) }).strict();
+export type SameBuyerResponse = z.infer<typeof SameBuyerResponse>;
 
 /**
  * SEC-12 (T-0503): what the security alerts need from one workspace's vault logs, as counts and

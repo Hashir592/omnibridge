@@ -125,6 +125,10 @@ export const AUDIT_EVENTS = {
   'tracking.resent': spec('outbound_write', ['operation']),
   // Amazon review requests (T-1802, CS-5).
   'review_requests.changed': spec('channel_account', ['enabled', 'excluded_sku_count']),
+  // eBay messages (T-1502, CS-1): who opened a conversation's text (never a word of it), and the
+  // saved replies by number.
+  'ebay_conversation.viewed': spec('ebay_conversation', []),
+  'reply_templates.changed': spec('workspace', ['template_count']),
   // Amazon health (T-1802, HLT-1): each metric as "amber / red".
   'health.thresholds_changed': spec('workspace', [
     'order_defect_rate',

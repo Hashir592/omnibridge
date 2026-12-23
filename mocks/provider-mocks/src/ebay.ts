@@ -1,4 +1,6 @@
 import { EBAY_SDK_SAMPLE } from '@omnibridge/provider-ebay/testing';
+import { ebayMessageRoutes, MOCK_SELLER } from './ebay-messages.ts';
+import { ebayFeedbackMock, ebayStandardsMock } from './ebay-service.ts';
 import {
   accessToken,
   accountOf,
@@ -100,6 +102,8 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     }
     return account;
   };
+  ebayMessageRoutes(app, scenarios, callAccount);
+  ebayStandardsMock(app, scenarios, callAccount);
 
   app.get<{ Querystring: { filter?: string; limit?: string; offset?: string } }>(
     '/ebay/sell/fulfillment/v1/order',
@@ -322,6 +326,13 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
         leaf('SeverityCode', 'Error'),
       ),
     );
+  const feedback = ebayFeedbackMock(app, scenarios, {
+    text: xmlText,
+    leaf,
+    node,
+    reply: tradingReply,
+    error: tradingError,
+  });
   app.post<{ Body: string }>('/ebay/ws/api.dll', (request, reply) => {
     const call = String(request.headers['x-ebay-api-call-name'] ?? '');
     void reply.type('text/xml');
@@ -411,6 +422,16 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
         ),
       );
     }
+    // T-1502: the seller's own account (no UserID): the username that tells our messages apart.
+    if (call === 'GetUser') {
+      return tradingReply(
+        call,
+        leaf('Ack', 'Success'),
+        node('User', leaf('UserID', MOCK_SELLER), leaf('FeedbackScore', '120')),
+      );
+    }
+    const answer = feedback(account, call, body);
+    if (answer !== undefined) return reply.code(answer.code ?? 200).send(answer.xml);
     return reply.code(400).send(tradingError(call, '2', 'Unsupported API call'));
   });
 
