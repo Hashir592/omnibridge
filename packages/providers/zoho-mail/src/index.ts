@@ -1,5 +1,6 @@
 export { openMailbox, mailboxServer, type Mailbox, type MailboxItem } from './mailbox.ts';
-export { MailUnavailable } from './errors.ts';
+export { MailNotSent, MailUnavailable, type NotSent } from './errors.ts';
+export { sendAddressTest, sendBuyerReply, sendingServer, type Outgoing } from './send.ts';
 export {
   MAX_FILE_BYTES,
   MAX_FILES,
@@ -9,4 +10,5 @@ export {
   type MailRefusal,
   type RelayFile,
   type RelayMail,
+  type TestMail,
 } from './relay.ts';

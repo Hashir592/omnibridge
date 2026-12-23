@@ -7,3 +7,4 @@ export {
   relayEmail,
   type MockRelayEmail,
 } from './mailbox.ts';
+export { MockOutbox, type MockSentMail } from './outbox.ts';

@@ -51,6 +51,15 @@ export interface RelayMail {
   filesLeftOut: number;
 }
 
+/** The test email of an account's address (CS-6): it comes from us, so no signature of Amazon's. */
+export interface TestMail {
+  token: string;
+  id: string;
+}
+
+/** Names a test email. Only the worker and the database know the id, so nobody else can send one. */
+export const TEST_HEADER = 'x-omnibridge-test';
+
 /**
  * Whether Zoho saw a good DKIM signature of Amazon. Only the header Zoho itself put above its first
  * Received line counts: everything the sender wrote stands below that line. The header also quotes

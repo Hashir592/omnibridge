@@ -32,6 +32,8 @@
     "@omnibridge/provider-evri": "workspace:*",
     "@omnibridge/provider-kit": "workspace:*",
     "@omnibridge/provider-website": "workspace:*",
-    "@omnibridge/provider-zoho-mail": "workspace:*"
+    "@omnibridge/provider-zoho-mail": "workspace:*",
+    "@types/mailparser": "3.4.6",
+    "mailparser": "3.15.4"
   }
 }

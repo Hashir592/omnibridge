@@ -216,3 +216,4 @@ export {
   isAmazonMessagesToken,
   isAmazonRelayAddress,
 } from './amazon-mail.ts';
+export { hasOtherLink } from './links.ts';

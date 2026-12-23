@@ -574,6 +574,12 @@ importers:
       '@omnibridge/provider-zoho-mail':
         specifier: workspace:*
         version: link:../../packages/providers/zoho-mail
+      '@types/mailparser':
+        specifier: 3.4.6
+        version: 3.4.6
+      mailparser:
+        specifier: 3.15.4
+        version: 3.15.4
 
   packages/contract:
     dependencies:
@@ -831,10 +837,16 @@ importers:
       mailparser:
         specifier: 3.15.4
         version: 3.15.4
+      nodemailer:
+        specifier: 10.1.7
+        version: 10.1.7
     devDependencies:
       '@types/mailparser':
         specifier: 3.4.6
         version: 3.4.6
+      '@types/nodemailer':
+        specifier: 8.0.2
+        version: 8.0.2
 
   packages/queue:
     dependencies:
