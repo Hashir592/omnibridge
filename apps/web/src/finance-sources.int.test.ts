@@ -278,10 +278,16 @@ describe('finance source routes (T-1701)', () => {
     });
     expect(list.body.totals).toMatchObject({ net_paid_pence: 1_545 });
     const one = await call(W.single, 'GET', `/payouts/${String(first?.id)}?kind=fee&limit=20`);
-    expect(one.body.rows).toMatchObject({
-      total: 2,
-      items: [{ label: 'Referral fee', amount_pence: -360 }, { kind: 'fee' }],
-    });
+    // Both are of one day, so their order says nothing.
+    const rows = one.body.rows as {
+      total: number;
+      items: { kind: string; amount_pence: number }[];
+    };
+    expect(rows.total).toBe(2);
+    expect(rows.items.toSorted((x, y) => x.amount_pence - y.amount_pence)).toMatchObject([
+      { kind: 'fee', label: 'Referral fee', amount_pence: -360 },
+      { kind: 'fee', label: 'New fee', amount_pence: -120 },
+    ]);
   });
 
   it('[ICT-1][ICT-2][ICT-3] a transfer needs both companies, rounds VAT once per rate and keeps its PDF', async () => {
