@@ -3,7 +3,9 @@
 Reviewed: T-1804 (#241 `292fce3`, #243 `e19a26a`), T-0324 (#236 `8f5c476`), T-0326 (#246 `55f2183`), with #242 (`a68059e`) and S5-20261222-01's fix #248 (`420fa97`), all on `main` at `cde29ba`. T-1802 (#251) is on that commit but is not reviewed here (Release 3). verify.sh: PASS (CI full gate green on `cde29ba`, run 51066205252; Semgrep green on each PR). Locally: of `verify --quick` (on `3ca1bfb`), typecheck, contract drift and all 165 unit test files PASS, and lint ran this PC out of memory, so it rests on CI; 89 integration tests, the route walker included, and 205 unit tests around the change PASS; a real stack built from `cde29ba`; the restore drill end to end.
 Acceptance re-run: 11/12 PASS, 1 FAIL (item 4, F-M18-milestone-01).
 
-**Verdict: BLOCKED** by one Major, F-M18-milestone-01. Everything else holds. The four Minors can wait.
+**Round 2, 24 Dec 2026 (S4): APPROVED.** All five findings are resolved and verified: 01 in `M18-T1805-findings.md`, 02 to 05 in `M15-M18-service-health-findings.md`.
+
+**Verdict in round 1: BLOCKED** by one Major, F-M18-milestone-01. Everything else holds. The four Minors can wait.
 
 ## Acceptance
 
