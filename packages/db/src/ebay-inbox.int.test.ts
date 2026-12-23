@@ -232,16 +232,15 @@ describe('the eBay inbox in db-main (CS-1, CS-2, TEN-1)', () => {
     const refs = before?.messages.map((m) => m.piiRef) ?? [];
     expect(refs).toHaveLength(2);
     expect(before?.conversation.buyerRef).toBe(refs[1]);
-    expect(await w.run((c) => work.activity(c, id))).toEqual({
-      piiRefs: expect.arrayContaining(refs) as string[],
-      deleteAfter: new Date(ago(40).getTime() + 30 * 86_400_000),
-    });
+    expect(await w.run((c) => work.activity(c, id))).toEqual([
+      { piiRefs: refs, deleteAfter: new Date(ago(40).getTime() + 30 * 86_400_000) },
+    ]);
 
     await w.forget(refs);
     const after = await w.thread(id);
     expect(after?.messages).toEqual([]);
     expect(after?.conversation).toMatchObject({ id, buyerRef: null, lastMessageAt: ago(40) });
-    expect(await w.run((c) => work.activity(c, id))).toBeUndefined();
+    expect(await w.run((c) => work.activity(c, id))).toEqual([]);
     const { rows } = await root.query<{ n: string }>(
       `SELECT count(*) AS n FROM app.ebay_messages WHERE conversation_id = $1`,
       [id],

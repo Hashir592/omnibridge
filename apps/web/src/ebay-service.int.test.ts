@@ -547,6 +547,26 @@ describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-
     expect((await call('POST', `/ebay/feedback/${back}/reply`, { text: 'Hi' })).status).toBe(409);
   });
 
+  it('[CS-3][DP-8] a public reply with an email address or a phone number is refused in plain words', async () => {
+    const id = await left();
+    const before = (await writes('ebay.feedback_reply')).length;
+    for (const text of ['Write to help@example.test', 'Ring 07700.900.123', 'Ring 07700 900123']) {
+      const res = await call('POST', `/ebay/feedback/${id}/reply`, { text });
+      expect({ text, status: res.status, code: res.body.code }).toEqual({
+        text,
+        status: 422,
+        code: 'validation_failed',
+      });
+      expect(res.body.detail).toMatch(/public.*email address.*phone number/i);
+    }
+    expect((await writes('ebay.feedback_reply')).length).toBe(before);
+    // Nothing was taken: the same feedback still accepts one, sent as it was typed.
+    const fine = 'Sorry. £10.50 is on its way';
+    const res = await call('POST', `/ebay/feedback/${id}/reply`, { text: fine });
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({ reply: { text: fine, state: 'sending' } });
+  });
+
   it('[CS-3] the server refuses a reply to a removed comment, and accepts one to a rating without words', async () => {
     const [removed, silent] = [await left(), await left({ comment: null })];
     const ref = await root.query<{ pii_ref: string }>(

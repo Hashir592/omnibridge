@@ -2,7 +2,7 @@
  * eBay seller feedback through the Trading API (CS-3, EBAY-6): GetFeedback and RespondToFeedback,
  * as eBay's schema. The buyer's username is buyer PII (DP-5): it leaves here only for pii-vault.
  */
-import { withoutContacts } from '@omnibridge/core';
+import { cleanPublicText } from '@omnibridge/core';
 import {
   cleanId,
   defineParser,
@@ -73,6 +73,10 @@ const words = (max: number) =>
     .nullish()
     .transform((v) => (v === null || v === undefined || v.trim() === '' ? null : v.trim()));
 
+/** S5-20261223-01: eBay's public words, as they may be stored. */
+const cleaned = (text: string | null, buyer: string | null | undefined) =>
+  text === null ? null : cleanPublicText(text, buyer ?? '');
+
 const FeedbackV1 = defineParser(
   'ebay',
   'trading_feedback',
@@ -92,13 +96,13 @@ const FeedbackV1 = defineParser(
     .transform((f): EbayFeedback => ({
       feedbackId: f.feedbackId,
       rating: RATINGS[f.rating] ?? 'withdrawn',
-      comment: f.comment === null ? null : withoutContacts(f.comment),
+      comment: cleaned(f.comment, f.buyer),
       leftAt: f.leftAt,
       buyer: f.buyer ?? '',
       itemId: f.itemId ?? null,
       itemTitle: f.itemTitle,
       transactionId: f.transactionId === '0' ? null : (f.transactionId ?? null),
-      reply: f.reply,
+      reply: cleaned(f.reply, f.buyer),
     })),
 );
 const PagesV1 = defineParser(

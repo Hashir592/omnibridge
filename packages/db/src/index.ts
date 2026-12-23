@@ -56,7 +56,6 @@ export {
   type ReviewRequestResult,
 } from './amazon-reviews.ts';
 export {
-  EBAY_CONTENT_DAYS,
   ebayChangeWrite,
   ebayReplyWrite,
   EbayInboxRepository,

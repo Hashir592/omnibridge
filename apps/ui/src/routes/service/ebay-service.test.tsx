@@ -510,6 +510,18 @@ describe('eBay feedback', () => {
     expect(box().value).toBe('Sorry');
   });
 
+  it('[CS-3][DP-8] a public reply the server refuses says what to take out, and what was typed stays', async () => {
+    api.replyFeedback.mockResolvedValue(answer(422, { code: 'validation_failed' }));
+    show(feedback());
+    fireEvent.change(box(), { target: { value: 'Ring 07700 900123' } });
+    await click(screen.getByRole('button', { name: 'Reply…' }));
+    await click(screen.getByRole('button', { name: 'Post reply' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('phone number');
+    });
+    expect(box().value).toBe('Ring 07700 900123');
+  });
+
   it('[CS-3] counts before the first read are dashes, never 0', () => {
     render(
       <Counts

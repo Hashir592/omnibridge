@@ -46,7 +46,7 @@ export class OperatorAccounts {
    * before and belongs to no workspace may come back; anyone else who has a sign-in is refused.
    */
   async add(input: { email: string; name: string }, now: Date): Promise<OperatorLink> {
-    return this.#db.transaction().execute(async (trx) => {
+    return this.#run('add', now, async (trx) => {
       const found = await lookUp(trx, input.email);
       if (found?.platform_admin === true) throw new OperatorRefused('already_operator');
       const id = found?.id ?? randomUUID();
@@ -72,7 +72,7 @@ export class OperatorAccounts {
    * could otherwise set up a phone of their own before the operator opens the link.
    */
   async newLink(input: { email: string; resetSignIn: boolean }, now: Date): Promise<OperatorLink> {
-    return this.#db.transaction().execute(async (trx) => {
+    return this.#run('new-link', now, async (trx) => {
       const user = await operator(trx, input.email);
       if (input.resetSignIn) await clearSignIn(trx, user.id, now);
       await audit(
@@ -88,7 +88,7 @@ export class OperatorAccounts {
 
   /** Takes the flag away, ends every session and stops open links. */
   async remove(input: { email: string }, now: Date): Promise<{ userId: string; sessions: number }> {
-    return this.#db.transaction().execute(async (trx) => {
+    return this.#run('remove', now, async (trx) => {
       const user = await operator(trx, input.email);
       await sql`UPDATE app.users SET platform_admin = false WHERE id = ${user.id}::uuid`.execute(
         trx,
@@ -98,6 +98,27 @@ export class OperatorAccounts {
       await audit(trx, user.id, 'operator.removed', { sessions_ended: sessions }, now);
       return { userId: user.id, sessions };
     });
+  }
+
+  /**
+   * One command, in one transaction. A refused one changes nothing and leaves an audit row of its
+   * own: which command and why, so somebody trying is seen. Never the email, nor whose it is.
+   */
+  async #run<T>(
+    command: 'add' | 'new-link' | 'remove',
+    now: Date,
+    work: (trx: Kysely<MainDb>) => Promise<T>,
+  ): Promise<T> {
+    try {
+      return await this.#db.transaction().execute(work);
+    } catch (err) {
+      if (err instanceof OperatorRefused) {
+        await sql`
+          INSERT INTO app.platform_operator_refusals (occurred_at, command, reason)
+          VALUES (${now}, ${command}, ${err.code})`.execute(this.#db);
+      }
+      throw err;
+    }
   }
 }
 

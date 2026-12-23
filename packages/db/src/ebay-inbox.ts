@@ -1,13 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import type { TenantContext } from '@omnibridge/core';
+import { messageTextExpiry, type TenantContext } from '@omnibridge/core';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { NewOutboundWrite } from './outbound.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
-
-/** CS-2: the text of a conversation goes this long after something was last written in it. */
-export const EBAY_CONTENT_DAYS = 30;
-const DAY_MS = 86_400_000;
 
 export interface EbayAccountRef {
   channelAccountId: string;
@@ -401,23 +397,26 @@ export class EbayInboxRepository {
     return rows.filter((r) => r.done).map((r) => r.id);
   }
 
-  /** CS-2: a conversation's vault records and the day they go; none once the text has gone. */
+  /** CS-2: a conversation's vault records by the time they go; none once the text has gone. */
   async activity(
     ctx: TenantContext,
     conversationId: string,
-  ): Promise<{ piiRefs: string[]; deleteAfter: Date } | undefined> {
+  ): Promise<{ piiRefs: string[]; deleteAfter: Date }[]> {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql<{ pii_ref: string; last_message_at: Date }>`
-        SELECT m.pii_ref, v.last_message_at
+      sql<{ pii_ref: string; written_at: Date; last_message_at: Date }>`
+        SELECT m.pii_ref, m.written_at, v.last_message_at
           FROM app.ebay_conversations v
           JOIN app.ebay_messages m
             ON m.workspace_id = v.workspace_id AND m.conversation_id = v.id
          WHERE v.workspace_id = ${ctx.workspaceId}::uuid AND v.id = ${conversationId}::uuid
          ORDER BY m.written_at, m.id`.execute(trx),
     );
-    const first = rows[0];
-    if (first === undefined) return undefined;
-    return { piiRefs: rows.map((r) => r.pii_ref), deleteAfter: deleteAfter(first.last_message_at) };
+    const byTime = new Map<number, string[]>();
+    for (const r of rows) {
+      const at = messageTextExpiry(r.written_at, r.last_message_at).getTime();
+      byTime.set(at, [...(byTime.get(at) ?? []), r.pii_ref]);
+    }
+    return [...byTime].map(([at, piiRefs]) => ({ piiRefs, deleteAfter: new Date(at) }));
   }
 
   /**
@@ -553,7 +552,10 @@ export class EbayInboxRepository {
           olderOnEbay: conversation.olderOnEbay || rows.length > max,
         },
         messages: rows.slice(0, max).reverse().map(messageRow),
-        deleteAfter: rows.length === 0 ? null : deleteAfter(conversation.lastMessageAt),
+        deleteAfter:
+          rows.length === 0
+            ? null
+            : messageTextExpiry(conversation.lastMessageAt, conversation.lastMessageAt),
       };
     });
   }
@@ -814,12 +816,10 @@ export function ebayChangeWrite(
   };
 }
 
-const deleteAfter = (lastMessageAt: Date) =>
-  new Date(lastMessageAt.getTime() + EBAY_CONTENT_DAYS * DAY_MS);
-
 /**
  * CS-2, DP-5: messages whose text a deletion run removed go with it, and their conversation
- * remembers up to when, so a later read of eBay never brings the text back.
+ * remembers up to when, so a later read of eBay never brings the text back. One that still has
+ * messages says that its older ones are on eBay only (the 90 days, ADR-110).
  */
 export async function forgetEbayMessages(
   trx: Transaction<MainDb>,
@@ -833,7 +833,11 @@ export async function forgetEbayMessages(
          AND pii_ref = ANY (${sql.val(piiRefs)}::uuid[])
       RETURNING conversation_id, written_at)
     UPDATE app.ebay_conversations v
-       SET deleted_through = greatest(v.deleted_through, g.through)
+       SET deleted_through = greatest(v.deleted_through, g.through),
+           older_on_ebay = v.older_on_ebay OR EXISTS (
+             SELECT 1 FROM app.ebay_messages m
+              WHERE m.workspace_id = v.workspace_id AND m.conversation_id = v.id
+                AND m.pii_ref <> ALL (${sql.val(piiRefs)}::uuid[]))
       FROM (SELECT conversation_id, max(written_at) AS through FROM gone GROUP BY 1) g
      WHERE v.workspace_id = ${ctx.workspaceId}::uuid AND v.id = g.conversation_id`.execute(trx);
 }

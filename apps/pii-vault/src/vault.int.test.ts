@@ -703,6 +703,64 @@ describe('pii-vault core [DP-4][DP-5][DP-6][DP-7]', () => {
     expect(new Set(seen)).toEqual(new Set(expected));
   });
 
+  it('[DEL-1][DEL-4][AT-10] S5-20261223-02: a match on one message of a conversation takes the whole conversation, each record once', async () => {
+    const W = randomUUID();
+    const user = `${PII_MARKER}ebay-talks-${randomUUID().slice(0, 6)}`;
+    const say = async (conversation: string, fields: Record<string, string>) =>
+      (
+        await clients.worker.ingest({
+          workspace_id: W,
+          kind: 'ebay_message',
+          channel_account_id: account,
+          subject_type: 'conversation',
+          subject_id: conversation,
+          fields: { message_body: `${PII_MARKER} hello`, ...fields },
+        })
+      ).pii_ref;
+    const mine: string[] = [];
+    for (const conversation of ['talk-1', 'talk-2']) {
+      mine.push(
+        await say(conversation, { sender_username: user }),
+        await say(conversation, {}),
+        await say(conversation, { buyer_username: user }),
+        await say(conversation, { sender_username: `${PII_MARKER}old-shop` }),
+      );
+    }
+    await say('talk-3', { sender_username: `${user}-b` });
+    // The same ID on another kind of record is not the conversation.
+    await clients.worker.ingest({
+      workspace_id: W,
+      kind: 'ebay_feedback',
+      channel_account_id: account,
+      subject_type: 'feedback',
+      subject_id: 'talk-1',
+      fields: { buyer_username: `${user}-c` },
+    });
+
+    const found = await clients.web.search({
+      workspaceId: W,
+      purpose: 'erasure',
+      query: { buyer: user },
+    });
+    expect(found.matches.map((m) => m.pii_ref).sort()).toEqual([...mine].sort());
+    // In small pages too: a record that names nobody comes with the first that names the buyer.
+    const seen: string[] = [];
+    let cursor: { workspace_id: string; pii_ref: string } | null = null;
+    let pages = 0;
+    do {
+      const page = await vault.ebayUserMatch(
+        { username: user, ...(cursor === null ? {} : { cursor }) },
+        { caller: 'web' },
+        1,
+      );
+      seen.push(...page.workspaces.flatMap((w) => w.matches.map((m) => m.pii_ref)));
+      cursor = page.next;
+      pages += 1;
+    } while (cursor !== null && pages < 10);
+    expect(cursor).toBeNull();
+    expect(seen.sort()).toEqual([...mine].sort());
+  });
+
   it("[AT-10] a notice for 'AbC' matches 'AbC' and leaves 'abc' (ADR-066: exact, trim only)", async () => {
     const W = randomUUID();
     const suffix = randomUUID().slice(0, 6);
