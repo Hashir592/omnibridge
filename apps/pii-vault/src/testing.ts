@@ -1,12 +1,14 @@
 import { randomBytes } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { generateKekLine, parseKeyring, type Keyring } from '@omnibridge/crypto';
 import type { Logger } from '@omnibridge/logger';
 import { createPiiPool, migratePii, type PoolConfig } from '@omnibridge/pii-db';
 import { buildVaultApp } from './app.ts';
 import { ServiceTokens } from './auth.ts';
-import { DeletionJournal, DeletionService } from './deletion.ts';
+import { allFiles, DeletionJournal, DeletionService } from './deletion.ts';
 import { LabelStore } from './labels.ts';
+import { MessageFileStore } from './message-files.ts';
 import type { Caller } from './vault.ts';
 import { Vault } from './vault.ts';
 
@@ -68,11 +70,17 @@ export async function startTestVault(options: {
     options.labelsDir === undefined
       ? undefined
       : new LabelStore({ pool, dir: options.labelsDir, vault, now });
+  const messageFiles =
+    options.labelsDir === undefined
+      ? undefined
+      : new MessageFileStore({ pool, dir: join(options.labelsDir, 'messages'), vault, now });
   const deletion = new DeletionService({
     pool,
     journal,
     now,
-    ...(labels === undefined ? {} : { labels }),
+    ...(labels === undefined || messageFiles === undefined
+      ? {}
+      : { labels: allFiles(labels, messageFiles) }),
     onWorkspaceClosed: (workspaceId) => {
       vault.forgetKeys(workspaceId);
     },
@@ -85,6 +93,7 @@ export async function startTestVault(options: {
     tokens: new ServiceTokens(tokens),
     deletion,
     ...(labels === undefined ? {} : { labels }),
+    ...(messageFiles === undefined ? {} : { messageFiles }),
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
   const { port } = app.server.address() as AddressInfo;

@@ -76,7 +76,8 @@ export function indexValues(fields: Readonly<Record<string, string>>): Record<st
     if (n !== '') out[key] = n;
   };
   add('name', fields.name, normaliseName);
-  add('email', fields.email, normaliseEmail);
+  // An Amazon buyer is known by an anonymous address only (CS-6).
+  add('email', fields.email ?? fields.sender_address ?? fields.buyer_address, normaliseEmail);
   add('phone', fields.phone, normalisePhone);
   add('postcode', fields.postcode, normalisePostcode);
   // The channel's buyer: its ID, else its username (an eBay message or feedback has only that).
@@ -170,6 +171,9 @@ export function maskFields(fields: Readonly<Record<string, string>>): Record<str
     else if (name === 'phone') out[name] = maskPhone(value);
     else if (name === 'buyer_username' || name === 'sender_username')
       out[name] = maskUsername(value);
+    // CS-6: every buyer is at Amazon's one domain, so only the part before it is told.
+    else if (name === 'buyer_address' || name === 'sender_address')
+      out[name] = maskUsername(value.split('@')[0] ?? '');
     else if (name === 'country') out[name] = value.trim().toUpperCase().slice(0, 2);
     else out[name] = STARS;
   }

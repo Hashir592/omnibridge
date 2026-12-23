@@ -105,6 +105,11 @@ export const AmazonThreadSchema = z
     subject: z.string().nullable(),
     /** Oldest first. Empty once the content is deleted. */
     messages: z.array(AmazonMessageSchema).max(AMAZON_THREAD_MAX),
+    /**
+     * True when a message of this conversation was deleted at 90 days while the conversation goes on
+     * (ADR-110). False in every other thread, also once `content` is `deleted`.
+     */
+    older_deleted: z.boolean(),
     /** When the words go if nothing more is written; null once they have gone. */
     delete_after: At.nullable(),
   })

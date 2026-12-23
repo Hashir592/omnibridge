@@ -59,6 +59,7 @@ describe('db-pii roles and migrations', () => {
       '0012_retire_deleted_buyers',
       '0013_maintenance_done',
       '0014_label_files',
+      '0015_amazon_messages',
     ]);
     expect((await migratePii(owner)).applied).toEqual([]);
   });

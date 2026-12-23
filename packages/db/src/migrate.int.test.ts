@@ -153,6 +153,7 @@ describe('db-main roles and migrations', () => {
       '0093_what_a_deletion_keeps',
       '0094_validate_feedback_text',
       '0095_operator_refused',
+      '0096_amazon_messages',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

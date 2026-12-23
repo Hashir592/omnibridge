@@ -129,6 +129,11 @@ export const AUDIT_EVENTS = {
   // saved replies by number.
   'ebay_conversation.viewed': spec('ebay_conversation', []),
   'reply_templates.changed': spec('workspace', ['template_count']),
+  // Amazon buyer messages (T-1803, CS-6): who opened a conversation or a file of it, and who made an
+  // account's inbound address. Never a word, a file name or the address.
+  'amazon_conversation.viewed': spec('amazon_conversation', []),
+  'amazon_conversation.file_downloaded': spec('amazon_conversation', []),
+  'amazon_messages.started': spec('channel_account', []),
   // Amazon health (T-1802, HLT-1): each metric as "amber / red".
   'health.thresholds_changed': spec('workspace', [
     'order_defect_rate',

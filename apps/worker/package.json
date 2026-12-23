@@ -32,6 +32,7 @@
     "@omnibridge/provider-evri": "workspace:*",
     "@omnibridge/provider-kit": "workspace:*",
     "@omnibridge/provider-website": "workspace:*",
+    "@omnibridge/provider-zoho-mail": "workspace:*",
     "@omnibridge/queue": "workspace:*",
     "@omnibridge/vault-client": "workspace:*",
     "kysely": "0.29.7",

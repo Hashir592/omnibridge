@@ -248,7 +248,9 @@ describe('compose stack: secrets (SEC-5)', () => {
     ]);
     // The worker lists workspace ids as ob_platform for the scheduled fan-out (T-0202).
     // The worker logs in as ob_worker (ADR-049), never as ob_app.
+    // Only the worker reads and answers the mailbox of Amazon's buyer messages (CS-6).
     expect(secretsOf('worker')).toEqual([
+      'amazon_mail_password',
       'ob_platform_password',
       'ob_worker_password',
       'secrets_kek',

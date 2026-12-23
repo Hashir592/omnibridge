@@ -261,6 +261,8 @@ services:
       SMTP_HOST: ${SMTP_HOST:-mailpit}
       SMTP_PORT: ${SMTP_PORT:-1025}
       SMTP_ALLOW_PLAIN: ${SMTP_ALLOW_PLAIN:-1}
+      # The mailbox of Amazon's buyer messages (CS-6, T-1803); `none` in it while there is none.
+      AMAZON_MAIL_PASSWORD_FILE: /run/secrets/amazon_mail_password
       # Security alerts (SEC-12, T-0503): alert at or above these counts per user.
       SECURITY_LOGIN_FAILURES: ${SECURITY_LOGIN_FAILURES:-5}
       SECURITY_EXPORTS_PER_HOUR: ${SECURITY_EXPORTS_PER_HOUR:-10}
@@ -276,6 +278,7 @@ services:
         secrets_kek,
         vault_token_worker,
         vault_token_deletion,
+        amazon_mail_password,
       ]
     # Writable: the daily purge deletes files past their 6 years from disk (EXP-6, T-1601).
     volumes:
@@ -487,3 +490,5 @@ secrets:
     file: ./.secrets/vault_token_deletion
   file_link_hmac_key:
     file: ./.secrets/file_link_hmac_key
+  amazon_mail_password:
+    file: ./.secrets/amazon_mail_password

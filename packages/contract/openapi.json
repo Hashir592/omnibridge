@@ -2909,6 +2909,7 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/AmazonMessageInput" }
           },
+          "older_deleted": { "type": "boolean" },
           "delete_after": {
             "anyOf": [
               {
@@ -2920,7 +2921,7 @@
             ]
           }
         },
-        "required": ["conversation", "subject", "messages", "delete_after"]
+        "required": ["conversation", "subject", "messages", "older_deleted", "delete_after"]
       },
       "AmazonMessagingTestInput": {
         "type": "object",
@@ -4611,7 +4612,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "kind": { "type": "string", "enum": ["buyer_contact", "ebay_message", "ebay_feedback"] },
+          "kind": {
+            "type": "string",
+            "enum": ["buyer_contact", "ebay_message", "ebay_feedback", "amazon_message"]
+          },
           "subjectType": { "type": "string" },
           "subjectId": { "type": "string" },
           "channelAccountId": {
@@ -9630,6 +9634,7 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/AmazonMessage" }
           },
+          "older_deleted": { "type": "boolean" },
           "delete_after": {
             "anyOf": [
               {
@@ -9641,7 +9646,7 @@
             ]
           }
         },
-        "required": ["conversation", "subject", "messages", "delete_after"],
+        "required": ["conversation", "subject", "messages", "older_deleted", "delete_after"],
         "additionalProperties": false
       },
       "AmazonMessagingTest": {
@@ -11412,7 +11417,10 @@
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
-          "kind": { "type": "string", "enum": ["buyer_contact", "ebay_message", "ebay_feedback"] },
+          "kind": {
+            "type": "string",
+            "enum": ["buyer_contact", "ebay_message", "ebay_feedback", "amazon_message"]
+          },
           "subjectType": { "type": "string" },
           "subjectId": { "type": "string" },
           "channelAccountId": {
@@ -13998,6 +14006,9 @@
                 "review_requests.changed",
                 "ebay_conversation.viewed",
                 "reply_templates.changed",
+                "amazon_conversation.viewed",
+                "amazon_conversation.file_downloaded",
+                "amazon_messages.started",
                 "health.thresholds_changed",
                 "website.settings_changed",
                 "website.keys_reissued",
@@ -14063,6 +14074,7 @@
                 "shipment",
                 "outbound_write",
                 "ebay_conversation",
+                "amazon_conversation",
                 "company",
                 "master_sku",
                 "stock_take",
@@ -14202,6 +14214,9 @@
                 "review_requests.changed",
                 "ebay_conversation.viewed",
                 "reply_templates.changed",
+                "amazon_conversation.viewed",
+                "amazon_conversation.file_downloaded",
+                "amazon_messages.started",
                 "health.thresholds_changed",
                 "website.settings_changed",
                 "website.keys_reissued",
@@ -14267,6 +14282,7 @@
                 "shipment",
                 "outbound_write",
                 "ebay_conversation",
+                "amazon_conversation",
                 "company",
                 "master_sku",
                 "stock_take",

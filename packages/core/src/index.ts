@@ -208,3 +208,12 @@ export {
   type EbaySellerLevel,
   type EbayStandardMetric,
 } from './ebay-standards.ts';
+export {
+  AMAZON_MESSAGES_ADDRESS,
+  AMAZON_RELAY_DOMAIN,
+  amazonInboundAddress,
+  amazonTokensIn,
+  isAmazonMessagesToken,
+  isAmazonRelayAddress,
+} from './amazon-mail.ts';
+export { hasOtherLink } from './links.ts';

@@ -31,6 +31,7 @@ Production dates are set when each secret is first created in M22. "Next rotatio
 | `vault_app_password` | db-pii app role `vault_app` | Hashir | `dev.sops.yaml` | ops repo → tmpfs | db-pii, pii-vault | 12 months | set in M22 |
 | `secrets_kek` | Secrets master key: wraps the data keys of `app.credentials` in db-main and the file keys on the files volume | Hashir | `dev.sops.yaml` | ops repo → tmpfs | web, worker, rewrap-keys (ops job) | 12 months | set in M22 |
 | `file_link_hmac_key` | HMAC key for 5-minute signed download links (NFR-5, T-0105) | Hashir | `dev.sops.yaml` | ops repo → tmpfs | web | 12 months | set in M22 |
+| `amazon_mail_password` | Zoho app password of `amazon-msg@omnibridge.co.uk`, the mailbox of Amazon's buyer messages: reads and deletes its mail, and sends the replies (CS-6) | Hashir | `dev.sops.yaml` (the mock takes any) | ops repo → tmpfs | worker | 12 months | set in M22 |
 | `pii_kek` | PII master key: wraps the per-workspace PII data keys (used from M04) | Hashir | `dev.sops.yaml` | ops repo → tmpfs | pii-vault | 12 months | set in M22 |
 | `vault_token_web` | pii-vault service token for web: ingest, read-full (order detail, inbox), mask, search, match (T-0402, invariant 8) | Hashir | `dev.sops.yaml` | ops repo → tmpfs | web, pii-vault | 12 months | set in M22 |
 | `vault_token_worker` | pii-vault service token for the worker: ingest, read-full (label, inbox), mask, match (T-0402) | Hashir | `dev.sops.yaml` | ops repo → tmpfs | worker, pii-vault | 12 months | set in M22 |

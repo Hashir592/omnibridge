@@ -93,6 +93,8 @@ DELETE FROM vault.workspace_directory
 -- Invariant 11 (T-1201): label files are never backed up, so the rows of a restored copy point at
 -- files that are not there. They are all dropped; a reprint fetches a label again by barcode.
 DELETE FROM vault.label_files;
+-- The files Amazon buyers sent (CS-6) are not in a backup either: Seller Central still has them.
+DELETE FROM vault.message_files;
 
 SELECT count(*) AS records_deleted FROM doomed;
 -- Entries whose key is not in this backup match nothing: 0 unless the key was made after it.
@@ -103,4 +105,5 @@ SELECT count(*) AS ebay_entries_without_key FROM vault.ebay_deleted_buyers d
 COMMIT;
 
 -- Outside the transaction: VACUUM cannot run inside one (invariant 10).
-VACUUM vault.record_fields, vault.blind_index, vault.records, vault.label_files;
+VACUUM vault.record_fields, vault.blind_index, vault.records, vault.label_files,
+  vault.message_files;
