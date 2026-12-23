@@ -165,6 +165,7 @@ describe('the Amazon health card', () => {
         stars: 2,
         left_on: '2026-12-20',
         comment: 'Box was damaged.',
+        comment_removed: false,
         order_ref: '204-0000001-0000001',
         order_id: 'o-1',
       },
@@ -175,7 +176,19 @@ describe('the Amazon health card', () => {
         stars: 5,
         left_on: '2026-03-01',
         comment: null,
+        comment_removed: false,
         order_ref: '204-0000002-0000002',
+        order_id: null,
+      },
+      {
+        id: 'f-3',
+        channel_account_id: 'acc-1',
+        company_id: 'c-1',
+        stars: 1,
+        left_on: '2026-02-01',
+        comment: null,
+        comment_removed: true,
+        order_ref: '204-0000003-0000003',
         order_id: null,
       },
     ],
@@ -190,7 +203,8 @@ describe('the Amazon health card', () => {
     const list = screen.getByRole('list', { name: 'Newest feedback' });
     expect(within(list).getByRole('link').textContent).toBe('204-0000001-0000001');
     expect(within(list).getByText('204-0000002-0000002').tagName).toBe('SPAN');
-    expect(within(list).getByText('No comment')).toBeTruthy();
+    expect(within(list).getAllByText('No comment')).toHaveLength(1);
+    expect(within(list).getAllByText('Comment removed')).toHaveLength(1);
     expect(screen.getByText(/Reply or ask for removal in Seller Central/)).toBeTruthy();
     expect(screen.getByRole('link', { name: 'View all' }).getAttribute('href')).toContain(
       '"account":"acc-1"',

@@ -1133,4 +1133,42 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
       text_removed_at: null,
     });
   });
+
+  it('[DEL-2][DEL-4][HLT-6] a restored db-main loses again the Amazon feedback comment an erasure request cleared; an expiry takes none', async () => {
+    const [erased, expired] = [await usedAccount('amazon'), await usedAccount('amazon')];
+    const refOf = async (w: World) =>
+      (
+        (await one(
+          `UPDATE app.orders o SET external_order_id = f.order_ref
+             FROM app.amazon_feedback f
+            WHERE f.channel_account_id = $1 AND o.channel_account_id = f.channel_account_id
+              AND o.pii_ref IS NOT NULL
+            RETURNING o.pii_ref`,
+          w.account,
+        )) as { pii_ref: string }
+      ).pii_ref;
+    const line = async (w: World, trigger: string) =>
+      JSON.stringify({
+        at: DAY10.toISOString(),
+        workspace_id: w.ws,
+        run_id: randomUUID(),
+        trigger,
+        pii_ref: await refOf(w),
+        channel_account_id: w.account,
+      });
+    const lines = [await line(erased, 'erasure'), await line(expired, 'expiry')];
+    // Twice, as the runbook allows.
+    for (let i = 0; i < 2; i += 1) await replay(lines);
+    const words = (w: World) =>
+      one(
+        'SELECT stars, comment, text_removed_at FROM app.amazon_feedback WHERE channel_account_id = $1',
+        w.account,
+      );
+    expect(await words(erased)).toEqual({ stars: '2', comment: null, text_removed_at: DAY10 });
+    expect(await words(expired)).toEqual({
+      stars: '2',
+      comment: 'A synthetic comment',
+      text_removed_at: null,
+    });
+  });
 });
