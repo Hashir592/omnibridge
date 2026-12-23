@@ -1,6 +1,7 @@
 import { exportAuditEvents, listAuditEvents } from './routes/audit.ts';
 import { amazonHealthRoutes } from './routes/amazon-health.ts';
 import { amazonRoutes } from './routes/amazon.ts';
+import { amazonMessageRoutes } from './routes/amazon-messages.ts';
 import { authRoutes } from './routes/auth.ts';
 import { catalogueRoutes } from './routes/catalogue.ts';
 import { connectionRoutes } from './routes/connections.ts';
@@ -59,6 +60,7 @@ export const contractRoutes = [
   ...amazonRoutes,
   ...amazonHealthRoutes,
   ...ebayServiceRoutes,
+  ...amazonMessageRoutes,
 ] as const;
 
 export type ContractRoutes = typeof contractRoutes;

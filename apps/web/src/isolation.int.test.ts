@@ -1275,6 +1275,20 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getEbayFeedbackCounts: { query: { company_id: b.company } },
         replyEbayFeedback: { params: { feedbackId: b.feedback }, body: { text: 'From the walk' } },
         getEbayHealth: { query: { company_id: b.company } },
+        // T-1803: B's Amazon conversations, files and message address do not exist for A.
+        listAmazonConversations: { query: { channel_account_id: b.amazon } },
+        viewAmazonConversation: { params: { conversationId: b.amazon } },
+        replyAmazonConversation: {
+          params: { conversationId: b.amazon },
+          body: { client_ref: randomUUID(), text: 'From the walk' },
+        },
+        updateAmazonConversation: { params: { conversationId: b.amazon }, body: { read: true } },
+        downloadAmazonAttachment: {
+          params: { conversationId: b.amazon, attachmentId: b.amazon },
+        },
+        getAmazonMessaging: { params: { accountId: b.amazon } },
+        startAmazonMessaging: { params: { accountId: b.amazon } },
+        testAmazonMessaging: { params: { accountId: b.amazon } },
         amazonConnectLogin: {
           query: {
             amazon_callback_uri: 'https://sellercentral.amazon.co.uk/apps/authorize/confirm/x',

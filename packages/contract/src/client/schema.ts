@@ -841,6 +841,41 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/connections/{accountId}/amazon-messages': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The set-up of an account’s Amazon buyer messages */
+    get: operations['getAmazonMessaging'];
+    put?: never;
+    /** Get the address for an account’s Amazon buyer messages */
+    post: operations['startAmazonMessaging'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{accountId}/amazon-messages/test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Send a test email to an account’s Amazon messages address */
+    post: operations['testAmazonMessaging'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/connections/{accountId}/authorise': {
     parameters: {
       query?: never;
@@ -1024,6 +1059,91 @@ export interface paths {
     put?: never;
     /** Connect a website */
     post: operations['createWebsiteConnection'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/conversations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon conversations, newest first (no message text) */
+    get: operations['listAmazonConversations'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/conversations/{conversationId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Mark an Amazon conversation read, unread, done or open */
+    patch: operations['updateAmazonConversation'];
+    trace?: never;
+  };
+  '/customer-service/amazon/conversations/{conversationId}/attachments/{attachmentId}/download': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Download a file from an Amazon buyer (logged) */
+    post: operations['downloadAmazonAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/conversations/{conversationId}/replies': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Reply to an Amazon buyer */
+    post: operations['replyAmazonConversation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/amazon/conversations/{conversationId}/view': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Show one Amazon conversation with its messages (logged) */
+    post: operations['viewAmazonConversation'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3298,6 +3418,52 @@ export interface components {
       /** Format: uri */
       redirect_url: string;
     };
+    AmazonConversation: {
+      buyer_masked: string | null;
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      /** @enum {string} */
+      content: 'present' | 'deleted';
+      done: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      last_message_at: string;
+      /** @enum {string} */
+      last_message_from: 'buyer' | 'seller';
+      order: {
+        /** Format: uuid */
+        id: string;
+        order_ref: string;
+      } | null;
+      reply_due_at: string | null;
+      unread: number;
+    };
+    AmazonConversationInput: {
+      buyer_masked: string | null;
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      /** @enum {string} */
+      content: 'present' | 'deleted';
+      done: boolean;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      last_message_at: string;
+      /** @enum {string} */
+      last_message_from: 'buyer' | 'seller';
+      order: {
+        /** Format: uuid */
+        id: string;
+        order_ref: string;
+      } | null;
+      reply_due_at: string | null;
+      unread: number;
+    };
     /** @enum {string} */
     AmazonDeletionCause: 'revoked' | 'disconnected';
     /** @enum {string} */
@@ -3384,6 +3550,76 @@ export interface components {
       report_failed_at: string | null;
       updated_at: string | null;
     };
+    AmazonMessage: {
+      /** Format: date-time */
+      at: string;
+      attachments: components['schemas']['AmazonMessageAttachment'][];
+      attachments_left_out: number;
+      /** @enum {string} */
+      from: 'buyer' | 'seller';
+      /** Format: uuid */
+      id: string;
+      sent_by: string | null;
+      state: components['schemas']['AmazonSendState'];
+      text: string;
+    };
+    AmazonMessageAttachment: {
+      content_type: string;
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      size_bytes: number;
+      state: components['schemas']['AttachmentState'];
+    };
+    AmazonMessageAttachmentInput: {
+      content_type: string;
+      filename: string;
+      /** Format: uuid */
+      id: string;
+      size_bytes: number;
+      state: components['schemas']['AttachmentStateInput'];
+    };
+    AmazonMessageInput: {
+      /** Format: date-time */
+      at: string;
+      attachments: components['schemas']['AmazonMessageAttachmentInput'][];
+      attachments_left_out: number;
+      /** @enum {string} */
+      from: 'buyer' | 'seller';
+      /** Format: uuid */
+      id: string;
+      sent_by: string | null;
+      state: components['schemas']['AmazonSendStateInput'];
+      text: string;
+    };
+    AmazonMessaging: {
+      approved_sender: string;
+      inbound_address: string | null;
+      last_received_at: string | null;
+      /** @enum {string} */
+      state: 'off' | 'waiting' | 'working';
+      test: components['schemas']['AmazonMessagingTest'] | null;
+    };
+    AmazonMessagingInput: {
+      approved_sender: string;
+      inbound_address: string | null;
+      last_received_at: string | null;
+      /** @enum {string} */
+      state: 'off' | 'waiting' | 'working';
+      test: components['schemas']['AmazonMessagingTestInput'] | null;
+    };
+    AmazonMessagingTest: {
+      /** Format: date-time */
+      sent_at: string;
+      /** @enum {string} */
+      state: 'sending' | 'arrived' | 'failed';
+    };
+    AmazonMessagingTestInput: {
+      /** Format: date-time */
+      sent_at: string;
+      /** @enum {string} */
+      state: 'sending' | 'arrived' | 'failed';
+    };
     AmazonMetric: {
       band: components['schemas']['AmazonHealthBand'] | null;
       key: components['schemas']['AmazonMetricKey'];
@@ -3443,6 +3679,22 @@ export interface components {
       leaving: number;
       /** Format: date */
       on: string;
+    };
+    /** @enum {string} */
+    AmazonSendState: 'sending' | 'sent' | 'failed';
+    /** @enum {string} */
+    AmazonSendStateInput: 'sending' | 'sent' | 'failed';
+    AmazonThread: {
+      conversation: components['schemas']['AmazonConversation'];
+      delete_after: string | null;
+      messages: components['schemas']['AmazonMessage'][];
+      subject: string | null;
+    };
+    AmazonThreadInput: {
+      conversation: components['schemas']['AmazonConversationInput'];
+      delete_after: string | null;
+      messages: components['schemas']['AmazonMessageInput'][];
+      subject: string | null;
     };
     AmazonThresholds: {
       cancel_rate: {
@@ -6285,7 +6537,8 @@ export interface components {
         | 'reason_required'
         | 'import_has_errors'
         | 'file_not_ready'
-        | 'amazon_auth_limit';
+        | 'amazon_auth_limit'
+        | 'link_not_allowed';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -6322,7 +6575,8 @@ export interface components {
         | 'reason_required'
         | 'import_has_errors'
         | 'file_not_ready'
-        | 'amazon_auth_limit';
+        | 'amazon_auth_limit'
+        | 'link_not_allowed';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -10310,6 +10564,126 @@ export interface operations {
       };
     };
   };
+  getAmazonMessaging: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonMessaging'];
+        };
+      };
+    };
+  };
+  startAmazonMessaging: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonMessaging'];
+        };
+      };
+    };
+  };
+  testAmazonMessaging: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonMessaging'];
+        };
+      };
+    };
+  };
   startAuthorisation: {
     parameters: {
       query?: never;
@@ -10879,6 +11253,240 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WebsiteConnectionCreated'];
+        };
+      };
+    };
+  };
+  listAmazonConversations: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        view?: 'open' | 'unread' | 'done';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AmazonConversation'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+            updated_at: string | null;
+            view_counts: {
+              done: components['schemas']['CappedCount'];
+              open: components['schemas']['CappedCount'];
+              unread: components['schemas']['CappedCount'];
+            };
+          };
+        };
+      };
+    };
+  };
+  updateAmazonConversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          done?: boolean;
+          read?: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonConversation'];
+        };
+      };
+    };
+  };
+  downloadAmazonAttachment: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        attachmentId: string;
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+    };
+  };
+  replyAmazonConversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          client_ref: string;
+          text: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonMessage'];
+        };
+      };
+    };
+  };
+  viewAmazonConversation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        conversationId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonThread'];
         };
       };
     };
