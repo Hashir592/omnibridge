@@ -14,7 +14,7 @@ The temporary password preview stays where it is, frozen, and is switched off at
 
 ## What a release is
 
-A release is one **tagged version** of the code on `main`, for example `release-1.0.0`. The first tag is not cut yet. It is cut from `main` once the Amazon fixes (T-1804), the console set-up screens (T-0326), the first-operator command (T-2203), the deletion record (T-1805) and S5's fixes (T-1505) are merged, S4 has approved everything that is on `main`, S5's checks are clear and the servers are ready (ADR-105, ADR-107, ADR-108).
+A release is one **tagged version** of the code on `main`, for example `release-1.0.0`. The first tag is not cut yet. It is cut from `main` once the Amazon fixes (T-1804), the console set-up screens (T-0326), the first-operator command (T-2203), the deletion record (T-1805), S5's fixes (T-1505) and the Amazon feedback fix (T-1806) are merged, S4 has approved everything that is on `main`, S5's checks are clear and the servers are ready (ADR-105, ADR-107, ADR-108).
 - The build sessions keep merging new work to `main` every day. Nothing reaches production by accident: only a tag you approve is deployed.
 - New modules that are not finished stay switched off by their module toggle, so a later release can carry half-built Release 2 code safely.
 

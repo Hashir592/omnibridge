@@ -166,7 +166,7 @@ The hierarchy is Platform → Workspace → Company → Channel account. Inside 
 ### 2.7 Platform admin console (dev team)
 
 - **PLAT-1** Separate area at `/platform`, open only to platform admin accounts (MFA required; IP allowlist via VPN **\[Claude default\]**).
-- **PLAT-2** Functions: create, suspend and archive workspaces; send invites; feature flags (`public_signup`, per-workspace module toggles); view per-workspace counts (users, channel accounts, orders per day) without business detail; job queue status and dead-letter queue; API usage vs limits per provider and per account; credential expiry calendar (Amazon client secret, eBay refresh tokens, Evri token, DPD session); system health; incident banner.
+- **PLAT-2** Functions: create, suspend and archive workspaces; send invites; feature flags (`public_signup`, per-workspace module toggles); view per-workspace counts (users, channel accounts, orders per day) without business detail; job queue status and dead-letter queue; the platform audit, with refused operator commands; API usage vs limits per provider and per account; credential expiry calendar (Amazon client secret, eBay refresh tokens, Evri token, DPD session); system health; incident banner.
 - **PLAT-3** Platform admins cannot see tenant orders, customers, finance or messages from the console. There is no impersonation in v1.
 - **PLAT-4** App-level secrets (Amazon LWA client ID/secret, Ads client ID/secret, eBay keyset, verification tokens) are managed only here and stored in the secrets store (section 8).
 
@@ -641,7 +641,9 @@ The Finance tab produces VAT and profit figures for each company and for the com
 - **FEE-1** Fees are pulled automatically: Amazon from the Finances API and settlement reports; eBay from the Finances API. Fees are stored per order where the channel gives an order link, otherwise per account per day. Examples: referral, FBA, per-item, advertising if charged through settlement, subscription, and other.
 - **FEE-2** Fee VAT: Amazon charges 20% UK VAT on most fees, which is reclaimable input VAT. A **fee-type mapping table** (editable per channel) says, for each fee type, whether it carries UK VAT, is reverse-charged, or carries no VAT.
   - If the API gives the VAT amount, use it.
-  - Otherwise derive it from the mapping. **\[Verify in testing\]** whether Amazon and eBay data separate fee VAT per line.
+  - Otherwise derive it from the mapping, shown as Derived. **\[Verify in testing\]** whether Amazon and eBay data separate fee VAT per line.
+  - A fee type that is not in the mapping claims no VAT and is listed for a decision **\[Claude default\]**.
+  - An admin may enter the VAT total of the channel's own invoice per account and month; the settlement then shows the difference as one labelled line **\[Claude default\]**.
 - **FEE-3** Reverse-charged fees (for example some fees invoiced from Luxembourg) are recorded as both reverse-charge output VAT and equal input VAT, net zero, and shown on separate lines.
 - **FEE-4** Payouts are recorded per channel account: payout ID, period, gross sales, fees, refunds, reserves, net paid, date.
 
@@ -856,8 +858,9 @@ Buyer personal data is kept in a separate encrypted store. Every copy of it, inc
 | Stock change log | 3 years **\[Claude default\]** | Delete |
 | Ads warehouse | While connected; within 30 days of disconnect | Delete |
 | Amazon data after revocation or disconnect | Deleted on day 10; main-database backups keep 14 days, so all copies are gone by day 24, inside Amazon's 30-day limit (P-013); only the statutory finance subset below stays (AMZ-13) | Delete |
-| eBay data after account deletion notice | Within 30 days; tax fields only if legally required. The buyer's feedback keeps its rating and date; its comment and our reply go too, and later reads do not bring them back | Delete |
-| Buyer's username on eBay feedback | 30 days after the feedback was left. The rating, the comment (emails and phone numbers taken out) and the reply stay as the seller's own record, linked to nobody | Hard delete |
+| eBay data after account deletion notice | Within 30 days; tax fields only if legally required. Feedback text: see the row on feedback comments below | Delete |
+| Buyer's username on eBay feedback | 30 days after the feedback was left. The rating, the comment and the reply (the buyer's username, emails and phone numbers taken out) stay as the seller's own record, linked to nobody | Hard delete |
+| Comment on seller feedback, and our reply, after an eBay account deletion notice or an erasure request | Cleared while the feedback can still be linked to the buyer: on eBay 30 days after it was left, on Amazon as long as the order's buyer record is kept. The rating and date stay, and later reads do not bring the text back. After that it names nobody and stays, unless the buyer points at it: then an admin clears it by hand | Delete |
 | All eBay data after eBay API termination | 10 days, in the PII store and in the main database; only the statutory finance subset below stays | Delete and certify |
 | Audit and security logs | 6 years finance events; at least 12 months everything else **\[Claude default: 6 years for all\]** | Delete |
 | Notifications | 12 months **\[Claude default\]** | Delete |
@@ -867,6 +870,7 @@ Buyer personal data is kept in a separate encrypted store. Every copy of it, inc
 - order records and order lines
 - VAT ledger entries
 - refunds and refund lines
+- channel fees and payouts
 - the status history of each order
 - shipments and parcels, with their tracking numbers and label costs (the record of labels bought from the carrier)
 - the listings those order lines point to, as IDs only
@@ -1112,8 +1116,8 @@ The public site at `omnibridge.co.uk` must be open without login, use valid HTTP
 
 ### 10.4 Email
 
-- **MAIL-1** Mailboxes on `omnibridge.co.uk` use **Zoho Mail Lite with 2 paid users**: the client and the developer.
-  - The addresses below are free aliases on those 2 users. No more users are added.
+- **MAIL-1** Mailboxes on `omnibridge.co.uk` use **Zoho Mail Lite with 3 paid users**: the client, the developer, and `amazon-msg@` for Amazon's buyer messages (CS-6), which only OmniBridge reads and which it empties.
+  - The addresses below are free aliases on the first two users. No more users are added.
   - MX, SPF, DKIM and DMARC records are set at GoDaddy.
   - Do not run a mail server on the app server.
   - `developer@`: Amazon's administrator email on file, Amazon and eBay developer notices. The dev team must read it daily because Amazon closes cases after 5 days without a reply.
@@ -1418,3 +1422,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 22 Dec 2026:** what Amazon's data allows (ADR-107): HLT-6 (star rating and positive counts unknown unless the report holds them), HLT-7 (late shipments only), ORD-7 (returns report name and the claim Estimate), CS-5 (no delivery dates, no request). AMZ-1 and the Operator entry now name the new Ltd and Hashir.
 
 **v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). CS-2 and 7.3 limit message text to 90 days (ADR-110). No scope change.
+
+**v1.4 addendum, 24 Dec 2026:** MAIL-1 has a third mailbox, for Amazon's buyer messages only. Section 7.3 says until when a feedback comment is cleared on a request, for both channels, and lists channel fees and payouts among what stays. PLAT-2 names the platform audit (ADR-111). FEE-2 says what happens with an unknown fee type and with the channel's own VAT invoice (ADR-112).
