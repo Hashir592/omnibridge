@@ -1,6 +1,6 @@
 # Mailboxes and email DNS (MAIL-1, MAIL-2)
 
-For Hashir. Mail for `omnibridge.co.uk` is hosted by **Zoho Mail Lite with 2 paid users** (P-009). System email (invitations, password resets, alerts) is sent through **Scaleway Transactional Email** (ADR-020). No mail server runs on the app server.
+For Hashir. Mail for `omnibridge.co.uk` is hosted by **Zoho Mail Lite**: 2 paid users for people, and a third only for OmniBridge, `amazon-msg@` (P-009, ADR-111). System email (invitations, password resets, alerts) is sent through **Scaleway Transactional Email** (ADR-020). No mail server runs on the app server.
 
 ## 1. Zoho users and aliases
 
@@ -11,11 +11,12 @@ For Hashir. Mail for `omnibridge.co.uk` is hosted by **Zoho Mail Lite with 2 pai
 
 - `developer@`: the administrator email on the Amazon and eBay developer accounts.
 - `notifications@`: the sender of system email. Replies to it land in the developer's mailbox.
-- Aliases are free. Do not add a third paid user or any other paid email service (MAIL-1).
+- The third user is `amazon-msg@`, for section 4 only. Nobody reads it.
+- Aliases are free. Do not add a fourth paid user or any other paid email service (MAIL-1).
 
 Steps:
-1. Sign up for Zoho Mail Lite on the **EU data centre** (zoho.eu) with 2 users, then verify the domain with the TXT record Zoho shows.
-2. Add the aliases above to the two users.
+1. Sign up for Zoho Mail Lite on the **EU data centre** (zoho.eu) with 2 users (the third can wait until Amazon messages go live), then verify the domain with the TXT record Zoho shows.
+2. Add the aliases above to the first two users.
 3. Turn on two-factor sign-in for both users.
 
 ## 2. DNS records at GoDaddy (WWW-1: DNS stays at GoDaddy)
@@ -44,7 +45,7 @@ Copy the exact values from the Zoho and Scaleway consoles: the DKIM keys are gen
 
 Each Amazon account gets its own inbound address, `amazon-msg+<token>@omnibridge.co.uk`, for Amazon's buyer–seller relay. OmniBridge reads the one mailbox `amazon-msg@omnibridge.co.uk` every 2 minutes and sends the replies from it. The design is in `docs/plan/client-changes-20261112.md` (C6). Nothing is needed until Amazon messages go live.
 
-**`amazon-msg@` must be a Zoho user of its own, never an alias.** OmniBridge deletes every email in this mailbox, also the ones it refuses. As an alias on another user it would empty that person's inbox. This is a third paid user, which MAIL-1 does not allow yet: S1 decides (PS-051).
+**`amazon-msg@` must be a Zoho user of its own, never an alias.** OmniBridge deletes every email in this mailbox, also the ones it refuses. As an alias on another user it would empty that person's inbox. This is the third paid user of MAIL-1 (ADR-111).
 
 Set up, once:
 1. Create the user `amazon-msg@omnibridge.co.uk` in Zoho, on the EU data centre, with two-factor sign-in. Nobody reads it.
