@@ -367,7 +367,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - shared `edge` project live with TLS and WAF; failover-IP egress for carriers and websites
   - CI deploys: staging automatically, production on Hashir's approval, restarted in place (FA-20)
   - backups switched from the local restic repository to B2 EU Central (hide-only keys, off-server prune)
-  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804, T-0326, T-2203 and T-1805 merged; S4's M18 milestone and its customer service and health milestone APPROVED; S5 clear on T-2203 and T-1502; the tag only from a commit whose merged work is all reviewed (ADR-105, ADR-107, ADR-108)
+  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804, T-0326, T-2203, T-1805 and T-1505 merged; S4's M18 milestone and its customer service and health milestone APPROVED; S5 clear on T-2203 (done) and on T-1502 (after T-1505); the tag only from a commit whose merged work is all reviewed (ADR-105, ADR-107, ADR-108)
   - host timer for the 15-minute tombstone-journal restic run, before go-live (ADR-068)
   - restore, before real data (ADR-083): the order re-read after a restore; the drill migrates the restored copies first (tested with a copy one migration behind) and tests an address corrected, and an order stored, after the backup; deleted-buyer journal files of their own, trimmed after 181 days; deleted-buyer key rotation; the drill fails when a deletion entry has no key; master-key rotation re-wraps `vault.vault_keys` (ADR-084)
   - S5's Release 1 checks (ADR-098 4): the edge body limit, no trusted_proxies on the edge Caddy, the console reached over the VPN only, one forged X-Forwarded-For test on the server
