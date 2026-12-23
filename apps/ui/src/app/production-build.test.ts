@@ -60,7 +60,7 @@ describe('the files of a production build', () => {
 
   it('[NFR-8] leave out the code of every screen that is not built', () => {
     const screens =
-      /^(home|amazon-messages|advertising|forecasting|sales-profit|reminders|notes|finance|gallery)-[\w-]+\.js$/;
+      /^(home|advertising|forecasting|sales-profit|reminders|notes|finance|gallery)-[\w-]+\.js$/;
     expect([...files.keys()].filter((n) => screens.test(n))).toEqual([]);
     // Text only those screens have, in case their code lands in another file.
     for (const text of ['How contribution profit is made', 'Suggested order', 'VAT payable'])
@@ -75,9 +75,11 @@ describe('the files of a production build', () => {
     expect(ebay.filter((f) => amazon.includes(f))).toEqual([]);
   });
 
-  it('[CS-6] leave out the Amazon messages mock-up', () => {
-    expect(holding('Send reply').length).toBeGreaterThan(0);
-    for (const text of ['Kept apart from eBay', 'Reply overdue'])
-      expect(holding(text), text).toEqual([]);
+  it('[CS-6] [HLT-3] keep the Amazon and the eBay inbox in files of their own', () => {
+    const amazon = holding('left to reply');
+    const ebay = holding('Archived, on eBay too');
+    expect(amazon.length).toBeGreaterThan(0);
+    expect(ebay.length).toBeGreaterThan(0);
+    expect(ebay.filter((f) => amazon.includes(f))).toEqual([]);
   });
 });

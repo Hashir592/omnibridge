@@ -6,7 +6,7 @@
  * The handlers read the same persona, so lists and counts shrink with it, as the server would.
  */
 import { getPersona } from '../app/persona.ts';
-import { channelAccounts, companies } from './data.ts';
+import { channelAccounts, companies, newAccounts } from './data.ts';
 import type { SessionInfo } from '../auth/shapes.ts';
 import { inConsoleMock, mockIncident } from './consoleState.ts';
 import { TABS } from '../app/types.ts';
@@ -117,7 +117,7 @@ export function currentSession(): Session {
       workspace: 'Demo workspace',
       tabs: ALL_TABS,
       companies,
-      channelAccounts,
+      channelAccounts: [...channelAccounts, ...newAccounts],
     };
   }
   const allowed = new Set(['co_1', 'co_2']);

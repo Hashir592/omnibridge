@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy, KeyRound, TriangleAlert, Unplug } from 'lucide-react';
+import { KeyRound, TriangleAlert, Unplug } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import {
@@ -14,6 +14,7 @@ import { Field } from '../../kit/Field.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { daysFromToday, formatDate, formatDateTime, formatInt } from '../../lib/format.ts';
 import { useAmazonConnection } from './amazon.tsx';
+import { CopyValue } from './parts.tsx';
 import { websiteFormError } from './rules.ts';
 
 /*
@@ -24,37 +25,6 @@ import { websiteFormError } from './rules.ts';
 
 const input =
   'h-10 w-full rounded-ctl border border-border bg-card px-3 text-13 outline-none focus:border-brand-600';
-
-function CopyValue({ label, value }: { label: string; value: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium text-ink-muted">{label}</span>
-      <div className="flex items-center gap-2 rounded-ctl border border-border bg-surface px-3 py-2">
-        <code className="ref min-w-0 flex-1 text-13 break-all">{value}</code>
-        <button
-          type="button"
-          aria-label={done ? `${label} copied` : `Copy ${label.toLowerCase()}`}
-          title={done ? 'Copied' : 'Copy'}
-          onClick={() => {
-            if ('clipboard' in navigator) void navigator.clipboard.writeText(value);
-            setDone(true);
-            setTimeout(() => {
-              setDone(false);
-            }, 1500);
-          }}
-          className="grid size-7 shrink-0 place-items-center rounded-ctl text-ink-muted hover:bg-hover hover:text-ink"
-        >
-          {done ? (
-            <Check className="size-4 text-success" aria-hidden />
-          ) : (
-            <Copy className="size-4" aria-hidden />
-          )}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function ErrorLine({ text }: { text: string }) {
   return (

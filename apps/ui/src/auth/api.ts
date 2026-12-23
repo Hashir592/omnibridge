@@ -696,6 +696,101 @@ export const amazonHealthApi = {
     ),
 };
 
+/* ---------- Amazon buyer messages (T-1803 routes, T-0329 screens: CS-6) ---------- */
+
+export type AmazonConversation = components['schemas']['AmazonConversation'];
+export type AmazonMessage = components['schemas']['AmazonMessage'];
+export type AmazonMessageAttachment = components['schemas']['AmazonMessageAttachment'];
+export type AmazonMessaging = components['schemas']['AmazonMessaging'];
+export type AmazonInboxView = 'open' | 'unread' | 'done';
+/**
+ * `older_deleted` is a PROPOSED FIELD (mock only): asked of S3 for T-1803, not in the contract yet.
+ * True when messages of this conversation went at 90 days while it stays active (ADR-110). Until
+ * the server sends it, it is undefined and the line does not show.
+ */
+export type AmazonThread = components['schemas']['AmazonThread'] & { older_deleted?: boolean };
+
+export interface AmazonConversationPage extends Paged<AmazonConversation> {
+  view_counts: Record<AmazonInboxView, CappedCount>;
+  updated_at: string | null;
+}
+
+const amazonConversation = (conversationId: string) => ({ params: { path: { conversationId } } });
+
+/** Buyer text, the subject and file names come from `thread` and `download` alone. */
+export const amazonMessagesApi = {
+  conversations: (q: {
+    company_id?: string | undefined;
+    channel_account_id?: string | undefined;
+    view: AmazonInboxView;
+    page?: number | undefined;
+    limit?: 20 | 50 | 100 | undefined;
+  }) =>
+    read<AmazonConversationPage>(
+      api.GET('/customer-service/amazon/conversations', { params: { query: defined(q) } }),
+    ),
+  /** A logged read of buyer data: only when the user opens the conversation. */
+  thread: async (id: string) =>
+    read<AmazonThread>(
+      api.POST('/customer-service/amazon/conversations/{conversationId}/view', {
+        ...amazonConversation(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** The same `client_ref` when one reply is tried again, so the buyer never gets it twice. */
+  reply: async (id: string, body: { client_ref: string; text: string }) =>
+    reply<AmazonMessage>(
+      api.POST('/customer-service/amazon/conversations/{conversationId}/replies', {
+        ...amazonConversation(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** Here only: Amazon is not told. */
+  update: async (id: string, body: { read?: boolean; done?: boolean }) =>
+    reply<AmazonConversation>(
+      api.PATCH('/customer-service/amazon/conversations/{conversationId}', {
+        ...amazonConversation(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** A logged read; 409 `file_not_ready` until the file is clean. */
+  download: async (conversationId: string, attachmentId: string) =>
+    reply<Blob>(
+      api.POST(
+        '/customer-service/amazon/conversations/{conversationId}/attachments/{attachmentId}/download',
+        {
+          params: { path: { conversationId, attachmentId } },
+          headers: await csrfHeaders(),
+          parseAs: 'blob',
+        },
+      ),
+    ),
+  setup: (accountId: string) =>
+    read<AmazonMessaging>(
+      api.GET('/connections/{accountId}/amazon-messages', accountPath(accountId)),
+    ),
+  /** Makes the account's address; again, the same one comes back. */
+  start: async (accountId: string) =>
+    reply<AmazonMessaging>(
+      api.POST('/connections/{accountId}/amazon-messages', {
+        ...accountPath(accountId),
+        headers: await csrfHeaders(),
+      }),
+    ),
+  /** 409 while the set-up is off. */
+  test: async (accountId: string) =>
+    reply<AmazonMessaging>(
+      api.POST('/connections/{accountId}/amazon-messages/test', {
+        ...accountPath(accountId),
+        headers: await csrfHeaders(),
+      }),
+    ),
+};
+
+/* ---------- eBay messages, feedback and health (T-1502 routes, T-0328 screens) ---------- */
+
 export type EbayConversation = components['schemas']['EbayConversation'];
 export type EbayMessage = components['schemas']['EbayMessage'];
 export type EbayThread = components['schemas']['EbayThread'];

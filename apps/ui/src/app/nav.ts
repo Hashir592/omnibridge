@@ -76,8 +76,9 @@ export const BUILT: ReadonlySet<Screen> = new Set<Screen>([
   'shipping',
   'stock-catalogue',
   'customer-service', // Amazon feedback and review requests, and:
+  'service-amazon-messages',
   'service-ebay-messages',
-  'service-ebay-feedback', // not Amazon buyer messages (T-1803)
+  'service-ebay-feedback',
   'account-health', // Amazon, and:
   'account-health-ebay',
   'finance', // expenses, recurring, suppliers, employees, payroll; not VAT quarters or P&L

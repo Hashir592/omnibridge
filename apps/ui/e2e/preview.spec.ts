@@ -190,18 +190,7 @@ test('[PERM-3] a child user opening an admin page by link sees no data', async (
   await expect(page.getByText('VAT payable')).toHaveCount(0);
 });
 
-test('[CS-6] Amazon messages: mark done moves a thread to Done, and back', async ({ page }) => {
-  await open(page, '/customer-service/amazon-messages', 'Send reply');
-  const done = page.getByRole('tab', { name: /^Done/ });
-  const before = Number((await done.textContent())?.replace(/\D/g, '') ?? 0);
-  await page.getByRole('button', { name: 'Mark done' }).click();
-  await expect(page.getByText('Marked done')).toBeVisible();
-  await expect(done).toContainText(String(before + 1));
-  await done.click();
-  await page.getByRole('button', { name: 'Move to inbox' }).first().click();
-  await expect(done).toContainText(String(before));
-});
-
+// [CS-6] Amazon messages moved to amazon-messages.spec.ts with the T-1803 routes (T-0329).
 // [SHP-9] Ship together moved to shipping.spec.ts with the M12 routes (T-0320).
 
 // T-0306 client changes: axe on every changed screen, and the new controls by keyboard.
@@ -217,7 +206,6 @@ const changed = [
     path: '/orders/ord_0495',
     ready: 'Not the same buyer…',
   },
-  { name: 'Amazon messages', path: '/customer-service/amazon-messages', ready: 'Send reply' },
   {
     name: 'SKU detail on manual allocation',
     path: '/stock/0c0a1e9d-0000-4000-8000-000000000001',
