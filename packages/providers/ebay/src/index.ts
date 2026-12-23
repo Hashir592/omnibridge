@@ -29,3 +29,21 @@ export {
   type EbayRate,
   type EbayShippingFulfilment,
 } from './adapter.ts';
+export {
+  EBAY_MESSAGE_PAGE,
+  type EbayConversation,
+  type EbayMessage,
+  type EbayMessagesApi,
+} from './messages.ts';
+export {
+  EBAY_FEEDBACK_PAGE,
+  type EbayFeedback,
+  type EbayFeedbackApi,
+  type EbayFeedbackCounts,
+} from './feedback.ts';
+export {
+  EBAY_STANDARDS_PARSER,
+  type EbayStandards,
+  type EbayStandardsApi,
+  type EbayStandardsFigure,
+} from './standards.ts';

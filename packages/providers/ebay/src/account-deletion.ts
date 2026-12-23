@@ -8,6 +8,7 @@
  *   for kid. Keys are cached for an hour (eBay's advice), so a notification is answered fast.
  */
 import { createHash, createPublicKey, verify } from 'node:crypto';
+import { readJson } from '@omnibridge/provider-kit';
 
 const TOKEN = /^[A-Za-z0-9_-]{32,80}$/;
 /** eBay key ids are short ids; anything else is refused before any fetch (A-003). */
@@ -235,8 +236,11 @@ export function ebayPublicKeyFetcher(options: EbayApiOptions): PublicKeySource {
       signal: signal(),
     });
     if (!res.ok) throw new Error(`eBay application token: HTTP ${String(res.status)}`);
-    const body = (await res.json()) as { access_token?: unknown; expires_in?: unknown };
-    if (typeof body.access_token !== 'string') throw new Error('eBay application token: no token');
+    const body = (await readJson('ebay', res)) as {
+      access_token?: unknown;
+      expires_in?: unknown;
+    } | null;
+    if (typeof body?.access_token !== 'string') throw new Error('eBay application token: no token');
     const ttl = typeof body.expires_in === 'number' ? body.expires_in : 0;
     token = { value: body.access_token, until: Date.now() + Math.max(0, ttl - 60) * 1000 };
     return token.value;
@@ -253,8 +257,8 @@ export function ebayPublicKeyFetcher(options: EbayApiOptions): PublicKeySource {
     // (a 400 from our own request too) stays an error, so eBay retries and nothing is cached.
     if (res.status === 404) throw new EbayKeyNotFound();
     if (!res.ok) throw new Error(`eBay public key: HTTP ${String(res.status)}`);
-    const body = (await res.json()) as { key?: unknown };
-    if (typeof body.key !== 'string') throw new Error('eBay public key: no key');
+    const body = (await readJson('ebay', res)) as { key?: unknown } | null;
+    if (typeof body?.key !== 'string') throw new Error('eBay public key: no key');
     return body.key;
   };
 }

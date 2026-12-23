@@ -209,6 +209,21 @@ describe('eBay key cache under forged key ids (A-003)', () => {
     expect(fetchKey).not.toHaveBeenCalled();
   });
 
+  it('[EBAY-2][DP-8] an answer that is not JSON never reaches the error with its text', async () => {
+    const answers = [Response.json({ access_token: 'app-token', expires_in: 7200 })];
+    const fetchKey = ebayPublicKeyFetcher({
+      apiBase: 'http://provider-mocks:8080/ebay',
+      clientId: 'synthetic-client',
+      clientSecret: 'synthetic-secret',
+      budget: () => true,
+      fetch: () =>
+        Promise.resolve(answers.shift() ?? new Response('PIIMARK-provider text', { status: 200 })),
+    });
+    const err = await fetchKey('k').catch((e: unknown) => e as Error);
+    expect(err).toBeInstanceOf(Error);
+    expect(String(err)).not.toContain('PIIMARK');
+  });
+
   it('[EBAY-2] the fetcher reports 404 as an unknown kid, 5xx as an outage', async () => {
     const fake = (status: number) => (url: string | URL) =>
       Promise.resolve(

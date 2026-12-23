@@ -745,6 +745,31 @@ describe('stock engine (T-0901)', () => {
     }
   });
 
+  it('[EBAY-8][INV-8] ADR-101: a write the eBay budget put off for hours is never joined to a batch', async () => {
+    const w = await world(10);
+    const twoCode = `BB-TWO-${randomUUID().slice(0, 6)}`;
+    const two = await secondSku(w, twoCode);
+    await sendAll(w);
+    try {
+      await budget(600);
+      await adjustBy(w, w.sku, -1);
+      const put = await writeOf(w, 'BB-BAM-M100');
+      // The governor had no calls left, so the write waits for eBay's next day. Nothing else marks
+      // it: its listing is on no hold, and it was never tried.
+      await writes.defer(w.ctx, put?.id ?? '', {
+        until: new Date(clock.getTime() + 10 * 3_600_000),
+        attempted: false,
+        at: clock,
+      });
+      await adjustBy(w, two.sku, -2);
+      expect(await batches(w)).toEqual([['BB-BAM-M100'], [twoCode]]);
+      const own = await writeOf(w, twoCode);
+      expect((await dueOf(own?.id ?? ''))?.getTime()).toBeLessThanOrEqual(clock.getTime() + 60_000);
+    } finally {
+      await budget(0);
+    }
+  });
+
   it('[EBAY-9][INV-8] F-M15-T1503-01: a listing at 200 revisions today is never batched, either way round', async () => {
     const w = await world(10);
     const twoCode = `BB-TWO-${randomUUID().slice(0, 6)}`;

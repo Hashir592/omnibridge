@@ -18,10 +18,14 @@ import {
   type MaskResponse,
   type MatchRequest,
   type MatchResponse,
+  type ReadConversationRequest,
+  type ReadConversationResponse,
   type ReadFullResponse,
   type RecordKind,
   type ReadPurpose,
   type ReplaceRequest,
+  type SameBuyerRequest,
+  type SameBuyerResponse,
   type SearchResponse,
   type SignalsRequest,
   type SignalsResponse,
@@ -276,7 +280,7 @@ export class Vault {
    */
   async replace(req: ReplaceRequest): Promise<{ changed: boolean }> {
     const changed = await this.#tx(req.workspace_id, async (c, tx) => {
-      await this.#ingestLocks(c, req.workspace_id, true);
+      await this.#ingestLocks(c, req.workspace_id);
       const keys = await this.#loadKeys(tx, req.workspace_id, false);
       if (keys === undefined) return false;
       const found = await c.query<{ pii_ref: string; source_updated_at: Date | null }>(
@@ -370,8 +374,8 @@ export class Vault {
    * committed, with its workspace's directory row, before the notice looks. The workspace one,
    * shared, orders it against closure's last batch (ADR-065).
    */
-  async #ingestLocks(c: PoolClient, workspaceId: string, buyer: boolean): Promise<void> {
-    if (buyer) await c.query(`SELECT pg_advisory_xact_lock_shared(${NOTICE_LOCK})`);
+  async #ingestLocks(c: PoolClient, workspaceId: string): Promise<void> {
+    await c.query(`SELECT pg_advisory_xact_lock_shared(${NOTICE_LOCK})`);
     await c.query('SELECT pg_advisory_xact_lock_shared($1::bigint)', [workspaceLock(workspaceId)]);
     // ADR-065 (F-M04h-04): a closed workspace takes no new PII and gets no new keys, so a record is
     // either seen and deleted by closure, or refused here once the marker exists.
@@ -417,8 +421,8 @@ export class Vault {
     const index = indexValues(req.fields);
     const { pii_ref, changed } = await this.#tx(req.workspace_id, async (c, tx) => {
       const buyer = req.kind === 'buyer_contact';
-      await this.#ingestLocks(c, req.workspace_id, buyer);
-      if (buyer) await this.#refuseDeletedBuyer(c, req);
+      await this.#ingestLocks(c, req.workspace_id);
+      await this.#refuseDeletedBuyer(c, req);
       // Keys are made here and only here, never by a read (F-M04h-04).
       const keys = await this.#loadKeys(tx, req.workspace_id, true);
       if (keys === undefined) throw new Error('keys were not created');
@@ -591,7 +595,11 @@ export class Vault {
   ): Promise<void> {
     if (req.channel !== undefined && req.channel !== 'ebay') return;
     const id = normaliseBuyerExact(req.fields.channel_buyer_id ?? '');
-    const username = normaliseBuyerExact(req.fields.channel_username ?? '');
+    // S5's T-1001 hardening 4: an eBay message or feedback names its buyer by username only.
+    const f = req.fields;
+    const username = normaliseBuyerExact(
+      f.channel_username ?? f.buyer_username ?? f.sender_username ?? '',
+    );
     const asked: [string, string][] = [];
     for (const value of new Set([id, username])) {
       if (value !== '') asked.push(['ebay_user_id', value]);
@@ -692,6 +700,77 @@ export class Vault {
         subject_id: record.subject_id,
         fields,
       };
+    });
+  }
+
+  /**
+   * CS-1: the text of a conversation's messages, for the inbox. One read of the thread is one line
+   * in the log, with the number of messages it opened. A message with no text (a picture only)
+   * answers an empty one.
+   */
+  async readConversation(
+    req: ReadConversationRequest,
+    actor: Actor,
+  ): Promise<ReadConversationResponse> {
+    return this.#tx(req.workspace_id, async (c, tx) => {
+      const found = await c.query<{ pii_ref: string; ciphertext: Buffer | null }>(
+        `SELECT r.pii_ref, f.ciphertext FROM vault.records r
+           LEFT JOIN vault.record_fields f
+             ON f.workspace_id = r.workspace_id AND f.pii_ref = r.pii_ref
+            AND f.field = 'message_body'
+          WHERE r.workspace_id = $1 AND r.pii_ref = ANY($2::uuid[]) AND r.kind = 'ebay_message'
+            AND r.subject_type = 'conversation' AND r.subject_id = $3 AND NOT r.canary
+          ORDER BY r.pii_ref`,
+        [req.workspace_id, req.pii_refs, req.conversation_id],
+      );
+      const first = found.rows[0];
+      if (first === undefined) return { messages: [] };
+      const keys = await this.#loadKeys(tx, req.workspace_id, false);
+      if (keys === undefined) return { messages: [] };
+      await this.#log(
+        c,
+        req.workspace_id,
+        actor,
+        'read_full',
+        'inbox',
+        first.pii_ref,
+        found.rows.length,
+      );
+      return {
+        messages: found.rows.map((r) => ({
+          pii_ref: r.pii_ref,
+          text:
+            r.ciphertext === null
+              ? ''
+              : keys.data
+                  .decrypt(r.ciphertext, {
+                    workspaceId: req.workspace_id,
+                    table: FIELD_TABLE,
+                    column: 'message_body',
+                    rowId: r.pii_ref,
+                  })
+                  .toString('utf8'),
+        })),
+      };
+    });
+  }
+
+  /** CS-1: the records among these that carry the same eBay buyer as `pii_ref` (exact, AT-10's). */
+  async sameBuyer(req: SameBuyerRequest, actor: Actor): Promise<SameBuyerResponse> {
+    return this.#tx(req.workspace_id, async (c) => {
+      const { rows } = await c.query<{ pii_ref: string }>(
+        `SELECT r.pii_ref FROM vault.blind_index mine
+           JOIN vault.blind_index b
+             ON b.workspace_id = mine.workspace_id AND b.field = mine.field
+            AND b.mac = mine.mac AND b.key_version = mine.key_version
+           JOIN vault.records r ON r.workspace_id = b.workspace_id AND r.pii_ref = b.pii_ref
+          WHERE mine.workspace_id = $1 AND mine.pii_ref = $2 AND mine.field = 'buyer_exact'
+            AND b.pii_ref = ANY($3::uuid[]) AND r.channel_account_id = $4 AND NOT r.canary
+          ORDER BY r.pii_ref`,
+        [req.workspace_id, req.pii_ref, req.among, req.channel_account_id],
+      );
+      await this.#log(c, req.workspace_id, actor, 'match', 'same_buyer', req.pii_ref, rows.length);
+      return { pii_refs: rows.map((r) => r.pii_ref) };
     });
   }
 

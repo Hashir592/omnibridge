@@ -931,6 +931,8 @@ describe('erasure, access export and eBay deletion [DEL-4][DEL-5][AT-10]', () =>
             channel_account_id: ebayAccount,
             subject_type: 'feedback',
             subject_id: `fb-a001-${String(i + j)}`,
+            // eBay deleted this buyer in the test above: only what is newer than that notice is kept.
+            placed_at: new Date().toISOString(),
             fields: { buyer_username: username },
           }),
         ),

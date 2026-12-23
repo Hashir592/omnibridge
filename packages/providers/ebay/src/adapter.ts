@@ -15,7 +15,6 @@ import {
   ProviderRejected,
   ProviderUnavailable,
   RateLimited,
-  readJson,
   GbpAmount,
   GbpDiscount,
   GbpSignedAmount,
@@ -35,6 +34,10 @@ import {
   type WriteResult,
 } from '@omnibridge/provider-kit';
 import { z } from 'zod';
+import { bearer, ebayJson } from './call.ts';
+import { ebayFeedback, type EbayFeedbackApi } from './feedback.ts';
+import { ebayStandards, type EbayStandardsApi } from './standards.ts';
+import { ebayMessages, type EbayMessagesApi } from './messages.ts';
 import { checkDocument, elements, escapeXml, text, XmlRefused } from './xml.ts';
 
 /**
@@ -61,6 +64,8 @@ export const EBAY_APIS = {
   inventory: 'sell.inventory',
   trading: 'trading',
   analytics: 'developer.analytics',
+  messages: 'commerce.message',
+  standards: 'sell.analytics',
 } as const;
 
 /** EBAY-8: one rate of one API resource, as eBay's Developer Analytics API reports it. */
@@ -448,14 +453,6 @@ export interface EbayAdapterOptions {
 }
 
 /** eBay's daily call limit is spent (HTTP 429): nothing more of this API today (EBAY-8). */
-async function ebayJson(res: Response): Promise<unknown> {
-  if (res.status === 429) {
-    await res.body?.cancel();
-    throw new RateLimited('ebay', { daily: true });
-  }
-  return readJson('ebay', res);
-}
-
 /** TRK-1, SHP-8: one shipping fulfilment: the line items it carries and its tracking number. */
 export interface EbayShippingFulfilment {
   orderId: string;
@@ -522,6 +519,12 @@ const TradingSellingV1 = defineParser(
     ),
   }),
 );
+const TradingUserV1 = defineParser(
+  'ebay',
+  'trading_user',
+  1,
+  z.object({ userId: z.string().min(1).max(100) }),
+);
 const TradingReviseV1 = defineParser(
   'ebay',
   'trading_revise',
@@ -536,7 +539,12 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   ChannelAdapter,
   'ordersUpdatedSince'
 > &
-  OrderSource & {
+  OrderSource &
+  EbayMessagesApi &
+  EbayFeedbackApi &
+  EbayStandardsApi & {
+    /** CS-1: the seller's own eBay username (Trading GetUser); the seller can change it. */
+    ownUsername(access: AccessToken): Promise<string>;
     exchangeCode(code: string): Promise<TokenGrant>;
     /** TRK-1: the Fulfillment API's createShippingFulfillment; answers eBay's fulfilment id. */
     createShippingFulfilment(
@@ -584,8 +592,6 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
     }
     return TokenV1.parse(await ebayJson(res));
   }
-
-  const bearer = (t: AccessToken) => ({ authorization: `Bearer ${t.token.reveal()}` });
 
   /** One Trading API call (EBAY-6): XML both ways, the seller's OAuth token in the IAF header. */
   async function trading(access: AccessToken, call: string, inner: string): Promise<string> {
@@ -695,6 +701,14 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
 
   return {
     provider: 'ebay',
+    ...ebayMessages(options.http, base, options.pageSize),
+    ...ebayFeedback(trading, options.pageSize),
+    ...ebayStandards(options.http, base),
+
+    async ownUsername(access) {
+      const user = elements(await trading(access, 'GetUser', ''), 'User')[0] ?? '';
+      return TradingUserV1.parse({ userId: text(user, 'UserID') }).userId;
+    },
 
     async authenticate(credential) {
       const t = await token(

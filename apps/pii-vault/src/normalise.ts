@@ -153,6 +153,13 @@ export function maskPhone(value: string): string {
   return digits.length <= 3 ? STARS : `${STARS}${digits.slice(-3)}`;
 }
 
+/** CS-1: an eBay username's first and last character, "j***7"; a very short one only stars. */
+export function maskUsername(value: string): string {
+  const name = value.trim();
+  if (name.length <= 3) return STARS;
+  return `${name.charAt(0)}${STARS}${name.charAt(name.length - 1)}`;
+}
+
 /** The masked form of each field; anything without a rule shows only stars. */
 export function maskFields(fields: Readonly<Record<string, string>>): Record<string, string> {
   const out: Record<string, string> = {};
@@ -161,6 +168,8 @@ export function maskFields(fields: Readonly<Record<string, string>>): Record<str
     else if (name === 'postcode') out[name] = maskPostcode(value);
     else if (name === 'email') out[name] = maskEmail(value);
     else if (name === 'phone') out[name] = maskPhone(value);
+    else if (name === 'buyer_username' || name === 'sender_username')
+      out[name] = maskUsername(value);
     else if (name === 'country') out[name] = value.trim().toUpperCase().slice(0, 2);
     else out[name] = STARS;
   }

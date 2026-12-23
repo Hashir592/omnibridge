@@ -26,6 +26,9 @@ import {
   createMainDb,
   CredentialRepository,
   DeletionLog,
+  EbayFeedbackRepository,
+  EbayInboxRepository,
+  EbayStandardsRepository,
   ErasureRequestRepository,
   FileRepository,
   FinanceRepository,
@@ -155,6 +158,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     invite: '',
     review: '',
     account: '',
+    /** A conversation of that eBay account (T-1502). */
+    conversation: '',
+    /** A feedback of that eBay account (T-1502). */
+    feedback: '',
     /** B's website account, set up with a key A never has (M11). */
     website: '',
     /** B's Amazon account, authorised by its seller (M18). */
@@ -215,6 +222,13 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
           amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
           reviewRequests: await new AmazonReviewRepository(main.db).accounts(ctx, {}, new Date(0)),
+          // T-1502: its eBay conversation and saved replies.
+          ebayThread: await new EbayInboxRepository(main.db).thread(ctx, b.conversation, 200),
+          replyTemplates: await new EbayInboxRepository(main.db).templates(ctx),
+          // T-1502: its eBay feedback, counts and seller standards.
+          ebayFeedback: await new EbayFeedbackRepository(main.db).get(ctx, b.feedback),
+          ebayFeedbackCounts: await new EbayFeedbackRepository(main.db).counts(ctx, {}),
+          ebayStandards: await new EbayStandardsRepository(main.db).cards(ctx, {}),
           users: await r.users.list(ctx),
           audit: await new AuditLog(main.db).list(ctx, {}, { limit: 200 }),
           members: await new MemberAccessRepository(main.db).list(ctx),
@@ -385,6 +399,85 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         displayName: `${MARKER} ebay`,
       }),
     );
+    // T-1502: a conversation with one message, and a saved reply. The text itself is the vault's.
+    b.conversation = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const inbox = new EbayInboxRepository(main.db);
+      await inbox.putTemplates(ctx, [{ id: randomUUID(), name: MARKER, text: `${MARKER} text` }]);
+      const { id } = await inbox.store(
+        ctx,
+        { channelAccountId: b.account, companyId: b.company },
+        {
+          externalId: `${MARKER}-conversation`,
+          itemId: `${MARKER}-item`,
+          unread: 1,
+          archived: false,
+          lastMessageAt: new Date(),
+          lastMessageFrom: 'buyer',
+          olderOnEbay: false,
+        },
+        [
+          {
+            externalId: `${MARKER}-message`,
+            sender: 'buyer',
+            writtenAt: new Date(),
+            attachments: 0,
+            piiRef: randomUUID(),
+          },
+        ],
+        new Date(),
+      );
+      return id;
+    });
+    // T-1502: one feedback of that account, its counts and its seller standards.
+    b.feedback = randomUUID();
+    await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const account = { channelAccountId: b.account, companyId: b.company };
+      const at = new Date();
+      const none = { positive: 0, neutral: 0, negative: 1 };
+      const feedback = new EbayFeedbackRepository(main.db);
+      await feedback.store(
+        ctx,
+        account,
+        [
+          {
+            id: b.feedback,
+            externalId: `${MARKER}-feedback`.slice(-40),
+            rating: 'negative',
+            comment: `${MARKER} comment`,
+            leftAt: at,
+            itemId: null,
+            itemTitle: `${MARKER} item`,
+            piiRef: randomUUID(),
+            reply: null,
+          },
+        ],
+        at,
+      );
+      await feedback.finish(ctx, account, {
+        at,
+        full: true,
+        counts: { '30': none, '180': none, '365': none },
+        oldest: new Date(0),
+        missingSince: null,
+      });
+      const figure = { value: 1, count: 1, of: 100, level: null, from: null, to: null };
+      const reading = {
+        level: 'below_standard' as const,
+        evaluatedAt: at,
+        month: '2027-01',
+        metrics: {
+          transaction_defect_rate: figure,
+          cases_without_resolution: figure,
+          late_delivery_rate: figure,
+        },
+      };
+      await new EbayStandardsRepository(main.db).store(
+        ctx,
+        account,
+        { current: reading, projected: reading },
+        { day: TODAY, now: at, parserVersion: 1 },
+      );
+    });
     b.website = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
       const id = await new ChannelAccountRepository(main.db).create(ctx, {
         companyId: b.company,
@@ -848,6 +941,25 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         reads: new OrderReads(main.db),
         audit: new AuditLog(main.db),
       },
+      // T-1502: the eBay inbox. A vault read or an outbound write in the walk would be for B: each
+      // fails.
+      ebayService: {
+        inbox: new EbayInboxRepository(main.db),
+        feedback: new EbayFeedbackRepository(main.db),
+        standards: new EbayStandardsRepository(main.db),
+        vault: {
+          mask: () => Promise.reject(new Error('a buyer mask in the isolation walk')),
+          readFull: () => Promise.reject(new Error('a full read in the isolation walk')),
+          readConversation: () => Promise.reject(new Error('a thread read in the isolation walk')),
+          ingest: () => Promise.reject(new Error('a reply stored in the isolation walk')),
+        },
+        outbound: {
+          enqueue: () => Promise.reject(new Error('an eBay write in the isolation walk')),
+        },
+        reads: new OrderReads(main.db),
+        audit: new AuditLog(main.db),
+        notifier: { resolve: () => Promise.reject(new Error('a notice in the isolation walk')) },
+      },
       // T-1201: shipping. A label job, a label merge or an Evri exchange in the walk would act for
       // B: each fails.
       shipping: {
@@ -1147,18 +1259,21 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         },
         // T-1502: B's conversations, feedback and eBay account do not exist for A.
         listEbayConversations: { query: { channel_account_id: b.account } },
-        viewEbayConversation: { params: { conversationId: b.account } },
+        viewEbayConversation: { params: { conversationId: b.conversation } },
         replyEbayConversation: {
-          params: { conversationId: b.account },
+          params: { conversationId: b.conversation },
           body: { client_ref: randomUUID(), text: 'From the walk' },
         },
-        updateEbayConversation: { params: { conversationId: b.account }, body: { read: true } },
+        updateEbayConversation: {
+          params: { conversationId: b.conversation },
+          body: { read: true },
+        },
         getReplyTemplates: {},
         // The workspace's own list: it names nothing of B's.
         updateReplyTemplates: { body: { templates: [] }, searchText: true },
         listEbayFeedback: { query: { channel_account_id: b.account } },
         getEbayFeedbackCounts: { query: { company_id: b.company } },
-        replyEbayFeedback: { params: { feedbackId: b.account }, body: { text: 'From the walk' } },
+        replyEbayFeedback: { params: { feedbackId: b.feedback }, body: { text: 'From the walk' } },
         getEbayHealth: { query: { company_id: b.company } },
         amazonConnectLogin: {
           query: {

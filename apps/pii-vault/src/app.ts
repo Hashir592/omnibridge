@@ -9,8 +9,10 @@ import {
   LabelStoreRequest,
   MaskRequest,
   MatchRequest,
+  ReadConversationRequest,
   ReadFullRequest,
   ReplaceRequest,
+  SameBuyerRequest,
   SearchRequest,
   SignalsRequest,
   SubjectsRequest,
@@ -165,6 +167,14 @@ export function buildVaultApp({
     });
   });
 
+  // CS-1: the inbox's thread, web only: the worker opens a single message when it sends it.
+  app.post('/v1/read-conversation', async (request) => {
+    const caller = authorise(request, 'read_full');
+    if (caller !== 'web') throw new HttpError(403, 'capability_missing');
+    const body = parse(ReadConversationRequest, request.body);
+    return vault.readConversation(body, { caller, userId: body.actor_user_id });
+  });
+
   app.post('/v1/mask', async (request) => {
     const caller = authorise(request, 'mask');
     const body = parse(MaskRequest, request.body);
@@ -184,6 +194,12 @@ export function buildVaultApp({
     const caller = authorise(request, 'match');
     const body = parse(MatchRequest, request.body);
     return vault.match(body, { caller });
+  });
+
+  // CS-1: a conversation's order, by reference only.
+  app.post('/v1/same-buyer', async (request) => {
+    const caller = authorise(request, 'match');
+    return vault.sameBuyer(parse(SameBuyerRequest, request.body), { caller });
   });
 
   // AT-10: an eBay deletion notice, matched across workspaces; web's token only (FA-14).

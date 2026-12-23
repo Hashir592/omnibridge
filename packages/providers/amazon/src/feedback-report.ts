@@ -1,3 +1,4 @@
+import { withoutContacts } from '@omnibridge/core';
 import { ORDER_ID, readTable, reportDay } from './report-table.ts';
 
 /*
@@ -17,12 +18,6 @@ export interface AmazonFeedbackRow {
   comment: string | null;
   orderId: string;
 }
-
-/** A buyer may type a way to reach them; db-main never holds one (invariant 6). */
-const withoutContacts = (text: string) =>
-  text
-    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, '[removed]')
-    .replace(/\+?\d(?:[\s()-]*\d){9,14}/g, '[removed]');
 
 export function parseFeedbackReport(text: string): AmazonFeedbackRow[] {
   const { rows, fail } = readTable(PARSER, COLUMNS, text);
