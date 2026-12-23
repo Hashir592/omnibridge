@@ -470,6 +470,10 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
   });
 
   it('[EBAY-11][DEL-1][DEL-3] T-1503: the operator starts the eBay termination once, with its typed confirmation; it covers every eBay account of every workspace, completes when each has its ebay_termination run, and its certificate names each', async () => {
+    // Connected before the start: one connected after it is no part of the termination.
+    await root.query("UPDATE app.channel_accounts SET created_at = $1 WHERE provider = 'ebay'", [
+      new Date(clock.getTime() - 86_400_000),
+    ]);
     const server = app();
     const headers = { ...platformHeaders(operator), origin: APP };
     const status = async () =>

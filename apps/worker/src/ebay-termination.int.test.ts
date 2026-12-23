@@ -106,7 +106,7 @@ describe('an eBay termination in db-main (EBAY-11, DEL-1, DEL-3)', () => {
     );
 
   /** A workspace with an eBay account that has a token, a listing and a sync position. */
-  const seller = async () => {
+  const seller = async (connectedAt = new Date(T0.getTime() - 30 * 24 * HOUR_MS)) => {
     const [ws, company, account, listing] = [
       randomUUID(),
       randomUUID(),
@@ -121,9 +121,10 @@ describe('an eBay termination in db-main (EBAY-11, DEL-1, DEL-3)', () => {
       [company, ws],
     );
     await root.query(
-      `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
-       VALUES ($1, $2, $3, 'ebay', 'eBay UK')`,
-      [account, ws, company],
+      `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name,
+                                         created_at)
+       VALUES ($1, $2, $3, 'ebay', 'eBay UK', $4)`,
+      [account, ws, company, connectedAt],
     );
     await root.query(
       `INSERT INTO app.listings (workspace_id, id, origin, channel_account_id, provider,
@@ -208,5 +209,13 @@ describe('an eBay termination in db-main (EBAY-11, DEL-1, DEL-3)', () => {
     await purge(b.ws, b.account);
     expect((await certificate(b.ws, b.account)).mainDb).toEqual(done.mainDb);
     expect(await progress()).toMatchObject({ accountsDone: 2, completedAt: later });
+
+    // An account connected afterwards, with OmniBridge's new eBay keys, is no part of it.
+    await seller(new Date(later.getTime() + HOUR_MS));
+    expect(await progress()).toMatchObject({
+      accountsTotal: 2,
+      accountsDone: 2,
+      completedAt: later,
+    });
   });
 });

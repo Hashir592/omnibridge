@@ -595,6 +595,25 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     });
   });
 
+  it('[CS-3][DEL-1][AT-10] a notice that comes while its feedback is being read takes the words too', async () => {
+    const { id } = await connect();
+    // The name is in the vault, and the feedback not yet in db-main, when the notice is carried out.
+    const during = Object.assign(Object.create(vault) as VaultClient, {
+      ingest: async (...args: Parameters<VaultClient['ingest']>) => {
+        const kept = await vault.ingest(...args);
+        await forget('ebay_account_deletion', [kept.pii_ref]);
+        return kept;
+      },
+    });
+    await readFeedback(id, during);
+    const rows = await list(id);
+    expect(rows.length).toBeGreaterThan(1);
+    for (const row of rows) expect(row).toMatchObject({ buyerRef: null, comment: null });
+    expect((await negative(id)).commentRemoved).toBe(true);
+    await readFeedback(id);
+    expect(await negative(id)).toMatchObject({ comment: null, commentRemoved: true });
+  });
+
   it('[CS-3][DEL-1] a rating that never had words is not marked removed when eBay deletes its buyer', async () => {
     const { id, seller } = await connect();
     await readFeedback(id);
