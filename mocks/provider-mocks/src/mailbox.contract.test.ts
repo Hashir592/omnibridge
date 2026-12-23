@@ -14,6 +14,9 @@ const token = 'ab'.repeat(16);
 const to = amazonInboundAddress(token);
 const ORDER = '202-1234567-7654321';
 
+const inTag = (tag: string, text: string) => ['<', tag, '>', text, '</', tag, '>'].join('');
+const SCRIPTED = `<p>Hello <b>there</b></p>${inTag('script', 'steal()')}`;
+
 describe('the Amazon messages mailbox over IMAP (CS-6)', () => {
   const mailbox = new MockMailbox();
   let port = 0;
@@ -113,9 +116,7 @@ describe('reading an email from the relay (CS-6, AT-28)', () => {
     };
     expect(await id('<a@x.example>')).toBe(await id('<a@x.example>'));
     expect(await id('<a@x.example>')).not.toBe(await id('<b@x.example>'));
-    const mail = await readRelayMail(
-      relayEmail({ to, html: '<p>Hello <b>there</b></p><script>steal()</script>' }),
-    );
+    const mail = await readRelayMail(relayEmail({ to, html: SCRIPTED }));
     expect(mail).toMatchObject({ text: 'Hello there', files: [] });
     const whole = Buffer.from(
       relayEmail({ to })
