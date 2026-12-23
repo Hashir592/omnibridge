@@ -3189,7 +3189,8 @@
         "Amazon day 10 (a new migration; 0088 holds the live purge): counts every store of PRD 7.3's list in `kept`; also deletes same-buyer groups, their exclusions and label request lists",
         "eBay termination: the same purge and the same list for each eBay account in db-main (T-1502's rows, listings, writes, sync positions, tokens and the rest), inside the 10 days; complete only when that part is done; the account is archived; a restore re-applies it",
         "Certificates of both name what went and what stays, with counts, in the words of PRD 7.3; docs/ops/runbooks/amazon.md and restore.md too",
-        "An eBay account deletion notice or an erasure request also clears a feedback's comment and our reply, and later reads do not bring them back; the 30-day expiry clears the username only"
+        "An eBay account deletion notice or an erasure request also clears a feedback's comment and our reply, and later reads do not bring them back; the 30-day expiry clears the username only",
+        "comment_removed on an eBay feedback in the contract (ADR-109): when true, can_reply is false, the reply route refuses and a reply still waiting to be sent is dropped; a rating without words can be answered; both wordings on S2's existing screen"
       ],
       "out_of_scope": [
         "Disconnecting an eBay account without a termination",
@@ -3201,6 +3202,7 @@
       ],
       "acceptance": [
         "Tests first, citing IDs: [AMZ-13][DEL-3] and [EBAY-11][DEL-3] with a refund, a shipment, a same-buyer group and VAT rows: exactly the list stays, and the certificate counts each part",
+        "[CS-3] a reply to a removed comment is refused by the server; a rating without words can be answered",
         "A table that reaches an account directly or through an order, refund, shipment or conversation fails the test until it is listed as gone or kept",
         "The restore drill passes with an eBay termination after the backup",
         "CI full gate green at merge (Semgrep included)"
