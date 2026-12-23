@@ -98,6 +98,7 @@ const FIELDS: Array<{ key: keyof BuyerIdentifiers; label: string; hint?: string;
 
 const KIND: Record<ErasureMatch['kind'], string> = {
   buyer_contact: 'Buyer contact',
+  amazon_message: 'Amazon message',
   ebay_message: 'eBay message',
   ebay_feedback: 'eBay feedback',
 };
@@ -105,6 +106,7 @@ const KIND: Record<ErasureMatch['kind'], string> = {
 const SUBJECT: Record<string, string> = {
   order: 'Order',
   message_thread: 'Message',
+  conversation: 'Conversation',
   feedback: 'Feedback',
 };
 
