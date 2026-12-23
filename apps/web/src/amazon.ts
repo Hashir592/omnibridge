@@ -43,7 +43,10 @@ export interface AmazonAppOptions {
 }
 
 type AmazonOAuth = Omit<ConnectionOptions['oauth'], 'states'> & {
-  states: Pick<OAuthStateRepository, 'create' | 'take' | 'createForNew' | 'takeNew'>;
+  states: Pick<
+    OAuthStateRepository,
+    'create' | 'createForAmazon' | 'take' | 'createForNew' | 'takeNew'
+  >;
 };
 
 /** The connection options with Amazon's part present. */
@@ -73,6 +76,14 @@ function amazonConfirmUrl(value: string): URL | undefined {
 
 const iso = (d: Date | null) => d?.toISOString() ?? null;
 const notFound = () => new ApiError({ status: 404, code: 'not_found' });
+
+/** AMZ-2: all of Amazon's authorisations for the app are used. */
+const noPlaceLeft = () =>
+  new ApiError({
+    status: 409,
+    code: 'amazon_auth_limit',
+    detail: 'OmniBridge cannot connect more Amazon accounts right now',
+  });
 
 /** AMZ-5: where Amazon sends the seller back. */
 export const amazonCallback = (appOrigin: string) => `${appOrigin}/connect/amazon/callback`;
@@ -113,11 +124,13 @@ export async function reauthoriseAmazon(
         'The data of this account has been deleted: connect the seller again as a new account',
     });
   }
-  const state = await o.oauth.states.create(
+  const state = await o.oauth.states.createForAmazon(
     tenant,
-    { channelAccountId: input.accountId, userId: input.userId, provider: 'amazon' },
+    { channelAccountId: input.accountId, userId: input.userId },
     now,
+    AMAZON_AUTH_LIMIT,
   );
+  if (state === undefined) throw noPlaceLeft();
   return begin(o, state);
 }
 
@@ -187,13 +200,7 @@ export function amazonHandlers(
         now(),
         AMAZON_AUTH_LIMIT,
       );
-      if (state === undefined) {
-        throw new ApiError({
-          status: 409,
-          code: 'amazon_auth_limit',
-          detail: 'OmniBridge cannot connect more Amazon accounts right now',
-        });
-      }
+      if (state === undefined) throw noPlaceLeft();
       return begin(o, state);
     },
 
