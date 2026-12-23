@@ -595,6 +595,28 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     });
   });
 
+  it('[CS-3][DEL-1] a rating that never had words is not marked removed when eBay deletes its buyer', async () => {
+    const { id, seller } = await connect();
+    await readFeedback(id);
+    const silent = async (buyer: string) => {
+      const at = new Date(clock.getTime() - 60_000).toISOString();
+      const left = await post('feedback', { account: seller, buyer, comment: '', at });
+      await readFeedback(id);
+      const row = (await list(id)).find((f) => f.externalId === left.id);
+      if (row === undefined) throw new Error('not read');
+      return row;
+    };
+    const wordless = { buyerRef: null, comment: null, commentRemoved: false };
+    // The notice comes after the read, and before it.
+    const early = await silent(`PIIMARK-early-${randomUUID().slice(0, 8)}`);
+    await forget('ebay_account_deletion', [early.buyerRef ?? '']);
+    expect((await list(id)).find((f) => f.id === early.id)).toMatchObject(wordless);
+    const gone = `PIIMARK-gone-${randomUUID().slice(0, 8)}`;
+    await webVault.ebayUserMatch({ username: gone });
+    clock = new Date(clock.getTime() + 2 * HOUR_MS);
+    expect(await silent(gone)).toMatchObject(wordless);
+  });
+
   it.each(['ebay_account_deletion', 'erasure'] as const)(
     '[CS-3][DEL-1][AT-10] %s: the comment and our reply go for good, the rating and date stay, and a waiting reply is dropped',
     async (trigger) => {
