@@ -5,6 +5,10 @@ import { createServer, type AddressInfo, type Server, type Socket } from 'node:n
 export interface MockRelayEmail {
   /** The inbound address it went to. */
   to: string;
+  /** Zoho's own line about where it went, when it is not `to`. */
+  deliveredTo?: string;
+  /** What the sender wrote in To, when it is not `to`. */
+  toLine?: string;
   from?: string;
   subject?: string;
   text?: string;
@@ -54,13 +58,13 @@ export function relayEmail(mail: MockRelayEmail): Buffer {
   ];
   return Buffer.from(
     [
-      `Delivered-To: ${mail.to}`,
+      `Delivered-To: ${mail.deliveredTo ?? mail.to}`,
       ...(signature === '' ? [] : [`Authentication-Results: ${signature}`]),
       'Received: from relay.amazon.example by mx.zohomail.eu with ESMTPS; Mon, 1 Dec 2026 09:00:00 +0000',
       ...(mail.senderHeaders ?? []),
       `Message-ID: ${mail.messageId ?? `<${randomUUID()}@relay.amazon.example>`}`,
       `From: ${mail.from ?? `PIIMARK-Kim <${MOCK_BUYER}>`}`,
-      `To: ${mail.to}`,
+      `To: ${mail.toLine ?? mail.to}`,
       `Subject: ${mail.subject ?? 'PIIMARK-Question from an Amazon customer'}`,
       'MIME-Version: 1.0',
       `Content-Type: multipart/mixed; boundary="${boundary}"`,
@@ -87,7 +91,7 @@ export class MockMailbox {
   down = false;
   /** The commands it answers NO to, as a read-only or a troubled mailbox does. */
   readonly refuses = new Set<'SEARCH' | 'STORE' | 'EXPUNGE'>();
-  readonly #mails = new Map<number, { raw: Buffer; at: Date }>();
+  readonly #mails = new Map<number, { raw: Buffer; at: Date; flags: Set<string> }>();
   #next = 1;
   #server: Server | undefined;
   readonly #open = new Set<Socket>();
@@ -95,13 +99,23 @@ export class MockMailbox {
   /** Puts an email in the inbox and answers its UID. */
   deliver(raw: Buffer, at = new Date()): number {
     const uid = this.#next++;
-    this.#mails.set(uid, { raw, at });
+    this.#mails.set(uid, { raw, at, flags: new Set() });
     return uid;
   }
 
   /** The UIDs still in the inbox. */
   get uids(): number[] {
     return [...this.#mails.keys()];
+  }
+
+  /** The flags an email has, as the server keeps them between connections. */
+  flags(uid: number): string[] {
+    return [...(this.#mails.get(uid)?.flags ?? [])].sort();
+  }
+
+  /** Somebody opens the mailbox by hand and flags an email. */
+  flag(uid: number, flag: string): void {
+    this.#mails.get(uid)?.flags.add(flag);
   }
 
   clear(): void {
@@ -136,7 +150,6 @@ export class MockMailbox {
     this.#open.add(socket);
     socket.on('close', () => this.#open.delete(socket));
     socket.on('error', () => undefined);
-    const deleted = new Set<number>();
     let rest = '';
     socket.write('* OK [CAPABILITY IMAP4rev1 UIDPLUS] mock mailbox\r\n');
     socket.on('data', (chunk) => {
@@ -144,12 +157,12 @@ export class MockMailbox {
       for (let end = rest.indexOf('\r\n'); end >= 0; end = rest.indexOf('\r\n')) {
         const line = rest.slice(0, end);
         rest = rest.slice(end + 2);
-        this.#answer(socket, line, deleted);
+        this.#answer(socket, line);
       }
     });
   }
 
-  #answer(socket: Socket, line: string, deleted: Set<number>): void {
+  #answer(socket: Socket, line: string): void {
     const [tag = '*', first = '', ...more] = line.split(' ');
     const uid = first.toUpperCase() === 'UID';
     const command = (uid ? (more[0] ?? '') : first).toUpperCase();
@@ -178,8 +191,8 @@ export class MockMailbox {
       case 'SELECT':
         say(`* ${String(all.length)} EXISTS`);
         say('* 0 RECENT');
-        say('* FLAGS (\\Seen \\Deleted)');
-        say('* OK [PERMANENTFLAGS (\\Seen \\Deleted)] flags');
+        say('* FLAGS (\\Seen \\Answered \\Flagged \\Deleted)');
+        say('* OK [PERMANENTFLAGS (\\Seen \\Answered \\Flagged \\Deleted)] flags');
         say('* OK [UIDVALIDITY 1] uids');
         say(`* OK [UIDNEXT ${String(this.#next)}] next`);
         say(`${tag} OK [READ-WRITE] selected`);
@@ -194,7 +207,7 @@ export class MockMailbox {
         const part = /BODY(?:\.PEEK)?\[\]<(\d+)\.(\d+)>/i.exec(what.join(' '));
         all.forEach(([n, mail], i) => {
           if (!wanted.has(n)) return;
-          const head = `* ${String(i + 1)} FETCH (UID ${String(n)} INTERNALDATE "${imapDate(mail.at)}"`;
+          const head = `* ${String(i + 1)} FETCH (UID ${String(n)} INTERNALDATE "${imapDate(mail.at)}" FLAGS (${[...mail.flags].join(' ')})`;
           if (part === null) {
             say(`${head})`);
             return;
@@ -208,18 +221,26 @@ export class MockMailbox {
         ok();
         return;
       }
-      case 'STORE':
-        for (const n of (args.split(' ')[0] ?? '').split(',').map(Number)) deleted.add(n);
+      case 'STORE': {
+        const [set = '', how = '', ...rest] = args.split(' ');
+        const flags = rest.join(' ').replace(/[()]/g, '').split(' ');
+        for (const n of set.split(',').map(Number)) {
+          const mail = this.#mails.get(n);
+          for (const f of flags) {
+            if (how.startsWith('-')) mail?.flags.delete(f);
+            else mail?.flags.add(f);
+          }
+        }
         ok();
         return;
+      }
       case 'EXPUNGE':
-        for (const n of deleted) {
+        for (const [n, mail] of all) {
+          if (!mail.flags.has('\\Deleted')) continue;
           const at = [...this.#mails.keys()].indexOf(n);
-          if (at < 0) continue;
           this.#mails.delete(n);
           say(`* ${String(at + 1)} EXPUNGE`);
         }
-        deleted.clear();
         ok();
         return;
       case 'LOGOUT':

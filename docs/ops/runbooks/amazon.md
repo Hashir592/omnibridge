@@ -133,3 +133,6 @@ Check each item against the live Amazon sandbox or production before go-live, th
     4. After it is read, the email is in no folder of the mailbox, Trash and Spam too.
     5. A reply reaches the buyer, shows in Seller Central, and is not in Sent.
     6. "Send test" arrives: Zoho may handle mail from a mailbox to itself in another way.
+    7. The account's own address stands in `To`, and Amazon's signature covers `To` and `Subject` (the `h=` part of `DKIM-Signature`). If both hold, tell S1: the address is then taken from `To` only.
+    8. How many of our addresses one email names. Two or more are refused: if Amazon writes to several at once, S1 decides.
+    9. Zoho keeps the flags `\Flagged` and `\Answered` on an email from one connection to the next, and takes them off again when asked (an email that keeps both is deleted unread). If it does not take them, no message is read, and the failed jobs show in the console under Jobs.

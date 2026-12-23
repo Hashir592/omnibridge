@@ -1,4 +1,10 @@
-export { openMailbox, mailboxServer, type Mailbox, type MailboxItem } from './mailbox.ts';
+export {
+  MAX_TRIES,
+  openMailbox,
+  mailboxServer,
+  type Mailbox,
+  type MailboxItem,
+} from './mailbox.ts';
 export { MailNotSent, MailUnavailable, type NotSent } from './errors.ts';
 export { sendAddressTest, sendBuyerReply, sendingServer, type Outgoing } from './send.ts';
 export {

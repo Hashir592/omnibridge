@@ -154,6 +154,7 @@ describe('db-main roles and migrations', () => {
       '0094_validate_feedback_text',
       '0095_operator_refused',
       '0096_amazon_messages',
+      '0097_closed_workspace_address',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

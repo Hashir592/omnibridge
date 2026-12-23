@@ -149,6 +149,20 @@ describe('the Amazon messages inbox in db-main (CS-6, TEN-1)', () => {
     expect(await inbox.address(token)).toBeUndefined();
   });
 
+  it('[CS-6][TEN-1][PLAT-2] the address of a closed workspace is nobody’s; a suspended one keeps its own', async () => {
+    const [a, b] = [await world(), await world()];
+    const [closed, open] = [newToken(), newToken()];
+    await a.run((c) => inbox.start(c, a.account, closed, NOW));
+    await b.run((c) => inbox.start(c, b.account, open, NOW));
+    const status = (w: typeof a, to: string) =>
+      root.query('UPDATE app.workspaces SET status = $2 WHERE id = $1', [w.workspaceId, to]);
+    await status(a, 'suspended');
+    expect(await inbox.address(closed)).toEqual({ workspaceId: a.workspaceId, ...a.account });
+    await status(a, 'archived');
+    expect(await inbox.address(closed)).toBeUndefined();
+    expect(await inbox.address(open)).toEqual({ workspaceId: b.workspaceId, ...b.account });
+  });
+
   it('[CS-6] one email is one message; a new one opens the conversation again and starts the 24 hours', async () => {
     const w = await world();
     await w.run((c) => inbox.start(c, w.account, newToken(), NOW));

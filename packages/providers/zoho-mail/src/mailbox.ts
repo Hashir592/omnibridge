@@ -34,13 +34,26 @@ export interface MailboxItem {
   uid: number;
   /** When the mailbox took it in: the server's own clock, not a header. */
   receivedAt: Date;
+  /** How often reading it was begun and never ended: the process ended with it. */
+  tries: number;
 }
+
+/**
+ * The flag an email gets at its first try, and the one the second adds. Two of IMAP's own flags,
+ * which every server keeps; it need not take one of ours. [Verify live]
+ */
+const TRY_FLAGS = ['\\Flagged', '\\Answered'] as const;
+export const MAX_TRIES = TRY_FLAGS.length;
 
 export interface Mailbox {
   /** The oldest emails, at most `limit`. */
   list(limit: number): Promise<MailboxItem[]>;
   /** The first `maxBytes` of an email; `cut` when there was more. Undefined once it has gone. */
   read(uid: number, maxBytes: number): Promise<{ source: Buffer; cut: boolean } | undefined>;
+  /** Notes on the server that try 1 or 2 begins, or throws. */
+  mark(uid: number, tries: number): Promise<void>;
+  /** Takes the notes off again: the email was read. */
+  unmark(uid: number): Promise<void>;
   /** Deletes it from the mailbox for good, or throws. */
   remove(uid: number): Promise<void>;
   close(): Promise<void>;
@@ -105,11 +118,16 @@ export async function openMailbox(options: {
         if (first.length === 0) return [];
         const items = await client.fetchAll(
           first.join(','),
-          { uid: true, internalDate: true },
+          { uid: true, internalDate: true, flags: true },
           { uid: true },
         );
         return items
-          .map((m) => ({ uid: m.uid, receivedAt: new Date(m.internalDate ?? Number.NaN) }))
+          .map((m) => ({
+            uid: m.uid,
+            receivedAt: new Date(m.internalDate ?? Number.NaN),
+            // Both, or it is one try at most: an answer from the webmail sets one of them too.
+            tries: TRY_FLAGS.filter((flag) => m.flags?.has(flag) === true).length,
+          }))
           .filter((m) => !Number.isNaN(m.receivedAt.getTime()))
           .sort((a, b) => a.uid - b.uid);
       }),
@@ -122,6 +140,15 @@ export async function openMailbox(options: {
         );
         if (m === false || m.source === undefined) return undefined;
         return { source: m.source.subarray(0, maxBytes), cut: m.source.length > maxBytes };
+      }),
+    mark: (uid, tries) =>
+      guard(async () => {
+        const flags = TRY_FLAGS.slice(0, tries);
+        done(await client.messageFlagsAdd(String(uid), flags, { uid: true }));
+      }),
+    unmark: (uid) =>
+      guard(async () => {
+        done(await client.messageFlagsRemove(String(uid), [...TRY_FLAGS], { uid: true }));
       }),
     remove: (uid) =>
       guard(async () => {
