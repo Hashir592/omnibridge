@@ -154,6 +154,43 @@ describe('an eBay termination in db-main (EBAY-11, DEL-1, DEL-3)', () => {
     await cluster.container.stop();
   });
 
+  it('[EBAY-11][DEL-1] an account connected after the termination started keeps its data, also when its workspace’s job runs late', async () => {
+    const { rows: before } = await root.query('SELECT 1 FROM app.ebay_terminations');
+    expect(before).toEqual([]);
+    const old = await seller();
+    const late = await seller(new Date(T0.getTime() + 2 * 24 * HOUR_MS));
+    await root.query(
+      `INSERT INTO app.ebay_terminations (id, started_at, started_by, deadline_at)
+       VALUES ($1, $2, $1, $2::timestamptz + interval '10 days')`,
+      [termination, T0],
+    );
+    clock = new Date(T0.getTime() + 3 * 24 * HOUR_MS);
+    try {
+      expect(await terminate(late.ws)).toEqual({ accounts: 0 });
+      expect(await terminate(old.ws)).toEqual({ accounts: 1 });
+      expect(sent.map((s) => s.account)).toEqual([old.account]);
+      // A job that names it all the same is refused by the database, and changes nothing.
+      await expect(purge(late.ws, late.account)).rejects.toThrow('ebay_account_purge');
+      const { rows } = await root.query(
+        `SELECT c.archived_at, l.ended_at,
+                (SELECT count(*)::int FROM app.sync_cursors s WHERE s.channel_account_id = c.id) AS cursors
+           FROM app.channel_accounts c JOIN app.listings l ON l.channel_account_id = c.id
+          WHERE c.id = $1`,
+        [late.account],
+      );
+      expect(rows).toEqual([{ archived_at: null, ended_at: null, cursors: 1 }]);
+      await purge(old.ws, old.account);
+      expect(await progress()).toMatchObject({ accountsTotal: 1 });
+    } finally {
+      clock = T0;
+      sent.length = 0;
+      await root.query('DELETE FROM app.ebay_terminations');
+      await root.query(
+        `TRUNCATE app.account_deletions, app.sync_cursors, app.listings, app.channel_accounts CASCADE`,
+      );
+    }
+  });
+
   it('[EBAY-11][DEL-1][DEL-3] it is complete only when every account’s buyer records and its data in the main database are both gone', async () => {
     const [a, b] = [await seller(), await seller()];
     await root.query(

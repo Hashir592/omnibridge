@@ -922,6 +922,23 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect((await repo.desk(childB, {}, page)).rows.map((r) => r.orderId)).toEqual([ofB.id]);
   });
 
+  it('[SHP-1][AMZ-13][EBAY-11] the desk leaves out the orders of a deleted account', async () => {
+    clock = T0;
+    const w = await world();
+    await order(w, { shipBy: new Date(T0.getTime() - 2 * HOUR) });
+    const web = await order(w, { account: w.webA, provider: 'website', listing: w.listings.webA });
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, $2, '{}', '{}' FROM app.channel_accounts
+        WHERE workspace_id = $1 AND provider = 'ebay'`,
+      [w.workspaceId, T0],
+    );
+    const desk = await repo.desk(w.all, {}, { limit: 50, offset: 0 });
+    expect(desk.rows.map((r) => r.orderId)).toEqual([web.id]);
+    expect(desk).toMatchObject({ total: 1, counts: { all: 1, overdue: 0 } });
+  });
+
   it('[DEL-1][NTF-1] an order neither dispatched nor cancelled 30 days after placement raises one warning; dispatch resolves it', async () => {
     clock = T0;
     const w = await world();

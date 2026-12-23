@@ -182,6 +182,9 @@ describe('Amazon account details', () => {
   it('[AMZ-2] Re-authorise says so when Amazon has no authorisation left', () => {
     expect(authoriseError(409, 'amazon_auth_limit')).toBe(AMAZON_AUTH_LIMIT);
     expect(authoriseError(409, 'conflict')).toContain('API key');
+    // EBAY-1, AMZ-2: OmniBridge's own keys are not saved yet, so trying again does not help.
+    for (const say of [authoriseError, amazonConnectError])
+      expect(say(409, 'not_set_up')).toContain('Ask OmniBridge support');
   });
 
   it('[AMZ-12] shows the authorised and re-authorise-by dates, warned from 30 days before', () => {
