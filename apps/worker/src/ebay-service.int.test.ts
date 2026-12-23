@@ -198,6 +198,19 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
   };
 
   /** A reply as the web app makes one, and its write. */
+  /** The hourly expiry run. */
+  const expire = async () => {
+    const handler = piiExpiryHandler({
+      vault: deletion,
+      log: new DeletionLog(db.db),
+      erasures: new ErasureRequestRepository(db.db),
+      logger,
+      now: () => clock,
+    });
+    const job = jobOf('pii.expiry', {});
+    const result = await handler.prepare(job);
+    await inW((ctx) => handler.commit({ ...job, ctx }, result));
+  };
   const reply = async (id: string, text: string) => {
     const f = await negative(id);
     const write = await inW(async (c) => {
@@ -460,6 +473,78 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     expect(rows).toEqual([{ by: user, at: clock }]);
   });
 
+  it('[DP-5][DP-8][CS-3] S5-20261223-01: a comment and a reply are stored in the same way', async () => {
+    const { id, seller } = await connect();
+    const buyer = 'PIIMARK-j.smith_88';
+    const { id: externalId } = await post('feedback', {
+      account: seller,
+      type: 'Neutral',
+      buyer,
+      comment: `${buyer} here, write to PIIMARK-j@example.test or 07700.900.123`,
+      at: clock,
+    });
+    await post('feedback', {
+      account: seller,
+      id: externalId,
+      response: `Sorry ${buyer.toLowerCase()}, we wrote to PIIMARK-j@example.test and rang 07700 900123`,
+    });
+    const stored = async () => (await list(id)).find((f) => f.externalId === externalId);
+    await readFeedback(id);
+    expect(await stored()).toMatchObject({
+      comment: '[removed] here, write to [removed] or [removed]',
+      reply: { text: 'Sorry [removed], we wrote to [removed] and rang [removed]', state: 'sent' },
+    });
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+    // Nothing new on eBay: the next read stops at once, as it always did.
+    clock = new Date(clock.getTime() + 2 * HOUR_MS);
+    expect(await readFeedback(id)).toEqual({ read: 2, added: 0 });
+    // Nor is anything left when the link to the buyer goes.
+    clock = new Date(clock.getTime() + 31 * DAY_MS);
+    await expire();
+    await readFeedback(id);
+    expect(await stored()).toMatchObject({ buyerRef: null });
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+  });
+
+  it('[DP-5][CS-3] S5-20261223-01: our own reply after a lost answer is still ours, and is stored in the same way', async () => {
+    const { id, seller } = await connect();
+    await readFeedback(id);
+    const r = await reply(id, 'Sorry PIIMARK-buyer-2002.\nA new one is on its way');
+    scenarios.set(EBAY, seller, 'lost_answer', 1);
+    await sendWrite(r.write);
+    expect((await negative(id)).reply?.state).toBe('sending');
+    await sendWrite(r.write);
+    expect((await negative(id)).reply?.state).toBe('sent');
+    // eBay has it as it was typed.
+    expect((await onEbay(seller)).find((f) => f.id === r.feedback.externalId)?.response).toContain(
+      'PIIMARK-buyer-2002',
+    );
+    await readFeedback(id);
+    const { rows } = await root.query<{ text: string; by: string; at: Date }>(
+      `SELECT regexp_replace(reply_text, '\\s+', ' ', 'g') AS text, reply_by AS by, reply_at AS at
+         FROM app.ebay_feedback WHERE id = $1`,
+      [r.feedback.id],
+    );
+    expect(rows).toEqual([
+      { text: 'Sorry [removed]. A new one is on its way', by: user, at: clock },
+    ]);
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+    clock = new Date(clock.getTime() + 31 * DAY_MS);
+    await expire();
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+  });
+
+  it('[DP-5][CS-3] S5-20261223-01: the next read does the same for a reply that failed', async () => {
+    const { id, seller } = await connect();
+    await readFeedback(id);
+    const r = await reply(id, 'Sorry PIIMARK-buyer-2002');
+    scenarios.set(EBAY, seller, 'feedback_refused', 1);
+    await sendWrite(r.write);
+    await readFeedback(id);
+    expect((await negative(id)).reply).toMatchObject({ text: 'Sorry [removed]', state: 'failed' });
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+  });
+
   it('[CS-3] a refused reply can be written again, and one written on eBay is never sent over', async () => {
     const { id, seller } = await connect();
     await readFeedback(id);
@@ -554,18 +639,6 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     const { id, seller } = await connect();
     await readFeedback(id);
     const bad = await negative(id);
-    const expire = async () => {
-      const handler = piiExpiryHandler({
-        vault: deletion,
-        log: new DeletionLog(db.db),
-        erasures: new ErasureRequestRepository(db.db),
-        logger,
-        now: () => clock,
-      });
-      const job = jobOf('pii.expiry', {});
-      const result = await handler.prepare(job);
-      await inW((ctx) => handler.commit({ ...job, ctx }, result));
-    };
     clock = new Date(bad.leftAt.getTime() + 30 * DAY_MS - 60_000);
     await expire();
     expect((await negative(id)).buyerRef).toBe(bad.buyerRef);

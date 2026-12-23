@@ -365,6 +365,35 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     ).toEqual([]);
   });
 
+  it('[PLAT-1][TEN-7] a refused command leaves one audit row: the reason, and no email', async () => {
+    const op = await newOperator('refused');
+    await rows(`DELETE FROM app.platform_audit_events WHERE action = 'operator.refused'`);
+    const refusals = [
+      { argv: ['add', '--email', op.email, '--name', 'Olive Again'], reason: 'already_operator' },
+      { argv: ['new-link', '--email', 'nobody@example.test'], reason: 'not_operator' },
+      { argv: ['remove', '--email', 'nobody@example.test'], reason: 'not_operator' },
+    ];
+    for (const { argv } of refusals) expect((await operator(...argv)).code).toBe(1);
+    const left = await rows<{ user_id: string | null; params: Record<string, unknown> }>(
+      `SELECT user_id, params FROM app.platform_audit_events
+        WHERE action = 'operator.refused' ORDER BY occurred_at, params->>'command'`,
+    );
+    const byCommand = (a: { params: Record<string, unknown> }, b: typeof a) =>
+      String(a.params.command) < String(b.params.command) ? -1 : 1;
+    expect(left.sort(byCommand)).toEqual(
+      refusals.map(({ argv, reason }) => ({
+        user_id: null,
+        params: { by: 'operator_command', command: argv[0], reason },
+      })),
+    );
+    expect(JSON.stringify(left)).not.toContain('@');
+    // Only a refusal may name nobody.
+    await expect(
+      rows(`INSERT INTO app.platform_audit_events (occurred_at, action)
+              VALUES (now(), 'operator.added')`),
+    ).rejects.toThrow(/check constraint/);
+  });
+
   it('[PLAT-1] wrong or missing words are refused with how to use it, and write nothing', async () => {
     const before = await rows('SELECT id FROM app.users ORDER BY id');
     for (const argv of [

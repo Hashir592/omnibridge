@@ -181,6 +181,33 @@ describe('users, ticks and invites over HTTP (T-0204)', () => {
     await server.close();
   });
 
+  it('[USR-1][TEN-7] an admin taking back an invite is audited once, as the console’s is', async () => {
+    const server = app();
+    const send = (url: string, payload?: object) =>
+      server.inject({
+        method: 'POST',
+        url,
+        headers: headers(admin),
+        ...(payload === undefined ? {} : { payload }),
+      });
+    const made = await send('/api/users/invites', {
+      email: 'taken.back@example.test',
+      role: 'child',
+      tabs: [],
+      companyIds: [],
+    });
+    const { id } = made.json<{ id: string }>();
+    expect((await send(`/api/users/invites/${id}/revoke`)).statusCode).toBe(204);
+    // Taken back already, or never there: nothing happened, so nothing is written.
+    expect((await send(`/api/users/invites/${id}/revoke`)).statusCode).toBe(404);
+    const events = await asAdmin((c) => new AuditLog(main.db).list(c, {}, { limit: 50 }));
+    const ours = events.items.filter((e) => e.action === 'user.invite_revoked');
+    expect(ours).toHaveLength(1);
+    expect(ours[0]).toMatchObject({ entityId: id, actorKind: 'user', actorUserId: admin });
+    expect(JSON.stringify(ours)).not.toContain('@');
+    await server.close();
+  });
+
   it('[PERM-5] a child still cannot invite, through the route or straight at the database (F-M04h-01)', async () => {
     const server = app();
     const res = await server.inject({
