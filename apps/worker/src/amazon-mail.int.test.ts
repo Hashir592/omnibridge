@@ -48,7 +48,7 @@ import {
 } from '@omnibridge/provider-zoho-mail';
 import type { JobQueue, PreparingJob } from '@omnibridge/queue';
 import { scanDatabaseForMarkers, startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
-import { VaultClient } from '@omnibridge/vault-client';
+import { VaultClient, VaultError } from '@omnibridge/vault-client';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestVault, type TestVault } from '../../pii-vault/src/testing.ts';
@@ -728,6 +728,121 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     expect(lines.join('\n')).not.toContain('PIIMARK');
     expect(await run()).toEqual({ ...NOTHING, stored: 1 });
     expect((await messages(id)).map((m) => m.files.length)).toEqual([1, 0]);
+  });
+
+  /** The vault, with another answer to a message it is given. */
+  const vaultWith = (ingest: VaultClient['ingest']): Partial<AmazonMailDeps> => ({
+    vault: {
+      ingest,
+      sameSender: (r) => vault.sameSender(r),
+      storeMessageFile: (r) => vault.storeMessageFile(r),
+      setExpiry: (r) => vault.setExpiry(r),
+    },
+  });
+
+  it('[CS-6][AT-28] an email that ends the process twice is gone at the third run, and the next one comes in', async () => {
+    const s = await seller();
+    const { id, to } = await s.account();
+    arrives({ to, text: 'PIIMARK-Ends it' }, 2);
+    arrives({ to, text: 'PIIMARK-Behind it' }, 1);
+    const first = mailbox.uids[0] ?? 0;
+    // The process ends while it reads the email: nothing after the mark happens.
+    const ends = () =>
+      new Promise<void>((ended) => {
+        void run({
+          mailbox: async () => {
+            const box = await deps.mailbox();
+            return {
+              ...box,
+              mark: async (uid, tries) => {
+                await box.mark(uid, tries);
+                await box.close();
+                ended();
+                await new Promise(() => undefined);
+              },
+            };
+          },
+        });
+      });
+    await ends();
+    await ends();
+    expect(mailbox.uids).toHaveLength(2);
+    expect(mailbox.flags(first)).toHaveLength(2);
+    expect(await run()).toEqual({ ...NOTHING, stored: 1, refused: { ended_reading: 1 } });
+    expect(mailbox.uids).toEqual([]);
+    const [m, ...more] = await messages(id);
+    expect(more).toEqual([]);
+    expect(await words(s, m?.pii_ref ?? '')).toMatchObject({ message_body: 'PIIMARK-Behind it' });
+    expect(lines.join('\n')).not.toContain('PIIMARK');
+  });
+
+  it('[CS-6] waiting for an order, the scanner or the vault is no such end, however often', async () => {
+    const s = await seller();
+    const { id, to } = await s.account();
+    const ref = orderRef();
+    arrives({ to, subject: `Order: ${ref}` });
+    arrives({ to, files: [{ name: 'a.txt', content: Buffer.from('x') }] });
+    const away = { clamd: { host: '127.0.0.1', port: 1, timeoutMs: 1_000 } };
+    const noVault = vaultWith(() => Promise.reject(new VaultError(503, 'unavailable')));
+    for (const how of [away, away, away, noVault, noVault, noVault])
+      expect(await run(how)).toEqual({ ...NOTHING, waiting: 1, failed: 1 });
+    expect(mailbox.uids.flatMap((uid) => mailbox.flags(uid))).toEqual([]);
+    await s.order(id, ref);
+    expect(await run()).toEqual({ ...NOTHING, stored: 2 });
+  });
+
+  it('[CS-6][TEN-1][PLAT-2] a closed workspace’s emails go at once, and hold nobody else’s back', async () => {
+    const [gone, other] = [await seller(), await seller()];
+    const [closed, open] = [await gone.account(), await other.account()];
+    await root.query("UPDATE app.workspaces SET status = 'archived' WHERE id = $1", [
+      gone.workspaceId,
+    ]);
+    await deletion.delete({
+      workspace_id: gone.workspaceId,
+      run_id: randomUUID(),
+      trigger: 'workspace_closure',
+      scope: { type: 'workspace' },
+    });
+    for (const hours of [4, 3, 2]) arrives({ to: closed.to }, hours);
+    arrives({ to: open.to }, 1);
+    expect(await run()).toEqual({ ...NOTHING, stored: 1, refused: { unknown_address: 3 } });
+    expect(mailbox.uids).toEqual([]);
+    expect(await messages(open.id)).toHaveLength(1);
+    expect(await messages(closed.id)).toEqual([]);
+  });
+
+  /** A vault that answers `err` for every message whose text says so. */
+  const refusing = (err: () => Error) =>
+    vaultWith((r) =>
+      r.fields.message_body?.includes('Refused') === true ? Promise.reject(err()) : vault.ingest(r),
+    );
+
+  it('[CS-6][TEN-1] emails the vault refuses never stop the ones behind them', async () => {
+    const [s, other] = [await seller(), await seller()];
+    const [mine, theirs] = [await s.account(), await other.account()];
+    for (const hours of [5, 4, 3]) arrives({ to: mine.to, text: 'PIIMARK-Refused' }, hours);
+    arrives({ to: theirs.to }, 1);
+    const broken = refusing(() => new VaultError(409, 'workspace_closed'));
+    expect(await run(broken)).toEqual({ ...NOTHING, stored: 1, failed: 3 });
+    expect(await messages(theirs.id)).toHaveLength(1);
+    expect(mailbox.uids).toHaveLength(3);
+  });
+
+  it.each<[string, () => Error]>([
+    ['the vault fails', () => new VaultError(503, 'unavailable')],
+    ['the vault cannot be reached', () => new TypeError('fetch failed')],
+    ['the vault does not answer', () => new DOMException('PIIMARK', 'TimeoutError')],
+    ['the database shuts down', () => Object.assign(new Error('PIIMARK'), { code: '57P01' })],
+    ['the database refuses', () => Object.assign(new Error('PIIMARK'), { code: 'ECONNREFUSED' })],
+    ['the database went away', () => new Error('Connection terminated unexpectedly')],
+  ])('[CS-6] when %s, the run stops after three', async (_what, err) => {
+    const s = await seller();
+    const { to } = await s.account();
+    for (const hours of [5, 4, 3, 2]) arrives({ to, text: 'PIIMARK-Refused' }, hours);
+    await expect(run(refusing(err))).rejects.toThrow('cannot be stored');
+    expect(mailbox.uids).toHaveLength(4);
+    expect(mailbox.uids.flatMap((uid) => mailbox.flags(uid))).toEqual([]);
+    expect(lines.join('\n')).not.toContain('PIIMARK');
   });
 
   it('[CS-6] an email tried twice is stored once, and a try that failed leaves no words behind', async () => {
