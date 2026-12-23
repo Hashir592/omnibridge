@@ -68,7 +68,7 @@ export function EbayTerminationSection() {
         setStartError(undefined);
         toast({
           title: 'eBay termination started',
-          description: 'Every eBay account’s buyer data is being deleted.',
+          description: 'Every eBay account is being disconnected and its data deleted.',
           tone: 'info',
         });
         return;
@@ -179,7 +179,7 @@ export function EbayTerminationSection() {
         onOpenChange={close}
         size="sm"
         title="Start the eBay termination?"
-        description="Every eBay account in every workspace has its eBay buyer data deleted. It cannot be undone or stopped."
+        description="Every eBay account in every workspace is disconnected and its data deleted. Order, VAT and shipment records stay, with no buyer data. It cannot be undone or stopped."
         footer={
           <>
             <Button

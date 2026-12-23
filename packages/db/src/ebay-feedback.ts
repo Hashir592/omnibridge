@@ -240,7 +240,8 @@ export class EbayFeedbackRepository {
   /**
    * After a read. A full one also drops what eBay removed: what this read and the full one before
    * it (`missingSince`) both did not have, as a page can slip while it is read. What is older than
-   * 12 months goes too. Answers the ones that went.
+   * 12 months goes too. Answers the ones that went. A deletion that came between a page's vault write
+   * and its store found no row: it is applied to the row here (ADR-108).
    */
   async finish(
     ctx: TenantContext,
@@ -265,6 +266,16 @@ export class EbayFeedbackRepository {
                feedback_full_at = coalesce(excluded.feedback_full_at,
                                            ebay_accounts.feedback_full_at),
                feedback_counts = excluded.feedback_counts`.execute(trx);
+      const late = await sql<{ pii_ref: string; trigger: string }>`
+        SELECT f.pii_ref, r.trigger
+          FROM app.ebay_feedback f
+          JOIN app.pii_tombstones t ON t.workspace_id = f.workspace_id AND t.pii_ref = f.pii_ref
+          JOIN app.deletion_runs r ON r.workspace_id = t.workspace_id AND r.id = t.run_id
+         WHERE f.workspace_id = ${ctx.workspaceId}::uuid
+           AND f.channel_account_id = ${account.channelAccountId}::uuid`.execute(trx);
+      for (const l of late.rows) {
+        await forgetEbayFeedback(trx, ctx, [l.pii_ref], { trigger: l.trigger, at: read.at });
+      }
       const { rows } = await sql<{ id: string }>`
         DELETE FROM app.ebay_feedback
          WHERE workspace_id = ${ctx.workspaceId}::uuid

@@ -384,7 +384,8 @@ BEGIN
          LIMIT 1) r ON true
       LEFT JOIN app.account_deletions d
         ON d.workspace_id = c.workspace_id AND d.channel_account_id = c.id
-     WHERE c.provider = 'ebay'
+     -- One connected later, with new eBay keys, is no part of it.
+     WHERE c.provider = 'ebay' AND (c.created_at <= p_started OR d.channel_account_id IS NOT NULL)
      ORDER BY c.workspace_id, c.id;
   PERFORM set_config('app.platform_console', '', true);
 END
