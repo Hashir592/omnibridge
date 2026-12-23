@@ -3935,6 +3935,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       comment: string | null;
+      comment_removed: boolean;
       /** Format: uuid */
       company_id: string;
       /** Format: uuid */
@@ -3949,6 +3950,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       comment: string | null;
+      comment_removed: boolean;
       /** Format: uuid */
       company_id: string;
       /** Format: uuid */

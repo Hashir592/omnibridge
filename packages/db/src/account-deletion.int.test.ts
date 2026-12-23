@@ -5,6 +5,7 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { AmazonHealthRepository } from './amazon-health.ts';
 import { AmazonAccountRepository } from './amazon.ts';
 import { ChannelAccountRepository } from './channel-accounts.ts';
 import { DeletionLog } from './deletion.ts';
@@ -1130,6 +1131,65 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     expect(await words(expired)).toMatchObject({
       comment: 'A synthetic comment',
       reply_text: 'A synthetic reply',
+      text_removed_at: null,
+    });
+  });
+
+  it('[DEL-2][DEL-4][HLT-6] a restored db-main loses again the Amazon feedback comment an erasure request cleared; an expiry takes none', async () => {
+    const [erased, expired] = [await usedAccount('amazon'), await usedAccount('amazon')];
+    const refOf = async (w: World) =>
+      (
+        (await one(
+          `UPDATE app.amazon_feedback f SET order_ref = o.external_order_id
+             FROM app.orders o
+            WHERE f.channel_account_id = $1 AND o.channel_account_id = f.channel_account_id
+              AND o.pii_ref IS NOT NULL
+            RETURNING o.pii_ref`,
+          w.account,
+        )) as { pii_ref: string }
+      ).pii_ref;
+    const line = async (w: World, trigger: string) =>
+      JSON.stringify({
+        at: DAY10.toISOString(),
+        workspace_id: w.ws,
+        run_id: randomUUID(),
+        trigger,
+        pii_ref: await refOf(w),
+        channel_account_id: w.account,
+      });
+    const late = await usedAccount('amazon');
+    const lines = [
+      await line(erased, 'erasure'),
+      await line(expired, 'expiry'),
+      await line(late, 'erasure'),
+      // A workspace opened after the backup was taken: the copy never had it.
+      JSON.stringify({ ...JSON.parse(await line(late, 'erasure')), workspace_id: randomUUID() }),
+    ];
+    // The copy is from before this feedback came; the next daily report brings it.
+    const { order_ref: orderId } = (await one(
+      'DELETE FROM app.amazon_feedback WHERE channel_account_id = $1 RETURNING order_ref',
+      late.account,
+    )) as { order_ref: string };
+    // Twice, as the runbook allows.
+    for (let i = 0; i < 2; i += 1) await replay(lines);
+    const words = (w: World) =>
+      one(
+        'SELECT stars, comment, text_removed_at FROM app.amazon_feedback WHERE channel_account_id = $1',
+        w.account,
+      );
+    expect(await words(erased)).toEqual({ stars: '2', comment: null, text_removed_at: DAY10 });
+    await new Tenancy(worker.db).run(late.ctx, (c) =>
+      new AmazonHealthRepository(worker.db).storeFeedback(
+        c,
+        { channelAccountId: late.account, companyId: late.company },
+        [{ leftOn: '2026-12-01', stars: 2, comment: 'A synthetic comment', orderId }],
+        { day: '2026-12-12', now: DAY10 },
+      ),
+    );
+    expect(await words(late)).toEqual({ stars: '2', comment: null, text_removed_at: DAY10 });
+    expect(await words(expired)).toEqual({
+      stars: '2',
+      comment: 'A synthetic comment',
       text_removed_at: null,
     });
   });

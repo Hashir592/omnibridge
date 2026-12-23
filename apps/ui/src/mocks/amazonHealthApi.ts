@@ -148,6 +148,7 @@ function allFeedback(): AmazonFeedback[] {
           stars,
           left_on: addDays(todayLondon(), -daysAgo),
           comment: i % 9 === 4 ? null : r.pick(COMMENTS[stars] ?? GOOD),
+          comment_removed: i === 4,
           order_ref:
             o?.ref ??
             `20${String(r.int(1, 6))}-${String(r.int(1_000_000, 9_999_999))}-${String(r.int(1_000_000, 9_999_999))}`,

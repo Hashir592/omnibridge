@@ -1,5 +1,6 @@
 import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
+import { forgetAmazonFeedback } from './amazon-health.ts';
 import { forgetAmazonMessages } from './amazon-inbox.ts';
 import { forgetEbayFeedback } from './ebay-feedback.ts';
 import { forgetEbayMessages } from './ebay-inbox.ts';
@@ -93,6 +94,7 @@ export class DeletionLog {
       await forgetAmazonMessages(trx, ctx, gone);
       await forgetEbayMessages(trx, ctx, gone);
       await forgetEbayFeedback(trx, ctx, gone, { trigger: run.trigger, at: run.finishedAt });
+      await forgetAmazonFeedback(trx, gone, { trigger: run.trigger, at: run.finishedAt });
       // ADR-086 (3): the accounts whose open same-buyer groups held one of these orders. Their
       // recompute leaves a tombstoned order out (applyGroups), so the buyer leaves at once.
       const { rows } = await sql<{ channel_account_id: string }>`

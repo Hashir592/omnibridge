@@ -16,6 +16,7 @@ import { formatUkDate } from '../../lib/dates.ts';
 import type { PageSize } from '../../lib/paging.ts';
 import { useFirstPageWhenEmpty } from '../finance/parts.tsx';
 import { OrderRef, RatingMark, SELLER_CENTRAL } from '../health/feedback.tsx';
+import { noComment } from '../health/rules.ts';
 import { ServiceShell } from './parts.tsx';
 
 export interface AmazonFeedbackSearch {
@@ -97,7 +98,7 @@ function FeedbackList() {
             }}
             className="line-clamp-2 text-left text-13 leading-[18px] whitespace-normal hover:text-brand-600 hover:underline"
           >
-            {f.comment ?? <span className="text-ink-muted">No comment</span>}
+            {f.comment ?? <span className="text-ink-muted">{noComment(f)}</span>}
           </button>
         ),
       },
@@ -229,7 +230,7 @@ function FeedbackList() {
               <RatingMark stars={open.stars} />
             </div>
             <p className="mt-3 mb-4 text-sm break-words whitespace-pre-line">
-              {open.comment ?? <span className="text-ink-muted">No comment</span>}
+              {open.comment ?? <span className="text-ink-muted">{noComment(open)}</span>}
             </p>
             <dl className="border-t border-divider">
               <DetailRow label="Left on">

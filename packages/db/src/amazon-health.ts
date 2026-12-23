@@ -6,7 +6,7 @@ import {
   type AmazonHealthThresholds,
   type TenantContext,
 } from '@omnibridge/core';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -38,6 +38,8 @@ export interface AmazonFeedbackRow {
   stars: number;
   leftOn: string;
   comment: string | null;
+  /** The buyer's words were there and an erasure request took them (DEL-4). */
+  commentRemoved: boolean;
   orderRef: string;
   orderId: string | null;
 }
@@ -84,6 +86,7 @@ interface FeedbackSqlRow {
   stars: string;
   left_on: string;
   comment: string | null;
+  comment_removed: boolean;
   order_ref: string;
   order_id: string | null;
 }
@@ -95,6 +98,7 @@ const feedbackRow = (r: FeedbackSqlRow): AmazonFeedbackRow => ({
   stars: Number(r.stars),
   leftOn: r.left_on,
   comment: r.comment,
+  commentRemoved: r.comment_removed,
   orderRef: r.order_ref,
   orderId: r.order_id,
 });
@@ -104,7 +108,7 @@ type CountColumn = `${'p' | 'u' | 'n'}${'30' | '90' | '365'}`;
 
 const FEEDBACK_COLUMNS = sql`
   f.id, f.channel_account_id, f.company_id, f.stars, f.left_on::text AS left_on, f.comment,
-  f.order_ref,
+  f.text_removed_at IS NOT NULL AS comment_removed, f.order_ref,
   (SELECT o.id FROM app.orders o
     WHERE o.workspace_id = f.workspace_id AND o.channel_account_id = f.channel_account_id
       AND o.external_order_id = f.order_ref) AS order_id`;
@@ -246,15 +250,28 @@ export class AmazonHealthRepository {
       const { rows: stored } = await sql<{ id: string; order_ref: string }>`
         INSERT INTO app.amazon_feedback AS f
           (workspace_id, id, channel_account_id, company_id, order_ref, stars, left_on, comment,
-           first_seen_at, updated_at)
+           text_removed_at, first_seen_at, updated_at)
         SELECT ${ctx.workspaceId}::uuid, i.id, ${account.channelAccountId}::uuid,
-               ${account.companyId}::uuid, i.order_ref, i.stars, i.left_on, i.comment,
+               ${account.companyId}::uuid, i.order_ref, i.stars, i.left_on,
+               CASE WHEN e.erased THEN NULL ELSE i.comment END,
+               CASE WHEN e.erased AND i.comment IS NOT NULL THEN ${at.now}::timestamptz END,
                ${at.now}, ${at.now}
           FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
                AS i(id uuid, order_ref text, stars bigint, left_on date, comment text)
+         CROSS JOIN LATERAL (
+            -- DEL-4: the report can name the words of a buyer who was erased before it came.
+            SELECT EXISTS (
+              SELECT 1 FROM app.orders o
+                JOIN app.pii_tombstones t ON t.workspace_id = o.workspace_id AND t.pii_ref = o.pii_ref
+                JOIN app.deletion_runs r ON r.workspace_id = t.workspace_id AND r.id = t.run_id
+               WHERE o.workspace_id = ${ctx.workspaceId}::uuid
+                 AND o.channel_account_id = ${account.channelAccountId}::uuid
+                 AND o.external_order_id = i.order_ref AND r.trigger = 'erasure') AS erased) e
          WHERE i.left_on > ${at.day}::date - interval '1 year'
         ON CONFLICT (workspace_id, channel_account_id, order_ref) DO UPDATE
-           SET stars = EXCLUDED.stars, left_on = EXCLUDED.left_on, comment = EXCLUDED.comment,
+           SET stars = EXCLUDED.stars, left_on = EXCLUDED.left_on,
+               comment = CASE WHEN f.text_removed_at IS NULL THEN EXCLUDED.comment END,
+               text_removed_at = coalesce(f.text_removed_at, EXCLUDED.text_removed_at),
                updated_at = EXCLUDED.updated_at
         RETURNING f.id, f.order_ref`.execute(trx);
       const { rows: removed } = await sql<{ id: string }>`
@@ -528,4 +545,19 @@ export class AmazonHealthRepository {
       return { items: rows.map(feedbackRow), total: Number(n[0]?.n ?? 0) };
     });
   }
+}
+
+/**
+ * DEL-4: an erasure request also clears the comment on the feedback of that buyer's orders, which no
+ * later report brings back. An expired buyer record clears nothing (ADR-111).
+ */
+export async function forgetAmazonFeedback(
+  trx: Transaction<MainDb>,
+  piiRefs: readonly string[],
+  run: { trigger: string; at: Date },
+): Promise<void> {
+  if (run.trigger !== 'erasure') return;
+  await sql`SELECT app.amazon_feedback_remove_text(${sql.val(piiRefs)}::uuid[], ${run.at})`.execute(
+    trx,
+  );
 }
