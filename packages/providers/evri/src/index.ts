@@ -295,7 +295,8 @@ export function createEvriAdapter(options: {
     const summary = SummariesV1.parse(answer).parcelSummaries.find(
       (s) => s.clientUID === p.clientUid,
     );
-    if (summary === undefined) throw new ProviderRejected('evri', 'evri.summary_missing');
+    // The same without our parcel in the answer: it may exist all the same.
+    if (summary === undefined) throw new ProviderUnavailable('evri', res.status);
     if (summary.status === 'CREATED' && summary.barcode !== undefined) {
       return { state: 'created', barcode: summary.barcode };
     }

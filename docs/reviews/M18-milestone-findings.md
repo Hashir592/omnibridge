@@ -84,7 +84,7 @@ Resolution:
 Area: Correctness. IDs: AMZ-2.
 Evidence: `createForNew` checks the 25 places. `reauthoriseAmazon` (`apps/web/src/amazon.ts`) does not, and its state is in `app.oauth_states`, which `app.amazon_places_taken` does not count. An account that gave its seller ID up holds no place, so authorising it again adds one: the probe's count went from 0 to 1 with no check. The place is also free for the moment between the state being used and the account being stored.
 Required fix: when the account holds no seller ID, `reauthoriseAmazon` checks the places under the same lock and answers `amazon_auth_limit`; a test at 25. It can wait: the console warns at 20, and Amazon itself refuses a 26th.
-Resolution:
+Resolution: fixed in e3e05a9. `OAuthStateRepository.createForAmazon` counts the places under the lock of `createForNew` when the account holds no seller ID, and Re-authorise then answers `amazon_auth_limit`; the page says so in the same words as Connect Amazon. A pending re-authorisation is still not one of the places counted. Test at 25: `apps/web/src/amazon.int.test.ts` "[AMZ-2] with all 25 authorisations used".
 
 ## F-M18-milestone-03 — Minor — "Checking the account with Amazon" can stay on the card for good
 
@@ -93,21 +93,21 @@ Evidence, both seen on the real stack:
 - **The page never learns of a failed check.** The server had `amazon.no_uk_marketplace` after 2 s. The open page still said "Checking… usually within a minute" 100 s later, and only a reload showed the reason. `AccountCard` (`apps/ui/src/routes/connections/page.tsx:330`) reads the error only when the listed status is not `active`, and nothing reads the list again.
 - **A refused token has no words.** The card says "Checking…" even after a reload, though the token is gone and no check is running. `provider.auth_failed` is not in `AMAZON_CHECK_ERROR` (`rules.ts:160`), so `AmazonDetails` falls through to "Checking". "Connect again" is offered, so there is a way out.
 Required fix: read the list again while a check is open, and show "Checking" only while the account is active and unconfirmed. Give a refused token its own sentence. Tests for both.
-Resolution:
+Resolution: fixed in e3e05a9. While a check is open the card reads the list again with each look; "Checking" shows only while the account is active and unconfirmed; `provider.auth_failed` has its own sentence. Tests: `apps/ui/src/routes/connections/amazon.test.tsx` "[AMZ-6][NFR-8] an open page learns that the check failed" and "a refused token has its own sentence".
 
 ## F-M18-milestone-04 — Minor — Evri: a readable answer without our parcel is still reported as refused
 
 Area: Correctness. IDs: EVRI-3 (from M12, not T-1804).
 Evidence: `packages/providers/evri/src/index.ts:298` throws `ProviderRejected('evri', 'evri.summary_missing')` when a 2xx holds no summary with our `clientUID`. `apps/worker/src/labels.ts` then marks the parcel invalid. The parcel may exist, which is the case point 4 fixed for `not_json`. A new label would then be a second paid parcel. By reading only; not seen from Evri.
 Required fix: throw `ProviderUnavailable`, as for `not_json`, so the retry posts the same `clientUID`; one test. DPD's `createShipment` (M13) needs the same rule.
-Resolution:
+Resolution: fixed in e3e05a9. It throws `ProviderUnavailable`, so the retry posts the same `clientUID`. Test: `packages/providers/evri/src/index.test.ts` "[EVRI-3] an answer without our parcel is not a refusal either". DPD's `createShipment` takes the same rule in M13.
 
 ## F-M18-milestone-05 — Minor — The console's Amazon app card stays "Empty" after the secret is saved
 
 Area: Correctness (UI). IDs: AMZ-10, PLAT-4 (T-0324).
 Evidence: on the stack, saving the Amazon client secret updated the App secrets table, while the card above it still said "Client secret, current: Empty". After a reload it showed the set and expiry dates. `save` and `promote` in `apps/ui/src/routes/platform/secrets.tsx` do not refresh `[CONSOLE, 'amazon-app']`.
 Required fix: refresh that query in both.
-Resolution:
+Resolution: fixed in e3e05a9. `save` and `promote` both refresh the card. Test: `apps/ui/src/routes/connections/amazon.test.tsx` "[AMZ-10][PLAT-4] the card follows a secret that is saved, and one that is promoted".
 
 ## Not covered
 

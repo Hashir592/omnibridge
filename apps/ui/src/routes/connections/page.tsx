@@ -12,7 +12,7 @@ import {
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { useCompanyNames } from '../../app/companies.ts';
-import { connectionsApi, type Connection } from '../../auth/api.ts';
+import { connectionsApi, type ApiProblem, type Connection } from '../../auth/api.ts';
 import { Card, PageHeader } from '../../components/Card.tsx';
 import { useCertificateDownload } from '../../components/deletionCertificate.ts';
 import { MaintenanceLine } from '../../components/PausedLine.tsx';
@@ -25,7 +25,15 @@ import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './ca
 import { AmazonDetails, ConnectAmazonDialog, useAmazonConnection } from './amazon.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
-import { amazonAuthoriseLabel, kindOf, oauthReturn, summary, type Kind } from './rules.ts';
+import {
+  amazonAuthoriseLabel,
+  amazonChecking,
+  authoriseError,
+  kindOf,
+  oauthReturn,
+  summary,
+  type Kind,
+} from './rules.ts';
 
 export interface ConnectionsSearch {
   connected?: string;
@@ -112,8 +120,7 @@ function Connections() {
       } else {
         toast({
           title: 'Re-authorisation could not start',
-          description:
-            r.status === 409 ? 'This account uses an API key, not a sign-in.' : 'Try again.',
+          description: authoriseError(r.status, (r.body as ApiProblem | undefined)?.code),
           tone: 'error',
         });
       }
@@ -316,29 +323,36 @@ function Connections() {
  * A card, with Amazon's own part for an Amazon account (T-0324): its dates, the first check and
  * the deletion clock (AMZ-13), which also decide whether Re-authorise shows.
  */
-function AccountCard({
+export function AccountCard({
   onCertificate,
   ...props
 }: ComponentProps<typeof ConnectionCard> & { onCertificate: () => void }) {
   const { c } = props;
   const amazon = useAmazonConnection(c);
   const a = amazon.data;
+  // A failed check shows in the account's status, which is the list's: read it with each look.
+  const qc = useQueryClient();
+  const checking = c.provider === 'amazon' && amazonChecking(c.status, a);
+  const lookedAt = amazon.dataUpdatedAt;
+  useEffect(() => {
+    if (checking) void qc.invalidateQueries({ queryKey: ['connections'] });
+  }, [checking, lookedAt, qc]);
   // The first check's codes are on the connection's last error, which only the details carry.
   const detail = useQuery({
     queryKey: ['connection', c.id],
     queryFn: () => connectionsApi.get(c.id),
     enabled: c.provider === 'amazon' && c.status !== 'active',
+    staleTime: 0,
   });
+  const lastErrorCode = c.status === 'active' ? undefined : detail.data?.last_error?.code;
   if (c.provider !== 'amazon') return <ConnectionCard {...props} />;
   return (
-    <ConnectionCard
-      {...props}
-      authoriseLabel={amazonAuthoriseLabel(c, a?.deletion, detail.data?.last_error?.code)}
-    >
+    <ConnectionCard {...props} authoriseLabel={amazonAuthoriseLabel(c, a?.deletion, lastErrorCode)}>
       {a && (
         <AmazonDetails
           a={a}
-          lastErrorCode={detail.data?.last_error?.code}
+          status={c.status}
+          lastErrorCode={lastErrorCode}
           onCertificate={onCertificate}
         />
       )}
