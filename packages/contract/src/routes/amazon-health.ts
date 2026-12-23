@@ -112,6 +112,8 @@ export const AmazonFeedbackSchema = z
     stars: z.number().int().min(1).max(5),
     left_on: Day,
     comment: z.string().nullable(),
+    /** The buyer asked for erasure: the comment was deleted for good, the stars stay (DEL-4). */
+    comment_removed: z.boolean(),
     order_ref: z.string(),
     /** Null when the order is older than OmniBridge's copy: show the reference without a link. */
     order_id: z.uuid().nullable(),

@@ -41,6 +41,7 @@ describe('the Amazon health contract (T-1802)', () => {
     expect(Object.keys(AmazonFeedbackSchema.shape).sort()).toEqual([
       'channel_account_id',
       'comment',
+      'comment_removed',
       'company_id',
       'id',
       'left_on',

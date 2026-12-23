@@ -10,6 +10,7 @@ import {
   ConnectionRepository,
   createMainDb,
   CredentialRepository,
+  DeletionLog,
   migrateMain,
   NotificationRepository,
   Tenancy,
@@ -258,6 +259,100 @@ describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
       `SELECT count(*) AS found FROM app.amazon_feedback f WHERE f::text LIKE '%PIIMARK%'`,
     );
     expect(rows).toEqual([{ found: '0' }]);
+  });
+
+  /** An order of the account with a buyer record, as the order polls store it. */
+  const orderOf = async (account: string, ref: string) => {
+    const piiRef = randomUUID();
+    await root.query(
+      `INSERT INTO app.orders
+         (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
+          pii_ref, pii_subject, status, raw_status, placed_at, source_updated_at, tax_point_date,
+          goods_pence, gross_pence, stock_moves, created_at, updated_at)
+       VALUES ($1, $2::uuid, $3, 'amazon', 'amazon', $4, $5, $6, $2::uuid::text, 'dispatched', 'x', $7, $7,
+               '2026-11-20', 100, 100, false, $7, $7)`,
+      [A, randomUUID(), company, account, ref, piiRef, NOW],
+    );
+    return piiRef;
+  };
+  /** The db-main half of a deletion run that removed these buyer records. */
+  const deleted = (trigger: string, account: string, piiRefs: string[]) =>
+    inA((c) =>
+      new DeletionLog(db.db).record(
+        c,
+        {
+          id: randomUUID(),
+          trigger,
+          scopeType: 'refs',
+          scope: { type: 'refs' },
+          channelAccountId: null,
+          startedAt: NOW,
+          finishedAt: NOW,
+        },
+        piiRefs.map((piiRef) => ({ piiRef, channelAccountId: account })),
+      ),
+    );
+  const feedbackOf = async (account: string) =>
+    (
+      await root.query<{
+        ref: string;
+        stars: string;
+        day: string;
+        comment: string | null;
+        removed: boolean;
+      }>(
+        `SELECT order_ref AS ref, stars, left_on::text AS day, comment,
+                text_removed_at IS NOT NULL AS removed
+           FROM app.amazon_feedback WHERE channel_account_id = $1 ORDER BY order_ref`,
+        [account],
+      )
+    ).rows;
+  /** The same feedback, but the words on one order removed. */
+  const oneCleared = (rows: Awaited<ReturnType<typeof feedbackOf>>, ref: string) =>
+    rows.map((r) => (r.ref === ref ? { ...r, comment: null, removed: true } : r));
+
+  it('[HLT-6][DEL-4] an erasure request clears the comment on that order for good; the stars, the date and every other feedback stay', async () => {
+    const { id } = await connect();
+    const { id: other } = await connect();
+    await readReport(id, 'feedback');
+    await readReport(other, 'feedback');
+    const [before, theirs] = [await feedbackOf(id), await feedbackOf(other)];
+    const mine = before.find((r) => r.comment !== null)?.ref ?? '';
+    const pii = await orderOf(id, mine);
+    // The same order ID on another account is another order.
+    await orderOf(other, mine);
+    await deleted('erasure', id, [pii]);
+    expect(await feedbackOf(id)).toEqual(oneCleared(before, mine));
+    // Amazon's next report still has the words.
+    await readReport(id, 'feedback');
+    expect(await feedbackOf(id)).toEqual(oneCleared(before, mine));
+    expect(await feedbackOf(other)).toEqual(theirs);
+  });
+
+  it('[HLT-6][DEL-4] feedback that first comes after the erasure comes without its comment', async () => {
+    const { id: first } = await connect();
+    await readReport(first, 'feedback');
+    const all = await feedbackOf(first);
+    const ref = all.find((r) => r.comment !== null)?.ref ?? '';
+    const { id } = await connect();
+    await deleted('erasure', id, [await orderOf(id, ref)]);
+    await readReport(id, 'feedback');
+    expect(await feedbackOf(id)).toEqual(oneCleared(all, ref));
+  });
+
+  it('[HLT-6][DEL-4] an expired buyer record clears no comment, and a rating without words is not marked', async () => {
+    const { id } = await connect();
+    await readReport(id, 'feedback');
+    const before = await feedbackOf(id);
+    const [worded, silent] = [
+      before.find((r) => r.comment !== null)?.ref ?? '',
+      before.find((r) => r.comment === null)?.ref ?? '',
+    ];
+    await deleted('expiry', id, [await orderOf(id, worded)]);
+    await deleted('erasure', id, [await orderOf(id, silent)]);
+    await readReport(id, 'feedback');
+    expect(await feedbackOf(id)).toEqual(before);
+    expect(before.filter((r) => r.removed)).toEqual([]);
   });
 
   it('[ORD-7] returns: a new A-to-z claim alerts once and clears when it goes; an old one on the first report does not', async () => {

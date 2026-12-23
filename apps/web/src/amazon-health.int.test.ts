@@ -41,7 +41,11 @@ interface Card {
   metrics: Metric[];
   updated_at: string | null;
   report_failed_at: string | null;
-  feedback: { average_12m: number | null; periods: object[]; recent: { comment: string | null }[] };
+  feedback: {
+    average_12m: number | null;
+    periods: object[];
+    recent: { comment: string | null; comment_removed: boolean }[];
+  };
 }
 
 /** T-1802 on real PostgreSQL: the health card, its thresholds and the feedback list. */
@@ -233,7 +237,21 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
       neutral: 1,
       negative: 1,
     });
-    expect(c.feedback.recent.map((f) => f.comment)).toEqual(['Late', null]);
+    const shown = async () =>
+      (await card()).feedback.recent.map((f) => [f.comment, f.comment_removed]);
+    expect(await shown()).toEqual([
+      ['Late', false],
+      [null, false],
+    ]);
+    // An erasure request took the words (T-1806): the card says so, and so does the list.
+    await root.query(
+      `UPDATE app.amazon_feedback SET comment = NULL, text_removed_at = $1 WHERE comment = 'Late'`,
+      [NOW],
+    );
+    expect(await shown()).toEqual([
+      [null, true],
+      [null, false],
+    ]);
   });
 
   it('[HLT-7] an amber or red Late Shipment Rate says when our own late orders have left the window', async () => {
