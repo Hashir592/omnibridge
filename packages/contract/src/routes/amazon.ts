@@ -29,7 +29,8 @@ const amazonReturn = {
  * AMZ-6 (1): starts connecting a new Amazon seller under a company. Answers the consent page to
  * send the browser to, and sets a short-lived cookie that ties the return to this browser. The
  * account appears only once Amazon has sent the seller back; giving up leaves nothing behind.
- * 409 `amazon_auth_limit` when all of Amazon's authorisations for the app are used (AMZ-2).
+ * 409 `amazon_auth_limit` when all of Amazon's authorisations for the app are used (AMZ-2); 409
+ * `not_set_up` while OmniBridge's own Amazon keys are not saved.
  */
 export const connectAmazon = defineRoute({
   id: 'connectAmazon',

@@ -27,7 +27,7 @@ import { oauthStateWorkspace } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import { amazonCallback, reauthoriseAmazon, type AmazonConnectOptions } from './amazon.ts';
 import type { Handlers } from './contract.ts';
-import { browserState } from './oauth-browser.ts';
+import { browserState, consentPage } from './oauth-browser.ts';
 import type { OAuthFlows } from './oauth-exchange.ts';
 
 /**
@@ -321,14 +321,7 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
         { channelAccountId: found.id, userId: session.userId, provider: found.provider },
         now(),
       );
-      const url = await o.oauth.flows.consent(found.provider, state, callback(found.provider));
-      if (url === undefined) {
-        throw new ApiError({
-          status: 409,
-          code: 'conflict',
-          detail: 'Connecting this provider is not available here yet',
-        });
-      }
+      const url = await consentPage(o.oauth.flows, found.provider, state, callback(found.provider));
       return {
         status: 200,
         body: { redirect_url: url },

@@ -51,11 +51,11 @@ Evidence:
 - Probe, with the real handlers and database: a termination was still open, an account was connected two days after it started, then `ebay.terminate` ran for its workspace. The new account was archived, its deletion was queued and its data was deleted. The termination's own progress never counted it.
 - It needs three things together: a termination that is still open, new eBay keys, and a workspace whose job runs late. That is a workspace made after the start (the hourly watch queues its first job) or a dead-lettered job that an operator sends again. Orders and VAT rows stay, and eBay can be read again, so nothing that the law requires is lost.
 Required fix: `ebayTerminateHandler` takes only accounts created at or before the termination's `started_at`, and `app.ebay_account_purge` refuses a later one. A test with an account connected after the start.
-Resolution:
+Resolution: fixed in T-1808 (S3, 24 Dec 2026). `ebay.terminate` takes only the eBay accounts created at or before the termination's `started_at` (`ChannelAccountRepository.listTerminated`), and migration 0101 makes `app.ebay_account_purge` refuse a later one. Test: `apps/worker/src/ebay-termination.int.test.ts`, an account connected two days after the start keeps its listing and its sync position, and the database refuses a job that names it.
 
 ## F-M18-T1805-02 — Minor — Open orders of a deleted account count as awaiting dispatch for good
 
 Area: Correctness. IDs: AMZ-13, EBAY-11, SHP-1.
 Evidence: on the stack, all 10 orders belonged to deleted accounts after the termination and the day 10. 6 of them still counted under "Awaiting dispatch" on the Orders page. The Shipping desk's query (`shipping.ts`, `desk`) has the same gap; that part is read in the code, not seen on screen. Their addresses are deleted and their account is gone, so no label or tracking is possible. T-1805 already leaves such orders out of the overdue notice (`shipping.ts`) and the same-buyer groups (`order-reads.ts`).
 Required fix: S1 rules. S4 proposes that the Shipping desk and the counts of open orders ("Awaiting dispatch", "Due today", "Past ship-by") leave out orders whose account is in `app.account_deletions`. The orders stay in All orders with their status, because they are the finance record.
-Resolution:
+Resolution: fixed in T-1808 (S3, 24 Dec 2026), as S1 ruled (ADR-114). The Shipping desk, and the lists and counts of Awaiting dispatch, Due today and Past ship-by, leave out orders whose account is in `app.account_deletions`. All orders keeps them with their status. Tests: `packages/db/src/order-list.int.test.ts`, `packages/db/src/shipping-dispatch.int.test.ts`.

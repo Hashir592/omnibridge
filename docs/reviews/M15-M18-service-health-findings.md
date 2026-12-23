@@ -58,11 +58,11 @@ Acceptance re-run: 15/15 PASS
 Area: Correctness. IDs: EBAY-1 (since T-0701, not this milestone).
 Evidence: on a new stack, `POST /connections/:id/authorise` for an eBay account answered 500 `internal_error`. `flows.consent` throws `OAuthNotConfigured` (`apps/web/src/oauth-exchange.ts`), and the route (`apps/web/src/connections.ts`) catches only "no consent page". Every environment is in this state until an operator saves the eBay keys, and the user is told only to try again. Amazon in the same state sends the seller to Amazon's page first, and the exchange fails when they come back.
 Required fix: both channels answer 409 before the consent page, with a sentence such as "eBay is not set up yet. Ask OmniBridge support."; one test for each.
-Resolution:
+Resolution: fixed in T-1808 (S3, 24 Dec 2026). While an app key is missing, both channels answer 409 `not_set_up` before the consent page: "eBay is not set up yet. Ask OmniBridge support.", and the same for Amazon, which then takes none of its 25 places. The Connections screen showed every 409 as "This account uses an API key"; it now says that the channel is not set up. Tests: `[EBAY-1]` in `apps/web/src/connections.int.test.ts`, `[AMZ-2]` in `apps/web/src/amazon.int.test.ts`.
 
 ## F-SH-milestone-02 — Minor — The public home page breaks its own security policy, and its drawing loses its timing
 
 Area: Correctness (site). IDs: none of its own (since T-0321, `eb1171a`; not PS-050).
 Evidence: the seven `style="--i:…"` attributes in `apps/site/src/pages/index.astro` (lines 107 and 118) are refused by the site's `style-src 'self'`. Each visit logs seven errors, and the lines of the drawing appear at once instead of one after another. The finished drawing is right.
 Required fix: put the delays in the stylesheet, by `nth-child`. Do not loosen the policy.
-Resolution:
+Resolution: fixed in T-1808 (S3, 24 Dec 2026). The seven delays are in the page's stylesheet, by `nth-of-type`; the policy is unchanged. `apps/site/src/policy.test.ts` refuses an inline style on any page, and `tests/e2e/site.spec.ts` fails when a page logs an error.

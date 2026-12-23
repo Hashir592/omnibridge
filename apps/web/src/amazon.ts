@@ -23,7 +23,7 @@ import {
 } from '@omnibridge/db';
 import type { ConnectionOptions } from './connections.ts';
 import type { Handlers } from './contract.ts';
-import { browserState } from './oauth-browser.ts';
+import { browserState, consentPage } from './oauth-browser.ts';
 
 /** What connecting an Amazon seller needs beyond the shared OAuth parts (T-1801). */
 export interface AmazonConnectOptions {
@@ -93,14 +93,7 @@ export const amazonCallback = (appOrigin: string) => `${appOrigin}/connect/amazo
  * that ties the return to this browser.
  */
 async function begin(o: AmazonOptions, state: string) {
-  const url = await o.oauth.flows.consent('amazon', state, amazonCallback(o.oauth.appOrigin));
-  if (url === undefined) {
-    throw new ApiError({
-      status: 409,
-      code: 'conflict',
-      detail: 'Connecting this provider is not available here yet',
-    });
-  }
+  const url = await consentPage(o.oauth.flows, 'amazon', state, amazonCallback(o.oauth.appOrigin));
   return {
     status: 200 as const,
     body: { redirect_url: url },

@@ -148,9 +148,13 @@ export function summary(statuses: Connection['status'][]): string {
 export const AMAZON_AUTH_LIMIT =
   'OmniBridge cannot connect more Amazon accounts right now. Contact support.';
 
+/** EBAY-1, AMZ-2: the 409 while an operator has not saved OmniBridge's own keys for the channel. */
+const NOT_SET_UP = 'OmniBridge is not set up for this channel yet. Ask OmniBridge support.';
+
 /** Why Connect Amazon did not start, by status and problem code. */
 export function amazonConnectError(status: number, code: string | undefined): string {
   if (status === 409 && code === 'amazon_auth_limit') return AMAZON_AUTH_LIMIT;
+  if (status === 409 && code === 'not_set_up') return NOT_SET_UP;
   if (status === 400) return 'Give the account a name of 1 to 100 characters.';
   if (status === 403) return 'You are no longer an admin of this workspace.';
   return 'Connecting could not start. Try again.';
@@ -159,6 +163,7 @@ export function amazonConnectError(status: number, code: string | undefined): st
 /** Why Re-authorise did not start, by status and problem code. */
 export function authoriseError(status: number, code: string | undefined): string {
   if (status === 409 && code === 'amazon_auth_limit') return AMAZON_AUTH_LIMIT;
+  if (status === 409 && code === 'not_set_up') return NOT_SET_UP;
   if (status === 409) return 'This account uses an API key, not a sign-in.';
   return 'Try again.';
 }

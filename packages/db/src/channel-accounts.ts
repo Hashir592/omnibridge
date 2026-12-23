@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '@omnibridge/core';
-import type { Kysely } from 'kysely';
+import { sql, type Kysely } from 'kysely';
 import { purgeAccountData } from './account-purge.ts';
 import { mapTenancyErrors } from './errors.ts';
 import type { ChannelProvider, MainDb } from './schema.ts';
@@ -27,6 +27,7 @@ export interface ChannelAccount {
   /** Once true, the company is fixed (TEN-3). */
   hasOrders: boolean;
   archived: boolean;
+  createdAt: Date;
 }
 
 /**
@@ -77,6 +78,7 @@ export class ChannelAccountRepository {
       displayName: row.display_name,
       hasOrders: row.orders_seen_at !== null,
       archived: row.archived_at !== null,
+      createdAt: row.created_at,
     }));
   }
 
@@ -138,6 +140,20 @@ export class ChannelAccountRepository {
         .where('archived_at', 'is not', null)
         .execute(),
     );
+  }
+
+  /**
+   * EBAY-11: the workspace's eBay accounts that were there when the termination started, archived
+   * ones too. One connected later, with OmniBridge's new eBay keys, is no part of it.
+   */
+  async listTerminated(ctx: TenantContext): Promise<ChannelAccount[]> {
+    const startedAt = await withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ at: Date | null }>`
+        SELECT app.ebay_termination_started() AS at`.execute(trx);
+      return rows[0]?.at ?? null;
+    });
+    if (startedAt === null) throw new Error('No eBay termination was started');
+    return (await this.list(ctx)).filter((a) => a.provider === 'ebay' && a.createdAt <= startedAt);
   }
 
   /** EBAY-11: the data of an archived eBay account, once a termination is started. Rows per store. */

@@ -130,7 +130,8 @@ export const setKillSwitch = defineRoute({
 
 /**
  * Starts the provider's consent flow for an OAuth account: answers the URL to send the browser
- * to, carrying a signed single-use state (10 minutes). 409 for an API-key provider.
+ * to, carrying a signed single-use state (10 minutes). 409 for an API-key provider,
+ * and 409 `not_set_up` while OmniBridge's own keys for the channel are not saved.
  */
 export const startAuthorisation = defineRoute({
   id: 'startAuthorisation',

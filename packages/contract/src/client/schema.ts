@@ -7507,7 +7507,8 @@ export interface components {
         | 'link_not_allowed'
         | 'period_filed'
         | 'figures_changed'
-        | 'account_codes_missing';
+        | 'account_codes_missing'
+        | 'not_set_up';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -7548,7 +7549,8 @@ export interface components {
         | 'link_not_allowed'
         | 'period_filed'
         | 'figures_changed'
-        | 'account_codes_missing';
+        | 'account_codes_missing'
+        | 'not_set_up';
       detail?: string;
       errors?: {
         /** @enum {string} */

@@ -767,10 +767,11 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
        VALUES ($1, $2, $1, $2::timestamptz + interval '10 days') ON CONFLICT (once) DO NOTHING`,
       [randomUUID(), T0],
     );
-    await root.query('UPDATE app.channel_accounts SET archived_at = $2 WHERE id = $1', [
-      w.account,
-      T0,
-    ]);
+    // It was there when the termination started (T-1808).
+    await root.query(
+      'UPDATE app.channel_accounts SET created_at = $2, archived_at = $2 WHERE id = $1',
+      [w.account, T0],
+    );
   };
   const purge = (w: World, ctx = w.ctx, db = worker) =>
     new Tenancy(db.db).run(ctx, (c) =>

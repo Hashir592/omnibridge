@@ -250,6 +250,12 @@ function orderWhere(
       sql`${o}.ship_by < ${now} AND ${o}.status IN ('pending_payment', 'awaiting_dispatch', 'label_created')`,
     );
   }
+  // AMZ-13, EBAY-11: nobody can ship an open order of a deleted account. All orders keeps it.
+  if (f.status === 'awaiting_dispatch' || f.shipBy !== undefined) {
+    parts.push(sql`NOT EXISTS (SELECT 1 FROM app.account_deletions d
+                                WHERE d.workspace_id = ${o}.workspace_id
+                                  AND d.channel_account_id = ${o}.channel_account_id)`);
+  }
   if (f.flag === 'oversold') parts.push(sql`${o}.oversold`);
   if (f.flag === 'unmapped') parts.push(sql`${o}.unmapped`);
   if (f.flag === 'address_shortened') parts.push(sql`${o}.address_shortened`);

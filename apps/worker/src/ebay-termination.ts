@@ -40,13 +40,13 @@ export interface TerminationProgress {
 }
 
 /**
- * ebay.terminate for one workspace: every eBay account is archived, as Disconnect does it, so no job
- * reads or writes eBay for it any more; those archived before are included, as their data is still
- * here. Its deletion is queued for an hour later, keyed by termination and account, so a retry queues
+ * ebay.terminate for one workspace: every eBay account that was there when the termination started is
+ * archived, as Disconnect does it, so no job reads or writes eBay for it any more; those archived
+ * before are included, as their data is still here. Its deletion is queued for an hour later, keyed by termination and account, so a retry queues
  * nothing twice.
  */
 export function ebayTerminateHandler(deps: {
-  accounts: Pick<ChannelAccountRepository, 'list' | 'archive'>;
+  accounts: Pick<ChannelAccountRepository, 'listTerminated' | 'archive'>;
   listings: Pick<CatalogueRepository, 'endAll'>;
   stock: { onListingsEnded(ctx: TenantContext, listingIds: readonly string[]): Promise<unknown> };
   audit: Pick<AuditLog, 'record'>;
@@ -55,7 +55,7 @@ export function ebayTerminateHandler(deps: {
 }): JobHandler<{ termination_id: string }> {
   return async ({ ctx, payload }) => {
     const at = (deps.now ?? (() => new Date()))();
-    const ebay = (await deps.accounts.list(ctx)).filter((a) => a.provider === 'ebay');
+    const ebay = await deps.accounts.listTerminated(ctx);
     for (const account of ebay) {
       const archived = await deps.accounts.archive(ctx, account.id);
       const ended = await deps.listings.endAll(ctx, account.id, at);

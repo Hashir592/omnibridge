@@ -1,7 +1,35 @@
 import { timingSafeEqual } from 'node:crypto';
+import { ApiError, type OAuthProvider } from '@omnibridge/core';
 import { readCookie } from './auth/cookies.ts';
+import { OAuthNotConfigured, type OAuthFlows } from './oauth-exchange.ts';
 
 const SECONDS = 600;
+const NAME: Record<OAuthProvider, string> = {
+  amazon: 'Amazon',
+  amazon_ads: 'Amazon Ads',
+  ebay: 'eBay',
+};
+
+/** The provider's consent page; 409 `not_set_up` while OmniBridge's own app keys are not saved. */
+export async function consentPage(
+  flows: Pick<OAuthFlows, 'consent'>,
+  provider: OAuthProvider,
+  state: string,
+  redirectUri: string,
+): Promise<string> {
+  const url = await flows.consent(provider, state, redirectUri).catch((err: unknown) => {
+    if (err instanceof OAuthNotConfigured) return undefined;
+    throw err;
+  });
+  if (url === undefined) {
+    throw new ApiError({
+      status: 409,
+      code: 'not_set_up',
+      detail: `${NAME[provider]} is not set up yet. Ask OmniBridge support.`,
+    });
+  }
+  return url;
+}
 
 type Headers = Parameters<typeof readCookie>[0];
 
