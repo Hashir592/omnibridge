@@ -342,6 +342,30 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     expect(res.statusCode).toBe(409);
     await server.close();
   });
+
+  it('[EBAY-11] an eBay account whose data was deleted is not connected again', async () => {
+    const server = app();
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, now(), '{}', '{}' FROM app.channel_accounts
+        WHERE id = $1`,
+      [ebay],
+    );
+    try {
+      const res = await server.inject({
+        method: 'POST',
+        url: `/api/connections/${ebay}/authorise`,
+        headers: { ...asAdmin, origin: APP },
+      });
+      expect(res.statusCode).toBe(409);
+      expect(res.headers['set-cookie']).toBeUndefined();
+    } finally {
+      await root.query('DELETE FROM app.account_deletions WHERE channel_account_id = $1', [ebay]);
+    }
+    await server.close();
+  });
+
   it('[INT-2] a return for an admin who left the workspace meanwhile stores nothing and says so', async () => {
     const server = app();
     const leaver = randomUUID();

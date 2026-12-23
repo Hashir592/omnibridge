@@ -179,7 +179,7 @@ describe('deletion service in the vault [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     expect(termination.deleted.map((d) => d.pii_ref)).toEqual([b]);
   });
 
-  it('[AMZ-13][DEL-2] an Amazon account deletion is journalled itself, buyers or none, so a restored db-main learns of it', async () => {
+  it('[AMZ-13][EBAY-11][DEL-2] the deletion of an Amazon or a terminated eBay account is journalled itself, buyers or none, so a restored db-main learns of it', async () => {
     const accounts = () =>
       journalled()
         .filter((l) => l.type === 'account_deleted')
@@ -190,9 +190,13 @@ describe('deletion service in the vault [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     const scope = { type: 'channel_account', channel_account_id: empty } as const;
     expect((await del(scope, 'amazon_revocation', runId)).counts.records).toBe(0);
     expect(accounts()).toEqual([...before, [runId, empty]]);
-    // Only that trigger deletes the account's data in db-main (T-1804).
-    await del(scope, 'ebay_termination');
-    expect(accounts()).toHaveLength(before.length + 1);
+    // T-1805: an eBay termination deletes the account's data in db-main too.
+    const [ended, endedRun] = [randomUUID(), randomUUID()];
+    await del({ type: 'channel_account', channel_account_id: ended }, 'ebay_termination', endedRun);
+    expect(accounts()).toEqual([...before, [runId, empty], [endedRun, ended]]);
+    // No other trigger does.
+    await del({ type: 'expiry' }, 'expiry');
+    expect(accounts()).toHaveLength(before.length + 2);
   });
 
   it('[AT-8] expiry deletes at day 25 after delivery and not at day 24', async () => {

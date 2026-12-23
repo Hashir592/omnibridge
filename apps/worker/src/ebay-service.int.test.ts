@@ -45,7 +45,7 @@ import { VaultClient } from '@omnibridge/vault-client';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestVault, type TestVault } from '../../pii-vault/src/testing.ts';
-import { piiExpiryHandler } from './deletion.ts';
+import { piiDeleteHandler, piiExpiryHandler } from './deletion.ts';
 import { ebaySettled } from './ebay-messages.ts';
 import {
   ebayFeedbackHandler,
@@ -179,6 +179,23 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
         [accountId],
       )
     ).rows;
+
+  /** One deletion run through the vault and db-main, as the worker's job does it. */
+  const forget = async (trigger: 'ebay_account_deletion' | 'erasure', refs: string[]) => {
+    const handler = piiDeleteHandler({
+      vault: deletion,
+      log: new DeletionLog(db.db),
+      erasures: new ErasureRequestRepository(db.db),
+      logger,
+      now: () => clock,
+    });
+    const job = jobOf('pii.delete', {
+      trigger,
+      scope: { type: 'refs' as const, pii_refs: refs },
+    });
+    const result = await handler.prepare(job);
+    await inW((ctx) => handler.commit({ ...job, ctx }, result));
+  };
 
   /** A reply as the web app makes one, and its write. */
   const reply = async (id: string, text: string) => {
@@ -569,11 +586,68 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
       at,
     });
     await readFeedback(id);
+    // ADR-108: nor are the words of a buyer eBay deleted before the first read.
     expect((await list(id)).find((f) => f.externalId === externalId)).toMatchObject({
+      rating: expect.any(String) as string,
       buyerRef: null,
-      comment: 'Fine',
+      comment: null,
+      commentRemoved: true,
     });
   });
+
+  it.each(['ebay_account_deletion', 'erasure'] as const)(
+    '[CS-3][DEL-1][AT-10] %s: the comment and our reply go for good, the rating and date stay, and a waiting reply is dropped',
+    async (trigger) => {
+      const { id, seller } = await connect();
+      await readFeedback(id);
+      const { write, feedback: bad } = await reply(id, 'Sorry about that');
+      expect(bad.comment).not.toBeNull();
+      expect(bad.commentRemoved).toBe(false);
+      await forget(trigger, [bad.buyerRef ?? '']);
+      const removed = {
+        rating: 'negative',
+        leftAt: bad.leftAt,
+        buyerRef: null,
+        comment: null,
+        reply: null,
+        commentRemoved: true,
+      };
+      expect(await negative(id)).toMatchObject(removed);
+      // The reply that waited is never sent.
+      calls.length = 0;
+      await sendWrite(write);
+      expect(calls).toEqual([]);
+      expect((await onEbay(seller)).find((f) => f.id === bad.externalId)?.response).toBeUndefined();
+      expect(
+        await inW((c) =>
+          feedback.startReply(c, bad.id, { text: 'Again', userId: user, at: clock }),
+        ),
+      ).toBe('taken');
+
+      // eBay still shows both, and has a reply of its own now: no later read brings any back.
+      await post('feedback', { account: seller, id: bad.externalId, response: 'On eBay' });
+      clock = new Date(clock.getTime() + DAY_MS);
+      await readFeedback(id);
+      expect(await negative(id)).toMatchObject(removed);
+      // And it does not pass for a change, which would read all 12 months every time.
+      const reads = async () => {
+        clock = new Date(clock.getTime() + 2 * HOUR_MS);
+        calls.length = 0;
+        await readFeedback(id);
+        return calls.length;
+      };
+      const other = await connect();
+      await readFeedback(other.id);
+      const plain = await (async () => {
+        clock = new Date(clock.getTime() + 2 * HOUR_MS);
+        calls.length = 0;
+        await readFeedback(other.id);
+        return calls.length;
+      })();
+      expect(await reads()).toBe(plain);
+      expect(await negative(id)).toMatchObject(removed);
+    },
+  );
 
   it('[HLT-2][HLT-4][HLT-5] standards are kept per cycle; a worse level or rate raises its own notice and a better one ends it', async () => {
     const { id, seller } = await connect();

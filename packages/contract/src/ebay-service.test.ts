@@ -46,6 +46,11 @@ describe('the eBay messages, feedback and health contract (T-1502)', () => {
     expect(listEbayConversations.query.parse({}).view).toBe('open');
   });
 
+  it('[CS-3] a feedback says whether its comment was removed, apart from one that never had words', () => {
+    expect(EbayFeedbackSchema.shape.comment_removed.safeParse(true).success).toBe(true);
+    expect(EbayFeedbackSchema.shape.comment_removed.safeParse(undefined).success).toBe(false);
+  });
+
   it('[CS-1] a reply is plain text of eBay’s length, and carries a reference of its own', () => {
     const ok = (body: object) => replyEbayConversation.body.safeParse(body).success;
     expect(ok({ client_ref: REF, text: 'Sent today.' })).toBe(true);

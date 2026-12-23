@@ -940,6 +940,22 @@ describe('dispatch, tracking and the desk in db-main (T-1202)', () => {
     expect(notices.filter((n) => n.type === 'orders.not_dispatched')).toHaveLength(2);
   });
 
+  it('[AMZ-13][EBAY-11] an order kept from a deleted account raises no notice again', async () => {
+    clock = T0;
+    const w = await world();
+    await order(w, { placedAt: new Date(T0.getTime() - 31 * 24 * HOUR) });
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, $2, '{}', '{}' FROM app.channel_accounts
+        WHERE workspace_id = $1 AND provider = 'ebay'`,
+      [w.workspaceId, T0],
+    );
+    notices.length = 0;
+    expect(await repo.watch(w.all)).toMatchObject({ overdue: 0 });
+    expect(notices).toEqual([]);
+  });
+
   it('[TRK-2][TRK-3] a dead-lettered push shows Failed with its last error; an admin re-send makes it pending again', async () => {
     clock = T0;
     const w = await world();

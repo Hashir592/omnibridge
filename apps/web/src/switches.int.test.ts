@@ -555,8 +555,25 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
         [ws, id, account, n, finished],
       );
     }
+    // T-1805: the buyer records are half of it. The accounts' data in the main database is the other.
+    expect((await status()).termination).toMatchObject({ completed_at: null, accounts_done: 0 });
+    const purged = new Date(finished.getTime() + 60_000);
+    for (const [ws, account] of [
+      [A.id, A.a1],
+      [A.id, A.a2],
+      [B.id, B.account],
+    ] as const) {
+      await root.query(
+        `INSERT INTO app.account_deletions
+           (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+         SELECT workspace_id, id, company_id, $3, '{"listings": 12, "ebay_messages": 34}',
+                '{"orders": 51, "vat_ledger": 58}'
+           FROM app.channel_accounts WHERE workspace_id = $1 AND id = $2`,
+        [ws, account, account === B.account ? purged : finished],
+      );
+    }
     expect((await status()).termination).toMatchObject({
-      completed_at: finished.toISOString(),
+      completed_at: purged.toISOString(),
       accounts_total: 3,
       accounts_done: 3,
       records_deleted: 7,
@@ -568,7 +585,17 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
     });
     expect(cert.statusCode).toBe(200);
     for (const id of [A.id, B.id, A.a1, A.a2, B.account, ...runs]) expect(cert.body).toContain(id);
-    expect(cert.body).toContain('Records deleted: 7');
+    expect(cert.body).toContain('Buyer records deleted: 7');
+    // Each account with what went from the main database and what stays, in PRD 7.3's words.
+    for (const line of [
+      '  Listings: 12',
+      '  Messages: 34',
+      '  Order records: 51',
+      '  VAT ledger entries: 58',
+      'What stays, as the finance records the law requires. None of it holds buyer data:',
+    ]) {
+      expect(cert.body.split('\n').filter((l) => l === line)).toHaveLength(3);
+    }
     const audit = await root.query<{ action: string }>(
       `SELECT action FROM app.platform_audit_events
         WHERE user_id = $1 AND action = 'platform.ebay_termination_started'`,
