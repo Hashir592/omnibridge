@@ -50,7 +50,7 @@ Replaced on 12 Nov 2026 after the architecture audit (ADR-054). Requirement owne
 
 Everything else is high, normal or light. M21 is itself the final review.
 
-**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 (ADR-111). Release 3: M19 + M20, M14. M21 is the final review.
+**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3: M19 + M20, M14. M21 is the final review.
 **S5 audits:** Release 1 before its deploy, Release 2, then the M21 pen test and final audit.
 
 ## Modules
@@ -368,7 +368,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - shared `edge` project live with TLS and WAF; failover-IP egress for carriers and websites
   - CI deploys: staging automatically, production on Hashir's approval, restarted in place (FA-20)
   - backups switched from the local restic repository to B2 EU Central (hide-only keys, off-server prune)
-  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804, T-0326, T-2203, T-1805, T-1505 and T-1806 merged; S4's M18, customer service and health, and Amazon messages milestones APPROVED; S5 clear on T-2203 (done), T-1502 (after T-1505) and T-1803's mail intake; the tag is cut at the commit S4 names, whose merged work is all reviewed (ADR-105, ADR-107, ADR-108, ADR-111)
+  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804, T-0326, T-2203, T-1805, T-1505, T-1806 and T-1807 merged; S4's M18, customer service and health, and Amazon messages milestones APPROVED; S5 clear on T-2203 (done), T-1502 (after T-1505) and T-1803's mail intake (after T-1807); the tag is cut at the commit S4 names, whose merged work is all reviewed (ADR-105, ADR-107, ADR-108, ADR-111)
   - host timer for the 15-minute tombstone-journal restic run, before go-live (ADR-068)
   - restore, before real data (ADR-083): the order re-read after a restore; the drill migrates the restored copies first (tested with a copy one migration behind) and tests an address corrected, and an order stored, after the backup; deleted-buyer journal files of their own, trimmed after 181 days; deleted-buyer key rotation; the drill fails when a deletion entry has no key; master-key rotation re-wraps `vault.vault_keys` (ADR-084)
   - S5's Release 1 checks (ADR-098 4): the edge body limit, no trusted_proxies on the edge Caddy, the console reached over the VPN only, one forged X-Forwarded-For test on the server
@@ -397,6 +397,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - incident plan
   - the platform-audit read route, with refused operator commands (PLAT-2, ADR-111)
   - an admin can clear the text of one feedback by hand, on eBay and on Amazon, for a buyer who points at it (DEL-4, ADR-111)
+  - a "new address" action for Amazon messages, if a client asks (ADR-113)
   - people controls
   - DP-9 gate
   - go-live checklist (§13.5)

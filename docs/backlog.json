@@ -3076,7 +3076,8 @@
         "T-2203",
         "T-1805",
         "T-1505",
-        "T-1806"
+        "T-1806",
+        "T-1807"
       ],
       "acceptance": [
         "Every check of the M22 entry ticked with its evidence; [AT-23] the public site answers over HTTPS; a deploy and a rollback rehearsed on staging",
@@ -3389,6 +3390,38 @@
       "status": "done"
     },
     {
+      "id": "T-1807",
+      "module": "M18",
+      "session": "S3",
+      "title": "S5's findings on Amazon buyer messages (ADR-113)",
+      "goal": "S5's four findings on T-1803 are closed before the first release and before the mailbox goes live.",
+      "prd_ids": [
+        "CS-6",
+        "AT-28"
+      ],
+      "supports": [
+        "TEN-1",
+        "PLAT-2",
+        "DEL-1"
+      ],
+      "scope": [
+        "S5-20261224-01 and S5-20261224-02 (Majors; their text is in docs/private until the fix is merged), as S5 requires",
+        "S5-20261224-03 and S5-20261224-04 (Minors), as S5 requires, with the new verify-live lines in docs/ops/runbooks/amazon.md"
+      ],
+      "out_of_scope": [
+        "A \"new address\" action for admins (M21)"
+      ],
+      "depends_on": [
+        "T-1803"
+      ],
+      "acceptance": [
+        "Tests first, seen red, as S5 lists them for each finding",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-1806",
       "module": "M18",
       "session": "S3",
@@ -3411,7 +3444,8 @@
       ],
       "depends_on": [
         "T-1805",
-        "T-1803"
+        "T-1803",
+        "T-1807"
       ],
       "acceptance": [
         "Tests first: [HLT-6][DEL-4] the comment is gone after the request and after the next report; an expiry leaves it; another order's feedback is untouched",
