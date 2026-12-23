@@ -631,8 +631,8 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     await forget('ebay_account_deletion', [early.buyerRef ?? '']);
     expect((await list(id)).find((f) => f.id === early.id)).toMatchObject(wordless);
     const gone = `PIIMARK-gone-${randomUUID().slice(0, 8)}`;
-    await webVault.ebayUserMatch({ username: gone });
     clock = new Date(clock.getTime() + 2 * HOUR_MS);
+    await webVault.ebayUserMatch({ username: gone });
     expect(await silent(gone)).toMatchObject(wordless);
   });
 

@@ -13,7 +13,7 @@ const LONDON = new Intl.DateTimeFormat('en-GB', {
 /** The stores app.account_data_purge deletes, in the certificate's words and order (PRD 7.3). */
 const DELETED: readonly (readonly [string, string])[] = [
   ['listings', 'Listings'],
-  ['outbound_writes', 'Updates sent to the channel (stock, tracking, replies), with their content'],
+  ['outbound_writes', 'Stock and tracking updates sent to the channel, with their content'],
   ['stock_reconciliations', 'Nightly stock comparisons'],
   ['channel_stock_settings', 'Stock settings of the account'],
   ['order_groups', 'Same-buyer groups'],
@@ -40,6 +40,9 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['oauth_states', 'Unfinished authorisations'],
   ['credentials', 'Access tokens'],
 ];
+/** What the same store also holds for an eBay account (CS-1, CS-3). */
+const EBAY_WRITES =
+  'Stock and tracking updates, replies and message marks sent to eBay, with their content';
 /** The statutory finance subset, in the words of PRD 7.3. */
 const KEPT: readonly (readonly [string, string])[] = [
   ['orders', 'Order records'],
@@ -72,7 +75,10 @@ export function mainDbLines(d: MainDbDeletion, provider: string): string[] {
   return [
     '',
     `Account data deleted from the main database: ${LONDON.format(d.deletedAt)} (London time)`,
-    ...counts(d.deleted, DELETED),
+    ...counts(
+      d.deleted,
+      provider === 'ebay' ? [...DELETED, ['outbound_writes', EBAY_WRITES]] : DELETED,
+    ),
     ...(provider === 'amazon' ? ['  Seller ID: deleted'] : []),
     'Main-database backups age out within 14 days.',
     '',
