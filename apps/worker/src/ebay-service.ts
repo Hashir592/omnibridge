@@ -150,7 +150,7 @@ export function ebayFeedbackHandler(
       for (const f of recent) {
         const here = known.get(f.feedbackId);
         const rowId = here?.id ?? randomUUID();
-        // Ours is stored as it was typed until it is read here, where the buyer's name is known.
+        // Ours is stored as it was typed until eBay has it. One that failed is cleaned here.
         const typed = here?.reply ?? null;
         const ours = typed === null ? null : cleanPublicText(typed, f.buyer);
         if (here === undefined) added += 1;
@@ -359,7 +359,7 @@ const Reply = z.object({ external_id: z.string().min(1).max(40) }).strict();
  */
 export function ebayFeedbackOperations(deps: {
   adapter: () => Promise<EbayFeedbackAdapter>;
-  feedback: Pick<EbayFeedbackRepository, 'replyText'>;
+  feedback: Pick<EbayFeedbackRepository, 'replyText' | 'keepReplyClean'>;
   tenancy: Pick<TenantRunner, 'runWorkspace'>;
 }): Readonly<Record<string, OutboundOperation<unknown>>> {
   return {
@@ -382,9 +382,16 @@ export function ebayFeedbackOperations(deps: {
         );
         if (held === undefined || held.buyer === '')
           throw new ProviderRejected('ebay', 'ebay.feedback_gone');
+        // What was read is clean, so ours is compared clean too, and kept so once eBay has it.
+        const clean = cleanPublicText(text, held.buyer);
+        const replied = async () => {
+          await deps.tenancy.runWorkspace({ workspaceId: write.workspaceId }, (ctx) =>
+            deps.feedback.keepReplyClean(ctx, write.id, clean),
+          );
+          return { replied: true };
+        };
         if (held.reply !== null) {
-          // What was read is clean, so ours is compared clean too.
-          if (sameWords(held.reply, cleanPublicText(text, held.buyer))) return { replied: true };
+          if (sameWords(held.reply, clean)) return replied();
           throw new ProviderRejected('ebay', 'ebay.already_replied');
         }
         await write.call(EBAY_APIS.trading, () =>
@@ -394,7 +401,7 @@ export function ebayFeedbackOperations(deps: {
             text,
           }),
         );
-        return { replied: true };
+        return replied();
       },
     } satisfies OutboundOperation<z.infer<typeof Reply>>,
   };

@@ -418,13 +418,13 @@ export function ebayMessagesKeepHandler(deps: {
       );
       let updated = 0;
       for (const { piiRefs, deleteAfter } of kept) {
-        // Due already: the next expiry run takes them, whatever was written since.
-        if (deleteAfter <= now()) continue;
+        // Due already: the next expiry run takes them, whatever date they had.
+        const goes = new Date(Math.max(deleteAfter.getTime(), now().getTime())).toISOString();
         for (let i = 0; i < piiRefs.length; i += EXPIRY_MAX) {
           const res = await deps.vault.setExpiry({
             workspace_id: workspaceId,
             pii_refs: piiRefs.slice(i, i + EXPIRY_MAX),
-            delete_after: deleteAfter.toISOString(),
+            delete_after: goes,
             reason: 'activity',
           });
           updated += res.updated;

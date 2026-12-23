@@ -408,6 +408,15 @@ export class EbayFeedbackRepository {
     return rows[0]?.reply_text;
   }
 
+  /** DP-5: eBay has the reply, so its words stay here without the buyer's name or contacts. */
+  async keepReplyClean(ctx: TenantContext, writeId: string, clean: string): Promise<void> {
+    await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql`UPDATE app.ebay_feedback SET reply_text = ${clean}
+           WHERE workspace_id = ${ctx.workspaceId}::uuid AND reply_write_id = ${writeId}::uuid
+             AND reply_state = 'sending'`.execute(trx),
+    );
+  }
+
   /** Told of every settled write: a reply's own write says whether eBay shows it. */
   async settled(ctx: TenantContext, writeId: string): Promise<void> {
     await withTenantTransaction(this.#db, ctx, (trx) =>

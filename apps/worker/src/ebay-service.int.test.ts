@@ -534,6 +534,15 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     expect(await scanDatabaseForMarkers(main)).toEqual([]);
   });
 
+  it('[DP-5][CS-3] S5-20261223-01: a sent reply does not wait for the next read', async () => {
+    const { id } = await connect();
+    await readFeedback(id);
+    const r = await reply(id, 'Sorry PIIMARK-buyer-2002');
+    await sendWrite(r.write);
+    expect((await negative(id)).reply).toMatchObject({ text: 'Sorry [removed]', state: 'sent' });
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+  });
+
   it('[DP-5][CS-3] S5-20261223-01: the next read does the same for a reply that failed', async () => {
     const { id, seller } = await connect();
     await readFeedback(id);

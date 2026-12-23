@@ -717,6 +717,34 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     expect(await texts(c.id)).toEqual([...left, ['buyer', 'PIIMARK-Day 90']]);
   });
 
+  it('[CS-2][DP-5] a message past its 90 days goes at once, also when the vault had a later date for it', async () => {
+    const { id, seller } = await connect();
+    const start = clock;
+    const at = (days: number) => new Date(start.getTime() + days * DAY_MS);
+    for (const day of [0, 25, 50, 75]) {
+      clock = at(day);
+      await buyerWrites(seller, 'CV-LATE', `Day ${String(day)}`, { at: clock.toISOString() });
+      clock = new Date(clock.getTime() + 60_000);
+      await poll(id);
+    }
+    const c = await byId(id, 'CV-LATE');
+    // As a version without the limit left it: 30 days after the last message.
+    await inVault('UPDATE vault.records SET delete_after = $2 WHERE subject_id = $1', [
+      c.id,
+      at(105),
+    ]);
+    clock = at(91);
+    await buyerWrites(seller, 'CV-LATE', 'Day 91', { at: clock.toISOString() });
+    clock = new Date(clock.getTime() + 60_000);
+    await poll(id);
+    await keepAll();
+    clock = new Date(clock.getTime() + 60_000);
+    await expire();
+    expect((await texts(c.id)).map(([, text]) => text)).toEqual(
+      [25, 50, 75, 91].map((day) => `PIIMARK-Day ${String(day)}`),
+    );
+  });
+
   it('[CS-2][DP-5] a first read leaves out what was written more than 90 days ago', async () => {
     const { id, seller } = await connect();
     const ago = (days: number) => new Date(clock.getTime() - days * DAY_MS).toISOString();
