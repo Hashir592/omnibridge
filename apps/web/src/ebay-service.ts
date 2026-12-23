@@ -3,12 +3,13 @@ import { EBAY_THREAD_MAX, pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnib
 import {
   ApiError,
   EBAY_STANDARD_METRICS,
+  hasContacts,
+  messageTextExpiry,
   nextEbayEvaluation,
   type Notifier,
   type TenantContext,
 } from '@omnibridge/core';
 import {
-  EBAY_CONTENT_DAYS,
   ebayChangeWrite,
   ebayFeedbackReplyWrite,
   ebayReplyWrite,
@@ -303,7 +304,7 @@ export function ebayServiceHandlers(
           subject_id: conversation.id,
           // A buyer eBay deleted since they last wrote is refused, like their own messages are.
           placed_at: conversation.lastMessageAt.toISOString(),
-          delete_after: new Date(at.getTime() + EBAY_CONTENT_DAYS * DAY_MS).toISOString(),
+          delete_after: messageTextExpiry(at, at).toISOString(),
           fields: {
             message_body: body.text,
             ...(buyer === undefined ? {} : { buyer_username: buyer }),
@@ -418,6 +419,15 @@ export function ebayServiceHandlers(
     },
 
     replyEbayFeedback: async ({ tenant, session, params, body }) => {
+      // DP-8: it would be public on eBay for good, and it cannot be told whose it is.
+      if (hasContacts(body.text)) {
+        throw new ApiError({
+          status: 422,
+          code: 'validation_failed',
+          detail:
+            'This reply is public on eBay for good. Take out the email address, phone number or other long number, then send it again.',
+        });
+      }
       const at = now();
       const row = await o.feedback.startReply(tenant, params.feedbackId, {
         text: body.text,

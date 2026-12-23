@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  cleanPublicText,
   EBAY_STANDARD_METRICS,
   ebayLevelChange,
   londonDate,
@@ -149,12 +150,15 @@ export function ebayFeedbackHandler(
       for (const f of recent) {
         const here = known.get(f.feedbackId);
         const rowId = here?.id ?? randomUUID();
+        // Ours is stored as it was typed until it is read here, where the buyer's name is known.
+        const typed = here?.reply ?? null;
+        const ours = typed === null ? null : cleanPublicText(typed, f.buyer);
         if (here === undefined) added += 1;
         // Words removed here stay on eBay: that is no change, or every read would be a full one.
         changed ||=
           here?.rating !== f.rating ||
           (!here.textRemoved &&
-            (here.comment !== f.comment || (f.reply !== null && here.reply !== f.reply)));
+            (here.comment !== f.comment || (f.reply !== null && ours !== f.reply)));
         rows.push({
           id: rowId,
           externalId: f.feedbackId,
@@ -164,6 +168,9 @@ export function ebayFeedbackHandler(
           itemId: f.itemId,
           itemTitle: f.itemTitle,
           reply: f.reply,
+          ...(typed === null || ours === null || ours === typed
+            ? {}
+            : { heldReply: { typed, clean: ours } }),
           ...(here === undefined
             ? await keepBuyer(workspaceId, account, rowId, f)
             : { piiRef: null }),
@@ -376,7 +383,8 @@ export function ebayFeedbackOperations(deps: {
         if (held === undefined || held.buyer === '')
           throw new ProviderRejected('ebay', 'ebay.feedback_gone');
         if (held.reply !== null) {
-          if (sameWords(held.reply, text)) return { replied: true };
+          // What was read is clean, so ours is compared clean too.
+          if (sameWords(held.reply, cleanPublicText(text, held.buyer))) return { replied: true };
           throw new ProviderRejected('ebay', 'ebay.already_replied');
         }
         await write.call(EBAY_APIS.trading, () =>

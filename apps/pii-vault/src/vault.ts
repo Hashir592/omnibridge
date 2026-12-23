@@ -819,7 +819,11 @@ export class Vault {
     });
   }
 
-  /** Blind-index search: every identifier given must match (AND). Logged with the count only. */
+  /**
+   * Blind-index search: every identifier given must match (AND). Logged with the count only. A
+   * conversation has one buyer, so a match on one of its messages is a match on all of them, also
+   * on those that do not name the buyer (S5-20261223-02).
+   */
   async search(
     workspaceId: string,
     query: Parameters<typeof queryValues>[0],
@@ -839,7 +843,8 @@ export class Vault {
         const macs = entries.map(([f, v]) => keys.index.mac(f, v));
         // Driven by the blind-index lookup (workspace, field, mac), never a scan of the records.
         const res = await c.query<SearchResponse['matches'][number]>(
-          `SELECT r.pii_ref, r.kind, r.subject_type, r.subject_id, r.channel_account_id
+          `WITH found AS (
+             SELECT r.pii_ref, r.kind, r.subject_type, r.subject_id, r.channel_account_id
              FROM (SELECT b.pii_ref
                      FROM vault.blind_index b
                      JOIN unnest($2::text[], $3::bytea[]) AS q(field, mac)
@@ -847,8 +852,15 @@ export class Vault {
                     WHERE b.workspace_id = $1
                     GROUP BY b.pii_ref
                    HAVING count(*) = $4) hit
-             JOIN vault.records r ON r.workspace_id = $1 AND r.pii_ref = hit.pii_ref
-            ORDER BY r.pii_ref
+             JOIN vault.records r ON r.workspace_id = $1 AND r.pii_ref = hit.pii_ref)
+           SELECT * FROM found
+           UNION
+           SELECT r.pii_ref, r.kind, r.subject_type, r.subject_id, r.channel_account_id
+             FROM vault.records r
+            WHERE r.workspace_id = $1 AND r.subject_type = 'conversation' AND NOT r.canary
+              AND r.subject_id IN (SELECT f.subject_id FROM found f
+                                    WHERE f.subject_type = 'conversation')
+            ORDER BY pii_ref
             LIMIT $5`,
           [workspaceId, fields, macs, entries.length, SEARCH_LIMIT + 1],
         );
@@ -895,7 +907,9 @@ export class Vault {
    *
    * A-001 (ADR-069): paged, never cut short. One answer holds at most `pageSize` refs, in
    * (workspace, pii_ref) order from `cursor`; `next` is where the following page starts, or null
-   * once every match has been returned.
+   * once every match has been returned. The other messages of a matched conversation come with
+   * the first of its messages that names the user, on top of the page size: a caller deletes page
+   * by page, and nothing would lead to them afterwards (S5-20261223-02).
    */
   async ebayUserMatch(
     req: EbayUserMatchRequest,
@@ -929,7 +943,8 @@ export class Vault {
       const take = remaining;
       const page = await this.#tx(workspaceId, async (c, tx) => {
         const keys = await this.#loadKeys(tx, workspaceId, false);
-        if (keys === undefined || values.length === 0) return { rows: [], more: false };
+        if (keys === undefined || values.length === 0) return { rows: [], more: false, named: [] };
+        const macs = values.map((v) => keys.index.mac('buyer_exact', v));
         // One more than fits, so a full page knows whether this workspace has more.
         const res = await c.query<SearchResponse['matches'][number]>(
           `SELECT r.pii_ref, r.kind, r.subject_type, r.subject_id, r.channel_account_id
@@ -941,10 +956,39 @@ export class Vault {
                                    AND b.mac = ANY($2::bytea[]))
             ORDER BY r.pii_ref
             LIMIT $3`,
-          [workspaceId, values.map((v) => keys.index.mac('buyer_exact', v)), take + 1, after],
+          [workspaceId, macs, take + 1, after],
         );
         const more = res.rows.length > take;
-        const rows = more ? res.rows.slice(0, take) : res.rows;
+        const named = more ? res.rows.slice(0, take) : res.rows;
+        const conversations = [
+          ...new Set(
+            named.filter((r) => r.subject_type === 'conversation').map((r) => r.subject_id),
+          ),
+        ];
+        const others =
+          conversations.length === 0
+            ? []
+            : (
+                await c.query<SearchResponse['matches'][number]>(
+                  `WITH talk AS (
+                     SELECT r.pii_ref, r.kind, r.subject_type, r.subject_id, r.channel_account_id,
+                            EXISTS (SELECT 1 FROM vault.blind_index b
+                                     WHERE b.workspace_id = $1 AND b.pii_ref = r.pii_ref
+                                       AND b.field = 'buyer_exact'
+                                       AND b.mac = ANY($2::bytea[])) AS named
+                       FROM vault.records r
+                      WHERE r.workspace_id = $1 AND NOT r.canary
+                        AND r.subject_type = 'conversation' AND r.subject_id = ANY($3::text[]))
+                   SELECT t.pii_ref, t.kind, t.subject_type, t.subject_id, t.channel_account_id
+                     FROM talk t
+                    WHERE NOT t.named
+                      AND NOT EXISTS (SELECT 1 FROM talk n
+                                       WHERE n.named AND n.subject_id = t.subject_id
+                                         AND n.pii_ref <= $4::uuid)`,
+                  [workspaceId, macs, conversations, after],
+                )
+              ).rows;
+        const rows = [...named, ...others];
         if (rows.length > 0) {
           await this.#log(
             c,
@@ -956,13 +1000,13 @@ export class Vault {
             rows.length,
           );
         }
-        return { rows, more };
+        return { rows, more, named };
       });
-      const lastRow = page.rows.at(-1);
+      const lastRow = page.named.at(-1);
       if (lastRow !== undefined) {
         workspaces.push({ workspace_id: workspaceId, matches: page.rows });
         last = { workspace_id: workspaceId, pii_ref: lastRow.pii_ref };
-        remaining -= page.rows.length;
+        remaining -= page.named.length;
       }
       if (page.more) {
         next = last;

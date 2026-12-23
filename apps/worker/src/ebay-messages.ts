@@ -5,9 +5,14 @@
  * Replies and read or archived go to eBay through the one outbound path (invariant 20).
  */
 import { randomUUID } from 'node:crypto';
-import type { Notifier, TenantContext, TenantRunner } from '@omnibridge/core';
 import {
-  EBAY_CONTENT_DAYS,
+  MESSAGE_TEXT_DAYS,
+  messageTextExpiry,
+  type Notifier,
+  type TenantContext,
+  type TenantRunner,
+} from '@omnibridge/core';
+import {
   type EbayAccountRef,
   type EbayFeedbackRepository,
   type EbayInboxRepository,
@@ -38,6 +43,7 @@ import {
   GovernorWait,
   type JobQueue,
   type PhasedHandler,
+  requestDeletion,
 } from '@omnibridge/queue';
 import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
@@ -148,8 +154,13 @@ export function ebayMessagesHandler(
     const thread = await readThread(run.call, run.adapter, c.conversationId);
     await run.unreadable('message', thread.unreadable);
     let through = known?.deletedThrough ?? null;
+    const newest = thread.messages.at(-1)?.writtenAt ?? c.latest.writtenAt;
     const live = thread.messages
-      .filter((m) => through === null || m.writtenAt > through)
+      .filter(
+        (m) =>
+          (through === null || m.writtenAt > through) &&
+          messageTextExpiry(m.writtenAt, newest) > now(),
+      )
       .map((m) => ({ ...m, ...sideOf(m, run.own) }));
     const missing =
       known === undefined
@@ -163,8 +174,8 @@ export function ebayMessagesHandler(
           );
     const last = live.at(-1);
     const lastAt = last?.writtenAt ?? c.latest.writtenAt;
-    const deleteAfter = new Date(lastAt.getTime() + EBAY_CONTENT_DAYS * DAY_MS).toISOString();
     const stored: EbayMessageInput[] = [];
+    const dropped: string[] = [];
     for (const m of live) {
       if (missing !== undefined && !missing.has(m.messageId)) continue;
       const fields = {
@@ -185,7 +196,7 @@ export function ebayMessagesHandler(
           subject_type: 'conversation',
           subject_id: id,
           placed_at: m.writtenAt.toISOString(),
-          delete_after: deleteAfter,
+          delete_after: messageTextExpiry(m.writtenAt, lastAt).toISOString(),
           fields,
         });
         stored.push({
@@ -196,9 +207,12 @@ export function ebayMessagesHandler(
           piiRef: pii_ref,
         });
       } catch (err) {
-        // AT-10: eBay deleted this buyer. Nothing up to here is kept or asked for again.
+        // AT-10: eBay deleted this buyer, and a conversation has one: nothing of it up to here is
+        // kept or asked for again, also what named nobody and is in the vault already.
         if (!(err instanceof VaultError) || err.code !== 'buyer_deleted') throw err;
-        if (through === null || m.writtenAt > through) through = m.writtenAt;
+        if (through === null || lastAt > through) through = lastAt;
+        dropped.push(...stored.splice(0).map((s) => s.piiRef));
+        break;
       }
     }
     await ports.tenancy.runWorkspace(actor, async (ctx) => {
@@ -226,6 +240,14 @@ export function ebayMessagesHandler(
           payload: { conversation_id: id },
         });
       }
+      const [first] = dropped;
+      if (first !== undefined) {
+        await requestDeletion(deps.queue, ctx, {
+          trigger: 'ebay_account_deletion',
+          scope: { type: 'refs', pii_refs: dropped },
+          idempotencyKey: `ebay_messages:${first}`,
+        });
+      }
       const record = { kind: 'ebay_conversation', id };
       if (c.unread === 0 || c.archived) await deps.notifier.resolve(ctx, 'cs.ebay_message', record);
       else if (run.news && news > 0)
@@ -244,7 +266,7 @@ export function ebayMessagesHandler(
     const startedAt = now();
     const call: Call = (fn) => session.call(EBAY_APIS.messages, fn);
     const before = await ports.tenancy.runWorkspace(actor, (ctx) => inbox.account(ctx, id));
-    const oldest = startedAt.getTime() - EBAY_CONTENT_DAYS * DAY_MS;
+    const oldest = startedAt.getTime() - MESSAGE_TEXT_DAYS * DAY_MS;
     const full =
       before.readAt === null ||
       before.fullAt === null ||
@@ -385,23 +407,28 @@ export function ebayMessagesKeepHandler(deps: {
   tenancy: Pick<TenantRunner, 'runWorkspace'>;
   inbox: Pick<EbayInboxRepository, 'activity'>;
   vault: Pick<VaultClient, 'setExpiry'>;
+  now?: () => Date;
 }): PhasedHandler<{ conversation_id: string }, { updated: number }> {
+  const now = deps.now ?? (() => new Date());
   return {
     prepare: async (job) => {
       const workspaceId = job.envelope.workspace_id;
       const kept = await deps.tenancy.runWorkspace({ workspaceId }, (ctx) =>
         deps.inbox.activity(ctx, job.payload.conversation_id),
       );
-      if (kept === undefined) return { updated: 0 };
       let updated = 0;
-      for (let i = 0; i < kept.piiRefs.length; i += EXPIRY_MAX) {
-        const res = await deps.vault.setExpiry({
-          workspace_id: workspaceId,
-          pii_refs: kept.piiRefs.slice(i, i + EXPIRY_MAX),
-          delete_after: kept.deleteAfter.toISOString(),
-          reason: 'activity',
-        });
-        updated += res.updated;
+      for (const { piiRefs, deleteAfter } of kept) {
+        // Due already: the next expiry run takes them, whatever was written since.
+        if (deleteAfter <= now()) continue;
+        for (let i = 0; i < piiRefs.length; i += EXPIRY_MAX) {
+          const res = await deps.vault.setExpiry({
+            workspace_id: workspaceId,
+            pii_refs: piiRefs.slice(i, i + EXPIRY_MAX),
+            delete_after: deleteAfter.toISOString(),
+            reason: 'activity',
+          });
+          updated += res.updated;
+        }
       }
       return { updated };
     },

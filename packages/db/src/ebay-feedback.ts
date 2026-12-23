@@ -24,6 +24,8 @@ export interface EbayFeedbackInput {
   reply: string | null;
   /** eBay deleted this buyer before the feedback was read: its words are not kept (ADR-108). */
   textRemoved?: boolean;
+  /** Our reply here as it was typed, and the same without the buyer's name or contacts. */
+  heldReply?: { typed: string; clean: string };
 }
 
 export interface EbayFeedbackRow {
@@ -198,8 +200,23 @@ export class EbayFeedbackRepository {
     // A line break eBay shows as a space does not make ours another reply.
     const sameWords = sql`btrim(regexp_replace(EXCLUDED.reply_text, '\\s+', ' ', 'g'))
                           = btrim(regexp_replace(f.reply_text, '\\s+', ' ', 'g'))`;
-    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql<{ id: string; external_id: string; rating: Rating; left_at: Date }>`
+    const held = page.flatMap((f) =>
+      f.heldReply === undefined ? [] : [{ external_id: f.externalId, ...f.heldReply }],
+    );
+    const { rows } = await withTenantTransaction(this.#db, ctx, async (trx) => {
+      // DP-5: first our own replies, so that eBay's words are compared with the same words. One on
+      // its way is sent as it was typed, and waits for the next read.
+      if (held.length > 0) {
+        await sql`
+          UPDATE app.ebay_feedback f SET reply_text = h.clean
+            FROM jsonb_to_recordset(${JSON.stringify(held)}::jsonb)
+                 AS h(external_id text, typed text, clean text)
+           WHERE f.workspace_id = ${ctx.workspaceId}::uuid
+             AND f.channel_account_id = ${account.channelAccountId}::uuid
+             AND f.external_id = h.external_id AND f.reply_text = h.typed
+             AND f.reply_state <> 'sending'`.execute(trx);
+      }
+      return sql<{ id: string; external_id: string; rating: Rating; left_at: Date }>`
         INSERT INTO app.ebay_feedback AS f
           (workspace_id, id, origin, channel_account_id, company_id, external_id, rating, comment,
            left_at, item_id, item_title, pii_ref, reply_text, reply_state, text_removed_at,
@@ -228,8 +245,8 @@ export class EbayFeedbackRepository {
                                  OR ${sameWords} THEN f.reply_by END,
                reply_at = CASE WHEN f.reply_state = 'sending' OR EXCLUDED.reply_text IS NULL
                                  OR ${sameWords} THEN f.reply_at END
-        RETURNING f.id, f.external_id, f.rating, f.left_at`.execute(trx),
-    );
+        RETURNING f.id, f.external_id, f.rating, f.left_at`.execute(trx);
+    });
     return {
       rated: rows
         .filter((r) => before.get(r.external_id)?.rating !== r.rating)

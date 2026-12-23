@@ -203,7 +203,7 @@ describe('users, ticks and invites over HTTP (T-0204)', () => {
     const events = await asAdmin((c) => new AuditLog(main.db).list(c, {}, { limit: 50 }));
     const ours = events.items.filter((e) => e.action === 'user.invite_revoked');
     expect(ours).toHaveLength(1);
-    expect(ours[0]).toMatchObject({ entityId: id, actorKind: 'user', actorUserId: admin });
+    expect(ours[0]).toMatchObject({ entityId: id, actorKind: 'user', userId: admin });
     expect(JSON.stringify(ours)).not.toContain('@');
     await server.close();
   });

@@ -143,7 +143,7 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
       .catch((err: unknown) => err);
   /** The jobs that move a conversation's deletion date, as the queue would run them. */
   const keepAll = async () => {
-    const handler = ebayMessagesKeepHandler({ tenancy, inbox, vault });
+    const handler = ebayMessagesKeepHandler({ tenancy, inbox, vault, now: () => clock });
     for (const conversation_id of kept.splice(0)) {
       await handler.prepare(jobOf('ebay.messages_keep', { conversation_id }));
     }

@@ -93,6 +93,7 @@ export function peopleHandlers(
     userId: string,
     action:
       | 'user.invited'
+      | 'user.invite_revoked'
       | 'user.removed'
       | 'user.role_changed'
       | 'user.permissions_changed'
@@ -191,8 +192,9 @@ export function peopleHandlers(
       return { status: 201, body: invitedUser(invite) };
     },
 
-    revokeInvite: async ({ tenant, params }) => {
+    revokeInvite: async ({ tenant, session, params, request }) => {
       if (!(await p.invites.revoke(tenant, params.inviteId, now()))) throw notFound();
+      await record(tenant, session.userId, 'user.invite_revoked', params.inviteId, request.ip);
       return { status: 204, body: null };
     },
 

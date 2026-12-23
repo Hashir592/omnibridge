@@ -308,7 +308,8 @@ export const EBAY_FEEDBACK_REPLY_MAX = 500;
 /**
  * CS-3: reply to feedback. The reply is public on eBay and can never be changed, so ask first.
  * 409 when it already has one that is sent or on its way, so also when an accepted reply is sent
- * again: read the list again.
+ * again: read the list again. 422 `validation_failed` when it holds an email address, a phone
+ * number or another number as long as one: `detail` says so.
  */
 export const replyEbayFeedback = defineRoute({
   id: 'replyEbayFeedback',

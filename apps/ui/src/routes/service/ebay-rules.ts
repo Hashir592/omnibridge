@@ -39,6 +39,9 @@ export function replyRefusal(r: ApiReply<unknown>): string {
   if (r.status === 403) return 'You do not have access to reply. Nothing was sent.';
   if (r.status === 400)
     return 'eBay takes plain text only, within the limit shown. Nothing was sent.';
+  // DP-8: only a public reply is refused for this.
+  if (r.status === 422)
+    return 'This reply is public on eBay for good. Take out the email address, phone number or other long number, then send it again.';
   return 'The reply could not be sent. Try again.';
 }
 
