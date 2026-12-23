@@ -54,11 +54,14 @@ describe('the list of built screens (ADR-103)', () => {
     expect(isShown('finance-vat', true)).toBe(true);
   });
 
-  it('[CS-1] [HLT-3] the eBay screens are built, and Amazon messages stay out of production', () => {
-    for (const s of ['account-health-ebay', 'service-ebay-messages', 'service-ebay-feedback'])
+  it('[CS-1] [CS-6] [HLT-3] the eBay screens and the Amazon messages are built', () => {
+    for (const s of [
+      'account-health-ebay',
+      'service-ebay-messages',
+      'service-ebay-feedback',
+      'service-amazon-messages',
+    ])
       expect(isShown(s, false), s).toBe(true);
-    expect(isShown('service-amazon-messages', false)).toBe(false);
-    expect(isShown('service-amazon-messages', true)).toBe(true);
   });
 
   it('[NTF-1] a notice about an unbuilt screen does not link to a missing page', () => {

@@ -1,7 +1,6 @@
 /** The Customer Service tab's frame and section links; each section has its own address. */
 import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { isShown } from '../../app/nav.ts';
 import {
   PageHeader,
   sectionLinkActiveClass,
@@ -25,11 +24,9 @@ function ServiceNav() {
       <Link to="/customer-service/ebay-feedback" {...link}>
         eBay feedback
       </Link>
-      {isShown('service-amazon-messages') && (
-        <Link to="/customer-service/amazon-messages" {...link}>
-          Amazon messages
-        </Link>
-      )}
+      <Link to="/customer-service/amazon-messages" {...link}>
+        Amazon messages
+      </Link>
       <Link to="/customer-service/amazon-feedback" {...link}>
         Amazon feedback
       </Link>

@@ -1,7 +1,9 @@
 import {
+  Check,
   CircleCheck,
   CirclePause,
   CircleSlash,
+  Copy,
   KeyRound,
   OctagonAlert,
   PanelRight,
@@ -303,6 +305,46 @@ export function ConnectionDetailBody({ d }: { d: ConnectionDetail }) {
           </SimpleTable>
         )}
       </section>
+    </div>
+  );
+}
+
+/** A value to paste somewhere else, with its copy button. */
+export function CopyValue({ label, value }: { label: string; value: string }) {
+  const [done, setDone] = useState(false);
+  // It says "copied" only once it is: a browser can refuse, and the value can still be selected.
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      return;
+    }
+    setDone(true);
+    setTimeout(() => {
+      setDone(false);
+    }, 1500);
+  };
+  return (
+    <div className="flex flex-col gap-1">
+      <span className="text-xs font-medium text-ink-muted">{label}</span>
+      <div className="flex items-center gap-2 rounded-ctl border border-border bg-surface px-3 py-2">
+        <code className="ref min-w-0 flex-1 text-13 break-all">{value}</code>
+        <button
+          type="button"
+          aria-label={done ? `${label} copied` : `Copy ${label.toLowerCase()}`}
+          title={done ? 'Copied' : 'Copy'}
+          onClick={() => {
+            void copy();
+          }}
+          className="grid size-7 shrink-0 place-items-center rounded-ctl text-ink-muted hover:bg-hover hover:text-ink"
+        >
+          {done ? (
+            <Check className="size-4 text-success" aria-hidden />
+          ) : (
+            <Copy className="size-4" aria-hidden />
+          )}
+        </button>
+      </div>
     </div>
   );
 }

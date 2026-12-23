@@ -12,7 +12,7 @@ import type {
   ConnectionDetail,
   Provider,
 } from '../auth/api.ts';
-import { channelAccounts } from './data.ts';
+import { channelAccounts, newAccounts } from './data.ts';
 import { maintenanceMock } from './platform.ts';
 import { channelOn, currentSession } from './session.ts';
 
@@ -78,7 +78,7 @@ export function resetConnectionsMock(): void {
     ...over,
   });
   seeds = [
-    ...channelAccounts.map((a) =>
+    ...[...channelAccounts, ...newAccounts].map((a) =>
       base({
         id: a.id,
         provider: PROVIDER[a.channel],
