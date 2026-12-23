@@ -123,6 +123,22 @@ test('[CS-3] [HLT-3] feedback: counts, a public reply after a clear question, eB
   await expect(panel.getByRole('textbox')).toHaveCount(0);
 });
 
+test('[CS-3] a rating without a comment says so and offers no reply', async ({ page }) => {
+  await page.goto('/customer-service/ebay-feedback');
+  const bare = page
+    .getByRole('table', { name: 'eBay feedback', exact: true })
+    .getByRole('row')
+    .filter({ hasText: 'No comment to show' });
+  // One buyer wrote nothing, one comment was deleted for eBay (ADR-108).
+  await expect(bare).toHaveCount(2);
+  await expect(bare.getByRole('button', { name: 'Reply' })).toHaveCount(0);
+  await bare.getByRole('button', { name: 'No comment to show' }).first().click();
+  const panel = page.getByRole('dialog', { name: 'eBay feedback' });
+  await expect(panel).toContainText('The buyer left only a rating, or the comment was deleted');
+  await expect(panel.getByRole('textbox')).toHaveCount(0);
+  await expectNoSeriousA11yIssues(page);
+});
+
 test('[HLT-2] [HLT-3] [AT-22] eBay health has both cycles for each account and no Amazon figure', async ({
   page,
 }) => {

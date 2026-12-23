@@ -223,8 +223,9 @@ const GOOD = [
   'PIIMARK-Exactly as described.',
   'PIIMARK-Great seller, would buy again.',
 ];
-/** By row. One is withdrawn, one has no comment, one had a reply that eBay did not confirm. */
-const FB = { negative: 1, neutral: 4, withdrawn: 7, silent: 9, failed: 12 };
+/** By row. One is withdrawn, one has no comment, one had a reply that eBay did not confirm,
+ * and one lost its comment, reply and buyer to an eBay deletion notice (ADR-108). */
+const FB = { negative: 1, removed: 3, neutral: 4, withdrawn: 7, silent: 9, failed: 12 };
 
 let feedbackRows: EbayFeedback[] | undefined;
 function allFeedback(): EbayFeedback[] {
@@ -268,7 +269,7 @@ function allFeedback(): EbayFeedback[] {
       company_id: a?.companyId ?? '',
       rating,
       comment:
-        i === FB.silent
+        i === FB.silent || i === FB.removed
           ? null
           : i === FB.negative
             ? 'PIIMARK-Two of the six jars were broken when the parcel arrived, and nobody answered me for two days. The ones that survived are fine, but I bought these as a set for a gift.'
@@ -280,7 +281,10 @@ function allFeedback(): EbayFeedback[] {
                   ? 'PIIMARK-Wrong colour sent.'
                   : r.pick(GOOD),
       left_at: left,
-      buyer_masked: `${r.pick(['j', 'm', 'a', 'k', 's'])}***${r.pick(['e', 'n', '7', '2', 'y'])}`,
+      buyer_masked:
+        i === FB.removed
+          ? null
+          : `${r.pick(['j', 'm', 'a', 'k', 's'])}***${r.pick(['e', 'n', '7', '2', 'y'])}`,
       item_title: i > 20 ? null : r.pick(TITLES),
       order: order ? { id: order.id, order_ref: order.ref } : null,
       reply,

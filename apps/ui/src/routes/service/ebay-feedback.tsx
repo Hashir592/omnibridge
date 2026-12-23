@@ -32,7 +32,15 @@ import { InlineError } from '../catalogue/parts.tsx';
 import { useFirstPageWhenEmpty } from '../finance/parts.tsx';
 import { OrderRef } from '../health/feedback.tsx';
 import { NoEbayAccount } from './ebay-messages.tsx';
-import { FEEDBACK_REPLY_MAX, lateReply, lengthOf, replyRefusal, textError } from './ebay-rules.ts';
+import {
+  FEEDBACK_REPLY_MAX,
+  lateReply,
+  lengthOf,
+  NO_COMMENT,
+  replyRefusal,
+  takesReply,
+  textError,
+} from './ebay-rules.ts';
 import { ServiceShell } from './parts.tsx';
 
 export interface EbayFeedbackSearch {
@@ -115,7 +123,7 @@ function FeedbackList() {
             }}
             className="line-clamp-2 text-left text-13 leading-[18px] whitespace-normal hover:text-brand-600 hover:underline"
           >
-            {f.comment ?? <span className="text-ink-muted">No comment</span>}
+            {f.comment ?? <span className="text-ink-muted">{NO_COMMENT}</span>}
           </button>
         ),
       },
@@ -330,7 +338,7 @@ function ReplyCell({ f, onOpen }: { f: EbayFeedback; onOpen: () => void }) {
       </button>
     );
   if (f.reply) return <StatusLabel tone="success">Replied</StatusLabel>;
-  return f.can_reply ? (
+  return takesReply(f) ? (
     <span>
       <Button size="sm" onClick={onOpen}>
         Reply
@@ -486,11 +494,19 @@ export function FeedbackDetail({
     <>
       <EbayRating rating={f.rating} />
       <p className="mt-3 mb-4 text-sm [overflow-wrap:anywhere] whitespace-pre-line">
-        {f.comment ?? <span className="text-ink-muted">No comment</span>}
+        {f.comment ?? <span className="text-ink-muted">{NO_COMMENT}</span>}
       </p>
+      {f.comment === null && (
+        <p className="-mt-2 mb-4 text-13 text-ink-muted">
+          The buyer left only a rating, or the comment was deleted at eBay&apos;s request. A reply
+          is offered only when there is a comment to answer.
+        </p>
+      )}
       {f.rating === 'withdrawn' && (
         <p className="-mt-2 mb-4 text-13 text-ink-muted">
-          Taken back on eBay. It no longer counts, and its comment is kept here.
+          {f.comment === null
+            ? 'Taken back on eBay. It no longer counts.'
+            : 'Taken back on eBay. It no longer counts, and its comment is kept here.'}
         </p>
       )}
       <dl className="border-t border-divider">
@@ -509,7 +525,7 @@ export function FeedbackDetail({
         <DetailRow label="Account">{account}</DetailRow>
       </dl>
       {f.reply && <YourReply reply={f.reply} />}
-      {f.can_reply && <ReplyForm f={f} onChanged={onChanged} />}
+      {takesReply(f) && <ReplyForm f={f} onChanged={onChanged} />}
     </>
   );
 }

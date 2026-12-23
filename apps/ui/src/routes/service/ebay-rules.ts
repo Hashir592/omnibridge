@@ -51,3 +51,13 @@ export const lateReply = (r: ApiReply<unknown> | undefined) => ({
       : 'Open it again to see why, and write the reply again if it is still needed.',
   tone: 'error' as const,
 });
+
+/**
+ * A feedback without a comment. The contract sends null both for a buyer who wrote nothing and for
+ * a comment deleted with the buyer's eBay account (ADR-108), so the words are true for both.
+ */
+export const NO_COMMENT = 'No comment to show';
+
+/** No reply without a comment, whatever `can_reply` says: a deleted one stays deleted (ADR-108). */
+export const takesReply = (f: { comment: string | null; can_reply: boolean }): boolean =>
+  f.can_reply && f.comment !== null;

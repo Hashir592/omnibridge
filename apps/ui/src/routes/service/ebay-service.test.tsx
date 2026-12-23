@@ -478,6 +478,20 @@ describe('eBay feedback', () => {
     expect(box()).toBeTruthy();
   });
 
+  it('[CS-3] without a comment the rating and date stay, and no reply is offered', () => {
+    // A buyer who wrote nothing and a comment deleted for eBay (ADR-108) look the same to us.
+    for (const buyer_masked of ['j***7', null]) {
+      show(feedback({ comment: null, buyer_masked, can_reply: true }));
+      expect(screen.getByText('Negative')).toBeTruthy();
+      expect(screen.getByText('No comment to show')).toBeTruthy();
+      expect(screen.getByText(/left only a rating, or the comment was deleted/)).toBeTruthy();
+      expect(screen.getByText(/20\/12\/2026/)).toBeTruthy();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
+      cleanup();
+    }
+  });
+
   it('[CS-3] a second reply is refused in words, and what was typed stays', async () => {
     api.replyFeedback.mockResolvedValue(answer(409, { code: 'conflict' }));
     show(feedback());
