@@ -1,6 +1,6 @@
 # Mailboxes and email DNS (MAIL-1, MAIL-2)
 
-For Hashir. Mail for `omnibridge.co.uk` is hosted by **Zoho Mail Lite with 3 paid users** (P-009, ADR-111). System email (invitations, password resets, alerts) is sent through **Scaleway Transactional Email** (ADR-020). No mail server runs on the app server.
+For Hashir. Mail for `omnibridge.co.uk` is hosted by **Zoho Mail Lite**: 2 paid users for people, and a third only for OmniBridge, `amazon-msg@` (P-009, ADR-111). System email (invitations, password resets, alerts) is sent through **Scaleway Transactional Email** (ADR-020). No mail server runs on the app server.
 
 ## 1. Zoho users and aliases
 
