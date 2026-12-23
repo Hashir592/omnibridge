@@ -41,7 +41,7 @@ export interface Mailbox {
   list(limit: number): Promise<MailboxItem[]>;
   /** The first `maxBytes` of an email; `cut` when there was more. Undefined once it has gone. */
   read(uid: number, maxBytes: number): Promise<{ source: Buffer; cut: boolean } | undefined>;
-  /** Deletes it from the mailbox for good. */
+  /** Deletes it from the mailbox for good, or throws. */
   remove(uid: number): Promise<void>;
   close(): Promise<void>;
 }
@@ -74,8 +74,12 @@ export async function openMailbox(options: {
     try {
       return await fn();
     } catch (err) {
-      throw new MailUnavailable(err);
+      throw err instanceof MailUnavailable ? err : new MailUnavailable(err);
     }
+  };
+  /** The library answers false, and throws nothing, when the server says no to a command. */
+  const done = (answer: unknown) => {
+    if (answer !== true) throw new MailUnavailable({ code: 'refused_command' });
   };
   const close = async () => {
     await client.logout().catch(() => {
@@ -94,7 +98,9 @@ export async function openMailbox(options: {
   return {
     list: (limit) =>
       guard(async () => {
-        const uids = (await client.search({ all: true }, { uid: true })) || [];
+        const uids = await client.search({ all: true }, { uid: true });
+        // Never taken for an empty mailbox.
+        if (!Array.isArray(uids)) throw new MailUnavailable({ code: 'refused_command' });
         const first = uids.sort((a, b) => a - b).slice(0, limit);
         if (first.length === 0) return [];
         const items = await client.fetchAll(
@@ -119,7 +125,8 @@ export async function openMailbox(options: {
       }),
     remove: (uid) =>
       guard(async () => {
-        await client.messageDelete(String(uid), { uid: true });
+        done(await client.messageFlagsAdd(String(uid), ['\\Deleted'], { uid: true }));
+        done(await client.messageDelete(String(uid), { uid: true }));
       }),
     close,
   };

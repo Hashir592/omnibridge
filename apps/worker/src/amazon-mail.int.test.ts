@@ -466,6 +466,7 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     clock = new Date(Math.floor(Date.now() / 1000) * 1000);
     mailbox.clear();
     mailbox.down = false;
+    mailbox.refuses.clear();
     outbox.sent.length = 0;
     outbox.down = false;
     outbox.silent = false;
@@ -562,6 +563,50 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     ]);
     expect(await notices(sister.id)).toEqual([]);
     expect(await notices(theirs.id)).toEqual([]);
+  });
+
+  it('[CS-6][NTF-1] each message that could not be shown is news again, also after the last was read', async () => {
+    const [s, other] = [await seller(), await seller()];
+    const [mine, theirs] = [await s.account(), await other.account()];
+    const { ref } = await other.order(theirs.id);
+    const notice = async () =>
+      (
+        await root.query<{ version: string; open: boolean }>(
+          `SELECT version::text, resolved_at IS NULL AS open FROM app.notifications
+            WHERE channel_account_id = $1 AND type = 'cs.amazon_message_refused'`,
+          [mine.id],
+        )
+      ).rows;
+    arrives({ to: mine.to, subject: `Order: ${ref}` }, 1);
+    await run();
+    // A user's read mark counts for this version only.
+    expect(await notice()).toEqual([{ version: '1', open: true }]);
+    arrives({ to: mine.to, subject: `Order: ${ref}` }, 1);
+    await run();
+    expect(await notice()).toEqual([{ version: '2', open: true }]);
+  });
+
+  it('[CS-6] an email it cannot delete, or a mailbox it cannot search, fails the run', async () => {
+    const s = await seller();
+    const { id, to } = await s.account();
+    const readAt = async () =>
+      (await root.query<{ at: Date | null }>('SELECT app.amazon_mailbox_read_at() AS at')).rows[0]
+        ?.at;
+    const before = await readAt();
+    clock = new Date(clock.getTime() + 60_000);
+    arrives({ to });
+    mailbox.refuses.add('SEARCH');
+    await expect(run()).rejects.toBeInstanceOf(MailUnavailable);
+    mailbox.refuses.clear();
+    mailbox.refuses.add('EXPUNGE');
+    await expect(run()).rejects.toBeInstanceOf(MailUnavailable);
+    expect(await readAt()).toEqual(before);
+    expect(mailbox.uids.length).toBe(1);
+    mailbox.refuses.clear();
+    // Stored by the run that failed, so it is only deleted now.
+    expect(await run()).toEqual({ ...NOTHING, known: 1 });
+    expect((await messages(id)).length).toBe(1);
+    expect(mailbox.uids).toEqual([]);
   });
 
   it('[CS-6] an order that has not come in yet: the email waits an hour for it, and no longer', async () => {

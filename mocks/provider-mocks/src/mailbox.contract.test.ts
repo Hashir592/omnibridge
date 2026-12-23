@@ -34,6 +34,7 @@ describe('the Amazon messages mailbox over IMAP (CS-6)', () => {
   beforeEach(() => {
     mailbox.clear();
     mailbox.down = false;
+    mailbox.refuses.clear();
   });
   afterAll(async () => {
     await mailbox.close();
@@ -71,6 +72,31 @@ describe('the Amazon messages mailbox over IMAP (CS-6)', () => {
     expect(away).toBeInstanceOf(MailUnavailable);
     expect((away as MailUnavailable).refused).toBe(false);
     expect(String(away)).toMatch(/^MailUnavailable: mailbox unavailable \([A-Za-z0-9_]+\)$/);
+  });
+
+  it.each(['STORE', 'EXPUNGE'] as const)(
+    '[CS-6] an email it does not delete (%s refused) is an error, never a deleted one',
+    async (command) => {
+      const uid = mailbox.deliver(relayEmail({ to }));
+      const box = await open();
+      mailbox.refuses.add(command);
+      const err = await box.remove(uid).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(MailUnavailable);
+      expect(String(err)).not.toContain('PIIMARK');
+      expect(mailbox.uids).toEqual([uid]);
+      mailbox.refuses.clear();
+      await box.remove(uid);
+      expect(mailbox.uids).toEqual([]);
+      await box.close();
+    },
+  );
+
+  it('[CS-6] a mailbox that cannot be searched is an error, never an empty one', async () => {
+    mailbox.deliver(relayEmail({ to }));
+    const box = await open();
+    mailbox.refuses.add('SEARCH');
+    await expect(box.list(10)).rejects.toBeInstanceOf(MailUnavailable);
+    await box.close();
   });
 
   it('[CS-6] the live server is fixed, and mock mode reaches the mocks only', () => {

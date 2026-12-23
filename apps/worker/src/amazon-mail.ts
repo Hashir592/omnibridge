@@ -70,7 +70,7 @@ export interface AmazonMailDeps {
   >;
   vault: Pick<VaultClient, 'ingest' | 'sameSender' | 'storeMessageFile' | 'setExpiry'>;
   clamd: ClamdOptions;
-  notifier: Pick<Notifier, 'raise'>;
+  notifier: Pick<Notifier, 'raise' | 'resolve'>;
   queue: Pick<JobQueue, 'send'>;
   logger: Logger;
   now?: () => Date;
@@ -118,16 +118,22 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
     }
   };
 
-  /** The account an email was for, told that a message of a buyer could not be shown. */
+  /**
+   * The account an email was for, told that a message of a buyer could not be shown. The account has
+   * one such notice, and raising an open one leaves it read: it is ended first, so each is news.
+   */
   const tell = (to: AmazonMessageAddress) =>
-    tenancy.runWorkspace({ workspaceId: to.workspaceId }, (ctx) =>
-      deps.notifier.raise(ctx, {
-        type: 'cs.amazon_message_refused',
-        record: { kind: 'channel_account', id: to.channelAccountId },
+    tenancy.runWorkspace({ workspaceId: to.workspaceId }, async (ctx) => {
+      const type = 'cs.amazon_message_refused';
+      const record = { kind: 'channel_account', id: to.channelAccountId };
+      await deps.notifier.resolve(ctx, type, record);
+      await deps.notifier.raise(ctx, {
+        type,
+        record,
         companyId: to.companyId,
         channelAccountId: to.channelAccountId,
-      }),
-    );
+      });
+    });
 
   /** One checked email of an account: the vault first, then db-main in one transaction. */
   async function store(

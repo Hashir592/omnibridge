@@ -81,10 +81,12 @@ const imapDate = (d: Date) =>
 
 /**
  * The Amazon messages mailbox: one inbox over IMAP4rev1, as much of it as the worker uses. The
- * password `wrong` is refused; `down` closes every connection, as a mail server that is away.
+ * password `wrong` is refused, `refuses` names commands it says no to, and `down` closes every connection, as a mail server that is away.
  */
 export class MockMailbox {
   down = false;
+  /** The commands it answers NO to, as a read-only or a troubled mailbox does. */
+  readonly refuses = new Set<'SEARCH' | 'STORE' | 'EXPUNGE'>();
   readonly #mails = new Map<number, { raw: Buffer; at: Date }>();
   #next = 1;
   #server: Server | undefined;
@@ -155,6 +157,10 @@ export class MockMailbox {
     const say = (text: string) => socket.write(`${text}\r\n`);
     const ok = () => say(`${tag} OK done`);
     const all = [...this.#mails.entries()];
+    if ([...this.refuses].some((c) => c === command)) {
+      say(`${tag} NO [NOPERM] PIIMARK-refused`);
+      return;
+    }
     switch (command) {
       case 'CAPABILITY':
         say('* CAPABILITY IMAP4rev1 UIDPLUS');
