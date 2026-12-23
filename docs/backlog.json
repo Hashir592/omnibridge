@@ -2969,7 +2969,8 @@
         "T-2201",
         "T-0323",
         "T-2203",
-        "T-1805"
+        "T-1805",
+        "T-1505"
       ],
       "acceptance": [
         "Every check of the M22 entry ticked with its evidence; [AT-23] the public site answers over HTTPS; a deploy and a rollback rehearsed on staging",
@@ -3265,7 +3266,8 @@
       ],
       "scope": [
         "As docs/plan/client-changes-20261112.md C6: inbound checks, vault first, expunge, reply to the relay address only, 30-day deletion",
-        "S5 checks the ingest path before it goes live (inbound email is untrusted input)"
+        "S5 checks the ingest path before it goes live (inbound email is untrusted input)",
+        "Message text goes 30 days after the last activity and never later than 90 days after it was written (PRD 7.3, ADR-110)"
       ],
       "out_of_scope": [
         "Starting a conversation"
@@ -3501,6 +3503,43 @@
       ],
       "risk": "high",
       "status": "review"
+    },
+    {
+      "id": "T-1505",
+      "module": "M15",
+      "session": "S3",
+      "title": "S5's findings on eBay messages and feedback, and the 90-day limit (ADR-110)",
+      "goal": "S5's open findings on T-1502 are closed before the first release, and no buyer message is kept longer than 90 days.",
+      "prd_ids": [
+        "CS-2",
+        "CS-3"
+      ],
+      "supports": [
+        "DP-5",
+        "DEL-1",
+        "DEL-4",
+        "PLAT-1",
+        "TEN-7"
+      ],
+      "scope": [
+        "S5-20261223-01 (Major; its text and S1's ruling are in docs/private until the fix is merged) and S5-20261223-02 (Minor), as S5 requires",
+        "Message text goes at the latest 90 days after it was written, also in a conversation that stays active, and later reads do not bring it back (PRD 7.3)",
+        "S5's notes: a refused operator command leaves an audit row with the reason and no email; an admin's own take-back of an invite leaves one too"
+      ],
+      "out_of_scope": [
+        "What T-1805 deletes"
+      ],
+      "depends_on": [
+        "T-1502",
+        "T-1805"
+      ],
+      "acceptance": [
+        "Tests first, seen red, as S5 lists them for both findings",
+        "[CS-2] in a conversation that stays active, a message is gone at 90 days and stays gone after a full read",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
     },
     {
       "id": "T-0307",

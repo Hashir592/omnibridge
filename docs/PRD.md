@@ -503,7 +503,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   - saved reply templates (SHOULD)
 
   Counts are exact (native).
-- **CS-2** Message content is buyer personal data. It is stored in the PII store and deleted 30 days after the conversation's last activity **\[Claude default\]**. Conversation metadata (dates, order ref, status) is kept.
+- **CS-2** Message content is buyer personal data. It is stored in the PII store and deleted 30 days after the conversation's last activity **\[Claude default\]**, and never later than 90 days after the message was written. Conversation metadata (dates, order ref, status) is kept.
 - **CS-3** eBay seller feedback:
   - lists new feedback by rating
   - alerts on neutral and negative
@@ -850,7 +850,7 @@ Buyer personal data is kept in a separate encrypted store. Every copy of it, inc
 | Buyer PII on delivered orders | Live copy: 25 days after delivery (25 days after dispatch if delivery unknown). Every copy including backups: gone by day 30 | Hard delete |
 | Buyer PII on cancelled orders | Until cancellation is confirmed by the channel, at most 30 days after the order was placed | Hard delete |
 | Buyer PII on orders never dispatched or cancelled | Until dispatch or cancellation; alert at 30 days; hard limit 90 days after placement **\[Claude default\]** | Hard delete |
-| eBay message contents | 30 days after the conversation's last activity **\[Claude default\]** | Hard delete |
+| Buyer message contents (eBay and Amazon) | 30 days after the conversation's last activity **\[Claude default\]**; never later than 90 days after the message was written, even in a conversation that stays active | Hard delete |
 | Order records (no PII) and statutory finance fields | 6 years after the end of the VAT period | Delete |
 | Expenses, invoice files, intercompany, payroll | 6 years | Delete |
 | Stock change log | 3 years **\[Claude default\]** | Delete |
@@ -1417,4 +1417,4 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 
 **v1.4 addendum, 22 Dec 2026:** what Amazon's data allows (ADR-107): HLT-6 (star rating and positive counts unknown unless the report holds them), HLT-7 (late shipments only), ORD-7 (returns report name and the claim Estimate), CS-5 (no delivery dates, no request). AMZ-1 and the Operator entry now name the new Ltd and Hashir.
 
-**v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). No scope change.
+**v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). CS-2 and 7.3 limit message text to 90 days (ADR-110). No scope change.
