@@ -47,6 +47,7 @@ import { stockHandlers, type StockOptions } from './stock.ts';
 import { ordersHandlers, type OrdersOptions } from './orders.ts';
 import { amazonHandlers } from './amazon.ts';
 import { amazonHealthHandlers, type AmazonHealthOptions } from './amazon-health.ts';
+import { amazonMessageHandlers } from './amazon-messages.ts';
 import { ebayServiceHandlers, type EbayServiceOptions } from './ebay-service.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
@@ -335,6 +336,7 @@ export function buildWebApp({
     ),
     ...amazonHealthHandlers(amazonHealth),
     ...ebayServiceHandlers(ebayService),
+    ...amazonMessageHandlers(),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),
     ...ordersHandlers(orders),

@@ -34,6 +34,8 @@ export const ERROR_CODES = [
   'file_not_ready',
   // AMZ-2 (M18): all of Amazon's authorisations for the app are used.
   'amazon_auth_limit',
+  // CS-6 (M18): a reply to an Amazon buyer holds a link that Amazon does not allow.
+  'link_not_allowed',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
