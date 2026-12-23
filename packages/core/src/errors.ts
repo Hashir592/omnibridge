@@ -36,6 +36,12 @@ export const ERROR_CODES = [
   'amazon_auth_limit',
   // CS-6 (M18): a reply to an Amazon buyer holds a link that Amazon does not allow.
   'link_not_allowed',
+  // VQ-3 (M17): the date is in a VAT period that is filed, so nothing in it changes.
+  'period_filed',
+  // VQ-3 (M17): the figures changed after the admin saw them, so the period is not filed.
+  'figures_changed',
+  // XP-2 (M17): a line of the Xero journals has no account code yet.
+  'account_codes_missing',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -1441,6 +1441,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/finance/channel-invoices': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** VAT on the channels’ own invoices, per account and month */
+    get: operations['listChannelInvoiceVat'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/channel-invoices/{accountId}/{month}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Enter the VAT total of a channel’s invoice */
+    put: operations['setChannelInvoiceVat'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/finance/employees': {
     parameters: {
       query?: never;
@@ -1474,6 +1508,23 @@ export interface paths {
     head?: never;
     /** Edit an employee record */
     patch: operations['updateEmployee'];
+    trace?: never;
+  };
+  '/finance/expense-attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The attachments of the expenses register (ZIP) */
+    get: operations['exportExpenseAttachments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/finance/expenses': {
@@ -1598,6 +1649,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/finance/fee-types': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fee types and how their VAT is treated */
+    get: operations['listFeeTypes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/fee-types/{feeTypeId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Decide how a fee type’s VAT is treated */
+    put: operations['setFeeType'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/fees': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Channel fees with their VAT */
+    get: operations['listChannelFees'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/finance/imports/commit': {
     parameters: {
       query?: never;
@@ -1649,6 +1751,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/finance/payouts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Payouts per channel account */
+    get: operations['listPayouts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/payouts/{payoutId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One payout with its rows */
+    get: operations['getPayout'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/finance/payroll': {
     parameters: {
       query?: never;
@@ -1683,6 +1819,40 @@ export interface paths {
     head?: never;
     /** Edit a payroll record */
     patch: operations['updatePayrollRecord'];
+    trace?: never;
+  };
+  '/finance/profit-and-loss': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Profit and loss of one company, or combined */
+    get: operations['getProfitAndLoss'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/profit-and-loss/rows': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The rows behind one line of a P&L */
+    get: operations['listProfitAndLossRows'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/finance/recurring': {
@@ -1771,6 +1941,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/finance/reports/{report}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One of the six reports for the accountant (CSV) */
+    get: operations['exportFinanceReport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Finance settings */
+    get: operations['getFinanceSettings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Change finance settings */
+    patch: operations['updateFinanceSettings'];
+    trace?: never;
+  };
+  '/finance/settings/channel-vat/{accountId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set who accounts for the VAT on a channel account’s sales */
+    put: operations['setChannelVat'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/sources': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** How far each account’s fees and payouts are read */
+    get: operations['listFinanceSources'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/finance/suppliers': {
     parameters: {
       query?: never;
@@ -1817,6 +2056,230 @@ export interface paths {
     get: operations['getSupplierBankDetails'];
     /** Set a supplier's bank details (admins only) */
     put: operations['setSupplierBankDetails'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/transfers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Transfers between companies */
+    get: operations['listTransfers'];
+    put?: never;
+    /** Record a transfer between two companies */
+    post: operations['createTransfer'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/transfers/{transferId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One transfer with its lines, history and PDF versions */
+    get: operations['getTransfer'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Edit a transfer, with a reason */
+    patch: operations['updateTransfer'];
+    trace?: never;
+  };
+  '/finance/transfers/{transferId}/decision': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirm or dismiss a suggested transfer */
+    post: operations['decideTransferDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/transfers/{transferId}/delete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Delete a posted transfer, with a reason */
+    post: operations['deleteTransfer'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/transfers/{transferId}/pdf/{version}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A transfer’s PDF */
+    get: operations['downloadTransferPdf'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/vat/companies/{companyId}/cycle': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Confirm or change a company’s VAT cycle */
+    put: operations['confirmVatCycle'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/vat/companies/{companyId}/file': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Mark a VAT period filed */
+    post: operations['fileVatPeriod'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/vat/companies/{companyId}/periods': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A company’s VAT cycle and periods */
+    get: operations['listVatPeriods'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/vat/companies/{companyId}/rows': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The rows behind one line of a VAT settlement */
+    get: operations['listVatRows'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/vat/companies/{companyId}/settlement': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A company’s VAT settlement for a period or a range */
+    get: operations['getVatSettlement'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/vat/companies/{companyId}/unlock': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Unlock a filed VAT period, with a reason */
+    post: operations['unlockVatPeriod'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/finance/xero/companies/{companyId}/accounts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A company’s Xero account codes */
+    get: operations['getXeroAccounts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Set a company’s Xero account codes */
+    patch: operations['updateXeroAccounts'];
+    trace?: never;
+  };
+  '/finance/xero/companies/{companyId}/journals': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Xero manual journals (CSV) */
+    get: operations['exportXeroJournals'];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -4010,6 +4473,120 @@ export interface components {
       name: string;
       rank: number;
     };
+    ChannelFee: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: date */
+      charged_on: string;
+      /** Format: uuid */
+      company_id: string;
+      counted_on: string | null;
+      fee_type: {
+        code: string;
+        /** Format: uuid */
+        id: string;
+        label: string;
+        /** @enum {string} */
+        provider: 'amazon' | 'ebay';
+      };
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      net_pence: number;
+      order: components['schemas']['FinanceOrderRef'] | null;
+      reverse_charge_vat_pence: number;
+      transaction_ref: string;
+      treatment: components['schemas']['FeeTreatment'] | null;
+      vat_pence: number;
+      vat_source: components['schemas']['FeeVatSource'];
+    };
+    ChannelFeeInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: date */
+      charged_on: string;
+      /** Format: uuid */
+      company_id: string;
+      counted_on: string | null;
+      fee_type: {
+        code: string;
+        /** Format: uuid */
+        id: string;
+        label: string;
+        /** @enum {string} */
+        provider: 'amazon' | 'ebay';
+      };
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      net_pence: number;
+      order: components['schemas']['FinanceOrderRefInput'] | null;
+      reverse_charge_vat_pence: number;
+      transaction_ref: string;
+      treatment: components['schemas']['FeeTreatmentInput'] | null;
+      vat_pence: number;
+      vat_source: components['schemas']['FeeVatSourceInput'];
+    };
+    ChannelFeeTotals: {
+      gross_pence: number;
+      net_pence: number;
+      reverse_charge_vat_pence: number;
+      vat_pence: number;
+    };
+    ChannelFeeTotalsInput: {
+      gross_pence: number;
+      net_pence: number;
+      reverse_charge_vat_pence: number;
+      vat_pence: number;
+    };
+    ChannelInvoiceVat: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      counted_vat_pence: number;
+      difference_pence: number | null;
+      filed: boolean;
+      invoice_vat_pence: number | null;
+      month: string;
+    };
+    ChannelInvoiceVatInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      counted_vat_pence: number;
+      difference_pence: number | null;
+      filed: boolean;
+      invoice_vat_pence: number | null;
+      month: string;
+    };
+    ChannelVat: {
+      accounting: components['schemas']['VatAccounting'];
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      next: {
+        accounting: components['schemas']['VatAccounting'];
+        /** Format: date */
+        from: string;
+      } | null;
+      since: string | null;
+    };
+    ChannelVatInput: {
+      accounting: components['schemas']['VatAccountingInput'];
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      next: {
+        accounting: components['schemas']['VatAccountingInput'];
+        /** Format: date */
+        from: string;
+      } | null;
+      since: string | null;
+    };
     CogsEntry: {
       cogs_pence: number;
       /** Format: date-time */
@@ -4244,6 +4821,10 @@ export interface components {
       status: 'active' | 'suspended' | 'archived';
       status_changed_at: string | null;
     };
+    /** @enum {string} */
+    CostBasis: 'cogs' | 'purchases';
+    /** @enum {string} */
+    CostBasisInput: 'cogs' | 'purchases';
     Created: {
       /** Format: uuid */
       id: string;
@@ -5329,6 +5910,122 @@ export interface components {
       supplier?: components['schemas']['NamedRefChoiceInput'];
       supplier_vat_number?: string | null;
     };
+    /** @enum {string} */
+    FeeTreatment: 'uk_vat' | 'reverse_charge' | 'no_vat';
+    /** @enum {string} */
+    FeeTreatmentInput: 'uk_vat' | 'reverse_charge' | 'no_vat';
+    FeeType: {
+      amount_includes_vat: boolean | null;
+      code: string;
+      decided_at: string | null;
+      decided_by: ('default' | 'admin') | null;
+      fee_count: number;
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      label: string;
+      last_charged_on: string | null;
+      /** @enum {string} */
+      provider: 'amazon' | 'ebay';
+      treatment: components['schemas']['FeeTreatment'] | null;
+    };
+    FeeTypeDecision:
+      | {
+          amount_includes_vat: boolean;
+          /** @constant */
+          treatment: 'uk_vat';
+        }
+      | {
+          /** @enum {string} */
+          treatment: 'reverse_charge' | 'no_vat';
+        };
+    FeeTypeDecisionInput:
+      | {
+          amount_includes_vat: boolean;
+          /** @constant */
+          treatment: 'uk_vat';
+        }
+      | {
+          /** @enum {string} */
+          treatment: 'reverse_charge' | 'no_vat';
+        };
+    FeeTypeInput: {
+      amount_includes_vat: boolean | null;
+      code: string;
+      decided_at: string | null;
+      decided_by: ('default' | 'admin') | null;
+      fee_count: number;
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      label: string;
+      last_charged_on: string | null;
+      /** @enum {string} */
+      provider: 'amazon' | 'ebay';
+      treatment: components['schemas']['FeeTreatmentInput'] | null;
+    };
+    /** @enum {string} */
+    FeeVatSource: 'channel' | 'derived' | 'undecided';
+    /** @enum {string} */
+    FeeVatSourceInput: 'channel' | 'derived' | 'undecided';
+    FigureRow: {
+      amount_pence: number;
+      channel_account_id: string | null;
+      /** Format: uuid */
+      company_id: string;
+      counted_on: string | null;
+      /** Format: date */
+      dated_on: string;
+      derived: boolean;
+      id: string;
+      label: string;
+      net_pence: number;
+      reference: string | null;
+      source: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind:
+          | 'order'
+          | 'refund'
+          | 'expense'
+          | 'payroll'
+          | 'channel_fee'
+          | 'channel_invoice'
+          | 'transfer'
+          | 'label';
+      };
+      vat_pence: number;
+    };
+    FigureRowInput: {
+      amount_pence: number;
+      channel_account_id: string | null;
+      /** Format: uuid */
+      company_id: string;
+      counted_on: string | null;
+      /** Format: date */
+      dated_on: string;
+      derived: boolean;
+      id: string;
+      label: string;
+      net_pence: number;
+      reference: string | null;
+      source: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind:
+          | 'order'
+          | 'refund'
+          | 'expense'
+          | 'payroll'
+          | 'channel_fee'
+          | 'channel_invoice'
+          | 'transfer'
+          | 'label';
+      };
+      vat_pence: number;
+    };
     FileLink: {
       /** Format: date-time */
       expires_at: string;
@@ -5364,6 +6061,65 @@ export interface components {
       }[];
       reason: string | null;
       user_name: string | null;
+    };
+    FinanceOrderRef: {
+      id: string | null;
+      order_ref: string;
+    };
+    FinanceOrderRefInput: {
+      id: string | null;
+      order_ref: string;
+    };
+    /** @enum {string} */
+    FinanceReport: 'payouts' | 'vat' | 'expenses' | 'payroll' | 'transfers' | 'profit-and-loss';
+    /** @enum {string} */
+    FinanceReportInput:
+      'payouts' | 'vat' | 'expenses' | 'payroll' | 'transfers' | 'profit-and-loss';
+    FinanceSettings: {
+      channel_vat: components['schemas']['ChannelVat'][];
+      cost_basis: components['schemas']['CostBasis'];
+      stock_recharge_suggestions: boolean;
+      xero_journals: boolean;
+    };
+    FinanceSettingsInput: {
+      channel_vat: components['schemas']['ChannelVatInput'][];
+      cost_basis: components['schemas']['CostBasisInput'];
+      stock_recharge_suggestions: boolean;
+      xero_journals: boolean;
+    };
+    FinanceSettingsUpdate: {
+      cost_basis?: components['schemas']['CostBasis'];
+      stock_recharge_suggestions?: boolean;
+      xero_journals?: boolean;
+    };
+    FinanceSettingsUpdateInput: {
+      cost_basis?: components['schemas']['CostBasisInput'];
+      stock_recharge_suggestions?: boolean;
+      xero_journals?: boolean;
+    };
+    FinanceSource: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      history_from: string | null;
+      last_read_at: string | null;
+      /** @enum {string} */
+      provider: 'amazon' | 'ebay';
+      /** @enum {string} */
+      state: 'reading_history' | 'working' | 'failing' | 'reconnect' | 'not_ready';
+    };
+    FinanceSourceInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      history_from: string | null;
+      last_read_at: string | null;
+      /** @enum {string} */
+      provider: 'amazon' | 'ebay';
+      /** @enum {string} */
+      state: 'reading_history' | 'working' | 'failing' | 'reconnect' | 'not_ready';
     };
     /** @enum {string} */
     Fulfilment: 'mfn' | 'fba';
@@ -6381,6 +7137,92 @@ export interface components {
     ParcelState: 'pending' | 'requesting' | 'created' | 'invalid' | 'unknown' | 'voided';
     /** @enum {string} */
     ParcelStateInput: 'pending' | 'requesting' | 'created' | 'invalid' | 'unknown' | 'voided';
+    Payout: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      fee_vat_pence: number;
+      fees_pence: number;
+      gross_sales_pence: number;
+      /** Format: uuid */
+      id: string;
+      net_paid_pence: number;
+      other_pence: number;
+      paid_on: string | null;
+      payout_ref: string;
+      period_from: string | null;
+      period_to: string | null;
+      refunds_pence: number;
+      reserves_pence: number;
+      /** @enum {string} */
+      state: 'open' | 'on_its_way' | 'paid' | 'failed';
+      unexplained_pence: number;
+    };
+    PayoutInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      /** Format: uuid */
+      company_id: string;
+      fee_vat_pence: number;
+      fees_pence: number;
+      gross_sales_pence: number;
+      /** Format: uuid */
+      id: string;
+      net_paid_pence: number;
+      other_pence: number;
+      paid_on: string | null;
+      payout_ref: string;
+      period_from: string | null;
+      period_to: string | null;
+      refunds_pence: number;
+      reserves_pence: number;
+      /** @enum {string} */
+      state: 'open' | 'on_its_way' | 'paid' | 'failed';
+      unexplained_pence: number;
+    };
+    PayoutRow: {
+      amount_pence: number;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'sale' | 'refund' | 'fee' | 'reserve' | 'other';
+      label: string;
+      order: components['schemas']['FinanceOrderRef'] | null;
+      /** Format: date */
+      posted_on: string;
+    };
+    PayoutRowInput: {
+      amount_pence: number;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'sale' | 'refund' | 'fee' | 'reserve' | 'other';
+      label: string;
+      order: components['schemas']['FinanceOrderRefInput'] | null;
+      /** Format: date */
+      posted_on: string;
+    };
+    PayoutTotals: {
+      fee_vat_pence: number;
+      fees_pence: number;
+      gross_sales_pence: number;
+      net_paid_pence: number;
+      other_pence: number;
+      refunds_pence: number;
+      reserves_pence: number;
+      unexplained_pence: number;
+    };
+    PayoutTotalsInput: {
+      fee_vat_pence: number;
+      fees_pence: number;
+      gross_sales_pence: number;
+      net_paid_pence: number;
+      other_pence: number;
+      refunds_pence: number;
+      reserves_pence: number;
+      unexplained_pence: number;
+    };
     PayrollRecord: {
       /** Format: uuid */
       company_id: string;
@@ -6517,6 +7359,68 @@ export interface components {
       version: string;
       worker_heartbeat_at: string | null;
     };
+    PnlFigure: {
+      amount_pence: number | null;
+      before_pence: number | null;
+      category: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      channel_account_id: string | null;
+      line: components['schemas']['PnlLine'];
+    };
+    PnlFigureInput: {
+      amount_pence: number | null;
+      before_pence: number | null;
+      category: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      channel_account_id: string | null;
+      line: components['schemas']['PnlLineInput'];
+    };
+    /** @enum {string} */
+    PnlLine:
+      | 'sales'
+      | 'refunds'
+      | 'transfer_income'
+      | 'cogs'
+      | 'stock_purchases'
+      | 'channel_fees'
+      | 'ad_spend'
+      | 'labels'
+      | 'expenses'
+      | 'payroll'
+      | 'transfer_expense';
+    /** @enum {string} */
+    PnlLineInput:
+      | 'sales'
+      | 'refunds'
+      | 'transfer_income'
+      | 'cogs'
+      | 'stock_purchases'
+      | 'channel_fees'
+      | 'ad_spend'
+      | 'labels'
+      | 'expenses'
+      | 'payroll'
+      | 'transfer_expense';
+    PnlTotals: {
+      cost_of_sales_pence: number;
+      gross_profit_pence: number;
+      income_pence: number;
+      net_profit_pence: number;
+      overheads_pence: number;
+    };
+    PnlTotalsInput: {
+      cost_of_sales_pence: number;
+      gross_profit_pence: number;
+      income_pence: number;
+      net_profit_pence: number;
+      overheads_pence: number;
+    };
     Problem: {
       /** @enum {string} */
       code:
@@ -6542,7 +7446,10 @@ export interface components {
         | 'import_has_errors'
         | 'file_not_ready'
         | 'amazon_auth_limit'
-        | 'link_not_allowed';
+        | 'link_not_allowed'
+        | 'period_filed'
+        | 'figures_changed'
+        | 'account_codes_missing';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -6580,7 +7487,10 @@ export interface components {
         | 'import_has_errors'
         | 'file_not_ready'
         | 'amazon_auth_limit'
-        | 'link_not_allowed';
+        | 'link_not_allowed'
+        | 'period_filed'
+        | 'figures_changed'
+        | 'account_codes_missing';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -6592,6 +7502,50 @@ export interface components {
       status: number;
       title: string;
       type: string;
+    };
+    ProfitAndLoss: {
+      basis: components['schemas']['CostBasis'];
+      before: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      company_ids: string[];
+      cost_of_sales: components['schemas']['PnlFigure'][];
+      /** Format: date */
+      from: string;
+      income: components['schemas']['PnlFigure'][];
+      lines_without_cogs: number;
+      overheads: components['schemas']['PnlFigure'][];
+      stock_purchases_left_out_pence: number;
+      /** Format: date */
+      to: string;
+      totals: components['schemas']['PnlTotals'];
+      totals_before: components['schemas']['PnlTotals'] | null;
+      transfers_removed_pence: number;
+    };
+    ProfitAndLossInput: {
+      basis: components['schemas']['CostBasisInput'];
+      before: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      company_ids: string[];
+      cost_of_sales: components['schemas']['PnlFigureInput'][];
+      /** Format: date */
+      from: string;
+      income: components['schemas']['PnlFigureInput'][];
+      lines_without_cogs: number;
+      overheads: components['schemas']['PnlFigureInput'][];
+      stock_purchases_left_out_pence: number;
+      /** Format: date */
+      to: string;
+      totals: components['schemas']['PnlTotalsInput'];
+      totals_before: components['schemas']['PnlTotalsInput'] | null;
+      transfers_removed_pence: number;
     };
     /** @enum {string} */
     Provider: 'amazon' | 'amazon_ads' | 'ebay' | 'website' | 'evri' | 'dpd';
@@ -7559,6 +8513,228 @@ export interface components {
       state: 'pending' | 'sent' | 'confirmed' | 'failed';
       tracking_number: string;
     };
+    Transfer: {
+      /** Format: date-time */
+      created_at: string;
+      description: string;
+      /** Format: uuid */
+      from_company_id: string;
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      net_pence: number;
+      reference: string | null;
+      state: components['schemas']['TransferState'];
+      /** Format: uuid */
+      to_company_id: string;
+      /** Format: date */
+      transfer_date: string;
+      type: components['schemas']['TransferType'];
+      /** Format: date-time */
+      updated_at: string;
+      vat_pence: number;
+      version: number;
+    };
+    TransferCreate: {
+      /** Format: uuid */
+      client_ref: string;
+      description: string;
+      /** Format: uuid */
+      from_company_id: string;
+      lines: {
+        description: string;
+        net_pence: number;
+        vat_treatment: components['schemas']['TransferVat'];
+      }[];
+      /** Format: uuid */
+      to_company_id: string;
+      /** Format: date */
+      transfer_date: string;
+      type: components['schemas']['TransferType'];
+    };
+    TransferCreateInput: {
+      /** Format: uuid */
+      client_ref: string;
+      description: string;
+      /** Format: uuid */
+      from_company_id: string;
+      lines: {
+        description: string;
+        net_pence: number;
+        vat_treatment: components['schemas']['TransferVatInput'];
+      }[];
+      /** Format: uuid */
+      to_company_id: string;
+      /** Format: date */
+      transfer_date: string;
+      type: components['schemas']['TransferTypeInput'];
+    };
+    TransferDetail: {
+      /** Format: date-time */
+      created_at: string;
+      description: string;
+      /** Format: uuid */
+      from_company_id: string;
+      gross_pence: number;
+      history: components['schemas']['TransferHistoryEntry'][];
+      /** Format: uuid */
+      id: string;
+      lines: components['schemas']['TransferLine'][];
+      net_pence: number;
+      pdf_versions: {
+        /** Format: date-time */
+        created_at: string;
+        version: number;
+      }[];
+      reference: string | null;
+      state: components['schemas']['TransferState'];
+      /** Format: uuid */
+      to_company_id: string;
+      /** Format: date */
+      transfer_date: string;
+      type: components['schemas']['TransferType'];
+      /** Format: date-time */
+      updated_at: string;
+      vat_groups: {
+        net_pence: number;
+        vat_pence: number;
+        vat_treatment: components['schemas']['TransferVat'];
+      }[];
+      vat_pence: number;
+      version: number;
+    };
+    TransferDetailInput: {
+      /** Format: date-time */
+      created_at: string;
+      description: string;
+      /** Format: uuid */
+      from_company_id: string;
+      gross_pence: number;
+      history: components['schemas']['TransferHistoryEntryInput'][];
+      /** Format: uuid */
+      id: string;
+      lines: components['schemas']['TransferLineInput'][];
+      net_pence: number;
+      pdf_versions: {
+        /** Format: date-time */
+        created_at: string;
+        version: number;
+      }[];
+      reference: string | null;
+      state: components['schemas']['TransferStateInput'];
+      /** Format: uuid */
+      to_company_id: string;
+      /** Format: date */
+      transfer_date: string;
+      type: components['schemas']['TransferTypeInput'];
+      /** Format: date-time */
+      updated_at: string;
+      vat_groups: {
+        net_pence: number;
+        vat_pence: number;
+        vat_treatment: components['schemas']['TransferVatInput'];
+      }[];
+      vat_pence: number;
+      version: number;
+    };
+    TransferHistoryEntry: {
+      /** @enum {string} */
+      action: 'suggested' | 'created' | 'edited' | 'confirmed' | 'dismissed' | 'deleted';
+      /** Format: date-time */
+      at: string;
+      changes: {
+        after: string | null;
+        before: string | null;
+        field: string;
+      }[];
+      reason: string | null;
+      user_name: string | null;
+      version: number;
+    };
+    TransferHistoryEntryInput: {
+      /** @enum {string} */
+      action: 'suggested' | 'created' | 'edited' | 'confirmed' | 'dismissed' | 'deleted';
+      /** Format: date-time */
+      at: string;
+      changes: {
+        after: string | null;
+        before: string | null;
+        field: string;
+      }[];
+      reason: string | null;
+      user_name: string | null;
+      version: number;
+    };
+    TransferInput: {
+      /** Format: date-time */
+      created_at: string;
+      description: string;
+      /** Format: uuid */
+      from_company_id: string;
+      gross_pence: number;
+      /** Format: uuid */
+      id: string;
+      net_pence: number;
+      reference: string | null;
+      state: components['schemas']['TransferStateInput'];
+      /** Format: uuid */
+      to_company_id: string;
+      /** Format: date */
+      transfer_date: string;
+      type: components['schemas']['TransferTypeInput'];
+      /** Format: date-time */
+      updated_at: string;
+      vat_pence: number;
+      version: number;
+    };
+    TransferLine: {
+      description: string;
+      net_pence: number;
+      vat_treatment: components['schemas']['TransferVat'];
+    };
+    TransferLineInput: {
+      description: string;
+      net_pence: number;
+      vat_treatment: components['schemas']['TransferVatInput'];
+    };
+    /** @enum {string} */
+    TransferState: 'draft' | 'posted' | 'dismissed' | 'deleted';
+    /** @enum {string} */
+    TransferStateInput: 'draft' | 'posted' | 'dismissed' | 'deleted';
+    /** @enum {string} */
+    TransferType: 'fulfilment_service' | 'overhead_recharge' | 'stock_recharge' | 'other';
+    /** @enum {string} */
+    TransferTypeInput: 'fulfilment_service' | 'overhead_recharge' | 'stock_recharge' | 'other';
+    TransferUpdate: {
+      description?: string;
+      expected_version: number;
+      lines?: {
+        description: string;
+        net_pence: number;
+        vat_treatment: components['schemas']['TransferVat'];
+      }[];
+      reason: string;
+      /** Format: date */
+      transfer_date?: string;
+      type?: components['schemas']['TransferType'];
+    };
+    TransferUpdateInput: {
+      description?: string;
+      expected_version: number;
+      lines?: {
+        description: string;
+        net_pence: number;
+        vat_treatment: components['schemas']['TransferVatInput'];
+      }[];
+      reason: string;
+      /** Format: date */
+      transfer_date?: string;
+      type?: components['schemas']['TransferTypeInput'];
+    };
+    /** @enum {string} */
+    TransferVat: 'standard' | 'zero' | 'internal';
+    /** @enum {string} */
+    TransferVatInput: 'standard' | 'zero' | 'internal';
     UnreadCount: {
       unread: number;
     };
@@ -7604,9 +8780,25 @@ export interface components {
       )[];
     };
     /** @enum {string} */
+    VatAccounting: 'seller_accounts_for_vat' | 'marketplace_accounts_for_vat';
+    /** @enum {string} */
+    VatAccountingInput: 'seller_accounts_for_vat' | 'marketplace_accounts_for_vat';
+    /** @enum {string} */
     VatBasis: 'inclusive' | 'exclusive';
     /** @enum {string} */
     VatBasisInput: 'inclusive' | 'exclusive';
+    VatFigure: {
+      amount_pence: number;
+      derived: boolean;
+      line: components['schemas']['VatLine'];
+      rate_bp: number | null;
+    };
+    VatFigureInput: {
+      amount_pence: number;
+      derived: boolean;
+      line: components['schemas']['VatLineInput'];
+      rate_bp: number | null;
+    };
     VatGroup: {
       gross_pence: number;
       net_pence: number;
@@ -7633,6 +8825,110 @@ export interface components {
       effective_from: string;
       vat_type: components['schemas']['VatTypeInput'];
     };
+    /** @enum {string} */
+    VatLine:
+      | 'sales_vat'
+      | 'refunds_vat'
+      | 'transfers_output_vat'
+      | 'reverse_charge_output_vat'
+      | 'expenses_vat'
+      | 'fees_vat'
+      | 'channel_invoices_vat'
+      | 'transfers_input_vat'
+      | 'reverse_charge_input_vat'
+      | 'sales_net_zero'
+      | 'sales_net_no_vat'
+      | 'sales_net_marketplace';
+    /** @enum {string} */
+    VatLineInput:
+      | 'sales_vat'
+      | 'refunds_vat'
+      | 'transfers_output_vat'
+      | 'reverse_charge_output_vat'
+      | 'expenses_vat'
+      | 'fees_vat'
+      | 'channel_invoices_vat'
+      | 'transfers_input_vat'
+      | 'reverse_charge_input_vat'
+      | 'sales_net_zero'
+      | 'sales_net_no_vat'
+      | 'sales_net_marketplace';
+    VatPeriod: {
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date */
+      due_on: string;
+      filed_at: string | null;
+      filed_by_name: string | null;
+      /** Format: date */
+      from: string;
+      settlement_pence: number;
+      /** @enum {string} */
+      state: 'running' | 'open' | 'filed';
+      /** Format: date */
+      to: string;
+    };
+    VatPeriodFiling: {
+      figures_key: string;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+    };
+    VatPeriodFilingInput: {
+      figures_key: string;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+    };
+    VatPeriodInput: {
+      /** Format: uuid */
+      company_id: string;
+      /** Format: date */
+      due_on: string;
+      filed_at: string | null;
+      filed_by_name: string | null;
+      /** Format: date */
+      from: string;
+      settlement_pence: number;
+      /** @enum {string} */
+      state: 'running' | 'open' | 'filed';
+      /** Format: date */
+      to: string;
+    };
+    VatPeriods: {
+      /** Format: uuid */
+      company_id: string;
+      /** @enum {string} */
+      cycle: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+      cycle_confirmed: boolean;
+      items: components['schemas']['VatPeriod'][];
+      vat_number: string | null;
+    };
+    VatPeriodsInput: {
+      /** Format: uuid */
+      company_id: string;
+      /** @enum {string} */
+      cycle: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+      cycle_confirmed: boolean;
+      items: components['schemas']['VatPeriodInput'][];
+      vat_number: string | null;
+    };
+    VatPeriodUnlock: {
+      /** Format: date */
+      from: string;
+      reason: string;
+      /** Format: date */
+      to: string;
+    };
+    VatPeriodUnlockInput: {
+      /** Format: date */
+      from: string;
+      reason: string;
+      /** Format: date */
+      to: string;
+    };
     VatRate: {
       /** Format: date */
       effective_from: string;
@@ -7650,6 +8946,80 @@ export interface components {
     };
     VatRateListInput: {
       items: components['schemas']['VatRateInput'][];
+    };
+    VatSettlement: {
+      accounts: {
+        /** Format: uuid */
+        channel_account_id: string;
+        claimable_pence: number;
+        figures: components['schemas']['VatFigure'][];
+        payable_pence: number;
+        settlement_pence: number;
+      }[];
+      checks: {
+        late_rows: number;
+        provisional_order_lines: number;
+        undecided_fee_types: number;
+      };
+      claimable_pence: number;
+      /** Format: uuid */
+      company_id: string;
+      figures: components['schemas']['VatFigure'][];
+      figures_key: string;
+      /** Format: date */
+      from: string;
+      from_filing: boolean;
+      history: {
+        /** @enum {string} */
+        action: 'filed' | 'unlocked';
+        /** Format: date-time */
+        at: string;
+        reason: string | null;
+        settlement_pence: number;
+        user_name: string | null;
+      }[];
+      payable_pence: number;
+      period: components['schemas']['VatPeriod'] | null;
+      settlement_pence: number;
+      /** Format: date */
+      to: string;
+    };
+    VatSettlementInput: {
+      accounts: {
+        /** Format: uuid */
+        channel_account_id: string;
+        claimable_pence: number;
+        figures: components['schemas']['VatFigureInput'][];
+        payable_pence: number;
+        settlement_pence: number;
+      }[];
+      checks: {
+        late_rows: number;
+        provisional_order_lines: number;
+        undecided_fee_types: number;
+      };
+      claimable_pence: number;
+      /** Format: uuid */
+      company_id: string;
+      figures: components['schemas']['VatFigureInput'][];
+      figures_key: string;
+      /** Format: date */
+      from: string;
+      from_filing: boolean;
+      history: {
+        /** @enum {string} */
+        action: 'filed' | 'unlocked';
+        /** Format: date-time */
+        at: string;
+        reason: string | null;
+        settlement_pence: number;
+        user_name: string | null;
+      }[];
+      payable_pence: number;
+      period: components['schemas']['VatPeriodInput'] | null;
+      settlement_pence: number;
+      /** Format: date */
+      to: string;
     };
     /** @enum {string} */
     VatType: 'standard' | 'reduced' | 'zero' | 'no_vat';
@@ -7967,6 +9337,90 @@ export interface components {
       state: 'active' | 'invited';
       tabs: string[];
     };
+    XeroAccounts: {
+      categories: {
+        /** Format: uuid */
+        category_id: string;
+        code: string | null;
+        name: string;
+      }[];
+      /** Format: uuid */
+      company_id: string;
+      lines: {
+        code: string | null;
+        line: components['schemas']['XeroLine'];
+      }[];
+    };
+    XeroAccountsInput: {
+      categories: {
+        /** Format: uuid */
+        category_id: string;
+        code: string | null;
+        name: string;
+      }[];
+      /** Format: uuid */
+      company_id: string;
+      lines: {
+        code: string | null;
+        line: components['schemas']['XeroLineInput'];
+      }[];
+    };
+    XeroAccountsUpdate: {
+      categories?: {
+        /** Format: uuid */
+        category_id: string;
+        code: string | null;
+      }[];
+      lines?: {
+        code: string | null;
+        line: components['schemas']['XeroLine'];
+      }[];
+    };
+    XeroAccountsUpdateInput: {
+      categories?: {
+        /** Format: uuid */
+        category_id: string;
+        code: string | null;
+      }[];
+      lines?: {
+        code: string | null;
+        line: components['schemas']['XeroLineInput'];
+      }[];
+    };
+    /** @enum {string} */
+    XeroLine:
+      | 'sales'
+      | 'refunds'
+      | 'channel_fees'
+      | 'cogs'
+      | 'stock'
+      | 'labels'
+      | 'payroll'
+      | 'transfer_income'
+      | 'transfer_expense'
+      | 'vat_output'
+      | 'vat_input'
+      | 'channel_clearing'
+      | 'creditors'
+      | 'payroll_clearing'
+      | 'transfer_clearing';
+    /** @enum {string} */
+    XeroLineInput:
+      | 'sales'
+      | 'refunds'
+      | 'channel_fees'
+      | 'cogs'
+      | 'stock'
+      | 'labels'
+      | 'payroll'
+      | 'transfer_income'
+      | 'transfer_expense'
+      | 'vat_output'
+      | 'vat_input'
+      | 'channel_clearing'
+      | 'creditors'
+      | 'payroll_clearing'
+      | 'transfer_clearing';
   };
   responses: never;
   parameters: never;
@@ -12347,6 +13801,106 @@ export interface operations {
       };
     };
   };
+  listChannelInvoiceVat: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        from_month?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        to_month?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['ChannelInvoiceVat'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  setChannelInvoiceVat: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+        month: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          invoice_vat_pence: number | null;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChannelInvoiceVat'];
+        };
+      };
+    };
+  };
   listEmployees: {
     parameters: {
       query?: {
@@ -12481,6 +14035,48 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Employee'];
+        };
+      };
+    };
+  };
+  exportExpenseAttachments: {
+    parameters: {
+      query: {
+        company_id?: string;
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
         };
       };
     };
@@ -12922,6 +14518,151 @@ export interface operations {
       };
     };
   };
+  listFeeTypes: {
+    parameters: {
+      query?: {
+        provider?: 'amazon' | 'ebay';
+        undecided?: 'true' | 'false';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['FeeType'][];
+            undecided: number;
+          };
+        };
+      };
+    };
+  };
+  setFeeType: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        feeTypeId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FeeTypeDecisionInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FeeType'];
+        };
+      };
+    };
+  };
+  listChannelFees: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        fee_type_id?: string;
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        order_id?: string;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        to?: string;
+        vat_source?: components['schemas']['FeeVatSourceInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['ChannelFee'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+            totals: components['schemas']['ChannelFeeTotals'];
+          };
+        };
+      };
+    };
+  };
   commitExpenseImport: {
     parameters: {
       query?: never;
@@ -13040,6 +14781,115 @@ export interface operations {
         };
         content: {
           'application/octet-stream': string;
+        };
+      };
+    };
+  };
+  listPayouts: {
+    parameters: {
+      query?: {
+        channel_account_id?: string;
+        company_id?: string;
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['Payout'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+            totals: components['schemas']['PayoutTotals'];
+          };
+        };
+      };
+    };
+  };
+  getPayout: {
+    parameters: {
+      query?: {
+        kind?: 'sale' | 'refund' | 'fee' | 'reserve' | 'other';
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        payoutId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            payout: components['schemas']['Payout'];
+            rows: {
+              items: components['schemas']['PayoutRow'][];
+              limit: number;
+              page: number;
+              total: number;
+              totalCapped: boolean;
+            };
+          };
         };
       };
     };
@@ -13218,6 +15068,105 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['PayrollRecord'];
+        };
+      };
+    };
+  };
+  getProfitAndLoss: {
+    parameters: {
+      query: {
+        company_id?: string;
+        compare?: 'true' | 'false';
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProfitAndLoss'];
+        };
+      };
+    };
+  };
+  listProfitAndLossRows: {
+    parameters: {
+      query: {
+        category_id?: string;
+        channel_account_id?: string;
+        company_id?: string;
+        from: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        line: components['schemas']['PnlLineInput'];
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        to: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['FigureRow'][];
+            limit: number;
+            page: number;
+            total: number;
+            total_pence: number;
+            totalCapped: boolean;
+          };
         };
       };
     };
@@ -13479,6 +15428,220 @@ export interface operations {
       };
     };
   };
+  exportFinanceReport: {
+    parameters: {
+      query: {
+        company_id?: string;
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path: {
+        report: components['schemas']['FinanceReportInput'];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+    };
+  };
+  getFinanceSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceSettings'];
+        };
+      };
+    };
+  };
+  updateFinanceSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FinanceSettingsUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceSettings'];
+        };
+      };
+    };
+  };
+  setChannelVat: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          accounting: components['schemas']['VatAccountingInput'];
+          /** Format: date */
+          from: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ChannelVat'];
+        };
+      };
+    };
+  };
+  listFinanceSources: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['FinanceSource'][];
+          };
+        };
+      };
+    };
+  };
   listSuppliers: {
     parameters: {
       query?: {
@@ -13697,6 +15860,732 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['Supplier'];
+        };
+      };
+    };
+  };
+  listTransfers: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        state?: components['schemas']['TransferStateInput'];
+        to?: string;
+        type?: components['schemas']['TransferTypeInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            drafts: number;
+            items: components['schemas']['Transfer'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  createTransfer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TransferCreateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TransferDetail'];
+        };
+      };
+    };
+  };
+  getTransfer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transferId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TransferDetail'];
+        };
+      };
+    };
+  };
+  updateTransfer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transferId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['TransferUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TransferDetail'];
+        };
+      };
+    };
+  };
+  decideTransferDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transferId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @enum {string} */
+          decision: 'confirm' | 'dismiss';
+          expected_version: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TransferDetail'];
+        };
+      };
+    };
+  };
+  deleteTransfer: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transferId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          expected_version: number;
+          reason: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TransferDetail'];
+        };
+      };
+    };
+  };
+  downloadTransferPdf: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        transferId: string;
+        version: number;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+    };
+  };
+  confirmVatCycle: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @enum {string} */
+          cycle: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** Format: date */
+            applies_from: string;
+            /** @enum {string} */
+            cycle: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+            /** @enum {boolean} */
+            cycle_confirmed: true;
+          };
+        };
+      };
+    };
+  };
+  fileVatPeriod: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VatPeriodFilingInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VatSettlement'];
+        };
+      };
+    };
+  };
+  listVatPeriods: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VatPeriods'];
+        };
+      };
+    };
+  };
+  listVatRows: {
+    parameters: {
+      query: {
+        channel_account_id?: string;
+        from: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        line: components['schemas']['VatLineInput'];
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        rate_bp?: number;
+        to: string;
+      };
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['FigureRow'][];
+            limit: number;
+            page: number;
+            total: number;
+            total_pence: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  getVatSettlement: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VatSettlement'];
+        };
+      };
+    };
+  };
+  unlockVatPeriod: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VatPeriodUnlockInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VatSettlement'];
+        };
+      };
+    };
+  };
+  getXeroAccounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['XeroAccounts'];
+        };
+      };
+    };
+  };
+  updateXeroAccounts: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['XeroAccountsUpdateInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['XeroAccounts'];
+        };
+      };
+    };
+  };
+  exportXeroJournals: {
+    parameters: {
+      query: {
+        from: string;
+        to: string;
+      };
+      header?: never;
+      path: {
+        companyId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
         };
       };
     };
