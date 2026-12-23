@@ -3277,6 +3277,43 @@
       "status": "done"
     },
     {
+      "id": "T-1808",
+      "module": "M18",
+      "session": "S3",
+      "title": "S4's four Minors: late eBay account, orders of a deleted account, missing eBay keys, home page (ADR-114)",
+      "goal": "A termination never touches a later account, nobody is asked to ship an order that cannot be shipped, and a missing set-up gives a clear sentence.",
+      "prd_ids": [
+        "AMZ-13"
+      ],
+      "supports": [
+        "EBAY-11",
+        "DEL-1",
+        "SHP-1",
+        "EBAY-1",
+        "AMZ-2"
+      ],
+      "scope": [
+        "F-M18-T1805-01: ebay.terminate takes only accounts created at or before the termination's started_at, and app.ebay_account_purge refuses a later one",
+        "F-M18-T1805-02: the Shipping desk and the counts of open orders (Awaiting dispatch, Due today, Past ship-by) leave out orders whose account is in app.account_deletions; All orders keeps them",
+        "F-SH-milestone-01: eBay and Amazon answer 409 with a clear sentence before the consent page when the app keys are not set",
+        "F-SH-milestone-02: the delays of the home page's drawing move to the stylesheet; the security policy is not loosened",
+        "The Resolution line under each of the four findings"
+      ],
+      "out_of_scope": [
+        "Any other change to what a deletion keeps"
+      ],
+      "depends_on": [
+        "T-1805"
+      ],
+      "acceptance": [
+        "Tests first and seen red: [EBAY-11] an account connected after the start keeps its data; [AMZ-13][SHP-1] orders of a deleted account are in All orders only; [EBAY-1] and [AMZ-2] the 409, one test for each channel",
+        "The home page logs no policy error",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-1805",
       "module": "M18",
       "session": "S3",
@@ -3666,6 +3703,73 @@
       ],
       "acceptance": [
         "Tests cite the IDs above",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-1401",
+      "module": "M14",
+      "session": "S3",
+      "title": "Reminders and notes (ADR-114)",
+      "goal": "A user is reminded on time and keeps notes that only the right people can read.",
+      "prd_ids": [
+        "TOOL-1",
+        "TOOL-2",
+        "TOOL-3"
+      ],
+      "supports": [
+        "HOME-1",
+        "MAIL-2"
+      ],
+      "scope": [
+        "Contract PR first and alone: reminders (list, create, edit, complete, snooze, delete) and notes (list, read, create, edit, share, delete)",
+        "Reminders and their recurrence as ADR-114 (7); snooze for 1 hour, until tomorrow or until next week; one notice and one email for each due time, also after a crash",
+        "Notes: private by default, shared with the workspace by choice; only the author edits; an admin may delete a shared one; two edits at once never overwrite each other silently",
+        "Wire the two existing screens, with the banner and the warning of TOOL-3; list what needs a new component for S2"
+      ],
+      "out_of_scope": [
+        "The Home tile (M20)",
+        "New screens or components (S2)"
+      ],
+      "depends_on": [],
+      "acceptance": [
+        "Tests first, citing IDs: [TOOL-1] recurrence over both clock changes, the 31st and 29 February; one notice for each due time; a user who is neither creator nor assignee gets 404",
+        "[TOOL-2] a private note is never served to another user, an admin included; no note text in logs, emails or notifications",
+        "[TOOL-3] a postcode, a phone number and an email address each give the warning, and the user can still save",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-0902",
+      "module": "M09",
+      "session": "S3",
+      "title": "Return to stock on a refund, and the hours for same-buyer groups (ADR-114)",
+      "goal": "Goods that come back can be put back in stock from the refund, and each workspace sets its own hours across midnight.",
+      "prd_ids": [
+        "INV-3"
+      ],
+      "supports": [
+        "INV-4",
+        "INV-9",
+        "ORD-9"
+      ],
+      "scope": [
+        "\"Return to stock\" on a refund, in Returns and in the order: Orders tab and company, asks first, once, audited; it uses StockEngine.returnToStock for each refund line in one transaction",
+        "Refused with a clear sentence: an FBA line, an order that was not dispatched, a refund without lines, a listing without a Master SKU",
+        "The setting group_midnight_grace_hours (0 to 12) in Settings, for admins, audited"
+      ],
+      "out_of_scope": [
+        "Undoing a return to stock (a stock adjustment does it)",
+        "Automatic returns from a channel report"
+      ],
+      "depends_on": [],
+      "acceptance": [
+        "Tests first, citing IDs: [INV-3] ticked twice or by two users at once moves stock once; each refusal; [INV-4] the other channels get the new number",
+        "[ORD-9] a changed setting changes the next grouping",
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",

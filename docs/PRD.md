@@ -479,7 +479,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
 
 ### 4.4 Shipping desk
 
-- **SHP-1** A queue of orders awaiting dispatch, filtered by company, channel and ship-by, sorted by ship-by date.
+- **SHP-1** A queue of orders awaiting dispatch, filtered by company, channel and ship-by, sorted by ship-by date. An order whose channel account's data was deleted (section 7.3) is not in this queue or in any count of open orders; it stays in All orders with its status.
 - **SHP-2** Labels for one order or many (up to 200 per batch):
   1. Pick the carrier account and service. Defaults come from shipping rules.
   2. Confirm parcel count and weight. Weight defaults to the sum of SKU weights plus a packaging allowance setting.
@@ -1423,4 +1423,4 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 
 **v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). CS-2 and 7.3 limit message text to 90 days (ADR-110). No scope change.
 
-**v1.4 addendum, 24 Dec 2026:** MAIL-1 has a third mailbox, for Amazon's buyer messages only. Section 7.3 says until when a feedback comment is cleared on a request, for both channels, and lists channel fees and payouts among what stays. PLAT-2 names the platform audit (ADR-111). FEE-2 says what happens with an unknown fee type and with the channel's own VAT invoice (ADR-112).
+**v1.4 addendum, 24 Dec 2026:** MAIL-1 has a third mailbox, for Amazon's buyer messages only. Section 7.3 says until when a feedback comment is cleared on a request, for both channels, and lists channel fees and payouts among what stays. PLAT-2 names the platform audit (ADR-111). FEE-2 says what happens with an unknown fee type and with the channel's own VAT invoice (ADR-112). SHP-1 leaves out orders whose channel account's data was deleted (ADR-114).

@@ -252,6 +252,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - a warning check for PII-like text
 - **Owns:** TOOL-1, TOOL-2, TOOL-3
 - **Depends on:** M05.
+- **Cut (ADR-114):** one task, T-1401. The screens exist on mock data (S2); S3 wires them.
 - **External gate:** none.
 - **Before the gate:** n/a.
 
@@ -328,7 +329,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - reactive governor
 - **Owns:** AMZ-1, AMZ-2, AMZ-3, AMZ-4, AMZ-5, AMZ-6, AMZ-7, AMZ-8, AMZ-9, AMZ-10, AMZ-11, AMZ-12, AMZ-13, AMZ-14, RL-1, HLT-1, HLT-6, HLT-7, CS-4, CS-5, CS-6, AT-11, AT-22, AT-28
 - **Cut (ADR-104):** T-1801 core now, in Release 2; health, feedback, returns, review requests and buyer messages later, in Release 3; finance reads with M17.
-- **Fixes (ADR-105, ADR-108):** T-1804 and T-1805 (critical) before the first tag. The M18 milestone review covers T-1801, T-1804, T-0324 and T-0326.
+- **Fixes (ADR-105, ADR-108, ADR-114):** T-1804 and T-1805 (critical) before the first tag; T-1808 (S4's four Minors) before eBay goes live. The M18 milestone review covers T-1801, T-1804, T-0324 and T-0326.
 - **Depends on:** M15 (the core no longer waits for M17).
 - **External gate:** none for building (mocks). Live checks wait for M22: developer profile and roles approved (architecture review).
 - **Before the gate:** an Amazon mock built from the official selling-partner-api-models. Each [Verify in testing] item becomes a verify-live task.
