@@ -26,6 +26,10 @@ describe('public text without a way to reach the buyer (DP-5, DP-8, CS-3)', () =
       '[removed] sent the same Samsung to [removed].',
     );
     expect(cleanPublicText('Zoë zoëtrope', 'zoë')).toBe('[removed] zoëtrope');
+    // Beside a letter of two code units it is part of a longer word; beside an emoji it is not.
+    expect(cleanPublicText('sam\u{1D44E} \u{1D44E}sam sam\u{1F600}sam', 'Sam')).toBe(
+      'sam\u{1D44E} \u{1D44E}sam [removed]\u{1F600}[removed]',
+    );
     // Nothing to look for: the text stays.
     expect(cleanPublicText('Thank you', ' ')).toBe('Thank you');
   });

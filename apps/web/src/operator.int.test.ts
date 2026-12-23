@@ -367,31 +367,31 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
 
   it('[PLAT-1][TEN-7] a refused command leaves one audit row: the reason, and no email', async () => {
     const op = await newOperator('refused');
-    await rows(`DELETE FROM app.platform_audit_events WHERE action = 'operator.refused'`);
+    await rows('DELETE FROM app.platform_operator_refusals');
     const refusals = [
       { argv: ['add', '--email', op.email, '--name', 'Olive Again'], reason: 'already_operator' },
       { argv: ['new-link', '--email', 'nobody@example.test'], reason: 'not_operator' },
       { argv: ['remove', '--email', 'nobody@example.test'], reason: 'not_operator' },
     ];
     for (const { argv } of refusals) expect((await operator(...argv)).code).toBe(1);
-    const left = await rows<{ user_id: string | null; params: Record<string, unknown> }>(
-      `SELECT user_id, params FROM app.platform_audit_events
-        WHERE action = 'operator.refused' ORDER BY occurred_at, params->>'command'`,
+    const left = await rows<{ command: string }>(
+      'SELECT to_jsonb(r) - ARRAY[$1, $2] AS row FROM app.platform_operator_refusals r ORDER BY command',
+      ['id', 'occurred_at'],
     );
-    const byCommand = (a: { params: Record<string, unknown> }, b: typeof a) =>
-      String(a.params.command) < String(b.params.command) ? -1 : 1;
-    expect(left.sort(byCommand)).toEqual(
-      refusals.map(({ argv, reason }) => ({
-        user_id: null,
-        params: { by: 'operator_command', command: argv[0], reason },
-      })),
+    // The whole row, so a column that could hold an email or a user would show here.
+    expect(left).toEqual(
+      refusals.map(({ argv, reason }) => ({ row: { command: argv[0], reason } })),
     );
-    expect(JSON.stringify(left)).not.toContain('@');
-    // Only a refusal may name nobody.
+    // Every other operator action still names a user, and no app role reads or writes a refusal.
     await expect(
       rows(`INSERT INTO app.platform_audit_events (occurred_at, action)
               VALUES (now(), 'operator.added')`),
-    ).rejects.toThrow(/check constraint/);
+    ).rejects.toThrow(/not-null constraint/);
+    const { rows: rights } = await web.pool.query<{ any: boolean }>(
+      `SELECT has_table_privilege(current_user, 'app.platform_operator_refusals',
+                                  'SELECT, INSERT, UPDATE, DELETE') AS any`,
+    );
+    expect(rights).toEqual([{ any: false }]);
   });
 
   it('[PLAT-1] wrong or missing words are refused with how to use it, and write nothing', async () => {
