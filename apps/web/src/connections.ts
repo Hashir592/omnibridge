@@ -63,7 +63,10 @@ export interface ConnectionOptions {
   };
   oauth: {
     flows: OAuthFlows;
-    states: Pick<OAuthStateRepository, 'create' | 'take' | 'createForNew' | 'takeNew'>;
+    states: Pick<
+      OAuthStateRepository,
+      'create' | 'createForAmazon' | 'take' | 'createForNew' | 'takeNew'
+    >;
     credentials: Pick<AccountCredentials, 'replace'>;
     /** The public tenancy for the OAuth return, which has no session (SameSite=Strict). */
     tenancy: TenantRunner;

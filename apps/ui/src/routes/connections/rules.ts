@@ -156,13 +156,31 @@ export function amazonConnectError(status: number, code: string | undefined): st
   return 'Connecting could not start. Try again.';
 }
 
+/** Why Re-authorise did not start, by status and problem code. */
+export function authoriseError(status: number, code: string | undefined): string {
+  if (status === 409 && code === 'amazon_auth_limit') return AMAZON_AUTH_LIMIT;
+  if (status === 409) return 'This account uses an API key, not a sign-in.';
+  return 'Try again.';
+}
+
 /** The connection's `last_error.code` values that the Amazon first check can leave (AMZ-6 (6)). */
 export const AMAZON_CHECK_ERROR: Record<string, string> = {
   'amazon.no_uk_marketplace':
     'This seller does not sell on Amazon UK, so nothing is read from the account.',
   'amazon.seller_mismatch':
     'The Amazon sign-in did not match the seller who came back, so its token was removed. Re-authorise as this seller.',
+  'provider.auth_failed':
+    'Amazon refused the sign-in for this account, so nothing is read from it. Sign in to Amazon again to use it.',
 };
+
+/**
+ * AMZ-6 (6): the first check is still open. A refused or failed one leaves the account `error`,
+ * `needs_reauth` or `disconnected`: nothing is being checked then.
+ */
+export const amazonChecking = (
+  status: Connection['status'],
+  a: { uk_confirmed_at: string | null; deletion: unknown } | undefined,
+): boolean => status === 'active' && a?.uk_confirmed_at === null && a.deletion === null;
 
 export interface AmazonDeletion {
   cause: 'revoked' | 'disconnected';

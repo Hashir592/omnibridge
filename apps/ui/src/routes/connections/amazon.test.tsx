@@ -1,18 +1,52 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { AmazonApp, AmazonConnection } from '../../auth/api.ts';
-import { AmazonAppBody } from '../platform/amazon.tsx';
+import type { AmazonApp, AmazonConnection, Connection } from '../../auth/api.ts';
+import { AmazonAppBody, AmazonAppSection } from '../platform/amazon.tsx';
+import { SecretsSection } from '../platform/secrets.tsx';
 import { AmazonDetails } from './amazon.tsx';
+import { AccountCard } from './page.tsx';
 import {
   AMAZON_AUTH_LIMIT,
   amazonAuthoriseLabel,
   amazonConnectError,
   amazonDeletionText,
+  authoriseError,
   oauthReturn,
 } from './rules.ts';
 
-afterEach(cleanup);
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  connection: vi.fn(),
+  amazon: vi.fn(),
+  app: vi.fn(),
+  secrets: vi.fn(),
+  setSecret: vi.fn(),
+  promote: vi.fn(),
+}));
+vi.mock('../../kit/Toast.tsx', () => ({ useToast: () => vi.fn() }));
+vi.mock('../../auth/api.ts', async (real) => {
+  const actual = await real<typeof import('../../auth/api.ts')>();
+  return {
+    ...actual,
+    connectionsApi: { ...actual.connectionsApi, list: api.list, get: api.connection },
+    amazonApi: { ...actual.amazonApi, get: api.amazon },
+    platformApi: {
+      ...actual.platformApi,
+      amazonApp: api.app,
+      appSecrets: api.secrets,
+      setAppSecret: api.setSecret,
+      promoteAppSecret: api.promote,
+    },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
 
 const NOW = new Date('2026-12-20T10:00:00Z');
 
@@ -29,9 +63,50 @@ function account(over: Partial<AmazonConnection> = {}): AmazonConnection {
 }
 
 const details = (a: AmazonConnection, code?: string, onCertificate = vi.fn()) => {
-  render(<AmazonDetails a={a} lastErrorCode={code} onCertificate={onCertificate} now={NOW} />);
+  render(
+    <AmazonDetails
+      a={a}
+      status={code === undefined ? 'active' : 'error'}
+      lastErrorCode={code}
+      onCertificate={onCertificate}
+      now={NOW}
+    />,
+  );
   return onCertificate;
 };
+
+/** The list and its one card, as on the page. */
+function Listed() {
+  const list = useQuery<{ items: Connection[] }>({
+    queryKey: ['connections', 'admin'],
+    queryFn: api.list,
+  });
+  return list.data?.items.map((c) => (
+    <AccountCard
+      key={c.id}
+      c={c}
+      company={{ name: 'Northfield Trading', colour: '#2F7F7A' }}
+      onKill={vi.fn()}
+      onAuthorise={vi.fn()}
+      onDetails={vi.fn()}
+      onCertificate={vi.fn()}
+      busy={false}
+    />
+  ));
+}
+
+const connection = (status: Connection['status']): Connection => ({
+  id: '5a1e9d3c-7f20-4e8a-b1c4-000000000013',
+  provider: 'amazon',
+  display_name: 'Amazon UK',
+  company_id: '7b0c2f0e-1d4a-4c1b-9a51-0000000000c1',
+  status,
+  last_success_at: null,
+  last_token_refresh_at: null,
+  consecutive_auth_failures: 0,
+  usage_today: [],
+  kill_switch: { paused: false, paused_at: null },
+});
 
 describe('Connect Amazon', () => {
   it('[AMZ-6] the four Amazon returns each say what happened in plain words', () => {
@@ -74,6 +149,39 @@ describe('Amazon account details', () => {
     details(account({ selling_partner_id: null }), 'amazon.seller_mismatch');
     expect(screen.getByRole('status').textContent).toContain('Re-authorise as this seller');
     expect(screen.queryByText('Seller ID')).toBeNull();
+  });
+
+  it('[AMZ-6][NFR-8] an open page learns that the check failed, and stops asking', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    api.list.mockResolvedValue({ items: [connection('active')] });
+    api.amazon.mockResolvedValue(account({ uk_confirmed_at: null }));
+    api.connection.mockResolvedValue({ last_error: { code: 'amazon.no_uk_marketplace' } });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Listed />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText(/Checking the account with Amazon/)).toBeTruthy();
+    api.list.mockResolvedValue({ items: [connection('error')] });
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(await screen.findByText(/does not sell on Amazon UK/)).toBeTruthy();
+    expect(screen.queryByText(/Checking the account/)).toBeNull();
+    const asked = api.list.mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(api.list.mock.calls.length).toBe(asked);
+  });
+
+  it('[AMZ-6][NFR-8] a refused token has its own sentence, and no other failed check says "Checking"', () => {
+    details(account({ uk_confirmed_at: null }), 'provider.auth_failed');
+    expect(screen.getByRole('status').textContent).toContain('Amazon refused the sign-in');
+    cleanup();
+    details(account({ uk_confirmed_at: null }), 'provider.unavailable');
+    expect(document.body.textContent).not.toContain('Checking');
+  });
+
+  it('[AMZ-2] Re-authorise says so when Amazon has no authorisation left', () => {
+    expect(authoriseError(409, 'amazon_auth_limit')).toBe(AMAZON_AUTH_LIMIT);
+    expect(authoriseError(409, 'conflict')).toContain('API key');
   });
 
   it('[AMZ-12] shows the authorised and re-authorise-by dates, warned from 30 days before', () => {
@@ -165,6 +273,36 @@ describe('Console: Amazon app', () => {
     expect(document.body.textContent).toContain('Next reminder 21/12/2026');
     expect(document.body.textContent).toContain('Empty');
     expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  it('[AMZ-10][PLAT-4] the card follows a secret that is saved, and one that is promoted', async () => {
+    const empty = { ...app(3), lwa_secret: { current: null, next: null } };
+    const slot = { set_at: '2026-07-01T09:00:00Z' };
+    api.app.mockResolvedValue(empty);
+    api.secrets.mockResolvedValue([
+      { name: 'amazon.lwa_client_secret', current: null, next: slot },
+    ]);
+    api.setSecret.mockResolvedValue({ ok: true, status: 200 });
+    api.promote.mockResolvedValue({ ok: true, status: 200 });
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AmazonAppSection now={NOW} />
+        <SecretsSection />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /^Set the current value/ }));
+    fireEvent.change(screen.getByLabelText(/^Value/), { target: { value: 'not-a-real-secret' } });
+    api.app.mockResolvedValue(app(3));
+    fireEvent.click(screen.getByRole('button', { name: 'Save value' }));
+    await vi.waitFor(() => {
+      expect(document.body.textContent).toContain('expires 28/12/2026');
+    });
+    api.app.mockResolvedValue(empty);
+    fireEvent.click(screen.getByRole('button', { name: /^Promote the next value/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Promote next value' }));
+    await vi.waitFor(() => {
+      expect(document.body.textContent).not.toContain('expires 28/12/2026');
+    });
   });
 
   it('[AMZ-10] warns from 20 of 25 authorisations', () => {

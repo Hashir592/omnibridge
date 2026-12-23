@@ -31,6 +31,13 @@ export function SecretsSection() {
   const [promoting, setPromoting] = useState<AppSecretName>();
   const [error, setError] = useState<string>();
 
+  // The Amazon app card above shows the same secret's dates (AMZ-10).
+  const refresh = () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: SECRETS_KEY }),
+      qc.invalidateQueries({ queryKey: [CONSOLE, 'amazon-app'] }),
+    ]);
+
   const promote = useMutation({
     mutationFn: (name: AppSecretName) => platformApi.promoteAppSecret(name),
     onSuccess: (r, name) => {
@@ -48,13 +55,13 @@ export function SecretsSection() {
     onError: () => {
       setError('The value could not be promoted. Try again.');
     },
-    onSettled: () => qc.invalidateQueries({ queryKey: SECRETS_KEY }),
+    onSettled: refresh,
   });
 
   const save = async (value: string): Promise<boolean | string> => {
     if (!editing) return false;
     const r = await platformApi.setAppSecret(editing.name, editing.slot, value);
-    await qc.invalidateQueries({ queryKey: SECRETS_KEY });
+    await refresh();
     // Expiry dates follow the set-on date (Amazon's LWA secret: 180 days, PS-033).
     await qc.invalidateQueries({ queryKey: [CONSOLE, 'credential-expiry'] });
     if (r.ok) {

@@ -603,7 +603,18 @@ describe('connecting an Amazon seller (T-1801)', () => {
     expect(await start(winner, used + 1)).toBeDefined();
   });
 
-  it('[AMZ-2] with all 25 authorisations used, in any workspace, a new seller is refused before the consent page', async () => {
+  it('[AMZ-2] with all 25 authorisations used, in any workspace, a new seller is refused before the consent page, and so is an account that gave its place up', async () => {
+    const [holds, gaveUp] = [await connected(b), await connected(b)];
+    await root.query(
+      `UPDATE app.amazon_accounts SET selling_partner_id = NULL WHERE channel_account_id = $1`,
+      [gaveUp],
+    );
+    const authorise = (account: string) =>
+      server.inject({
+        method: 'POST',
+        url: `/api/connections/${account}/authorise`,
+        headers: b.headers,
+      });
     const used = async () =>
       tenancy.runWorkspace({ workspaceId: b.workspaceId }, (ctx) =>
         new AmazonAccountRepository(db.db).authorisationsUsed(ctx),
@@ -624,8 +635,14 @@ describe('connecting an Amazon seller (T-1801)', () => {
     expect(res.statusCode).toBe(409);
     expect(res.json()).toMatchObject({ code: 'amazon_auth_limit' });
     expect(res.headers['set-cookie']).toBeUndefined();
+    const refused = await authorise(gaveUp);
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json()).toMatchObject({ code: 'amazon_auth_limit' });
+    // One that still has its place takes no new one.
+    expect((await authorise(holds)).statusCode).toBe(200);
     await root.query(
       `UPDATE app.amazon_accounts SET selling_partner_id = NULL WHERE selling_partner_id LIKE 'A1FILLER%'`,
     );
+    expect((await authorise(gaveUp)).statusCode).toBe(200);
   });
 });

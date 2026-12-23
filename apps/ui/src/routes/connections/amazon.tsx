@@ -14,7 +14,12 @@ import { Button } from '../../kit/Button.tsx';
 import { Dialog } from '../../kit/Dialog.tsx';
 import { Field } from '../../kit/Field.tsx';
 import { daysFromToday, formatDate } from '../../lib/format.ts';
-import { AMAZON_CHECK_ERROR, amazonConnectError, amazonDeletionText } from './rules.ts';
+import {
+  AMAZON_CHECK_ERROR,
+  amazonChecking,
+  amazonConnectError,
+  amazonDeletionText,
+} from './rules.ts';
 
 /*
  * Amazon on Connections (T-0324; AMZ-6, AMZ-12, AMZ-13). Connect sends this tab to Amazon's
@@ -140,14 +145,7 @@ export function useAmazonConnection(c: Pick<Connection, 'id' | 'provider' | 'sta
     enabled: c.provider === 'amazon',
     retry: (n, e) => !(e instanceof ConsoleError && e.status === 404) && n < 2,
     // AMZ-6 (6): the first check runs within about a minute of connecting; look again until then.
-    // A failed check leaves the status `error` (or needs_reauth): stop asking then.
-    refetchInterval: (q) =>
-      c.status === 'active' &&
-      q.state.data &&
-      q.state.data.uk_confirmed_at === null &&
-      q.state.data.deletion === null
-        ? 5_000
-        : false,
+    refetchInterval: (q) => (amazonChecking(c.status, q.state.data) ? 5_000 : false),
   });
 }
 
@@ -157,11 +155,14 @@ export function useAmazonConnection(c: Pick<Connection, 'id' | 'provider' | 'sta
  */
 export function AmazonDetails({
   a,
+  status,
   lastErrorCode,
   onCertificate,
   now = new Date(),
 }: {
   a: AmazonConnection;
+  /** The connection's: "Checking" shows only while it is active. */
+  status: Connection['status'];
   lastErrorCode?: string | null | undefined;
   onCertificate: () => void;
   now?: Date;
@@ -196,7 +197,7 @@ export function AmazonDetails({
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           {check}
         </p>
-      ) : a.uk_confirmed_at === null ? (
+      ) : amazonChecking(status, a) ? (
         <p className="mb-2 flex items-center gap-1.5 text-13 text-ink-muted" role="status">
           <Loader className="size-4 shrink-0" aria-hidden />
           Checking the account with Amazon. Nothing is read from it until Amazon UK is confirmed,

@@ -226,6 +226,13 @@ describe('@omnibridge/provider-evri (EVRI-1 to EVRI-6)', () => {
     expect(String(err)).not.toContain(P);
   });
 
+  it('[EVRI-3] an answer without our parcel is not a refusal either', async () => {
+    const other = { clientUID: 'someone-else', status: 'CREATED', barcode: 'H00000000000000X' };
+    const { evri } = adapter(() => json(200, { parcelSummaries: [other] }));
+    const err = await evri.createParcel(token, parcel()).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ProviderUnavailable);
+  });
+
   it('[EVRI-2] a 401 is a lost authorisation (Evri has no refresh)', async () => {
     const { evri } = adapter(() => json(401, { error: 'unauthorised' }));
     const err = await evri.createParcel(token, parcel()).catch((e: unknown) => e);

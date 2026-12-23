@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { OAuthProvider, TenantContext } from '@omnibridge/core';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -14,6 +14,12 @@ const hash = (state: string) => createHash('sha256').update(state).digest();
 const newState = (ctx: TenantContext) =>
   `${ctx.workspaceId}.${randomBytes(32).toString('base64url')}`;
 const expiry = (now: Date) => new Date(now.getTime() + OAUTH_STATE_TTL_MS);
+/** AMZ-2: places taken in all workspaces. Locks to the end of `trx`: count, then store, alone. */
+async function placesTaken(trx: Transaction<MainDb>, now: Date): Promise<number> {
+  const { rows } = await sql<{ taken: string }>`
+    SELECT app.amazon_places_taken(${now}) AS taken`.execute(trx);
+  return Number(rows[0]?.taken ?? 0);
+}
 const dayAgo = (now: Date) => new Date(now.getTime() - 86_400_000);
 
 /**
@@ -54,28 +60,56 @@ export class OAuthStateRepository {
     input: { channelAccountId: string; userId: string; provider: OAuthProvider },
     now: Date,
   ): Promise<string> {
-    const state = newState(ctx);
+    return withTenantTransaction(this.#db, ctx, (trx) => this.#insert(trx, ctx, input, now));
+  }
+
+  /**
+   * AMZ-2: for an Amazon account that exists. One that holds no seller ID (it gave it up) needs a
+   * place again: undefined, and nothing is stored, when none of the `limit` is left.
+   */
+  createForAmazon(
+    ctx: TenantContext,
+    input: { channelAccountId: string; userId: string },
+    now: Date,
+    limit: number,
+  ): Promise<string | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      // Old rows go as new ones arrive: a day past expiry, nothing in them is needed.
-      await trx
-        .deleteFrom('app.oauth_states')
-        .where('workspace_id', '=', ctx.workspaceId)
-        .where('expires_at', '<', dayAgo(now))
-        .execute();
-      await trx
-        .insertInto('app.oauth_states')
-        .values({
-          workspace_id: ctx.workspaceId,
-          state_hash: hash(state),
-          channel_account_id: input.channelAccountId,
-          user_id: input.userId,
-          provider: input.provider,
-          created_at: now,
-          expires_at: expiry(now),
-        })
-        .execute();
-      return state;
+      const taken = await placesTaken(trx, now);
+      const { rows } = await sql`
+        SELECT 1 FROM app.amazon_accounts
+         WHERE workspace_id = ${ctx.workspaceId} AND channel_account_id = ${input.channelAccountId}
+           AND selling_partner_id IS NOT NULL`.execute(trx);
+      if (rows.length === 0 && taken >= limit) return undefined;
+      return this.#insert(trx, ctx, { ...input, provider: 'amazon' }, now);
     });
+  }
+
+  async #insert(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    input: { channelAccountId: string; userId: string; provider: OAuthProvider },
+    now: Date,
+  ): Promise<string> {
+    const state = newState(ctx);
+    // Old rows go as new ones arrive: a day past expiry, nothing in them is needed.
+    await trx
+      .deleteFrom('app.oauth_states')
+      .where('workspace_id', '=', ctx.workspaceId)
+      .where('expires_at', '<', dayAgo(now))
+      .execute();
+    await trx
+      .insertInto('app.oauth_states')
+      .values({
+        workspace_id: ctx.workspaceId,
+        state_hash: hash(state),
+        channel_account_id: input.channelAccountId,
+        user_id: input.userId,
+        provider: input.provider,
+        created_at: now,
+        expires_at: expiry(now),
+      })
+      .execute();
+    return state;
   }
 
   /**
@@ -102,9 +136,7 @@ export class OAuthStateRepository {
           ]),
         )
         .execute();
-      const { rows } = await sql<{ taken: string }>`
-        SELECT app.amazon_places_taken(${now}) AS taken`.execute(trx);
-      if (Number(rows[0]?.taken ?? 0) >= limit) return undefined;
+      if ((await placesTaken(trx, now)) >= limit) return undefined;
       await trx
         .insertInto('app.amazon_connect_states')
         .values({
