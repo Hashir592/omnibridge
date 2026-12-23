@@ -50,8 +50,8 @@ function isBareLink(names: string, ending: string, rest: string): boolean {
   const lower = ending.toLowerCase();
   if (/^www\./i.test(names) || lower.startsWith('xn--')) return true;
   if (!ENDINGS.has(lower)) return false;
-  // "5.pm" is a time.
-  if (/^\d+\.$/.test(names) && /^[ap]m$/.test(lower)) return false;
+  // "5.pm" and "10.30.pm" are times.
+  if (/^(?:\d+\.){1,2}$/.test(names) && /^[ap]m$/.test(lower)) return false;
   const nextSentence =
     SENTENCE_WORDS.has(ending) &&
     /^[a-z0-9]+\.$/i.test(names) &&

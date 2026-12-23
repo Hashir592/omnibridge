@@ -77,6 +77,11 @@ describe('the Amazon messages mailbox over IMAP (CS-6)', () => {
     expect(await tries()).toEqual([2, 0]);
     await box.unmark(uid);
     expect(await tries()).toEqual([0, 0]);
+    // Answered or starred by hand in the webmail: no two tries.
+    mailbox.flag(uid, '\\Answered');
+    mailbox.flag(other, '\\Flagged');
+    expect(await tries()).toEqual([1, 1]);
+    await box.unmark(other);
     mailbox.refuses.add('STORE');
     await expect(box.mark(other, 1)).rejects.toBeInstanceOf(MailUnavailable);
     await box.close();

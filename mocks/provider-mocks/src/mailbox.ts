@@ -113,6 +113,11 @@ export class MockMailbox {
     return [...(this.#mails.get(uid)?.flags ?? [])].sort();
   }
 
+  /** Somebody opens the mailbox by hand and flags an email. */
+  flag(uid: number, flag: string): void {
+    this.#mails.get(uid)?.flags.add(flag);
+  }
+
   clear(): void {
     this.#mails.clear();
   }

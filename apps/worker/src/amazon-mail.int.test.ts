@@ -776,6 +776,22 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     expect(lines.join('\n')).not.toContain('PIIMARK');
   });
 
+  it('[CS-6] an email that was read, but whose note stays on, is no such end', async () => {
+    const s = await seller();
+    const { id, to } = await s.account();
+    arrives({ to });
+    // The mailbox goes away right after the email was read.
+    const drops: Partial<AmazonMailDeps> = {
+      mailbox: async () => ({
+        ...(await deps.mailbox()),
+        unmark: () => Promise.reject(new MailUnavailable({ code: 'refused_command' })),
+      }),
+    };
+    for (let i = 0; i < 3; i += 1) await expect(run(drops)).rejects.toBeInstanceOf(MailUnavailable);
+    expect(await run()).toEqual({ ...NOTHING, stored: 1 });
+    expect(await messages(id)).toHaveLength(1);
+  });
+
   it('[CS-6] waiting for an order, the scanner or the vault is no such end, however often', async () => {
     const s = await seller();
     const { id, to } = await s.account();
@@ -830,6 +846,8 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
 
   it.each<[string, () => Error]>([
     ['the vault fails', () => new VaultError(503, 'unavailable')],
+    ['the vault refuses the worker', () => new VaultError(401, 'unauthorised')],
+    ['the worker lacks the right', () => new VaultError(403, 'capability_missing')],
     ['the vault cannot be reached', () => new TypeError('fetch failed')],
     ['the vault does not answer', () => new DOMException('PIIMARK', 'TimeoutError')],
     ['the database shuts down', () => Object.assign(new Error('PIIMARK'), { code: '57P01' })],

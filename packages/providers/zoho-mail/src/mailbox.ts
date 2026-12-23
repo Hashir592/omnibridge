@@ -39,8 +39,8 @@ export interface MailboxItem {
 }
 
 /**
- * The flag an email gets at its first and at its second try. Two of IMAP's own flags, which every
- * server keeps; it need not take one of ours. [Verify live]
+ * The flag an email gets at its first try, and the one the second adds. Two of IMAP's own flags,
+ * which every server keeps; it need not take one of ours. [Verify live]
  */
 const TRY_FLAGS = ['\\Flagged', '\\Answered'] as const;
 export const MAX_TRIES = TRY_FLAGS.length;
@@ -125,7 +125,8 @@ export async function openMailbox(options: {
           .map((m) => ({
             uid: m.uid,
             receivedAt: new Date(m.internalDate ?? Number.NaN),
-            tries: TRY_FLAGS.findLastIndex((flag) => m.flags?.has(flag) === true) + 1,
+            // Both, or it is one try at most: an answer from the webmail sets one of them too.
+            tries: TRY_FLAGS.filter((flag) => m.flags?.has(flag) === true).length,
           }))
           .filter((m) => !Number.isNaN(m.receivedAt.getTime()))
           .sort((a, b) => a.uid - b.uid);

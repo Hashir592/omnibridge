@@ -14,6 +14,7 @@ describe('links in a reply to an Amazon buyer (CS-6)', () => {
       'It is 2.5 kg, part no.7, e.g. the invoice.pdf you sent. Order 202-1234567-7654321',
       'It left yesterday.To be safe, wait until Friday.It is on its way',
       'a.b.c...d',
+      'We call between 9.30.am and 10.30.pm.',
       'It comes by 5.pm on 24.12.2026/25.12.2026, size 4.5/5.0, black and/or white.',
       'See //shop.example.co.uk/a or mailto:help@shop.example.co.uk',
       'https://shop.example.co.uk/returns.html/a, and http://shop.example.co.uk/b\\c',

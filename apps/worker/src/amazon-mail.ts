@@ -91,16 +91,23 @@ class ScannerAway extends Error {
   }
 }
 
+/**
+ * The emails this process read to the end while the mailbox failed to take the note off again: that
+ * note is no try. Empty unless the mailbox went away in that moment.
+ */
+const readToTheEnd = new Set<number>();
+
 /** What went wrong, in a word: a message of an error could quote the email (invariant 7). */
 const codeOf = (err: unknown): string =>
   err instanceof VaultError ? err.code : err instanceof Error ? err.name : 'unknown';
 
 /**
- * Whether the vault or the database did not answer, so that the next email would fail too. A refusal
- * is about this one email, and never holds back another client's.
+ * Whether the vault or the database did not answer, or the vault refuses the worker itself, so that
+ * the next email would fail too. Any other refusal is about this one email, and never holds back
+ * another client's.
  */
 function isAway(err: unknown): boolean {
-  if (err instanceof VaultError) return err.status >= 500;
+  if (err instanceof VaultError) return err.status >= 500 || [401, 403].includes(err.status);
   if (!(err instanceof Error)) return false;
   if (['TimeoutError', 'AbortError'].includes(err.name)) return true;
   // SQLSTATE: connection, resources, shut down, system. Or the connection's own: ECONNREFUSED.
@@ -313,6 +320,7 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
     const perRun = deps.perRun ?? PER_RUN;
     let taken = 0;
     let inARow = 0;
+    const triesOf = (item: MailboxItem) => (readToTheEnd.has(item.uid) ? 0 : item.tries);
     /**
      * Read with a note of it on the server. An email that ends the process while it is read ends the
      * next run too, and no other would ever come in: after two tries it goes unread. The note is off
@@ -321,16 +329,18 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
     const read = async (item: MailboxItem): Promise<Read | undefined> => {
       const mail = await mailbox.read(item.uid, MAX_MAIL_BYTES);
       if (mail === undefined) return undefined;
-      await mailbox.mark(item.uid, item.tries + 1);
+      await mailbox.mark(item.uid, triesOf(item) + 1);
       try {
         return await readRelayMail(mail.source, { cut: mail.cut });
       } finally {
+        readToTheEnd.add(item.uid);
         await mailbox.unmark(item.uid);
+        readToTheEnd.delete(item.uid);
       }
     };
     const one = async (item: MailboxItem) => {
       let outcome: Outcome = { refused: 'ended_reading' };
-      if (item.tries < MAX_TRIES) {
+      if (triesOf(item) < MAX_TRIES) {
         const mail = await read(item);
         if (mail === undefined) return;
         outcome = await take(mail, item.receivedAt);
