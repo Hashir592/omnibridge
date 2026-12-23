@@ -115,6 +115,30 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
       logger,
     });
 
+  /**
+   * The pool of a worker that dies mid-job. Its one connection is never released, as in a real
+   * crash, so the pool cannot be closed: after the test the server ends the connection instead.
+   * Left open, each one would take a place of ob_app's 13 from every later test.
+   */
+  const DYING = 'dying-worker';
+  const dyingPool = () =>
+    createMainDb({ ...cluster.connection('ob_app'), max: 1, application_name: DYING });
+  const endDyingWorkers = async () => {
+    const res = await cluster.container.exec([
+      'psql',
+      '-U',
+      cluster.container.getUsername(),
+      '-d',
+      'postgres',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-Atc',
+      `SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity
+        WHERE application_name = '${DYING}'`,
+    ]);
+    if (res.exitCode !== 0) throw new Error(`could not end the dead worker: ${res.output}`);
+  };
+
   const record = (type: string, idempotencyKey: string) =>
     db.transaction().execute(async (trx) => {
       await sql`SELECT set_config('app.workspace_id', ${ws.workspaceId}, true)`.execute(trx);
@@ -160,6 +184,7 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
     for (const boss of bosses.splice(0)) {
       await boss.stop({ graceful: false, close: true }).catch(() => undefined);
     }
+    await endDyingWorkers();
   });
 
   afterAll(async () => {
@@ -170,9 +195,8 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
 
   it('[NFR-3] job survives worker restart', async () => {
     const first = await startBoss();
-    // The "dead" worker never releases its handler connection, as in a real crash, so it gets a
-    // pool of its own that is never closed; stopping the container ends it.
-    const dying = createMainDb({ ...cluster.connection('ob_app'), max: 1 });
+    // The "dead" worker never releases its handler connection, so it gets a pool of its own.
+    const dying = dyingPool();
     let started = false;
     await queueOn(first, dying).work(
       restartJob,
@@ -298,7 +322,7 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
     const first = await startBoss();
     const channelAccountId = randomUUID();
     // Like the restart test: the dead worker's handler connection is never released.
-    const dying = createMainDb({ ...cluster.connection('ob_app'), max: 1 });
+    const dying = dyingPool();
     let started = false;
     await queueOn(first, dying).work(
       crashJob,
