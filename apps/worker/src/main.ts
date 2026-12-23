@@ -324,14 +324,15 @@ const workerVault = new VaultClient({
   baseUrl: requireEnv('PII_VAULT_URL'),
   token: readSecretFile('VAULT_TOKEN'),
 });
-// T-1803 (CS-6): the one mailbox of Amazon's buyer messages. Without its password there is none to
-// read; the mock takes any.
+// T-1803 (CS-6): the one mailbox of Amazon's buyer messages. Without its password, or with the word
+// none for it, there is no mailbox yet; the mock takes any.
 const amazonInbox = new AmazonInboxRepository(handlerDb.db);
-const amazonMailPassword = process.env.AMAZON_MAIL_PASSWORD_FILE
-  ? new Secret(readSecretFile('AMAZON_MAIL_PASSWORD'))
+const mailPassword = process.env.AMAZON_MAIL_PASSWORD_FILE
+  ? readSecretFile('AMAZON_MAIL_PASSWORD')
   : providerMode === 'mock'
-    ? new Secret('mock')
-    : undefined;
+    ? 'mock'
+    : 'none';
+const amazonMailPassword = mailPassword === 'none' ? undefined : new Secret(mailPassword);
 /** The same mailbox, sending: a reply to its buyer's address at Amazon, or our own test email. */
 const amazonOutgoing =
   amazonMailPassword === undefined

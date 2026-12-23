@@ -51,7 +51,7 @@ Set up, once:
 2. Turn on IMAP access for it. Set "delete" to expunge at once, not to move to Trash.
 3. Turn **off** "save a copy of sent emails" for SMTP, so that no reply stays in Sent.
 4. Turn the spam filter off for it, or allow `marketplace.amazon.co.uk`: OmniBridge reads the inbox only.
-5. Make an app password and store it in the production secrets as `amazon_mail_password` (`secrets-register.md`). The worker reads it from the file named by `AMAZON_MAIL_PASSWORD_FILE`. Until the mailbox exists, set that variable to an empty text and put any word in the secret file: then no mail is read, and replies wait about 5 hours and fail.
+5. Make an app password and store it in the production secrets as `amazon_mail_password` (`secrets-register.md`). The worker reads it from the file named by `AMAZON_MAIL_PASSWORD_FILE`. Until the mailbox exists, put the word `none` in the secret: then no mail is read, and replies wait about 5 hours and fail.
 6. Check that Zoho signs its mail with DKIM for `omnibridge.co.uk` (section 2). Amazon refuses replies that are not signed.
 
 Then do the checks under "Buyer messages" in `docs/ops/runbooks/amazon.md`, before the first seller uses it.
