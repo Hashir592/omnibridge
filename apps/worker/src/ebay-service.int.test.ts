@@ -606,9 +606,15 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
       },
     });
     await readFeedback(id, during);
+    // Every one whose name is still kept (30 days). An older one names nobody, so a notice cannot
+    // find it, and its words stay.
+    const kept = new Date(clock.getTime() - 30 * DAY_MS);
     const rows = await list(id);
-    expect(rows.length).toBeGreaterThan(1);
-    for (const row of rows) expect(row).toMatchObject({ buyerRef: null, comment: null });
+    const recent = rows.filter((r) => r.leftAt > kept);
+    expect(recent.length).toBeGreaterThan(1);
+    for (const row of recent) expect(row).toMatchObject({ buyerRef: null, comment: null });
+    const old = rows.filter((r) => r.leftAt <= kept);
+    expect(old.map((r) => [r.comment, r.commentRemoved])).toEqual([['It was late', false]]);
     expect((await negative(id)).commentRemoved).toBe(true);
     await readFeedback(id);
     expect(await negative(id)).toMatchObject({ comment: null, commentRemoved: true });
