@@ -33,6 +33,7 @@ const BY_TYPE: Record<string, NotificationTarget> = {
   'inventory.sync_failed': { to: '/stock', search: { view: 'sync' } },
   'tracking.unconfirmed': { to: '/orders', search: { flag: 'tracking_not_confirmed' } },
   'cs.negative_feedback': { to: '/customer-service/amazon-feedback' },
+  'cs.amazon_message_refused': { to: '/customer-service/amazon-messages' },
   'orders.atoz_return': { to: '/orders/returns' },
   // Sent before the due date as well as after it, so Unpaid: it holds the overdue ones too.
   'finance.bill_due': { to: '/finance/expenses', search: { view: 'unpaid' } },
@@ -52,6 +53,8 @@ function byChannel(
     return { to: '/customer-service/ebay-feedback' };
   if (n.type === 'cs.ebay_message' && n.record.kind === 'ebay_conversation')
     return { to: '/customer-service', search: { c: n.record.id } };
+  if (n.type === 'cs.amazon_message' && n.record.kind === 'amazon_conversation')
+    return { to: '/customer-service/amazon-messages', search: { c: n.record.id } };
   if (HEALTH.includes(n.type) && channel === 'ebay') return { to: '/account-health/ebay' };
   return undefined;
 }
@@ -80,6 +83,7 @@ const KIND: Record<string, string> = {
   amazon_feedback: 'Amazon feedback',
   ebay_feedback: 'eBay feedback',
   ebay_conversation: 'eBay conversation',
+  amazon_conversation: 'Amazon conversation',
 };
 
 const humanise = (key: string) =>

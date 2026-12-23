@@ -176,6 +176,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
   ),
   t('forecast.low_stock', 'Low stock: reorder', ['info'], ['derived'], 'forecasting', 'FC-2'),
   t('cs.ebay_message', 'New eBay message', ['info'], ['native'], 'customer-service', 'CS-1'),
+  t('cs.amazon_message', 'New Amazon message', ['info'], ['native'], 'customer-service', 'CS-6'),
+  t(
+    'cs.amazon_message_refused',
+    'An Amazon message could not be shown: read it in Seller Central',
+    ['warning'],
+    ['native'],
+    'customer-service',
+    'CS-6',
+  ),
   t(
     'cs.negative_feedback',
     'Neutral or negative feedback',

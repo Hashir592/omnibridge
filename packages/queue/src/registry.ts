@@ -425,6 +425,14 @@ export const ebayMessagesKeepJob = defineJob({
   expireInSeconds: 300,
 });
 
+/** CS-6: the same for an Amazon conversation, queued with each message that comes in or goes out. */
+export const amazonMessagesKeepJob = defineJob({
+  type: 'amazon.messages_keep',
+  payload: z.object({ conversation_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
 /**
  * T-1502 (CS-3): one eBay account's seller feedback, every 2 hours (EBAY-6), queued by
  * orders.sync_accounts. A retry reads again from the newest; what is stored stays.
@@ -575,6 +583,7 @@ export const JOBS: readonly JobDefinition[] = [
   amazonReviewRequestsJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
+  amazonMessagesKeepJob,
   ebayFeedbackJob,
   ebayStandardsJob,
   listingsDiscoverJob,
@@ -688,6 +697,16 @@ export const queueReleaseFailedJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * T-1803 (CS-6): Amazon's emails with buyer messages, every 2 minutes. One mailbox serves every
+ * workspace, so the job has none: whose an email is, its address says. Light: one connection.
+ */
+export const amazonMailPollJob = definePlatformJob({
+  type: 'amazon.mail-poll',
+  cron: '*/2 * * * *',
+  heavy: false,
+});
+
 /** FA-10: the nightly orphan sweep, one orders.orphan_sweep job per workspace (03:40 London). */
 export const ordersOrphanSweepPlatformJob = definePlatformJob({
   type: 'orders.orphan-sweep',
@@ -719,4 +738,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   financeDailySweepJob,
   amazonWatchSweepJob,
   amazonAppWatchJob,
+  amazonMailPollJob,
 ];

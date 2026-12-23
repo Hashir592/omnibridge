@@ -208,6 +208,7 @@ describe('audit retention job (AUD-3)', () => {
         'finance.daily-sweep': () => Promise.resolve(),
         'amazon.watch-sweep': () => Promise.resolve(),
         'amazon.app-watch': () => Promise.resolve(),
+        'amazon.mail-poll': () => Promise.resolve(),
         'queue.release-failed': () => Promise.resolve(),
       },
       logger,
@@ -233,6 +234,7 @@ describe('audit retention job (AUD-3)', () => {
         // (AMZ-2, AMZ-10).
         expect.objectContaining({ name: 'amazon.watch-sweep', cron: '23 * * * *' }),
         expect.objectContaining({ name: 'amazon.app-watch', cron: '45 7 * * *' }),
+        expect.objectContaining({ name: 'amazon.mail-poll', cron: '*/2 * * * *' }),
         // T-2203: jobs pg-boss itself failed let go of their account within a minute.
         expect.objectContaining({ name: 'queue.release-failed', cron: '* * * * *' }),
         // T-1503: the eBay termination's hourly watch (EBAY-11).

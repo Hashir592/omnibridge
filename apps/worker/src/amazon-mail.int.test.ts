@@ -4,14 +4,16 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { amazonInboundAddress, Notifier, type TenantContext } from '@omnibridge/core';
-import { Secret } from '@omnibridge/crypto';
+import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
+  AccountCredentials,
   AmazonAccountRepository,
   AmazonInboxRepository,
   ChannelAccountRepository,
   CompanyRepository,
   ConnectionRepository,
   createMainDb,
+  CredentialRepository,
   DeletionLog,
   ErasureRequestRepository,
   migrateMain,
@@ -90,6 +92,7 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
   let inbox: AmazonInboxRepository;
   let deps: AmazonMailDeps;
   let clamd: Awaited<ReturnType<typeof fakeClamd>>;
+  let credentials: AccountCredentials;
   let clock = new Date();
   const mailbox = new MockMailbox();
   const labelsDir = mkdtempSync(join(tmpdir(), 'ob-labels-'));
@@ -126,6 +129,7 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
         amazon.authorise(c, { channelAccountId, companyId, sellingPartnerId }, clock),
       );
       await inW((c) => amazon.confirm(c, channelAccountId, clock, clock));
+      await inW((c) => credentials.replace(c, channelAccountId, 'amazon', new Secret('synthetic')));
       const token = randomBytes(16).toString('hex');
       await inW((c) => inbox.start(c, { channelAccountId, companyId }, token, clock));
       return { id: channelAccountId, to: amazonInboundAddress(token) };
@@ -254,6 +258,14 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     db = createMainDb({ ...main.connection('ob_worker'), max: 4 });
     tenancy = new Tenancy(db.db);
     inbox = new AmazonInboxRepository(db.db);
+    credentials = new AccountCredentials(
+      db.db,
+      new CredentialRepository({
+        keyring: parseKeyring('secrets', generateKekLine(1)),
+        logger,
+        environment: 'mock',
+      }),
+    );
     const mockPort = await mailbox.listen();
     const queue: Pick<JobQueue, 'send'> = {
       send: (_def, input) => {
@@ -410,12 +422,15 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
       gone.id,
     ]);
     await root.query(
-      'UPDATE app.amazon_accounts SET uk_confirmed_at = NULL WHERE channel_account_id = $1',
+      'UPDATE app.amazon_accounts SET checked_at = NULL, uk_confirmed_at = NULL WHERE channel_account_id = $1',
       [unconfirmed.id],
     );
     arrives({ to: gone.to });
     arrives({ to: unconfirmed.to });
-    expect(await run()).toEqual({ ...NOTHING, refused: { unknown_address: 1, disconnected: 1 } });
+    // An account that is being authorised again is checked within minutes: its message waits.
+    expect(await run()).toEqual({ ...NOTHING, waiting: 1, refused: { unknown_address: 1 } });
+    clock = new Date(clock.getTime() + HOUR);
+    expect(await run()).toEqual({ ...NOTHING, refused: { disconnected: 1 } });
     expect(mailbox.uids).toEqual([]);
     expect(await messages(unconfirmed.id)).toEqual([]);
   });
@@ -471,7 +486,7 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     expect(m?.files.map((f) => [f.content_type, f.state])).toEqual([
       ['image/jpeg', 'clean'],
       ['application/octet-stream', 'infected'],
-      ['application/octet-stream', 'scan_failed'],
+      ['application/zip', 'scan_failed'],
     ]);
     expect(m?.files[0]?.size_bytes).toBe(photo.length);
     expect(m?.files_left_out).toBe('1');
