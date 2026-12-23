@@ -113,7 +113,9 @@ export class OperatorAccounts {
       return await this.#db.transaction().execute(work);
     } catch (err) {
       if (err instanceof OperatorRefused) {
-        await audit(this.#db, null, 'operator.refused', { command, reason: err.code }, now);
+        await sql`
+          INSERT INTO app.platform_operator_refusals (occurred_at, command, reason)
+          VALUES (${now}, ${command}, ${err.code})`.execute(this.#db);
       }
       throw err;
     }
@@ -185,13 +187,13 @@ async function clearSignIn(trx: Kysely<MainDb>, userId: string, now: Date): Prom
 
 async function audit(
   trx: Kysely<MainDb>,
-  userId: string | null,
+  userId: string,
   action: string,
   params: Readonly<Record<string, unknown>>,
   now: Date,
 ): Promise<void> {
   // The console's own audit function needs a signed-in admin, and there may be none yet. The row
-  // names the operator it is about, a refusal nobody; `by` says it was the command.
+  // names the operator it is about; `by` says it was the command.
   await sql`
     INSERT INTO app.platform_audit_events (occurred_at, user_id, action, params)
     VALUES (${now}, ${userId}::uuid, ${action},
