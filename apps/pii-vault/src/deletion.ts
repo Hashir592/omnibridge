@@ -22,6 +22,20 @@ export interface LabelFiles {
   deleteFor(workspaceId: string, piiRefs: readonly string[]): Promise<number>;
   expire(workspaceId: string, at: Date): Promise<number>;
 }
+
+/** The files of several stores, as one: a deletion run takes a record's files wherever they are. */
+export function allFiles(...stores: readonly LabelFiles[]): LabelFiles {
+  const each = async (run: (store: LabelFiles) => Promise<number>) => {
+    let n = 0;
+    for (const store of stores) n += await run(store);
+    return n;
+  };
+  return {
+    deleteFor: (workspaceId, piiRefs) => each((s) => s.deleteFor(workspaceId, piiRefs)),
+    expire: (workspaceId, at) => each((s) => s.expire(workspaceId, at)),
+  };
+}
+
 export const NO_LABEL_FILES: LabelFiles = {
   deleteFor: () => Promise.resolve(0),
   expire: () => Promise.resolve(0),
@@ -121,10 +135,11 @@ export class DeletionService {
         },
       ]);
     }
-    // T-1804 (AMZ-13): the account's data in db-main went when this run was queued. The journal is
-    // where a restore of an older db-main learns it (infra/backup/apply-account-deletions.sql).
+    // T-1804, T-1805 (AMZ-13, EBAY-11): the account's data in db-main went when this run was queued.
+    // The journal is where a restore of an older db-main learns it
+    // (infra/backup/apply-account-deletions.sql).
     if (
-      req.trigger === 'amazon_revocation' &&
+      (req.trigger === 'amazon_revocation' || req.trigger === 'ebay_termination') &&
       req.scope.type === 'channel_account' &&
       targets.length < DELETE_BATCH
     ) {

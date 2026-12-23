@@ -87,6 +87,14 @@ describe('the list of built screens (ADR-103)', () => {
     expect(targetOf(n, 'ebay', false)).toEqual({ to: '/customer-service', search: { c: 'r-1' } });
   });
 
+  it('[NTF-1] [CS-6] an Amazon message notice opens that conversation in the Amazon inbox', () => {
+    const to = '/customer-service/amazon-messages';
+    const n = notice('cs.amazon_message', 'customer-service', 'amazon_conversation');
+    expect(targetOf(n, 'amazon', false)).toEqual({ to, search: { c: 'r-1' } });
+    const refused = notice('cs.amazon_message_refused', 'customer-service', 'channel_account');
+    expect(targetOf(refused, 'amazon', false)).toEqual({ to });
+  });
+
   it('[NTF-1] [HLT-3] a health notice opens the health screen of its account’s channel', () => {
     for (const type of ['health.status_changed', 'health.band_changed']) {
       const n = notice(type, 'account-health', 'channel_account');

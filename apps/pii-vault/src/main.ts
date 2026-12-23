@@ -1,11 +1,13 @@
+import { join } from 'node:path';
 import { readSecretFile, requireEnv } from '@omnibridge/core';
 import { loadKeyring } from '@omnibridge/crypto';
 import { createLogger } from '@omnibridge/logger';
 import { createPiiPool, piiDbConfig, pingPii } from '@omnibridge/pii-db';
 import { buildVaultApp } from './app.ts';
 import { ServiceTokens } from './auth.ts';
-import { DeletionJournal, DeletionService } from './deletion.ts';
+import { allFiles, DeletionJournal, DeletionService } from './deletion.ts';
 import { LabelStore } from './labels.ts';
+import { MessageFileStore } from './message-files.ts';
 import { Vault } from './vault.ts';
 
 const version = process.env.APP_VERSION ?? '0.0.0-dev';
@@ -77,10 +79,16 @@ try {
 }
 // Invariant 11: label files live in the vault's own volume (never backed up), encrypted.
 const labels = new LabelStore({ pool, dir: requireEnv('LABELS_DIR'), vault });
+// CS-6: files Amazon buyers sent, in a directory of their own on the same volume.
+const messageFiles = new MessageFileStore({
+  pool,
+  dir: join(requireEnv('LABELS_DIR'), 'messages'),
+  vault,
+});
 const deletion = new DeletionService({
   pool,
   journal,
-  labels,
+  labels: allFiles(labels, messageFiles),
   onWorkspaceClosed: (workspaceId) => {
     vault.forgetKeys(workspaceId);
   },
@@ -118,10 +126,10 @@ const purgeDeletedBuyers = async () => {
     );
   }
 };
-// Invariant 11: label files nobody points at, or older than 30 days, go (IDs only in the log).
-const sweepLabels = async () => {
+// Invariant 11: files nobody points at, and labels older than 30 days, go (a count in the log).
+const sweepFiles = async () => {
   try {
-    const count = await labels.sweepOrphans();
+    const count = (await labels.sweepOrphans()) + (await messageFiles.sweepOrphans());
     logger.info({ event: 'vault.label_sweep', count }, 'label files swept');
   } catch (err) {
     logger.error(
@@ -133,7 +141,7 @@ const sweepLabels = async () => {
 const dailyPurge = () => {
   void purgeSecurityLogs();
   void purgeDeletedBuyers();
-  void sweepLabels();
+  void sweepFiles();
 };
 dailyPurge();
 const purgeTimer = setInterval(dailyPurge, DAY_MS);
@@ -147,6 +155,7 @@ const app = buildVaultApp({
   tokens,
   deletion,
   labels,
+  messageFiles,
 });
 await app.listen({ host: '0.0.0.0', port: Number(process.env.PORT ?? '8080') });
 

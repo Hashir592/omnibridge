@@ -6,6 +6,7 @@ import {
   AccountCredentials,
   AmazonAccountRepository,
   AmazonHealthRepository,
+  AmazonInboxRepository,
   AmazonReviewRepository,
   AmazonAppCount,
   BulkConfirmationRepository,
@@ -372,6 +373,22 @@ const app = buildWebApp({
     reviews: new AmazonReviewRepository(main.db),
     reads: new OrderReads(main.db),
     audit: new AuditLog(main.db),
+  },
+  // T-1803: Amazon buyer messages. The worker emails the replies; web holds no mailbox password.
+  amazonMessages: {
+    inbox: new AmazonInboxRepository(main.db),
+    vault,
+    connections: new ConnectionRepository(main.db, {
+      environment: providerModeFrom(process.env.PROVIDER_MODE),
+    }),
+    accounts: new AmazonAccountRepository(main.db, {
+      environment: providerModeFrom(process.env.PROVIDER_MODE),
+    }),
+    outbound: new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) }),
+    queue,
+    reads: new OrderReads(main.db),
+    audit: new AuditLog(main.db),
+    notifier: new Notifier({ store: new NotificationRepository(main.db) }),
   },
   // T-1502: eBay messages, feedback and health. Text and buyer names from pii-vault with the web token (CS-2, DP-5).
   ebayService: {

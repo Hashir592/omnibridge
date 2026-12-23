@@ -1,16 +1,18 @@
 import {
+  AMAZON_MESSAGES_ADDRESS,
   Notifier,
   providerModeFrom,
   readSecretFile,
   requireEnv,
   type TenantContext,
 } from '@omnibridge/core';
-import { loadKeyring } from '@omnibridge/crypto';
+import { loadKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
   AmazonAccountRepository,
   AmazonHealthRepository,
+  AmazonInboxRepository,
   AmazonReviewRepository,
   AmazonAppCount,
   AmazonBucketRepository,
@@ -65,6 +67,7 @@ import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-ama
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
 import { createWebsiteAdapter, websiteOrderStream } from '@omnibridge/provider-website';
+import { mailboxServer, openMailbox, sendingServer } from '@omnibridge/provider-zoho-mail';
 import { AccessTokenCache, ProviderHttp } from '@omnibridge/provider-kit';
 import { withCarrierSlot } from '@omnibridge/provider-kit/carrier';
 import {
@@ -121,11 +124,21 @@ import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import { watchAmazonApp } from './amazon-app.ts';
+import { readAmazonMailbox } from './amazon-mail.ts';
+import {
+  amazonMessageTestHandler,
+  amazonReplyOperations,
+  amazonReplySettled,
+} from './amazon-replies.ts';
 import { amazonReportHandler } from './amazon-reports.ts';
 import { amazonReviewHandler } from './amazon-reviews.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
-import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
+import {
+  ebayAccountPurgeHandler,
+  ebayTerminateHandler,
+  watchEbayTermination,
+} from './ebay-termination.ts';
 import {
   ebayMessageOperations,
   ebayMessagesHandler,
@@ -311,6 +324,23 @@ const workerVault = new VaultClient({
   baseUrl: requireEnv('PII_VAULT_URL'),
   token: readSecretFile('VAULT_TOKEN'),
 });
+// T-1803 (CS-6): the one mailbox of Amazon's buyer messages. Without its password, or with the word
+// none for it, there is no mailbox yet; the mock takes any.
+const amazonInbox = new AmazonInboxRepository(handlerDb.db);
+const mailPassword = process.env.AMAZON_MAIL_PASSWORD_FILE
+  ? readSecretFile('AMAZON_MAIL_PASSWORD')
+  : providerMode === 'mock'
+    ? 'mock'
+    : 'none';
+const amazonMailPassword = mailPassword === 'none' ? undefined : new Secret(mailPassword);
+/** The same mailbox, sending: a reply to its buyer's address at Amazon, or our own test email. */
+const amazonOutgoing =
+  amazonMailPassword === undefined
+    ? undefined
+    : {
+        server: sendingServer({ mode: providerMode, mocksUrl: process.env.PROVIDER_MOCKS_URL }),
+        password: amazonMailPassword,
+      };
 const catalogueRepo = new CatalogueRepository(handlerDb.db);
 const orderIngest: OrderIngest = new OrderIngest(handlerDb.db, {
   catalogue: catalogueRepo,
@@ -353,6 +383,7 @@ const labelDeps = {
 // T-1502: the eBay inbox. A reply that was sent keeps the conversation's text 30 days more (CS-2).
 const ebayInbox = new EbayInboxRepository(handlerDb.db);
 const ebayFeedback = new EbayFeedbackRepository(handlerDb.db);
+const amazonSettled = amazonReplySettled({ inbox: amazonInbox, queue });
 const ebayReplySettled = ebaySettled({ inbox: ebayInbox, feedback: ebayFeedback, queue });
 await registerHandlers(queue, {
   'files.scan': scanFileHandler({
@@ -434,6 +465,15 @@ await registerHandlers(queue, {
         feedback: ebayFeedback,
         tenancy: syncPorts.tenancy,
       }),
+      // T-1803 (CS-6): the replies to Amazon buyers, by email.
+      ...amazonReplyOperations({
+        adapter: amazonAdapter,
+        mail: amazonOutgoing,
+        vault: workerVault,
+        inbox: amazonInbox,
+        tenancy: syncPorts.tenancy,
+        logger: log,
+      }),
       ...outboundOperations({
         ebay: ebayAdapter,
         website: websiteAdapter,
@@ -455,6 +495,7 @@ await registerHandlers(queue, {
       await stockEngine.recordPushResult(ctx, writeId);
       await shipping.trackingSettled(ctx, writeId);
       await ebayReplySettled(ctx, writeId);
+      await amazonSettled(ctx, writeId);
     },
     logger: log,
   }),
@@ -496,6 +537,18 @@ await registerHandlers(queue, {
     tenancy: syncPorts.tenancy,
     inbox: ebayInbox,
     vault: workerVault,
+  }),
+  // T-1803 (CS-6): the same for Amazon's conversations.
+  'amazon.messages_keep': ebayMessagesKeepHandler({
+    tenancy: syncPorts.tenancy,
+    inbox: amazonInbox,
+    vault: workerVault,
+  }),
+  'amazon.message_test': amazonMessageTestHandler({
+    tenancy: syncPorts.tenancy,
+    mail: amazonOutgoing,
+    inbox: amazonInbox,
+    logger: log,
   }),
   // T-1502 (CS-3, HLT-2, HLT-4): each eBay account's feedback every 2 hours, and its seller
   // standards once a day.
@@ -607,8 +660,15 @@ await registerHandlers(queue, {
     notifier,
     audit: new AuditLog(handlerDb.db),
   }),
-  // T-1503 (EBAY-11, DEL-1 6): each eBay account's ebay_termination deletion, per workspace.
+  // T-1503, T-1805 (EBAY-11, DEL-1 6): every eBay account archived, and an hour later its data gone.
   'ebay.terminate': ebayTerminateHandler({
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    listings: catalogueRepo,
+    stock: stockEngine,
+    audit: new AuditLog(handlerDb.db),
+    queue,
+  }),
+  'ebay.account_purge': ebayAccountPurgeHandler({
     accounts: new ChannelAccountRepository(handlerDb.db),
     queue,
   }),
@@ -666,6 +726,26 @@ const closePlatformJobs = await startPlatformJobs({
       notifier,
       now: new Date(),
     }),
+  // T-1803: Amazon's emails with buyer messages, every 2 minutes (CS-6).
+  readAmazonMail: async () => {
+    if (amazonMailPassword === undefined) return;
+    await readAmazonMailbox({
+      mailbox: () =>
+        openMailbox({
+          server: mailboxServer({ mode: providerMode, mocksUrl: process.env.PROVIDER_MOCKS_URL }),
+          user: AMAZON_MESSAGES_ADDRESS,
+          password: amazonMailPassword,
+        }),
+      tenancy: syncPorts.tenancy,
+      accounts: syncPorts.accounts,
+      inbox: amazonInbox,
+      vault: workerVault,
+      clamd: { host: requireEnv('CLAMD_HOST'), port: Number(process.env.CLAMD_PORT ?? '3310') },
+      notifier,
+      queue,
+      logger: log,
+    });
+  },
   // T-1503: the eBay termination's 10 days, hourly (EBAY-11).
   watchEbayTermination: (directory) =>
     watchEbayTermination({

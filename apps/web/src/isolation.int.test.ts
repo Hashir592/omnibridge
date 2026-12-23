@@ -13,6 +13,7 @@ import {
   AccountCredentials,
   AmazonAccountRepository,
   AmazonHealthRepository,
+  AmazonInboxRepository,
   AmazonReviewRepository,
   AmazonAppCount,
   AppSecretStore,
@@ -83,6 +84,8 @@ const shipB: Record<'carrier' | 'batch' | 'shipment' | 'parcel', string> = {
 };
 /** The seller of B's Amazon account (M18). */
 const SELLER_B = 'A1WALKERSELLERB';
+/** The token in the message address of that account (T-1803). */
+const AMAZON_TOKEN_B = 'b'.repeat(32);
 const PDF = Buffer.from('%PDF-1.7\n% synthetic marker file\n%%EOF\n');
 const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' };
 /** T-1804 (TEN-2): Settings, Edit company, as its form sends it. */
@@ -166,6 +169,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     website: '',
     /** B's Amazon account, authorised by its seller (M18). */
     amazon: '',
+    /** A conversation of that Amazon account, and a file in it (T-1803). */
+    amazonConversation: '',
+    amazonFile: '',
     erasure: '',
     notification: '',
   };
@@ -222,6 +228,13 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
           amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
           reviewRequests: await new AmazonReviewRepository(main.db).accounts(ctx, {}, new Date(0)),
+          // T-1803: its Amazon conversation, and its message address with the token in it.
+          amazonThread: await new AmazonInboxRepository(main.db).thread(
+            ctx,
+            b.amazonConversation,
+            200,
+          ),
+          amazonMessaging: await new AmazonInboxRepository(main.db).messaging(ctx, b.amazon),
           // T-1502: its eBay conversation and saved replies.
           ebayThread: await new EbayInboxRepository(main.db).thread(ctx, b.conversation, 200),
           replyTemplates: await new EbayInboxRepository(main.db).templates(ctx),
@@ -536,6 +549,29 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         at,
       );
       return id;
+    });
+    // T-1803: its message address, and a conversation with one message and one file.
+    b.amazonConversation = randomUUID();
+    b.amazonFile = randomUUID();
+    await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const inbox = new AmazonInboxRepository(main.db);
+      const account = { channelAccountId: b.amazon, companyId: b.company };
+      const at = new Date();
+      await inbox.start(ctx, account, AMAZON_TOKEN_B, at);
+      await inbox.store(
+        ctx,
+        account,
+        {
+          conversationId: b.amazonConversation,
+          externalId: randomUUID().replaceAll('-', '').repeat(2),
+          writtenAt: at,
+          orderId: null,
+          piiRef: randomUUID(),
+          files: [{ id: b.amazonFile, contentType: 'image/png', sizeBytes: 9, state: 'clean' }],
+          filesLeftOut: 0,
+        },
+        at,
+      );
     });
     // M08: B's Master SKU with a COGS, and a listing of B's account mapped to it.
     await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
@@ -960,6 +996,27 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         audit: new AuditLog(main.db),
         notifier: { resolve: () => Promise.reject(new Error('a notice in the isolation walk')) },
       },
+      // T-1803: the Amazon inbox. A vault read, a write or a test email in the walk would be for B:
+      // each fails.
+      amazonMessages: {
+        inbox: new AmazonInboxRepository(main.db),
+        vault: {
+          mask: () => Promise.reject(new Error('a buyer mask in the isolation walk')),
+          readFull: () => Promise.reject(new Error('a full read in the isolation walk')),
+          readConversation: () => Promise.reject(new Error('a thread read in the isolation walk')),
+          readMessageFile: () => Promise.reject(new Error('a file read in the isolation walk')),
+          ingest: () => Promise.reject(new Error('a reply stored in the isolation walk')),
+        },
+        connections: new ConnectionRepository(main.db),
+        accounts: new AmazonAccountRepository(main.db),
+        outbound: {
+          enqueue: () => Promise.reject(new Error('an Amazon reply in the isolation walk')),
+        },
+        queue: { send: () => Promise.reject(new Error('a test email in the isolation walk')) },
+        reads: new OrderReads(main.db),
+        audit: new AuditLog(main.db),
+        notifier: { resolve: () => Promise.reject(new Error('a notice in the isolation walk')) },
+      },
       // T-1201: shipping. A label job, a label merge or an Evri exchange in the walk would act for
       // B: each fails.
       shipping: {
@@ -1277,14 +1334,17 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getEbayHealth: { query: { company_id: b.company } },
         // T-1803: B's Amazon conversations, files and message address do not exist for A.
         listAmazonConversations: { query: { channel_account_id: b.amazon } },
-        viewAmazonConversation: { params: { conversationId: b.amazon } },
+        viewAmazonConversation: { params: { conversationId: b.amazonConversation } },
         replyAmazonConversation: {
-          params: { conversationId: b.amazon },
+          params: { conversationId: b.amazonConversation },
           body: { client_ref: randomUUID(), text: 'From the walk' },
         },
-        updateAmazonConversation: { params: { conversationId: b.amazon }, body: { read: true } },
+        updateAmazonConversation: {
+          params: { conversationId: b.amazonConversation },
+          body: { read: true },
+        },
         downloadAmazonAttachment: {
-          params: { conversationId: b.amazon, attachmentId: b.amazon },
+          params: { conversationId: b.amazonConversation, attachmentId: b.amazonFile },
         },
         getAmazonMessaging: { params: { accountId: b.amazon } },
         startAmazonMessaging: { params: { accountId: b.amazon } },
@@ -1618,6 +1678,9 @@ ${MARKER}-SKU,99`,
         financeB.payroll,
         '87654321',
         b.amazon,
+        b.amazonConversation,
+        b.amazonFile,
+        AMAZON_TOKEN_B,
         SELLER_B,
       ],
     });

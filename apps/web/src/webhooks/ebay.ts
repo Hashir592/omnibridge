@@ -100,6 +100,8 @@ export function noticeUser(notification: Record<string, unknown>): {
  * notice fails loudly (503, eBay retries; every batch already queued runs once), never silently.
  */
 const MAX_MATCH_PAGES = 1_000;
+/** The vault's limit for the refs of one deletion. */
+const REFS_PER_JOB = 5_000;
 
 /**
  * Queues the deletion of one eBay user's records: per workspace, only records on that
@@ -180,18 +182,20 @@ function queueWorkspaceBatch(
           (m.channel_account_id !== null && ebayAccounts.has(m.channel_account_id)),
       )
       .map((m) => m.pii_ref);
-    if (mine.length > 0) {
+    // A page can hold more than one job takes: a conversation comes whole, on top of its size.
+    for (let i = 0; i < mine.length; i += REFS_PER_JOB) {
+      const refs = mine.slice(i, i + REFS_PER_JOB);
       // The notice and the exact refs, hashed: a fixed 64 characters, whatever the notice id's
       // length (idempotency keys hold at most 200).
       const batch = createHash('sha256')
         .update(noticeKey)
         .update('\0')
-        .update([...mine].sort().join(','))
+        .update([...refs].sort().join(','))
         .digest('hex');
       // The request's own workspace transaction carries the job (A-002).
       await requestDeletion(deps.queue, ctx, {
         trigger: 'ebay_account_deletion',
-        scope: { type: 'refs', pii_refs: mine },
+        scope: { type: 'refs', pii_refs: refs },
         idempotencyKey: batch,
       });
     }

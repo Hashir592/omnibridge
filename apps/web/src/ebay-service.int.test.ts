@@ -547,6 +547,72 @@ describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-
     expect((await call('POST', `/ebay/feedback/${back}/reply`, { text: 'Hi' })).status).toBe(409);
   });
 
+  it('[CS-3][DP-8] a public reply with an email address or a phone number is refused in plain words', async () => {
+    const id = await left();
+    const before = (await writes('ebay.feedback_reply')).length;
+    for (const text of ['Write to help@example.test', 'Ring 07700.900.123', 'Ring 07700 900123']) {
+      const res = await call('POST', `/ebay/feedback/${id}/reply`, { text });
+      expect({ text, status: res.status, code: res.body.code }).toEqual({
+        text,
+        status: 422,
+        code: 'validation_failed',
+      });
+      expect(res.body.detail).toMatch(/public.*email address.*phone number/i);
+    }
+    expect((await writes('ebay.feedback_reply')).length).toBe(before);
+    // Nothing was taken: the same feedback still accepts one, sent as it was typed.
+    const fine = 'Sorry. £10.50 is on its way';
+    const res = await call('POST', `/ebay/feedback/${id}/reply`, { text: fine });
+    expect(res.status).toBe(202);
+    expect(res.body).toMatchObject({ reply: { text: fine, state: 'sending' } });
+  });
+
+  it('[CS-3] the server refuses a reply to a removed comment, and accepts one to a rating without words', async () => {
+    const [removed, silent] = [await left(), await left({ comment: null })];
+    const ref = await root.query<{ pii_ref: string }>(
+      'SELECT pii_ref FROM app.ebay_feedback WHERE id = $1',
+      [removed],
+    );
+    await inW((ctx) =>
+      new DeletionLog(db.db).record(
+        ctx,
+        {
+          id: randomUUID(),
+          trigger: 'ebay_account_deletion',
+          scopeType: 'refs',
+          scope: {},
+          channelAccountId: null,
+          startedAt: NOW,
+          finishedAt: NOW,
+        },
+        [{ piiRef: ref.rows[0]?.pii_ref ?? '', channelAccountId: account.a }],
+      ),
+    );
+    const items = (await call('GET', '/ebay/feedback')).body.items as Record<string, unknown>[];
+    const seen = new Map(items.map((f) => [f.id, f]));
+    expect(seen.get(removed)).toMatchObject({
+      rating: 'negative',
+      comment: null,
+      comment_removed: true,
+      reply: null,
+      can_reply: false,
+    });
+    expect(seen.get(silent)).toMatchObject({
+      comment: null,
+      comment_removed: false,
+      can_reply: true,
+    });
+
+    const before = (await writes('ebay.feedback_reply')).length;
+    const refused = await call('POST', `/ebay/feedback/${removed}/reply`, { text: 'Sorry' });
+    expect(refused.status).toBe(409);
+    expect((await writes('ebay.feedback_reply')).length).toBe(before);
+    const taken = await call('POST', `/ebay/feedback/${silent}/reply`, { text: 'Thank you' });
+    expect(taken.status).toBe(202);
+    expect(taken.body).toMatchObject({ comment_removed: false, can_reply: false });
+    expect((await writes('ebay.feedback_reply')).length).toBe(before + 1);
+  });
+
   it('[CS-3][HLT-2][USR-3] a user sees the feedback, counts and health of their own companies only', async () => {
     const mine = await left();
     const theirs = await left({}, 'b');

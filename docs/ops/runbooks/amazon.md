@@ -17,7 +17,7 @@ OmniBridge reads orders and listings from Amazon UK, sends stock and tracking, a
    | Selling Partner Insights | Account health and feedback (HLT-1, HLT-6, CS-4) | `reports.*` (`GET_V2_SELLER_PERFORMANCE_REPORT`, `GET_SELLER_FEEDBACK_DATA`) |
    | Every role | The first call and the weekly keepalive | `sellers.getMarketplaceParticipations` |
 
-   Not requested: Buyer Communication (Amazon messaging is parked), Tax Invoicing and Tax Remittance. See the verify-live list for the one condition on Tax Invoicing.
+   Not requested: Buyer Communication (buyer messages go by Amazon's email relay, CS-6), Tax Invoicing and Tax Remittance. See the verify-live list for the one condition on Tax Invoicing.
 3. **Login and redirect pages (AMZ-5).** Register `https://app.omnibridge.co.uk/connect/amazon/login` and `https://app.omnibridge.co.uk/connect/amazon/callback` in the app. Both are HTTPS and send `Referrer-Policy: no-referrer`.
 4. **App credentials.** A platform admin enters the LWA client ID and secret in the console as `amazon.lwa_client_id` and `amazon.lwa_client_secret` (`docs/ops/secrets-register.md`). They are never written in the repo, a ticket, a log or chat.
 
@@ -58,14 +58,27 @@ Amazon requires an account's data to be deleted within 30 days of revocation or 
 
 1. **Day 0.** The account is marked Needs re-authorisation, or an admin disconnects it.
 2. **Days 1, 5 and 9.** Its admins get a warning (`channel.deletion_scheduled`). Each warning goes once.
-3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the transaction that queues it, the account is archived, as Disconnect does it, and its data goes from db-main: listing details, stock and tracking updates with their content and feed records, stock comparisons and settings, sync positions, request and usage counters, its notifications, the tokens and the seller ID.
+3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the transaction that queues it, the account is archived, as Disconnect does it, and its data goes from db-main, except the statutory finance subset below. Listing details, report data, stock and tracking updates with their content and feed records, same-buyer groups, label request lists, sync positions, counters, notifications, the tokens and the seller ID all go.
 4. **By day 24.** Main-database backups keep 14 days, so every copy is gone (P-013).
 
 After that:
-- an admin can download the account's deletion certificate (DEL-3). It gives the counts per store and names what stays;
+- an admin can download the account's deletion certificate (DEL-3). It gives the counts per store of what went, and of every part of what stays;
 - the seller can connect again only as a new account.
 
-Re-authorising before day 10 stops the clock. What stays is the statutory finance subset (PRD 7.3), with no PII: the account's order records and order lines, whole, and the listings those lines point to, as IDs only. The workspace's own stock log and audit log stay too; a stock movement no longer names a deleted listing. The rule is in one place, the database function `app.amazon_account_purge`.
+Re-authorising before day 10 stops the clock.
+
+**What stays: the statutory finance subset (PRD 7.3).** None of it holds buyer data.
+
+- order records and order lines
+- VAT ledger entries
+- refunds and refund lines
+- the status history of each order
+- shipments and parcels, with their tracking numbers and label costs (the record of labels bought from the carrier)
+- the listings those order lines point to, as IDs only
+
+The archived account entry, the workspace's own stock log and audit log, and the records of the deletion itself also stay. Everything else goes.
+
+A stock movement no longer names a deleted listing, and a shipment no longer names a same-buyer group. The rule is in one place, the database function `app.account_data_purge`. An eBay termination (EBAY-11) uses the same function and the same list.
 
 A restore of an older db-main brings the account back, so the restore runbook applies the deletion again (step 5).
 
@@ -79,6 +92,21 @@ An account with no successful call for 7 days gets one `sellers.getMarketplacePa
 
 - **Stock (INV-8).** Up to 20 SKUs at once go as one `patchListingsItem` each. More go as one `JSON_LISTINGS_FEED`, checked every minute for up to 2 hours. Each SKU gets its own result. If Amazon has not finished after 2 hours, every SKU of the feed fails as `amazon.feed_timeout`. Only merchant-fulfilled (MFN) listings are pushed. FBA moves no stock and stores no buyer (INV-9).
 - **Tracking (TRK-1, AMZ-14).** A label on an Amazon order queues one `confirmShipment` with its order items and one package reference, on TRK-2's schedule. Before a retry, the order's packages are read (`getOrder` with PACKAGES only), so a lost answer never confirms twice. Own Evri and DPD labels get no Buy Shipping claims protection, and the order page says so.
+
+## Buyer messages (CS-6)
+
+- **Coming in.** The seller adds the account's address (Connections, Amazon messages) under Buyer Messages in Seller Central. The worker reads the mailbox every 2 minutes. An email counts only when Amazon signed it, it comes from the relay domain, its address is known, and the order it names is the account's own. Every other email is deleted and only counted (`amazon_mail.refused` in the worker's log, with the reason).
+- **Going out.** The seller adds `amazon-msg@omnibridge.co.uk` as an approved sender. A reply goes to the buyer's relay address only; the code refuses every other one.
+- **"Not sent" on a reply.** The worker's log has the reason (`amazon_mail.reply_failed`):
+
+  | Reason | What it means | What to do |
+  |---|---|---|
+  | `amazon.reply_refused` | The mail server refused it for good | Answer in Seller Central; look at the mailbox if it happens again |
+  | `amazon.reply_unconfirmed` | The connection was lost while it was handed over: it may have been sent | Look in Seller Central first, then write again if it is not there |
+  | `amazon.reply_not_sent` | The mailbox could not be used for about 5 hours | Check the password and Zoho's status, then write again |
+  | `amazon.reply_text_gone` | Its text was deleted before it was sent | Nothing: the conversation was deleted |
+
+- **"Send test"** proves that our mailbox and the address work. Only a real buyer message proves that Seller Central has the address.
 
 ## Verify live (M22)
 
@@ -98,3 +126,10 @@ Check each item against the live Amazon sandbox or production before go-live, th
 12. **Unused keys (AMZ-11).** Confirm which keys Amazon deletes after 90 days unused, and that one weekly call keeps them.
 13. **Daily reports (HLT-1, CS-4, ORD-7).** Read one real health, feedback and returns report. Check the column names, the dates (day first), the A-to-z values (`Y` or `N`) and the refunded amounts. Check whether the feedback report ever holds 4 or 5 stars: Amazon documents 1 to 3 only.
 14. **Review requests (CS-5).** Check that `getSolicitationActionsForOrder` names the action `productReviewAndSellerFeedback`, and that orders carry `deliverByWindow`. An order without it is never asked about.
+15. **Buyer messages, before the first seller uses them (CS-6).** With one real account and one real message:
+    1. Seller Central accepts an address with a plus sign under Buyer Messages. If not: one Zoho alias per account, on the `amazon-msg@` user.
+    2. The email's headers: Zoho writes one `Authentication-Results` line of its own (`mx.zohomail.eu`) above the sender's, and Amazon signs with `amazon.co.uk` or `marketplace.amazon.co.uk`. If anything differs, every message is refused: the code expects exactly this.
+    3. Attachments come with the message.
+    4. After it is read, the email is in no folder of the mailbox, Trash and Spam too.
+    5. A reply reaches the buyer, shows in Seller Central, and is not in Sent.
+    6. "Send test" arrives: Zoho may handle mail from a mailbox to itself in another way.

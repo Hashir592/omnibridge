@@ -234,6 +234,11 @@ export const EbayFeedbackSchema = z
     company_id: z.uuid(),
     rating: EbayFeedbackRatingSchema,
     comment: z.string().nullable(),
+    /**
+     * The comment was deleted on an eBay deletion notice or an erasure request (ADR-109). It takes no
+     * reply. False with no comment: the buyer left only a rating, which can be answered.
+     */
+    comment_removed: z.boolean(),
     left_at: At,
     buyer_masked: z.string().nullable(),
     /** The item's title as eBay gives it; none for a listing that ended over 90 days ago. */
@@ -303,7 +308,8 @@ export const EBAY_FEEDBACK_REPLY_MAX = 500;
 /**
  * CS-3: reply to feedback. The reply is public on eBay and can never be changed, so ask first.
  * 409 when it already has one that is sent or on its way, so also when an accepted reply is sent
- * again: read the list again.
+ * again: read the list again. 422 `validation_failed` when it holds an email address, a phone
+ * number or another number as long as one: `detail` says so.
  */
 export const replyEbayFeedback = defineRoute({
   id: 'replyEbayFeedback',

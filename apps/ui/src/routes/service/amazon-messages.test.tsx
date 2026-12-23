@@ -118,6 +118,7 @@ const thread = (over: Partial<AmazonThread> = {}): AmazonThread => ({
   conversation: conversation(),
   subject: 'PIIMARK-Delivery date',
   messages: [message()],
+  older_deleted: false,
   delete_after: '2027-01-21T09:00:00.000Z',
   ...over,
 });
@@ -304,7 +305,7 @@ describe('an Amazon conversation', () => {
     expect(log().textContent).toContain('PIIMARK-When does it arrive?');
     expect(box()).toBeTruthy();
     expect(notShown(thread())).toEqual([]);
-    expect(notShown({ messages: Array.from({ length: 200 }, () => message()) })).toEqual([
+    expect(notShown(thread({ messages: Array.from({ length: 200 }, () => message()) }))).toEqual([
       'The newest 200 messages are shown.',
     ]);
   });
@@ -355,7 +356,7 @@ describe('the files of a message', () => {
     await open(thread({ messages: [message({ attachments: [file()] })] }));
     api.download.mockResolvedValue(answer(409, { code: 'file_not_ready' }));
     await click(screen.getByRole('button', { name: /^Download/ }));
-    expect(within(log()).getByRole('alert').textContent).toContain('Still being checked');
+    expect(within(log()).getByRole('alert').textContent).toContain('did not pass the virus check');
     expect(api.saveFile).not.toHaveBeenCalled();
     expect(fileRefusal(answer(503))).toContain('cannot be reached');
     expect(fileRefusal(undefined)).toContain('Try again');

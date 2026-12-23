@@ -31,7 +31,7 @@ export function replyTimer(
 /** What stands above the first message when the thread does not show every one. */
 export function notShown(t: Pick<AmazonThread, 'messages' | 'older_deleted'>): string[] {
   const lines: string[] = [];
-  if (t.older_deleted === true)
+  if (t.older_deleted)
     lines.push('Older messages were deleted. A message is kept for 90 days at most.');
   if (t.messages.length >= AMAZON_THREAD_MAX)
     lines.push(`The newest ${formatInt(AMAZON_THREAD_MAX)} messages are shown.`);
@@ -67,7 +67,7 @@ export function amazonReplyRefusal(r: ApiReply<unknown>): string {
 
 /** Why a file did not download. */
 export function fileRefusal(r: ApiReply<unknown> | undefined): string {
-  if (r?.status === 409) return 'Still being checked for viruses. Try again in a minute.';
+  if (r?.status === 409) return 'This file did not pass the virus check, so it was not kept.';
   if (r?.status === 404) return 'This file is no longer here.';
   if (r?.status === 503) return 'Buyer files cannot be reached right now. Try again in a minute.';
   return 'It could not be downloaded. Try again.';

@@ -42,7 +42,19 @@ Copy the exact values from the Zoho and Scaleway consoles: the DKIM keys are gen
 
 ## 4. Amazon buyer–seller email relay (CS-6, Release 1)
 
-Each Amazon account gets its own inbound address on `omnibridge.co.uk` for Amazon's buyer–seller relay. The design is in `docs/plan/client-changes-20261112.md` (C6). The addresses are set up when that module is built; nothing is needed now.
+Each Amazon account gets its own inbound address, `amazon-msg+<token>@omnibridge.co.uk`, for Amazon's buyer–seller relay. OmniBridge reads the one mailbox `amazon-msg@omnibridge.co.uk` every 2 minutes and sends the replies from it. The design is in `docs/plan/client-changes-20261112.md` (C6). Nothing is needed until Amazon messages go live.
+
+**`amazon-msg@` must be a Zoho user of its own, never an alias.** OmniBridge deletes every email in this mailbox, also the ones it refuses. As an alias on another user it would empty that person's inbox. This is a third paid user, which MAIL-1 does not allow yet: S1 decides (PS-051).
+
+Set up, once:
+1. Create the user `amazon-msg@omnibridge.co.uk` in Zoho, on the EU data centre, with two-factor sign-in. Nobody reads it.
+2. Turn on IMAP access for it. Set "delete" to expunge at once, not to move to Trash.
+3. Turn **off** "save a copy of sent emails" for SMTP, so that no reply stays in Sent.
+4. Turn the spam filter off for it, or allow `marketplace.amazon.co.uk`: OmniBridge reads the inbox only.
+5. Make an app password and store it in the production secrets as `amazon_mail_password` (`secrets-register.md`). The worker reads it from the file named by `AMAZON_MAIL_PASSWORD_FILE`. Until the mailbox exists, put the word `none` in the secret: then no mail is read, and replies wait about 5 hours and fail.
+6. Check that Zoho signs its mail with DKIM for `omnibridge.co.uk` (section 2). Amazon refuses replies that are not signed.
+
+Then do the checks under "Buyer messages" in `docs/ops/runbooks/amazon.md`, before the first seller uses it.
 
 ## 5. Check
 

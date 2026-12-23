@@ -107,7 +107,9 @@ describe('GET /channel-accounts/:id/deletion-certificate [DEL-3]', () => {
          (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
        SELECT workspace_id, id, company_id, '2026-11-17T09:00:00Z',
               '{"listings": 12, "outbound_writes": 340, "credentials": 2, "later_store": 1}',
-              '{"orders": 51, "order_lines": 60, "listing_ids": 7}'
+              '{"orders": 51, "order_lines": 60, "vat_ledger": 58, "refunds": 4, "refund_lines": 5,
+                "order_status_events": 140, "shipments": 49, "shipment_orders": 51, "parcels": 50,
+                "listing_ids": 7}'
          FROM app.channel_accounts WHERE id = $1`,
       [accountA],
     );
@@ -159,10 +161,24 @@ describe('GET /channel-accounts/:id/deletion-certificate [DEL-3]', () => {
     expect(body).toContain('  Access tokens: 2\n');
     // A store added later is never left out for want of a label.
     expect(body).toContain('  later_store: 1\n');
-    expect(body).toContain('What stays, as the finance records the law requires:');
-    expect(body).toContain('  Order records, with no buyer data: 51\n');
-    expect(body).toContain('  Order lines: 60\n');
-    expect(body).toContain('  Listings those lines point to, as IDs only: 7\n');
+    // PRD 7.3 (ADR-108): every part of the list, in its words and order.
+    expect(body).toContain(
+      [
+        'What stays, as the finance records the law requires. None of it holds buyer data:',
+        '  Order records: 51',
+        '  Order lines: 60',
+        '  VAT ledger entries: 58',
+        '  Refunds: 4',
+        '  Refund lines: 5',
+        '  Status history of the orders, entries: 140',
+        '  Shipments, with their label costs: 49',
+        '  Orders in those shipments: 51',
+        '  Parcels, with their tracking numbers: 50',
+        '  Listings those order lines point to, as IDs only: 7',
+        "The archived account entry, the workspace's own stock log and audit log, and the records of",
+        'this deletion also stay. Everything else of the account was deleted.',
+      ].join('\n'),
+    );
   });
 
   it('[DEL-3] a child gets 403 and another workspace’s account is 404', async () => {

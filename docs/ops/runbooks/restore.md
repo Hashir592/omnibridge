@@ -66,7 +66,20 @@
 
    It is safe to run twice.
 
-   **Then db-main (AMZ-13).** An Amazon account deleted on day 10 after the dump was taken is back in the restored copy. Load the same off-site journal into `replay_journal` and run `infra/backup/apply-account-deletions.sql` on db-main as the superuser, exactly as `restore-drill.sh` does. It archives each such account again, deletes its data, and leaves only its order records, order lines and listing IDs. It prints how many accounts it covered, and it is safe to run twice.
+   **Then db-main (AMZ-13, EBAY-11, CS-3).** An account deleted after the dump was taken, on Amazon's day 10 or by an eBay termination, is back in the restored copy. So are the feedback comments and replies of buyers that an eBay deletion notice or an erasure request named. Load the same off-site journal into `replay_journal` and run `infra/backup/apply-account-deletions.sql` on db-main as the superuser, exactly as `restore-drill.sh` does. It archives each such account again and deletes its data, except the statutory finance subset (PRD 7.3):
+
+   - order records and order lines
+   - VAT ledger entries
+   - refunds and refund lines
+   - the status history of each order
+   - shipments and parcels, with their tracking numbers and label costs (the record of labels bought from the carrier)
+   - the listings those order lines point to, as IDs only
+
+   The archived account entry, the workspace's own stock log and audit log, and the records of the deletion itself also stay. Everything else goes.
+
+   It then clears the feedback again. It prints how much feedback and how many accounts it covered, and it is safe to run twice.
+
+   **If the dump is older than an eBay termination,** the console does not show the termination any more. After step 7, start it again there (Platform console, eBay termination). It covers every eBay account, the ones deleted again above included, and gives a new certificate.
 
 6. **Run the marker scan** (AT-9): `node scripts/lib/marker-scan.mjs <files>` over a plain dump of db-main and the logs. Any hit stops the restore: report it, do not start the apps.
 
@@ -78,7 +91,7 @@
 ## Afterwards
 
 - Record what you did in the incident log: snapshot ids, times, and both counts printed by step 5.
-- **The deletion window (S5-20261118-01).** The journal leaves the host every 15 minutes (`journal.sh`), so after a host loss the deletions of the last 15 minutes before it may be missing from every source. Re-run them: in the deletion runs list (DEL-3), find every run started in the 15 minutes before the loss and request it again with the same trigger and scope. An Amazon account deleted in those 15 minutes needs nothing from you: the restored copy still has its 10-day clock, so the hourly `amazon.watch` deletes it again. The one exception is a dump taken before the account was revoked or disconnected: disconnect it again. An eBay deletion notice answered in those 15 minutes leaves no entry, and eBay does not send it again: write the gap (from, to) in the incident log and tell the admin.
+- **The deletion window (S5-20261118-01).** The journal leaves the host every 15 minutes (`journal.sh`), so after a host loss the deletions of the last 15 minutes before it may be missing from every source. Re-run them: in the deletion runs list (DEL-3), find every run started in the 15 minutes before the loss and request it again with the same trigger and scope. An Amazon account deleted in those 15 minutes needs nothing from you: the restored copy still has its 10-day clock, so the hourly `amazon.watch` deletes it again. The one exception is a dump taken before the account was revoked or disconnected: disconnect it again. An eBay account that a termination deleted in those 15 minutes needs nothing either if the dump is newer than the termination's start, because its queued job is in the dump too. If the dump is older, start the termination again (step 5). An eBay deletion notice answered in those 15 minutes leaves no entry, and eBay does not send it again: write the gap (from, to) in the incident log and tell the admin.
 - **VACUUM residue (accepted, invariant 10).** VACUUM frees deleted rows but does not overwrite the disk pages or old WAL files that held them, so ciphertext can stay on disk until it is overwritten. It cannot be read without the workspace's key, and a closed workspace has none. Read DEL-2's "even with the highest database privilege" with this in mind.
 - **Order re-read (ADR-083, built in M22; required before real data).** Keep the maintenance switch on after step 7. Rewind every order stream's cursor to the older snapshot's time less 1 hour, and let waiting orders whose ref has no vault record and no tombstone give up that ref. The next polls bring back corrected addresses and the buyers stored after the backup. Take maintenance off only when every order account has synced past the restore point. Orders lost with an older db-main snapshot come back the same way; a vault record left with no order is expired by the orphan sweep.
 

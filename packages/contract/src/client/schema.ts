@@ -3688,12 +3688,14 @@ export interface components {
       conversation: components['schemas']['AmazonConversation'];
       delete_after: string | null;
       messages: components['schemas']['AmazonMessage'][];
+      older_deleted: boolean;
       subject: string | null;
     };
     AmazonThreadInput: {
       conversation: components['schemas']['AmazonConversationInput'];
       delete_after: string | null;
       messages: components['schemas']['AmazonMessageInput'][];
+      older_deleted: boolean;
       subject: string | null;
     };
     AmazonThresholds: {
@@ -4498,6 +4500,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       comment: string | null;
+      comment_removed: boolean;
       /** Format: uuid */
       company_id: string;
       /** Format: uuid */
@@ -4552,6 +4555,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       comment: string | null;
+      comment_removed: boolean;
       /** Format: uuid */
       company_id: string;
       /** Format: uuid */
@@ -4844,7 +4848,7 @@ export interface components {
     ErasureMatch: {
       channelAccountId: string | null;
       /** @enum {string} */
-      kind: 'buyer_contact' | 'ebay_message' | 'ebay_feedback';
+      kind: 'buyer_contact' | 'ebay_message' | 'ebay_feedback' | 'amazon_message';
       masked: {
         [key: string]: string;
       };
@@ -4856,7 +4860,7 @@ export interface components {
     ErasureMatchInput: {
       channelAccountId: string | null;
       /** @enum {string} */
-      kind: 'buyer_contact' | 'ebay_message' | 'ebay_feedback';
+      kind: 'buyer_contact' | 'ebay_message' | 'ebay_feedback' | 'amazon_message';
       masked: {
         [key: string]: string;
       };
@@ -8285,6 +8289,9 @@ export interface operations {
           | 'review_requests.changed'
           | 'ebay_conversation.viewed'
           | 'reply_templates.changed'
+          | 'amazon_conversation.viewed'
+          | 'amazon_conversation.file_downloaded'
+          | 'amazon_messages.started'
           | 'health.thresholds_changed'
           | 'website.settings_changed'
           | 'website.keys_reissued'
@@ -8344,6 +8351,7 @@ export interface operations {
           | 'shipment'
           | 'outbound_write'
           | 'ebay_conversation'
+          | 'amazon_conversation'
           | 'company'
           | 'master_sku'
           | 'stock_take'
@@ -8438,6 +8446,9 @@ export interface operations {
           | 'review_requests.changed'
           | 'ebay_conversation.viewed'
           | 'reply_templates.changed'
+          | 'amazon_conversation.viewed'
+          | 'amazon_conversation.file_downloaded'
+          | 'amazon_messages.started'
           | 'health.thresholds_changed'
           | 'website.settings_changed'
           | 'website.keys_reissued'
@@ -8495,6 +8506,7 @@ export interface operations {
           | 'shipment'
           | 'outbound_write'
           | 'ebay_conversation'
+          | 'amazon_conversation'
           | 'company'
           | 'master_sku'
           | 'stock_take'

@@ -703,12 +703,7 @@ export type AmazonMessage = components['schemas']['AmazonMessage'];
 export type AmazonMessageAttachment = components['schemas']['AmazonMessageAttachment'];
 export type AmazonMessaging = components['schemas']['AmazonMessaging'];
 export type AmazonInboxView = 'open' | 'unread' | 'done';
-/**
- * `older_deleted` is a PROPOSED FIELD (mock only): asked of S3 for T-1803, not in the contract yet.
- * True when messages of this conversation went at 90 days while it stays active (ADR-110). Until
- * the server sends it, it is undefined and the line does not show.
- */
-export type AmazonThread = components['schemas']['AmazonThread'] & { older_deleted?: boolean };
+export type AmazonThread = components['schemas']['AmazonThread'];
 
 export interface AmazonConversationPage extends Paged<AmazonConversation> {
   view_counts: Record<AmazonInboxView, CappedCount>;

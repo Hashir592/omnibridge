@@ -10,10 +10,12 @@ import {
   LabelStoreResponse,
   MaskResponse,
   MatchResponse,
+  MessageFileStoreResponse,
   ReadConversationResponse,
   ReadFullResponse,
   ReplaceResponse,
   SameBuyerResponse,
+  SameSenderResponse,
   SearchResponse,
   SubjectsResponse,
   type DeleteRequest,
@@ -24,6 +26,7 @@ import {
   type ReadPurpose,
   type ReplaceRequest,
   type SameBuyerRequest,
+  type SameSenderRequest,
   type SearchPurpose,
   type SearchRequest,
   type SubjectsRequest,
@@ -41,6 +44,18 @@ export class VaultError extends Error {
     this.code = code;
   }
 }
+
+/** The vault's own error code; never a part of its answer otherwise. */
+function refusal(status: number, json: unknown): VaultError {
+  const code =
+    typeof json === 'object' && json !== null && 'error' in json && typeof json.error === 'string'
+      ? json.error
+      : 'unknown';
+  return new VaultError(status, code);
+}
+
+/** A file of up to 10 MB, or a 200-label merge. */
+const FILE_TIMEOUT_MS = 60_000;
 
 export interface VaultClientOptions {
   /** PII_VAULT_URL, for example http://pii-vault:8080 (the ob_app network only). */
@@ -170,6 +185,46 @@ export class VaultClient {
     return this.#post('/v1/same-buyer', request, SameBuyerResponse);
   }
 
+  /** CS-6: an Amazon account's conversations with the buyer of an address (the worker's token). */
+  sameSender(request: SameSenderRequest): Promise<SameSenderResponse> {
+    return this.#post('/v1/same-sender', request, SameSenderResponse);
+  }
+
+  /** CS-6: stores a scanned file of an Amazon message (the worker's token only). */
+  storeMessageFile(request: {
+    workspaceId: string;
+    fileId: string;
+    piiRef: string;
+    content: Uint8Array;
+  }): Promise<MessageFileStoreResponse> {
+    return this.#post(
+      '/v1/message-files/store',
+      {
+        workspace_id: request.workspaceId,
+        file_id: request.fileId,
+        pii_ref: request.piiRef,
+        content_base64: Buffer.from(request.content).toString('base64'),
+      },
+      MessageFileStoreResponse,
+      FILE_TIMEOUT_MS,
+    );
+  }
+
+  /** CS-6: a file a buyer sent, for the signed-in user who asked (web's token; logged). */
+  readMessageFile(request: {
+    workspaceId: string;
+    fileId: string;
+    piiRef: string;
+    actorUserId: string;
+  }): Promise<Uint8Array> {
+    return this.#bytes('/v1/message-files/read', {
+      workspace_id: request.workspaceId,
+      file_id: request.fileId,
+      pii_ref: request.piiRef,
+      actor_user_id: request.actorUserId,
+    });
+  }
+
   /** Invariant 11: stores a label PDF for buyer records (the worker's token only). */
   storeLabel(request: {
     workspaceId: string;
@@ -216,49 +271,39 @@ export class VaultClient {
     labelIds: readonly string[];
     actorUserId?: string;
   }): Promise<Uint8Array> {
-    const response = await this.#fetch(`${this.#base}/v1/labels/merge`, {
-      method: 'POST',
-      headers: { authorization: `Bearer ${this.#token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        workspace_id: request.workspaceId,
-        label_ids: request.labelIds,
-        ...(request.actorUserId === undefined ? {} : { actor_user_id: request.actorUserId }),
-      }),
-      // A 200-label merge takes longer than a field read.
-      signal: AbortSignal.timeout(Math.max(this.#timeoutMs, 60_000)),
+    return this.#bytes('/v1/labels/merge', {
+      workspace_id: request.workspaceId,
+      label_ids: request.labelIds,
+      ...(request.actorUserId === undefined ? {} : { actor_user_id: request.actorUserId }),
     });
-    if (!response.ok) {
-      const json: unknown = await response.json().catch(() => ({}));
-      const code =
-        typeof json === 'object' &&
-        json !== null &&
-        'error' in json &&
-        typeof json.error === 'string'
-          ? json.error
-          : 'unknown';
-      throw new VaultError(response.status, code);
-    }
-    return new Uint8Array(await response.arrayBuffer());
   }
 
-  async #post<S extends z.ZodType>(path: string, body: unknown, schema: S): Promise<z.infer<S>> {
+  /** A file as it is; it takes longer than a field read. */
+  async #bytes(path: string, body: unknown): Promise<Uint8Array> {
     const response = await this.#fetch(`${this.#base}${path}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${this.#token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.#timeoutMs),
+      signal: AbortSignal.timeout(Math.max(this.#timeoutMs, FILE_TIMEOUT_MS)),
+    });
+    if (!response.ok) throw refusal(response.status, await response.json().catch(() => ({})));
+    return new Uint8Array(await response.arrayBuffer());
+  }
+
+  async #post<S extends z.ZodType>(
+    path: string,
+    body: unknown,
+    schema: S,
+    timeoutMs = 0,
+  ): Promise<z.infer<S>> {
+    const response = await this.#fetch(`${this.#base}${path}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.#token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(Math.max(this.#timeoutMs, timeoutMs)),
     });
     const json: unknown = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const code =
-        typeof json === 'object' &&
-        json !== null &&
-        'error' in json &&
-        typeof json.error === 'string'
-          ? json.error
-          : 'unknown';
-      throw new VaultError(response.status, code);
-    }
+    if (!response.ok) throw refusal(response.status, json);
     const parsed = schema.safeParse(json);
     if (!parsed.success) throw new VaultError(502, 'bad_vault_response');
     return parsed.data;

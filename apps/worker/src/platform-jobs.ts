@@ -69,6 +69,7 @@ export async function startPlatformJobs({
   watchEbayTermination,
   watchAmazon,
   watchAmazonApp,
+  readAmazonMail,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send' | 'releaseFailed'>;
@@ -100,6 +101,8 @@ export async function startPlatformJobs({
   watchAmazon: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1801: the Amazon app's own limits (AMZ-2, AMZ-10), daily. */
   watchAmazonApp: () => Promise<{ reminders: number; used: number }>;
+  /** T-1803: the mailbox Amazon sends buyer messages to (CS-6), every 2 minutes. */
+  readAmazonMail: () => Promise<void>;
   /** T-1503: the eBay termination's 10 days (EBAY-11), hourly. */
   watchEbayTermination: (directory: {
     listIds(): Promise<string[]>;
@@ -161,6 +164,7 @@ export async function startPlatformJobs({
       'amazon.app-watch': async () => {
         await watchAmazonApp();
       },
+      'amazon.mail-poll': readAmazonMail,
       'ebay.termination-watch': async () => {
         const { overdue } = await watchEbayTermination(directory);
         if (overdue)

@@ -36,9 +36,8 @@ import {
   FEEDBACK_REPLY_MAX,
   lateReply,
   lengthOf,
-  NO_COMMENT,
+  noComment,
   replyRefusal,
-  takesReply,
   textError,
 } from './ebay-rules.ts';
 import { ServiceShell } from './parts.tsx';
@@ -123,7 +122,7 @@ function FeedbackList() {
             }}
             className="line-clamp-2 text-left text-13 leading-[18px] whitespace-normal hover:text-brand-600 hover:underline"
           >
-            {f.comment ?? <span className="text-ink-muted">{NO_COMMENT}</span>}
+            {f.comment ?? <span className="text-ink-muted">{noComment(f)}</span>}
           </button>
         ),
       },
@@ -338,7 +337,7 @@ function ReplyCell({ f, onOpen }: { f: EbayFeedback; onOpen: () => void }) {
       </button>
     );
   if (f.reply) return <StatusLabel tone="success">Replied</StatusLabel>;
-  return takesReply(f) ? (
+  return f.can_reply ? (
     <span>
       <Button size="sm" onClick={onOpen}>
         Reply
@@ -494,12 +493,13 @@ export function FeedbackDetail({
     <>
       <EbayRating rating={f.rating} />
       <p className="mt-3 mb-4 text-sm [overflow-wrap:anywhere] whitespace-pre-line">
-        {f.comment ?? <span className="text-ink-muted">{NO_COMMENT}</span>}
+        {f.comment ?? <span className="text-ink-muted">{noComment(f)}</span>}
       </p>
       {f.comment === null && (
         <p className="-mt-2 mb-4 text-13 text-ink-muted">
-          The buyer left only a rating, or the comment was deleted at eBay&apos;s request. A reply
-          is offered only when there is a comment to answer.
+          {f.comment_removed
+            ? 'Deleted for good after a deletion request, with any reply. The rating stays, and it takes no reply.'
+            : 'The buyer left only a rating.'}
         </p>
       )}
       {f.rating === 'withdrawn' && (
@@ -525,7 +525,7 @@ export function FeedbackDetail({
         <DetailRow label="Account">{account}</DetailRow>
       </dl>
       {f.reply && <YourReply reply={f.reply} />}
-      {takesReply(f) && <ReplyForm f={f} onChanged={onChanged} />}
+      {f.can_reply && <ReplyForm f={f} onChanged={onChanged} />}
     </>
   );
 }

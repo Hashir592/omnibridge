@@ -425,6 +425,22 @@ export const ebayMessagesKeepJob = defineJob({
   expireInSeconds: 300,
 });
 
+/** CS-6: the same for an Amazon conversation, queued with each message that comes in or goes out. */
+export const amazonMessagesKeepJob = defineJob({
+  type: 'amazon.messages_keep',
+  payload: z.object({ conversation_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
+/** CS-6: the test email to an account's inbound address. Its own answer says when it failed. */
+export const amazonMessageTestJob = defineJob({
+  type: 'amazon.message_test',
+  payload: z.object({ test_id: z.uuid() }).strict(),
+  retry: { limit: 2, delaySeconds: 15, backoff: true, maxDelaySeconds: 60 },
+  expireInSeconds: 300,
+});
+
 /**
  * T-1502 (CS-3): one eBay account's seller feedback, every 2 hours (EBAY-6), queued by
  * orders.sync_accounts. A retry reads again from the newest; what is stored stays.
@@ -520,14 +536,27 @@ export const financeDailySweepJob = definePlatformJob({
 });
 
 /**
- * T-1503 (EBAY-11, DEL-1 6): the eBay termination in one workspace: the ebay_termination deletion
- * of each eBay account is queued. Keyed by termination and workspace, so a repeat queues nothing.
+ * T-1503, T-1805 (EBAY-11, DEL-1 6): the eBay termination in one workspace: each eBay account is
+ * archived at once, and its deletion queued for an hour later. Keyed by termination and workspace, so
+ * a repeat queues nothing.
  */
 export const ebayTerminateJob = defineJob({
   type: 'ebay.terminate',
   payload: z.object({ termination_id: z.uuid() }).strict(),
   retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
   expireInSeconds: 300,
+});
+
+/**
+ * T-1805 (EBAY-11, DEL-1 6, PRD 7.3): one terminated eBay account: its data goes from db-main, and
+ * the ebay_termination deletion of its buyer records is queued with it. Longer than the purge's own
+ * 9 minutes.
+ */
+export const ebayAccountPurgeJob = defineJob({
+  type: 'ebay.account_purge',
+  payload: z.object({ termination_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 600,
 });
 
 /** T-1503: hourly, the eBay termination's 10 days: a day left with accounts not done alerts. */
@@ -562,6 +591,8 @@ export const JOBS: readonly JobDefinition[] = [
   amazonReviewRequestsJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
+  amazonMessagesKeepJob,
+  amazonMessageTestJob,
   ebayFeedbackJob,
   ebayStandardsJob,
   listingsDiscoverJob,
@@ -579,6 +610,7 @@ export const JOBS: readonly JobDefinition[] = [
   tokenWatchJob,
   ebayHourlyJob,
   ebayTerminateJob,
+  ebayAccountPurgeJob,
   financeDailyJob,
   financeRetentionJob,
 ];
@@ -674,6 +706,16 @@ export const queueReleaseFailedJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * T-1803 (CS-6): Amazon's emails with buyer messages, every 2 minutes. One mailbox serves every
+ * workspace, so the job has none: whose an email is, its address says. Light: one connection.
+ */
+export const amazonMailPollJob = definePlatformJob({
+  type: 'amazon.mail-poll',
+  cron: '*/2 * * * *',
+  heavy: false,
+});
+
 /** FA-10: the nightly orphan sweep, one orders.orphan_sweep job per workspace (03:40 London). */
 export const ordersOrphanSweepPlatformJob = definePlatformJob({
   type: 'orders.orphan-sweep',
@@ -705,4 +747,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   financeDailySweepJob,
   amazonWatchSweepJob,
   amazonAppWatchJob,
+  amazonMailPollJob,
 ];

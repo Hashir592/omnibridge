@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import {
+  cleanPublicText,
   EBAY_STANDARD_METRICS,
   ebayLevelChange,
   londonDate,
@@ -81,15 +82,15 @@ export function ebayFeedbackHandler(
   const { ports, feedback } = deps;
   const now = ports.now ?? (() => new Date());
 
-  /** The buyer's username, while it is kept; null when there is none or eBay deleted the buyer. */
+  /** The buyer's username, while it is kept; none when there is none or eBay deleted the buyer. */
   async function keepBuyer(
     workspaceId: string,
     account: EbayAccountRef,
     id: string,
     f: EbayFeedback,
-  ): Promise<string | null> {
+  ): Promise<{ piiRef: string | null; textRemoved: boolean }> {
     const deleteAfter = new Date(f.leftAt.getTime() + EBAY_FEEDBACK_NAME_DAYS * DAY_MS);
-    if (f.buyer === '' || deleteAfter <= now()) return null;
+    if (f.buyer === '' || deleteAfter <= now()) return { piiRef: null, textRemoved: false };
     try {
       const { pii_ref } = await deps.vault.ingest({
         workspace_id: workspaceId,
@@ -101,10 +102,12 @@ export function ebayFeedbackHandler(
         delete_after: deleteAfter.toISOString(),
         fields: { buyer_username: f.buyer },
       });
-      return pii_ref;
+      return { piiRef: pii_ref, textRemoved: false };
     } catch (err) {
-      // AT-10: eBay deleted this buyer, so the feedback stays without them.
-      if (err instanceof VaultError && err.code === 'buyer_deleted') return null;
+      // AT-10, ADR-108: eBay deleted this buyer, so the rating stays, without them or their words.
+      if (err instanceof VaultError && err.code === 'buyer_deleted') {
+        return { piiRef: null, textRemoved: f.comment !== null || f.reply !== null };
+      }
       throw err;
     }
   }
@@ -147,11 +150,15 @@ export function ebayFeedbackHandler(
       for (const f of recent) {
         const here = known.get(f.feedbackId);
         const rowId = here?.id ?? randomUUID();
+        // Ours is stored as it was typed until eBay has it. One that failed is cleaned here.
+        const typed = here?.reply ?? null;
+        const ours = typed === null ? null : cleanPublicText(typed, f.buyer);
         if (here === undefined) added += 1;
+        // Words removed here stay on eBay: that is no change, or every read would be a full one.
         changed ||=
           here?.rating !== f.rating ||
-          here.comment !== f.comment ||
-          (f.reply !== null && here.reply !== f.reply);
+          (!here.textRemoved &&
+            (here.comment !== f.comment || (f.reply !== null && ours !== f.reply)));
         rows.push({
           id: rowId,
           externalId: f.feedbackId,
@@ -160,8 +167,13 @@ export function ebayFeedbackHandler(
           leftAt: f.leftAt,
           itemId: f.itemId,
           itemTitle: f.itemTitle,
-          piiRef: here === undefined ? await keepBuyer(workspaceId, account, rowId, f) : null,
           reply: f.reply,
+          ...(typed === null || ours === null || ours === typed
+            ? {}
+            : { heldReply: { typed, clean: ours } }),
+          ...(here === undefined
+            ? await keepBuyer(workspaceId, account, rowId, f)
+            : { piiRef: null }),
         });
       }
       await ports.tenancy.runWorkspace(actor, async (ctx) => {
@@ -347,7 +359,7 @@ const Reply = z.object({ external_id: z.string().min(1).max(40) }).strict();
  */
 export function ebayFeedbackOperations(deps: {
   adapter: () => Promise<EbayFeedbackAdapter>;
-  feedback: Pick<EbayFeedbackRepository, 'replyText'>;
+  feedback: Pick<EbayFeedbackRepository, 'replyText' | 'keepReplyClean'>;
   tenancy: Pick<TenantRunner, 'runWorkspace'>;
 }): Readonly<Record<string, OutboundOperation<unknown>>> {
   return {
@@ -370,8 +382,16 @@ export function ebayFeedbackOperations(deps: {
         );
         if (held === undefined || held.buyer === '')
           throw new ProviderRejected('ebay', 'ebay.feedback_gone');
+        // What was read is clean, so ours is compared clean too, and kept so once eBay has it.
+        const clean = cleanPublicText(text, held.buyer);
+        const replied = async () => {
+          await deps.tenancy.runWorkspace({ workspaceId: write.workspaceId }, (ctx) =>
+            deps.feedback.keepReplyClean(ctx, write.id, clean),
+          );
+          return { replied: true };
+        };
         if (held.reply !== null) {
-          if (sameWords(held.reply, text)) return { replied: true };
+          if (sameWords(held.reply, clean)) return replied();
           throw new ProviderRejected('ebay', 'ebay.already_replied');
         }
         await write.call(EBAY_APIS.trading, () =>
@@ -381,7 +401,7 @@ export function ebayFeedbackOperations(deps: {
             text,
           }),
         );
-        return { replied: true };
+        return replied();
       },
     } satisfies OutboundOperation<z.infer<typeof Reply>>,
   };

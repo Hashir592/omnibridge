@@ -3,12 +3,13 @@ import { EBAY_THREAD_MAX, pageOffset, pageResult, TOTAL_COUNT_CAP } from '@omnib
 import {
   ApiError,
   EBAY_STANDARD_METRICS,
+  hasContacts,
+  messageTextExpiry,
   nextEbayEvaluation,
   type Notifier,
   type TenantContext,
 } from '@omnibridge/core';
 import {
-  EBAY_CONTENT_DAYS,
   ebayChangeWrite,
   ebayFeedbackReplyWrite,
   ebayReplyWrite,
@@ -87,6 +88,7 @@ const feedbackBody = (f: EbayFeedbackRow, masked: string | undefined) => ({
   company_id: f.companyId,
   rating: f.rating,
   comment: f.comment,
+  comment_removed: f.commentRemoved,
   left_at: f.leftAt.toISOString(),
   buyer_masked: masked ?? null,
   item_title: f.itemTitle,
@@ -101,7 +103,10 @@ const feedbackBody = (f: EbayFeedbackRow, masked: string | undefined) => ({
           at: f.reply.at?.toISOString() ?? null,
           state: f.reply.state,
         },
-  can_reply: f.rating !== 'withdrawn' && (f.reply === null || f.reply.state === 'failed'),
+  can_reply:
+    f.rating !== 'withdrawn' &&
+    !f.commentRemoved &&
+    (f.reply === null || f.reply.state === 'failed'),
 });
 
 const countPeriods = (c: EbayFeedbackPeriods) => [
@@ -299,7 +304,7 @@ export function ebayServiceHandlers(
           subject_id: conversation.id,
           // A buyer eBay deleted since they last wrote is refused, like their own messages are.
           placed_at: conversation.lastMessageAt.toISOString(),
-          delete_after: new Date(at.getTime() + EBAY_CONTENT_DAYS * DAY_MS).toISOString(),
+          delete_after: messageTextExpiry(at, at).toISOString(),
           fields: {
             message_body: body.text,
             ...(buyer === undefined ? {} : { buyer_username: buyer }),
@@ -414,6 +419,15 @@ export function ebayServiceHandlers(
     },
 
     replyEbayFeedback: async ({ tenant, session, params, body }) => {
+      // DP-8: it would be public on eBay for good, and it cannot be told whose it is.
+      if (hasContacts(body.text)) {
+        throw new ApiError({
+          status: 422,
+          code: 'validation_failed',
+          detail:
+            'This reply is public on eBay for good. Take out the email address, phone number or other long number, then send it again.',
+        });
+      }
       const at = now();
       const row = await o.feedback.startReply(tenant, params.feedbackId, {
         text: body.text,
@@ -425,7 +439,7 @@ export function ebayServiceHandlers(
         throw new ApiError({
           status: 409,
           code: 'conflict',
-          detail: 'This feedback already has a reply, or was taken back.',
+          detail: 'This feedback already has a reply, was taken back, or its comment was removed.',
         });
       }
       const write = await o.outbound.enqueue(tenant, ebayFeedbackReplyWrite(row, at));

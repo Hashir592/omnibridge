@@ -51,7 +51,7 @@ export interface BulkActionHandler {
 export interface ConnectionOptions {
   connections: Pick<
     ConnectionRepository,
-    'list' | 'get' | 'recordSuccess' | 'setPaused' | 'maintenance'
+    'list' | 'get' | 'recordSuccess' | 'dataDeleted' | 'setPaused' | 'maintenance'
   >;
   /** Sends a resumed account's waiting writes (SAFE-2). */
   outbound?: Pick<OutboundQueue, 'resumeAccount'>;
@@ -306,6 +306,14 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
         return reauthoriseAmazon({ ...o, amazon }, tenant, {
           accountId: found.id,
           userId: session.userId,
+        });
+      }
+      if (await o.connections.dataDeleted(tenant, found.id)) {
+        throw new ApiError({
+          status: 409,
+          code: 'conflict',
+          detail:
+            'The data of this account has been deleted: connect the seller again as a new account',
         });
       }
       const state = await o.oauth.states.create(

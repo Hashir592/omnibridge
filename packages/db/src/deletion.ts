@@ -1,5 +1,6 @@
 import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
+import { forgetAmazonMessages } from './amazon-inbox.ts';
 import { forgetEbayFeedback } from './ebay-feedback.ts';
 import { forgetEbayMessages } from './ebay-inbox.ts';
 import type { MainDb } from './schema.ts';
@@ -32,7 +33,7 @@ export interface DeletionCertificate {
   recordsDeleted: number;
   /** Runs aimed at this account (revocation, termination, eBay account deletion). */
   runs: DeletionRun[];
-  /** The account's own data in db-main; null when none was deleted (day 10, Amazon only). */
+  /** The account's own data in db-main; null until it is deleted (Amazon's day 10, an eBay termination). */
   mainDb: MainDbDeletion | null;
 }
 
@@ -89,8 +90,9 @@ export class DeletionLog {
         .onConflict((oc) => oc.columns(['workspace_id', 'pii_ref']).doNothing())
         .execute();
       const gone = tombstones.map((t) => t.piiRef);
+      await forgetAmazonMessages(trx, ctx, gone);
       await forgetEbayMessages(trx, ctx, gone);
-      await forgetEbayFeedback(trx, ctx, gone);
+      await forgetEbayFeedback(trx, ctx, gone, { trigger: run.trigger, at: run.finishedAt });
       // ADR-086 (3): the accounts whose open same-buyer groups held one of these orders. Their
       // recompute leaves a tombstoned order out (applyGroups), so the buyer leaves at once.
       const { rows } = await sql<{ channel_account_id: string }>`

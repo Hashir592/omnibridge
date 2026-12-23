@@ -280,6 +280,7 @@ function allFeedback(): EbayFeedback[] {
                 : i === FB.withdrawn
                   ? 'PIIMARK-Wrong colour sent.'
                   : r.pick(GOOD),
+      comment_removed: i === FB.removed,
       left_at: left,
       buyer_masked:
         i === FB.removed
@@ -288,7 +289,8 @@ function allFeedback(): EbayFeedback[] {
       item_title: i > 20 ? null : r.pick(TITLES),
       order: order ? { id: order.id, order_ref: order.ref } : null,
       reply,
-      can_reply: rating !== 'withdrawn' && (reply === null || reply.state === 'failed'),
+      can_reply:
+        rating !== 'withdrawn' && i !== FB.removed && (reply === null || reply.state === 'failed'),
     };
   }).sort((x, y) => y.left_at.localeCompare(x.left_at));
   return feedbackRows;

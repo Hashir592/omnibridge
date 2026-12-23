@@ -435,6 +435,7 @@ describe('eBay feedback', () => {
     company_id: 'c-1',
     rating: 'negative',
     comment: 'PIIMARK-Broken',
+    comment_removed: false,
     left_at: '2026-12-20T09:00:00.000Z',
     buyer_masked: 'j***7',
     item_title: 'Glass jar',
@@ -478,18 +479,23 @@ describe('eBay feedback', () => {
     expect(box()).toBeTruthy();
   });
 
-  it('[CS-3] without a comment the rating and date stay, and no reply is offered', () => {
-    // A buyer who wrote nothing and a comment deleted for eBay (ADR-108) look the same to us.
-    for (const buyer_masked of ['j***7', null]) {
-      show(feedback({ comment: null, buyer_masked, can_reply: true }));
-      expect(screen.getByText('Negative')).toBeTruthy();
-      expect(screen.getByText('No comment to show')).toBeTruthy();
-      expect(screen.getByText(/left only a rating, or the comment was deleted/)).toBeTruthy();
-      expect(screen.getByText(/20\/12\/2026/)).toBeTruthy();
-      expect(screen.queryByRole('textbox')).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
-      cleanup();
-    }
+  it('[CS-3] a rating without words can be answered', () => {
+    show(feedback({ comment: null }));
+    expect(screen.getByText('Negative')).toBeTruthy();
+    expect(screen.getByText('No comment to show')).toBeTruthy();
+    expect(screen.queryByText('Comment removed')).toBeNull();
+    expect(box()).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reply…' })).toBeTruthy();
+  });
+
+  it('[CS-3] a removed comment says so, keeps its rating and date, and takes no reply', () => {
+    show(feedback({ comment: null, comment_removed: true, buyer_masked: null, can_reply: false }));
+    expect(screen.getByText('Negative')).toBeTruthy();
+    expect(screen.getByText('Comment removed')).toBeTruthy();
+    expect(screen.queryByText('No comment to show')).toBeNull();
+    expect(screen.getByText(/20\/12\/2026/)).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reply…' })).toBeNull();
   });
 
   it('[CS-3] a second reply is refused in words, and what was typed stays', async () => {
@@ -502,6 +508,18 @@ describe('eBay feedback', () => {
       expect(screen.getByRole('alert').textContent).toContain('already has a reply');
     });
     expect(box().value).toBe('Sorry');
+  });
+
+  it('[CS-3][DP-8] a public reply the server refuses says what to take out, and what was typed stays', async () => {
+    api.replyFeedback.mockResolvedValue(answer(422, { code: 'validation_failed' }));
+    show(feedback());
+    fireEvent.change(box(), { target: { value: 'Ring 07700 900123' } });
+    await click(screen.getByRole('button', { name: 'Reply…' }));
+    await click(screen.getByRole('button', { name: 'Post reply' }));
+    await waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toContain('phone number');
+    });
+    expect(box().value).toBe('Ring 07700 900123');
   });
 
   it('[CS-3] counts before the first read are dashes, never 0', () => {

@@ -47,7 +47,7 @@ import { VaultClient } from '@omnibridge/vault-client';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestVault, type TestVault } from '../../pii-vault/src/testing.ts';
-import { piiExpiryHandler } from './deletion.ts';
+import { piiDeleteHandler, piiExpiryHandler } from './deletion.ts';
 import {
   ebayMessageOperations,
   ebayMessagesHandler,
@@ -92,6 +92,8 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
   const user = randomUUID();
   const calls: string[] = [];
   const kept: string[] = [];
+  /** Vault records the read asked to have deleted. */
+  const dropped: string[] = [];
   const inW = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
     tenancy.runWorkspace({ workspaceId: W }, fn);
   const adapter = () =>
@@ -117,10 +119,12 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     progress: () => Promise.resolve(),
   });
 
-  /** Collects the jobs that move a conversation's deletion date. */
+  /** Collects the jobs that move a conversation's deletion date, and those that delete a record. */
   const keepQueue: Pick<JobQueue, 'send'> = {
     send: (_def, input) => {
-      kept.push((input.payload as { conversation_id: string }).conversation_id);
+      const p = input.payload as { conversation_id: string } | { scope: { pii_refs: string[] } };
+      if ('scope' in p) dropped.push(...p.scope.pii_refs);
+      else kept.push(p.conversation_id);
       return Promise.resolve({ id: randomUUID(), created: true });
     },
   };
@@ -139,7 +143,7 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
       .catch((err: unknown) => err);
   /** The jobs that move a conversation's deletion date, as the queue would run them. */
   const keepAll = async () => {
-    const handler = ebayMessagesKeepHandler({ tenancy, inbox, vault });
+    const handler = ebayMessagesKeepHandler({ tenancy, inbox, vault, now: () => clock });
     for (const conversation_id of kept.splice(0)) {
       await handler.prepare(jobOf('ebay.messages_keep', { conversation_id }));
     }
@@ -270,6 +274,28 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
   };
   const messageOf = async (r: { conversation: { id: string }; message: EbayMessageRow }) =>
     (await thread(r.conversation.id))?.messages.find((m) => m.id === r.message.id);
+  const deletionDeps = () => ({
+    vault: deletion,
+    log: new DeletionLog(db.db),
+    erasures: new ErasureRequestRepository(db.db),
+    logger,
+    now: () => clock,
+  });
+  /** The nightly expiry run. */
+  const expire = async () => {
+    const handler = piiExpiryHandler(deletionDeps());
+    const job = jobOf('pii.expiry', {});
+    const result = await handler.prepare(job);
+    await inW((ctx) => handler.commit({ ...job, ctx }, result));
+  };
+  /** One deletion run through the vault and db-main, as the worker's job does it. */
+  const forget = async (trigger: 'ebay_account_deletion' | 'erasure', refs: string[]) => {
+    const handler = piiDeleteHandler(deletionDeps());
+    const scope = { type: 'refs' as const, pii_refs: refs };
+    const job = jobOf('pii.delete', { trigger, scope });
+    const result = await handler.prepare(job);
+    await inW((ctx) => handler.commit({ ...job, ctx }, result));
+  };
   const notices = async (accountId: string) =>
     (
       await root.query<{ kind: string; id: string; open: boolean }>(
@@ -348,6 +374,7 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     clock = new Date();
     calls.length = 0;
     kept.length = 0;
+    dropped.length = 0;
     scenarios.clear();
   });
 
@@ -623,18 +650,6 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     await poll(id);
     await keepAll();
     const c = await byId(id, 'MOCK-CV-1');
-    const expire = async () => {
-      const handler = piiExpiryHandler({
-        vault: deletion,
-        log: new DeletionLog(db.db),
-        erasures: new ErasureRequestRepository(db.db),
-        logger,
-        now: () => clock,
-      });
-      const job = jobOf('pii.expiry', {});
-      const result = await handler.prepare(job);
-      await inW((ctx) => handler.commit({ ...job, ctx }, result));
-    };
     clock = new Date(c.lastMessageAt.getTime() + 30 * DAY_MS - 60_000);
     await expire();
     expect((await thread(c.id))?.messages).toHaveLength(3);
@@ -652,6 +667,143 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     expect((await thread(c.id))?.conversation.olderOnEbay).toBe(true);
   });
 
+  it('[CS-2][DP-5] in a conversation that stays active, a message goes 90 days after it was written, and no read brings it back', async () => {
+    const { id, seller } = await connect();
+    const start = clock;
+    const at = (days: number) => new Date(start.getTime() + days * DAY_MS);
+    const written: string[] = [];
+    // The buyer writes every 25 days, so the conversation never rests for 30.
+    for (const day of [0, 25, 50, 75]) {
+      clock = at(day);
+      await buyerWrites(seller, 'CV-LONG', `Day ${String(day)}`, { at: clock.toISOString() });
+      clock = new Date(clock.getTime() + 60_000);
+      await poll(id);
+      await keepAll();
+      await expire();
+      written.push(`PIIMARK-Day ${String(day)}`);
+      const c = await byId(id, 'CV-LONG');
+      expect((await texts(c.id)).map(([, text]) => text)).toEqual(written);
+      expect((await thread(c.id))?.conversation.olderOnEbay).toBe(false);
+    }
+    const c = await byId(id, 'CV-LONG');
+    // Never later than 90 days after it was written; the ones after it, 30 days after the last.
+    const { rows } = await inVault(
+      'SELECT delete_after FROM vault.records WHERE subject_id = $1 ORDER BY delete_after',
+      [c.id],
+    );
+    const dates = rows.map((r) => (r as { delete_after: Date }).delete_after.getTime());
+    expect(dates).toHaveLength(4);
+    expect(dates[0]).toBeLessThanOrEqual(at(90).getTime());
+    expect(dates[0]).toBeGreaterThan(at(88).getTime());
+    expect(dates.slice(1)).toEqual([105, 105, 105].map((d) => at(d).getTime()));
+
+    clock = at(90);
+    await expire();
+    const left = [
+      ['buyer', 'PIIMARK-Day 25'],
+      ['buyer', 'PIIMARK-Day 50'],
+      ['buyer', 'PIIMARK-Day 75'],
+    ];
+    expect(await texts(c.id)).toEqual(left);
+    // The thread says so at once (S2's "Older messages are on eBay"), and is not a deleted one.
+    expect((await thread(c.id))?.conversation).toMatchObject({ olderOnEbay: true });
+    expect((await byId(id, 'CV-LONG')).buyerRef).not.toBeNull();
+
+    // A new message has the whole thread read again.
+    await buyerWrites(seller, 'CV-LONG', 'Day 90', { at: clock.toISOString() });
+    clock = new Date(clock.getTime() + 2 * 3_600_000);
+    await poll(id);
+    await keepAll();
+    expect(await texts(c.id)).toEqual([...left, ['buyer', 'PIIMARK-Day 90']]);
+  });
+
+  it('[CS-2][DP-5] a message past its 90 days goes at once, also when the vault had a later date for it', async () => {
+    const { id, seller } = await connect();
+    const start = clock;
+    const at = (days: number) => new Date(start.getTime() + days * DAY_MS);
+    for (const day of [0, 25, 50, 75]) {
+      clock = at(day);
+      await buyerWrites(seller, 'CV-LATE', `Day ${String(day)}`, { at: clock.toISOString() });
+      clock = new Date(clock.getTime() + 60_000);
+      await poll(id);
+    }
+    const c = await byId(id, 'CV-LATE');
+    // As a version without the limit left it: 30 days after the last message.
+    await inVault('UPDATE vault.records SET delete_after = $2 WHERE subject_id = $1', [
+      c.id,
+      at(105),
+    ]);
+    clock = at(91);
+    await buyerWrites(seller, 'CV-LATE', 'Day 91', { at: clock.toISOString() });
+    clock = new Date(clock.getTime() + 60_000);
+    await poll(id);
+    await keepAll();
+    clock = new Date(clock.getTime() + 60_000);
+    await expire();
+    expect((await texts(c.id)).map(([, text]) => text)).toEqual(
+      [25, 50, 75, 91].map((day) => `PIIMARK-Day ${String(day)}`),
+    );
+  });
+
+  it('[CS-2][DP-5] a first read leaves out what was written more than 90 days ago', async () => {
+    const { id, seller } = await connect();
+    const ago = (days: number) => new Date(clock.getTime() - days * DAY_MS).toISOString();
+    await buyerWrites(seller, 'CV-OLD', 'Long ago', { at: ago(91) });
+    await buyerWrites(seller, 'CV-OLD', 'Within it', { at: ago(80) });
+    await buyerWrites(seller, 'CV-OLD', 'Today', { at: ago(0) });
+    clock = new Date(clock.getTime() + 60_000);
+    await poll(id);
+    const c = await byId(id, 'CV-OLD');
+    expect(await texts(c.id)).toEqual([
+      ['buyer', 'PIIMARK-Within it'],
+      ['buyer', 'PIIMARK-Today'],
+    ]);
+    expect((await thread(c.id))?.conversation.olderOnEbay).toBe(true);
+  });
+
+  it.each([
+    ['names no recipient', { recipient: '' }],
+    ['carries the seller’s name from before a rename', { sender: 'PIIMARK-old-shop' }],
+  ])(
+    '[DEL-1][DEL-4][AT-10][CS-2] S5-20261223-02: a message that %s goes with its buyer’s others',
+    async (_what, names) => {
+      const { id, seller } = await connect();
+      const buyer = `PIIMARK-one-${randomUUID().slice(0, 8)}`;
+      const ago = (minutes: number) => new Date(clock.getTime() - minutes * 60_000).toISOString();
+      await buyerWrites(seller, 'CV-ONE', 'Where is it?', { buyer, at: ago(9) });
+      await buyerWrites(seller, 'CV-ONE', 'Dear Jane, 1 Test St noted', {
+        from: 'seller',
+        at: ago(6),
+        ...names,
+      });
+      await buyerWrites(seller, 'CV-TWO', 'Somebody else', { buyer: `${buyer}-b`, at: ago(3) });
+      await poll(id);
+      const [one, two] = [await byId(id, 'CV-ONE'), await byId(id, 'CV-TWO')];
+      expect(await texts(one.id)).toHaveLength(2);
+
+      // An erasure request finds the same records.
+      const asked = await webVault.search({
+        workspaceId: W,
+        purpose: 'erasure',
+        query: { buyer },
+      });
+      expect(asked.matches).toHaveLength(2);
+      const notice = await webVault.ebayUserMatch({ username: buyer });
+      const refs = notice.workspaces.flatMap((w) => w.matches.map((m) => m.pii_ref));
+      expect(refs.sort()).toEqual(asked.matches.map((m) => m.pii_ref).sort());
+      await forget('ebay_account_deletion', refs);
+      expect(await texts(one.id)).toEqual([]);
+      const { rows } = await inVault('SELECT 1 FROM vault.records WHERE subject_id = $1', [one.id]);
+      expect(rows).toEqual([]);
+      expect(await texts(two.id)).toHaveLength(1);
+
+      // Nor does the next full read bring it back.
+      clock = new Date(clock.getTime() + 2 * 3_600_000);
+      await poll(id);
+      expect(await texts(one.id)).toEqual([]);
+    },
+  );
+
   it('[DP-5][AT-10] a deleted buyer’s messages are never stored again', async () => {
     const { id, seller } = await connect();
     const buyer = `PIIMARK-left-${randomUUID().slice(0, 8)}`;
@@ -664,6 +816,25 @@ describe('eBay messages in the worker (CS-1, CS-2, DP-5)', () => {
     const { rows } = await inVault('SELECT 1 FROM vault.records WHERE subject_id = $1', [c.id]);
     expect(rows).toEqual([]);
     // The next read does not ask eBay for that thread again.
+    clock = new Date(clock.getTime() + 60_000);
+    expect(await poll(id)).toMatchObject({ fetched: 0 });
+  });
+
+  it('[DP-5][DEL-1][AT-10] S5-20261223-02: nor is a message in their conversation that names nobody', async () => {
+    const { id, seller } = await connect();
+    const buyer = `PIIMARK-left-${randomUUID().slice(0, 8)}`;
+    const ago = (minutes: number) => new Date(clock.getTime() - minutes * 60_000).toISOString();
+    await webVault.ebayUserMatch({ username: buyer });
+    const ours = { from: 'seller', recipient: '' };
+    await buyerWrites(seller, 'CV-LEFT-2', 'Dear Jane', { ...ours, buyer, at: ago(9) });
+    await buyerWrites(seller, 'CV-LEFT-2', 'Where is it?', { at: ago(6) });
+    await buyerWrites(seller, 'CV-LEFT-2', '1 Test St noted', { ...ours, at: ago(3) });
+    await poll(id);
+    const c = await byId(id, 'CV-LEFT-2');
+    expect(c.buyerRef).toBeNull();
+    if (dropped.length > 0) await forget('ebay_account_deletion', dropped.splice(0));
+    const { rows } = await inVault('SELECT 1 FROM vault.records WHERE subject_id = $1', [c.id]);
+    expect(rows).toEqual([]);
     clock = new Date(clock.getTime() + 60_000);
     expect(await poll(id)).toMatchObject({ fetched: 0 });
   });

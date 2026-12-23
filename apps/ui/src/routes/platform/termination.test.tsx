@@ -77,6 +77,8 @@ describe('typed confirmation', () => {
     api.ebayTermination.mockResolvedValue(null);
     render(<EbayTerminationSection />);
     const dialog = await openDialog();
+    // It says everything that goes, not the buyer data alone.
+    expect(dialog.textContent).toMatch(/disconnected and its data deleted/);
     const confirm = () =>
       screen.getByRole<HTMLButtonElement>('button', { name: 'Terminate eBay data' });
     expect(confirm().disabled).toBe(true);

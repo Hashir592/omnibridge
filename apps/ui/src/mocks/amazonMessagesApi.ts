@@ -315,8 +315,7 @@ export const amazonMessagesHandlers = [
       delete_after: gone
         ? null
         : new Date(Date.parse(s.c.last_message_at) + 30 * DAY).toISOString(),
-      // PROPOSED FIELD (ADR-110), asked of S3 for T-1803.
-      older_deleted: s.olderDeleted,
+      older_deleted: !gone && s.olderDeleted,
     };
     return HttpResponse.json(body);
   }),

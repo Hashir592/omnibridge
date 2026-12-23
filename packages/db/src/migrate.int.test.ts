@@ -149,6 +149,11 @@ describe('db-main roles and migrations', () => {
       '0089_first_operator',
       '0090_ebay_service',
       '0091_ebay_feedback_health',
+      '0092_deletion_list_indexes',
+      '0093_what_a_deletion_keeps',
+      '0094_validate_feedback_text',
+      '0095_operator_refused',
+      '0096_amazon_messages',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

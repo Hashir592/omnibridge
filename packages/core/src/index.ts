@@ -198,7 +198,8 @@ export {
   type AuditValue,
   type AuditValues,
 } from './audit-events.ts';
-export { withoutContacts } from './contacts.ts';
+export { cleanPublicText, hasContacts, withoutContacts } from './contacts.ts';
+export { MESSAGE_TEXT_DAYS, MESSAGE_TEXT_MAX_DAYS, messageTextExpiry } from './message-text.ts';
 export {
   EBAY_SELLER_LEVELS,
   EBAY_STANDARD_METRICS,
@@ -207,3 +208,12 @@ export {
   type EbaySellerLevel,
   type EbayStandardMetric,
 } from './ebay-standards.ts';
+export {
+  AMAZON_MESSAGES_ADDRESS,
+  AMAZON_RELAY_DOMAIN,
+  amazonInboundAddress,
+  amazonTokensIn,
+  isAmazonMessagesToken,
+  isAmazonRelayAddress,
+} from './amazon-mail.ts';
+export { hasOtherLink } from './links.ts';

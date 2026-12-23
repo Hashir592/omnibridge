@@ -7,6 +7,9 @@ import {
   LabelIdsRequest,
   LabelMergeRequest,
   LabelStoreRequest,
+  MessageFileReadRequest,
+  MessageFileStoreRequest,
+  SameSenderRequest,
   MaskRequest,
   MatchRequest,
   ReadConversationRequest,
@@ -23,6 +26,7 @@ import type { z } from 'zod';
 import { CALLER_READ_PURPOSES, can, type ServiceTokens } from './auth.ts';
 import type { DeletionService } from './deletion.ts';
 import { NotPdf, type LabelStore } from './labels.ts';
+import { BadFile, type MessageFileStore } from './message-files.ts';
 import {
   BadExpiry,
   NotFound,
@@ -45,6 +49,8 @@ export interface VaultAppOptions {
   deletion?: DeletionService;
   /** Label files (invariant 11); without it the label routes answer 404. */
   labels?: LabelStore;
+  /** Files Amazon buyers sent (CS-6); without it their routes answer 404. */
+  messageFiles?: MessageFileStore;
 }
 
 class HttpError extends Error {
@@ -71,6 +77,7 @@ export function buildVaultApp({
   tokens,
   deletion,
   labels,
+  messageFiles,
 }: VaultAppOptions) {
   // disableRequestLogging: request lines would hold nothing personal, but errors would carry
   // bodies, so the vault logs only what it chooses to, with IDs and codes.
@@ -111,6 +118,7 @@ export function buildVaultApp({
     if (err instanceof NotFound) return reply.code(404).send({ error: 'not_found' });
     if (err instanceof PurposeRefused)
       return reply.code(403).send({ error: 'purpose_not_allowed' });
+    if (err instanceof BadFile) return reply.code(422).send({ error: 'validation_failed' });
     if (err instanceof BadExpiry) return reply.code(400).send({ error: 'invalid_expiry' });
     if (err instanceof WorkspaceClosed) return reply.code(409).send({ error: 'workspace_closed' });
     if (err instanceof VaultBusy) return reply.code(503).send({ error: 'busy' });
@@ -202,6 +210,13 @@ export function buildVaultApp({
     return vault.sameBuyer(parse(SameBuyerRequest, request.body), { caller });
   });
 
+  // CS-6: the thread an Amazon buyer's email belongs to; the worker's mailbox job only.
+  app.post('/v1/same-sender', async (request) => {
+    const caller = authorise(request, 'match');
+    if (caller !== 'worker') throw new HttpError(403, 'capability_missing');
+    return vault.sameSender(parse(SameSenderRequest, request.body), { caller });
+  });
+
   // AT-10: an eBay deletion notice, matched across workspaces; web's token only (FA-14).
   app.post('/v1/ebay-user-match', async (request) => {
     const caller = authorise(request, 'search');
@@ -271,6 +286,38 @@ export function buildVaultApp({
         if ((await labels.discard(body.workspace_id, id)) > 0) gone.push(id);
       }
       return { label_ids: gone };
+    });
+  }
+
+  // ---- Files Amazon buyers sent (T-1803, CS-6) -------------------------------------------------
+  if (messageFiles !== undefined) {
+    // The worker stores a scanned file, base64 in JSON (at most 10 MB).
+    app.post('/v1/message-files/store', { bodyLimit: 15 * 1024 * 1024 }, async (request, reply) => {
+      const caller = authorise(request, 'ingest');
+      if (caller !== 'worker') throw new HttpError(403, 'capability_missing');
+      const body = parse(MessageFileStoreRequest, request.body);
+      const result = await messageFiles.store({
+        workspaceId: body.workspace_id,
+        fileId: body.file_id,
+        piiRef: body.pii_ref,
+        content: Buffer.from(body.content_base64, 'base64'),
+      });
+      return reply.code(result.stored ? 201 : 200).send(result);
+    });
+
+    // The signed-in user's download, logged with who asked (DP-7).
+    app.post('/v1/message-files/read', async (request, reply) => {
+      const caller = authorise(request, 'read_full');
+      if (caller !== 'web') throw new HttpError(403, 'capability_missing');
+      const body = parse(MessageFileReadRequest, request.body);
+      const content = await messageFiles.read(
+        { workspaceId: body.workspace_id, fileId: body.file_id, piiRef: body.pii_ref },
+        { caller, userId: body.actor_user_id },
+      );
+      return reply
+        .header('cache-control', 'no-store')
+        .type('application/octet-stream')
+        .send(content);
     });
   }
 
