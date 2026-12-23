@@ -8,6 +8,7 @@ import type { SyncPorts } from '@omnibridge/provider-kit';
 import {
   MailUnavailable,
   MAX_MAIL_BYTES,
+  MAX_TRIES,
   readRelayMail,
   type Mailbox,
   type MailboxItem,
@@ -36,10 +37,12 @@ const FAILURES_IN_A_ROW = 3;
 
 /**
  * Why an email was thrown away. `other_order`, `too_old` and `given_up` were Amazon's own messages
- * to a connected account, so its workspace is told; the others are nobody's.
+ * to a connected account, so its workspace is told; the others are nobody's. `ended_reading`: the
+ * process ended twice while it read this one.
  */
 export type AmazonMailRefusal =
   | MailRefusal
+  | 'ended_reading'
   | 'unknown_address'
   | 'unknown_test'
   | 'disconnected'
@@ -91,6 +94,23 @@ class ScannerAway extends Error {
 /** What went wrong, in a word: a message of an error could quote the email (invariant 7). */
 const codeOf = (err: unknown): string =>
   err instanceof VaultError ? err.code : err instanceof Error ? err.name : 'unknown';
+
+/**
+ * Whether the vault or the database did not answer, so that the next email would fail too. A refusal
+ * is about this one email, and never holds back another client's.
+ */
+function isAway(err: unknown): boolean {
+  if (err instanceof VaultError) return err.status >= 500;
+  if (!(err instanceof Error)) return false;
+  if (['TimeoutError', 'AbortError'].includes(err.name)) return true;
+  // SQLSTATE: connection, resources, shut down, system. Or the connection's own: ECONNREFUSED.
+  const codes = [err, err.cause].map((e) => (e as { code?: unknown } | undefined)?.code);
+  if (
+    codes.some((c) => typeof c === 'string' && /^(?:(?:08|53|57|58)[0-9A-Z]{3}|E[A-Z_]+)$/.test(c))
+  )
+    return true;
+  return /^(?:fetch failed$|Connection terminated|timeout exceeded)/.test(err.message);
+}
 
 /**
  * amazon.mail-poll (CS-6, AT-28): the emails Amazon sent to the one mailbox, oldest first. Each is
@@ -247,8 +267,8 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
     }
   }
 
-  async function take(source: Buffer, cut: boolean, receivedAt: Date): Promise<Outcome> {
-    const mail = await readRelayMail(source, { cut });
+  type Read = Awaited<ReturnType<typeof readRelayMail>>;
+  async function take(mail: Read, receivedAt: Date): Promise<Outcome> {
     if ('refused' in mail) return mail;
     const test = 'test' in mail ? mail.test : undefined;
     const to = await inbox.address(test?.token ?? ('token' in mail ? mail.token : ''));
@@ -293,10 +313,28 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
     const perRun = deps.perRun ?? PER_RUN;
     let taken = 0;
     let inARow = 0;
-    const one = async (item: MailboxItem) => {
+    /**
+     * Read with a note of it on the server. An email that ends the process while it is read ends the
+     * next run too, and no other would ever come in: after two tries it goes unread. The note is off
+     * before the scanner, the vault or the database is asked, so none of them can cost a message.
+     */
+    const read = async (item: MailboxItem): Promise<Read | undefined> => {
       const mail = await mailbox.read(item.uid, MAX_MAIL_BYTES);
-      if (mail === undefined) return;
-      const outcome = await take(mail.source, mail.cut, item.receivedAt);
+      if (mail === undefined) return undefined;
+      await mailbox.mark(item.uid, item.tries + 1);
+      try {
+        return await readRelayMail(mail.source, { cut: mail.cut });
+      } finally {
+        await mailbox.unmark(item.uid);
+      }
+    };
+    const one = async (item: MailboxItem) => {
+      let outcome: Outcome = { refused: 'ended_reading' };
+      if (item.tries < MAX_TRIES) {
+        const mail = await read(item);
+        if (mail === undefined) return;
+        outcome = await take(mail, item.receivedAt);
+      }
       if (outcome === 'waiting') {
         run.waiting += 1;
         return;
@@ -322,7 +360,7 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
           { event: 'amazon_mail.failed', errorCode: codeOf(err) },
           'an email of the Amazon mailbox could not be stored yet',
         );
-        if (err instanceof ScannerAway) continue;
+        if (!isAway(err)) continue;
         inARow += 1;
         if (inARow >= FAILURES_IN_A_ROW)
           throw new Error('the emails of the Amazon mailbox cannot be stored', { cause: err });
