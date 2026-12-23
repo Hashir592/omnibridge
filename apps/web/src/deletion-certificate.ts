@@ -10,12 +10,17 @@ const LONDON = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
 });
 
-/** The stores of app.amazon_account_purge, in the certificate's words and order (AMZ-13). */
+/** The stores app.account_data_purge deletes, in the certificate's words and order (PRD 7.3). */
 const DELETED: readonly (readonly [string, string])[] = [
   ['listings', 'Listings'],
-  ['outbound_writes', 'Stock and tracking updates sent to the channel, with their content'],
+  ['outbound_writes', 'Updates sent to the channel (stock, tracking, replies), with their content'],
   ['stock_reconciliations', 'Nightly stock comparisons'],
   ['channel_stock_settings', 'Stock settings of the account'],
+  ['order_groups', 'Same-buyer groups'],
+  ['order_group_exclusions', 'Orders kept apart from a same-buyer group'],
+  ['label_batches', 'Label request lists'],
+  ['label_batch_items', 'Orders on label request lists'],
+  ['bulk_confirmations', 'Bulk-change previews'],
   ['sync_cursors', 'Sync positions'],
   ['amazon_rate_buckets', 'Request-rate counters'],
   ['api_usage_daily', 'Daily API usage counts'],
@@ -25,14 +30,28 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['amazon_returns', 'Returns'],
   ['amazon_solicitations', 'Review request results'],
   ['amazon_review_settings', 'Review request settings'],
-  ['notifications', 'Notifications about the account'],
+  ['ebay_messages', 'Messages'],
+  ['ebay_conversations', 'Conversations'],
+  ['ebay_feedback', 'Buyer feedback'],
+  ['ebay_standards_snapshots', 'Seller standards readings'],
+  ['ebay_accounts', 'eBay seller details, with the seller’s username'],
+  ['ebay_rate_limits', 'eBay request limits'],
+  ['notifications', 'Notifications about the account and its records'],
   ['oauth_states', 'Unfinished authorisations'],
   ['credentials', 'Access tokens'],
 ];
+/** The statutory finance subset, in the words of PRD 7.3. */
 const KEPT: readonly (readonly [string, string])[] = [
-  ['orders', 'Order records, with no buyer data'],
+  ['orders', 'Order records'],
   ['order_lines', 'Order lines'],
-  ['listing_ids', 'Listings those lines point to, as IDs only'],
+  ['vat_ledger', 'VAT ledger entries'],
+  ['refunds', 'Refunds'],
+  ['refund_lines', 'Refund lines'],
+  ['order_status_events', 'Status history of the orders, entries'],
+  ['shipments', 'Shipments, with their label costs'],
+  ['shipment_orders', 'Orders in those shipments'],
+  ['parcels', 'Parcels, with their tracking numbers'],
+  ['listing_ids', 'Listings those order lines point to, as IDs only'],
 ];
 
 /** A store this list does not name yet is still counted, under its own name. */
@@ -48,24 +67,27 @@ function counts(
   });
 }
 
-function mainDbLines(d: MainDbDeletion): string[] {
+/** What went from the main database and what stays, for one account (DEL-3, PRD 7.3). */
+export function mainDbLines(d: MainDbDeletion, provider: string): string[] {
   return [
     '',
     `Account data deleted from the main database: ${LONDON.format(d.deletedAt)} (London time)`,
     ...counts(d.deleted, DELETED),
-    '  Seller ID: deleted',
+    ...(provider === 'amazon' ? ['  Seller ID: deleted'] : []),
     'Main-database backups age out within 14 days.',
     '',
-    'What stays, as the finance records the law requires:',
+    'What stays, as the finance records the law requires. None of it holds buyer data:',
     ...counts(d.kept, KEPT),
-    "The workspace's own stock log and audit log also stay. They hold no buyer data.",
+    "The archived account entry, the workspace's own stock log and audit log, and the records of",
+    'this deletion also stay. Everything else of the account was deleted.',
   ];
 }
 
 /**
  * The deletion certificate as plain text (DEL-3): the account, how many buyer records were deleted
- * for it, every run aimed at it and, for an Amazon account after day 10, what went from the main
- * database per store and what stays (AMZ-13). IDs, times and counts only: nothing deleted is quoted.
+ * for it, every run aimed at it and, once its data was deleted (Amazon's day 10, an eBay
+ * termination), what went from the main database per store and what stays (AMZ-13, EBAY-11). IDs,
+ * times and counts only: nothing deleted is quoted.
  */
 export function deletionCertificateText(cert: DeletionCertificate, provider: string): string {
   const lines = [
@@ -84,6 +106,6 @@ export function deletionCertificateText(cert: DeletionCertificate, provider: str
       `  ${LONDON.format(run.finishedAt)}  ${run.trigger}  records: ${String(run.recordsDeleted)}  run: ${run.id}`,
     );
   }
-  if (cert.mainDb !== null) lines.push(...mainDbLines(cert.mainDb));
+  if (cert.mainDb !== null) lines.push(...mainDbLines(cert.mainDb, provider));
   return `${lines.join('\n')}\n`;
 }

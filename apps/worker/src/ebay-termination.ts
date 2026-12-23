@@ -1,14 +1,16 @@
 /**
  * EBAY-11, DEL-1 (6), DEL-3 (T-1503, ADR-097 2): the eBay termination. eBay terminated the
- * operator's keyset, so every eBay account of every workspace has its eBay buyer data destroyed
- * within eBay's 10 days. The console starts it once and queues one ebay.terminate job per
- * workspace; each queues the ebay_termination deletion of every eBay account there. Progress is
- * read from the deletion runs (db-main 0074); the hourly watch raises one critical platform notice
- * when a day is left with accounts not done.
+ * operator's keyset, so every eBay account of every workspace has all its eBay data destroyed within
+ * eBay's 10 days, but the statutory finance subset (PRD 7.3, T-1805). The console starts it once and
+ * queues one ebay.terminate job per workspace. That archives every eBay account there at once, and an
+ * hour later each account's data goes from db-main and its buyer records from the vault. An account
+ * is done when both are (db-main 0093); the hourly watch raises one critical platform notice when a
+ * day is left with accounts not done.
  */
-import type { Notifier } from '@omnibridge/core';
-import type { ChannelAccountRepository } from '@omnibridge/db';
+import type { Notifier, TenantContext } from '@omnibridge/core';
+import type { AuditLog, CatalogueRepository, ChannelAccountRepository } from '@omnibridge/db';
 import {
+  ebayAccountPurgeJob,
   ebayTerminateJob,
   requestDeletion,
   type JobHandler,
@@ -16,6 +18,12 @@ import {
 } from '@omnibridge/queue';
 
 const DAY_MS = 86_400_000;
+/**
+ * From archiving an account to deleting its data: longer than any job may run, so one that was
+ * reading eBay when the termination started cannot write any of it back. Amazon's day 10 needs no
+ * such wait: its accounts have been idle for 10 days.
+ */
+export const EBAY_PURGE_DELAY_MS = 3_600_000;
 
 /** One ebay.terminate job per termination and workspace (web's start uses the same key). */
 export const terminateKey = (terminationId: string, workspaceId: string) =>
@@ -32,24 +40,75 @@ export interface TerminationProgress {
 }
 
 /**
- * ebay.terminate for one workspace: the ebay_termination deletion of each eBay account, archived
- * ones included (their buyer records may still be held). Keyed by termination and account, so a
- * retry queues nothing twice.
+ * ebay.terminate for one workspace: every eBay account is archived, as Disconnect does it, so no job
+ * reads or writes eBay for it any more; those archived before are included, as their data is still
+ * here. Its deletion is queued for an hour later, keyed by termination and account, so a retry queues
+ * nothing twice.
  */
 export function ebayTerminateHandler(deps: {
-  accounts: Pick<ChannelAccountRepository, 'list'>;
+  accounts: Pick<ChannelAccountRepository, 'list' | 'archive'>;
+  listings: Pick<CatalogueRepository, 'endAll'>;
+  stock: { onListingsEnded(ctx: TenantContext, listingIds: readonly string[]): Promise<unknown> };
+  audit: Pick<AuditLog, 'record'>;
   queue: Pick<JobQueue, 'send'>;
+  now?: () => Date;
 }): JobHandler<{ termination_id: string }> {
-  return async (job) => {
-    const ebay = (await deps.accounts.list(job.ctx)).filter((a) => a.provider === 'ebay');
+  return async ({ ctx, payload }) => {
+    const at = (deps.now ?? (() => new Date()))();
+    const ebay = (await deps.accounts.list(ctx)).filter((a) => a.provider === 'ebay');
     for (const account of ebay) {
-      await requestDeletion(deps.queue, job.ctx, {
-        trigger: 'ebay_termination',
-        scope: { type: 'channel_account', channel_account_id: account.id },
-        idempotencyKey: `${job.payload.termination_id}:${account.id}`,
+      const archived = await deps.accounts.archive(ctx, account.id);
+      const ended = await deps.listings.endAll(ctx, account.id, at);
+      if (ended.length > 0) await deps.stock.onListingsEnded(ctx, ended);
+      if (archived) {
+        await deps.audit.record(ctx, {
+          action: 'connection.removed',
+          actor: { kind: 'system' },
+          entityId: account.id,
+          before: {
+            provider: 'ebay',
+            company_id: account.companyId,
+            display_name: account.displayName,
+          },
+        });
+      }
+      await deps.queue.send(ebayAccountPurgeJob, {
+        ctx,
+        channelAccountId: account.id,
+        idempotencyKey: `ebay.account_purge:${payload.termination_id}:${account.id}`,
+        payload: { termination_id: payload.termination_id },
+        startAfter: new Date(at.getTime() + EBAY_PURGE_DELAY_MS),
       });
     }
     return { accounts: ebay.length };
+  };
+}
+
+/**
+ * ebay.account_purge for one account, in the job's one transaction: its data goes from db-main, and
+ * the ebay_termination deletion of its buyer records is queued, seen only when the data is gone. The
+ * vault journals that run, which is where a restore of an older db-main learns of both.
+ */
+export function ebayAccountPurgeHandler(deps: {
+  accounts: Pick<ChannelAccountRepository, 'archive' | 'purgeEbay'>;
+  queue: Pick<JobQueue, 'send'>;
+  now?: () => Date;
+}): JobHandler<{ termination_id: string }> {
+  return async ({ ctx, envelope, payload }) => {
+    const accountId = envelope.channel_account_id;
+    if (accountId === undefined) throw new Error('ebay.account_purge needs a channel account');
+    await deps.accounts.archive(ctx, accountId);
+    const deleted = await deps.accounts.purgeEbay(
+      ctx,
+      accountId,
+      (deps.now ?? (() => new Date()))(),
+    );
+    await requestDeletion(deps.queue, ctx, {
+      trigger: 'ebay_termination',
+      scope: { type: 'channel_account', channel_account_id: accountId },
+      idempotencyKey: `${payload.termination_id}:${accountId}`,
+    });
+    return { deleted: Object.values(deleted).reduce((sum, n) => sum + n, 0) };
   };
 }
 

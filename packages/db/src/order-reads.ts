@@ -1053,9 +1053,11 @@ export class OrderReads {
            AND o.pii_ref IS NOT NULL
            AND o.pii_deleted_at IS NULL
            AND NOT EXISTS (SELECT 1 FROM app.pii_tombstones t
-                            WHERE t.workspace_id = o.workspace_id AND t.pii_ref = o.pii_ref)`.execute(
-        trx,
-      );
+                            WHERE t.workspace_id = o.workspace_id AND t.pii_ref = o.pii_ref)
+           -- PRD 7.3: a recompute queued before its account was deleted groups nothing again.
+           AND NOT EXISTS (SELECT 1 FROM app.account_deletions d
+                            WHERE d.workspace_id = o.workspace_id
+                              AND d.channel_account_id = o.channel_account_id)`.execute(trx);
       const ids = cands.map((c) => c.id);
       const { rows: excl } = await sql<{ order_a: string; order_b: string }>`
         SELECT order_a, order_b FROM app.order_group_exclusions

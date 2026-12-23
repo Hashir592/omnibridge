@@ -58,14 +58,27 @@ Amazon requires an account's data to be deleted within 30 days of revocation or 
 
 1. **Day 0.** The account is marked Needs re-authorisation, or an admin disconnects it.
 2. **Days 1, 5 and 9.** Its admins get a warning (`channel.deletion_scheduled`). Each warning goes once.
-3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the transaction that queues it, the account is archived, as Disconnect does it, and its data goes from db-main: listing details, stock and tracking updates with their content and feed records, stock comparisons and settings, sync positions, request and usage counters, its notifications, the tokens and the seller ID.
+3. **Day 10.** The hourly `amazon.watch` job queues one `amazon_revocation` deletion run through the one deletion service. It hard-deletes the account's buyer records in the PII store and writes the tombstones. In the transaction that queues it, the account is archived, as Disconnect does it, and its data goes from db-main, except the statutory finance subset below. Listing details, report data, stock and tracking updates with their content and feed records, same-buyer groups, label request lists, sync positions, counters, notifications, the tokens and the seller ID all go.
 4. **By day 24.** Main-database backups keep 14 days, so every copy is gone (P-013).
 
 After that:
-- an admin can download the account's deletion certificate (DEL-3). It gives the counts per store and names what stays;
+- an admin can download the account's deletion certificate (DEL-3). It gives the counts per store of what went, and of every part of what stays;
 - the seller can connect again only as a new account.
 
-Re-authorising before day 10 stops the clock. What stays is the statutory finance subset (PRD 7.3), with no PII: the account's order records and order lines, whole, and the listings those lines point to, as IDs only. The workspace's own stock log and audit log stay too; a stock movement no longer names a deleted listing. The rule is in one place, the database function `app.amazon_account_purge`.
+Re-authorising before day 10 stops the clock.
+
+**What stays: the statutory finance subset (PRD 7.3).** None of it holds buyer data.
+
+- order records and order lines
+- VAT ledger entries
+- refunds and refund lines
+- the status history of each order
+- shipments and parcels, with their tracking numbers and label costs (the record of labels bought from the carrier)
+- the listings those order lines point to, as IDs only
+
+The archived account entry, the workspace's own stock log and audit log, and the records of the deletion itself also stay. Everything else goes.
+
+A stock movement no longer names a deleted listing, and a shipment no longer names a same-buyer group. The rule is in one place, the database function `app.account_data_purge`. An eBay termination (EBAY-11) uses the same function and the same list.
 
 A restore of an older db-main brings the account back, so the restore runbook applies the deletion again (step 5).
 

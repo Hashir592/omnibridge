@@ -26,6 +26,7 @@ import {
 } from '@omnibridge/queue';
 import type { AmazonAppOptions } from './amazon.ts';
 import type { Handlers } from './contract.ts';
+import { mainDbLines } from './deletion-certificate.ts';
 
 export interface PlatformOptions {
   console: Pick<
@@ -679,7 +680,10 @@ function terminationBody(t: EbayTermination) {
   };
 }
 
-/** DEL-3: the termination's certificate. IDs, times and counts only, never a deleted value. */
+/**
+ * DEL-3: the termination's certificate, account by account, in the words of the account's own (PRD
+ * 7.3). IDs, times and counts only, never a deleted value.
+ */
 function terminationCertificate(
   t: EbayTermination,
   lines: Awaited<ReturnType<PlatformConsole['ebayTerminationLines']>>,
@@ -691,18 +695,16 @@ function terminationCertificate(
     `Deadline: ${t.deadlineAt.toISOString()}`,
     `Completed: ${iso(t.completedAt) ?? 'not yet'}`,
     `eBay accounts: ${String(t.accountsTotal)}`,
-    `Records deleted: ${String(t.recordsDeleted)}`,
-    '',
-    'Workspace, channel account, deletion run, finished (UTC), records deleted',
-    ...lines.map((l) =>
-      [
-        l.workspaceId,
-        l.channelAccountId,
-        l.runId ?? 'none',
-        iso(l.finishedAt) ?? 'not yet',
-        String(l.recordsDeleted),
-      ].join(', '),
-    ),
+    `Buyer records deleted: ${String(t.recordsDeleted)}`,
+    ...lines.flatMap((l) => [
+      '',
+      '----',
+      `Workspace: ${l.workspaceId}`,
+      `Channel account: ${l.channelAccountId} (ebay)`,
+      `Buyer records deleted for this account: ${String(l.recordsDeleted)}`,
+      `Deletion run: ${l.runId ?? 'none'}, finished ${iso(l.finishedAt) ?? 'not yet'}`,
+      ...(l.mainDb === null ? [] : mainDbLines(l.mainDb, 'ebay')),
+    ]),
   ];
   return `${out.join('\n')}\n`;
 }

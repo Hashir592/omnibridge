@@ -520,14 +520,27 @@ export const financeDailySweepJob = definePlatformJob({
 });
 
 /**
- * T-1503 (EBAY-11, DEL-1 6): the eBay termination in one workspace: the ebay_termination deletion
- * of each eBay account is queued. Keyed by termination and workspace, so a repeat queues nothing.
+ * T-1503, T-1805 (EBAY-11, DEL-1 6): the eBay termination in one workspace: each eBay account is
+ * archived at once, and its deletion queued for an hour later. Keyed by termination and workspace, so
+ * a repeat queues nothing.
  */
 export const ebayTerminateJob = defineJob({
   type: 'ebay.terminate',
   payload: z.object({ termination_id: z.uuid() }).strict(),
   retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
   expireInSeconds: 300,
+});
+
+/**
+ * T-1805 (EBAY-11, DEL-1 6, PRD 7.3): one terminated eBay account: its data goes from db-main, and
+ * the ebay_termination deletion of its buyer records is queued with it. Longer than the purge's own
+ * 9 minutes.
+ */
+export const ebayAccountPurgeJob = defineJob({
+  type: 'ebay.account_purge',
+  payload: z.object({ termination_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 600,
 });
 
 /** T-1503: hourly, the eBay termination's 10 days: a day left with accounts not done alerts. */
@@ -579,6 +592,7 @@ export const JOBS: readonly JobDefinition[] = [
   tokenWatchJob,
   ebayHourlyJob,
   ebayTerminateJob,
+  ebayAccountPurgeJob,
   financeDailyJob,
   financeRetentionJob,
 ];

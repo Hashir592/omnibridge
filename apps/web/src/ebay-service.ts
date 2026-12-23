@@ -87,6 +87,7 @@ const feedbackBody = (f: EbayFeedbackRow, masked: string | undefined) => ({
   company_id: f.companyId,
   rating: f.rating,
   comment: f.comment,
+  comment_removed: f.commentRemoved,
   left_at: f.leftAt.toISOString(),
   buyer_masked: masked ?? null,
   item_title: f.itemTitle,
@@ -101,7 +102,10 @@ const feedbackBody = (f: EbayFeedbackRow, masked: string | undefined) => ({
           at: f.reply.at?.toISOString() ?? null,
           state: f.reply.state,
         },
-  can_reply: f.rating !== 'withdrawn' && (f.reply === null || f.reply.state === 'failed'),
+  can_reply:
+    f.rating !== 'withdrawn' &&
+    !f.commentRemoved &&
+    (f.reply === null || f.reply.state === 'failed'),
 });
 
 const countPeriods = (c: EbayFeedbackPeriods) => [
@@ -425,7 +429,7 @@ export function ebayServiceHandlers(
         throw new ApiError({
           status: 409,
           code: 'conflict',
-          detail: 'This feedback already has a reply, or was taken back.',
+          detail: 'This feedback already has a reply, was taken back, or its comment was removed.',
         });
       }
       const write = await o.outbound.enqueue(tenant, ebayFeedbackReplyWrite(row, at));

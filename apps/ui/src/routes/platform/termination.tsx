@@ -106,9 +106,9 @@ export function EbayTerminationSection() {
       ) : (
         <div className="max-w-xl px-5 py-2">
           <p className="py-2 text-13 text-ink-muted">
-            Use only if eBay has terminated OmniBridge’s developer keys. This deletes the eBay buyer
-            data of every eBay account in every workspace, within eBay’s 10 days. It cannot be
-            undone.
+            Use only if eBay has terminated OmniBridge’s developer keys. This disconnects every eBay
+            account in every workspace and deletes its data, within eBay’s 10 days. Order, VAT and
+            shipment records stay, with no buyer data. It cannot be undone.
           </p>
           {run && (
             <dl>

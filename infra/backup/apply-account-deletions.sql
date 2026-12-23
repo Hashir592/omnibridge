@@ -1,7 +1,8 @@
--- Applies again every Amazon account deletion of day 10 to a restored db-main (T-1804; AMZ-13,
--- DEL-2, invariant 10). Runs as the cluster superuser (restore tooling only; it reads every
--- workspace) BEFORE any app starts on the restored data. The caller fills one temporary table
--- first:
+-- Applies again to a restored db-main what was deleted from it after its backup (T-1804, T-1805;
+-- AMZ-13, EBAY-11, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 or by an eBay
+-- termination, and the feedback words of every buyer an eBay deletion notice or an erasure request
+-- named. Runs as the cluster superuser (restore tooling only; it reads every workspace) BEFORE any app
+-- starts on the restored data. The caller fills one temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 
@@ -11,9 +12,10 @@ DO $$
 DECLARE
   d record;
   applied bigint := 0;
+  cleared bigint := 0;
 BEGIN
   FOR d IN
-    SELECT a.workspace_id, a.channel_account_id, j.at
+    SELECT c.workspace_id, c.id AS channel_account_id, c.provider, j.at
       FROM (SELECT (line::jsonb->>'workspace_id')::uuid AS workspace_id,
                    (line::jsonb->>'channel_account_id')::uuid AS channel_account_id,
                    min((line::jsonb->>'at')::timestamptz) AS at
@@ -21,8 +23,8 @@ BEGIN
              WHERE btrim(line) <> '' AND line::jsonb->>'type' = 'account_deleted'
              GROUP BY 1, 2) AS j
       -- An account connected after the backup was taken is not in this copy.
-      JOIN app.amazon_accounts a
-        ON a.workspace_id = j.workspace_id AND a.channel_account_id = j.channel_account_id
+      JOIN app.channel_accounts c
+        ON c.workspace_id = j.workspace_id AND c.id = j.channel_account_id
      ORDER BY 1, 2
   LOOP
     PERFORM set_config('app.workspace_id', d.workspace_id::text, true);
@@ -35,13 +37,32 @@ BEGIN
     UPDATE app.channel_accounts c SET archived_at = d.at
      WHERE c.workspace_id = d.workspace_id AND c.id = d.channel_account_id
        AND c.archived_at IS NULL;
-    PERFORM app.amazon_account_purge(d.channel_account_id, d.at);
+    -- The rule itself, not a channel's own function: a copy from before an eBay termination does not
+    -- know that one was started.
+    PERFORM app.account_data_purge(d.channel_account_id, d.at);
     applied := applied + 1;
   END LOOP;
+
+  FOR d IN
+    SELECT j.workspace_id, j.at, array_agg(DISTINCT j.pii_ref) AS refs
+      FROM (SELECT (line::jsonb->>'workspace_id')::uuid AS workspace_id,
+                   (line::jsonb->>'pii_ref')::uuid AS pii_ref,
+                   min((line::jsonb->>'at')::timestamptz) AS at
+              FROM replay_journal
+             WHERE btrim(line) <> '' AND line::jsonb->>'pii_ref' IS NOT NULL
+               AND line::jsonb->>'trigger' IN ('ebay_account_deletion', 'erasure')
+             GROUP BY 1, 2) AS j
+     GROUP BY 1, 2 ORDER BY 1, 2
+  LOOP
+    PERFORM set_config('app.workspace_id', d.workspace_id::text, true);
+    cleared := cleared + app.ebay_feedback_remove_text(d.refs, d.at);
+  END LOOP;
   PERFORM set_config('restore.accounts', applied::text, false);
+  PERFORM set_config('restore.feedback', cleared::text, false);
 END
 $$;
 
+SELECT current_setting('restore.feedback') AS feedback_cleared_again;
 SELECT current_setting('restore.accounts') AS accounts_deleted_again;
 
 COMMIT;

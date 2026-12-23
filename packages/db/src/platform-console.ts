@@ -1,5 +1,6 @@
 import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
+import type { MainDbDeletion } from './deletion.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -354,13 +355,20 @@ export class PlatformConsole {
       run_id: string | null;
       finished_at: Date | null;
       records_deleted: string | null;
-    }>`SELECT * FROM app.console_ebay_termination_lines(${userId}::uuid)`.execute(this.#db);
+      data_deleted_at: Date | null;
+      deleted: Record<string, number> | null;
+      kept: Record<string, number> | null;
+    }>`SELECT * FROM app.console_ebay_termination_accounts(${userId}::uuid)`.execute(this.#db);
     return rows.map((r) => ({
       workspaceId: r.workspace_id,
       channelAccountId: r.channel_account_id,
       runId: r.run_id,
       finishedAt: r.finished_at,
       recordsDeleted: r.records_deleted === null ? 0 : Number(r.records_deleted),
+      mainDb:
+        r.data_deleted_at === null || r.deleted === null || r.kept === null
+          ? null
+          : { deletedAt: r.data_deleted_at, deleted: r.deleted, kept: r.kept },
     }));
   }
 
@@ -543,7 +551,7 @@ export interface EbayTermination {
   id: string;
   startedAt: Date;
   deadlineAt: Date;
-  /** The last account's run finish, once every eBay account has one. */
+  /** When the last eBay account's buyer records and its data in db-main were both gone. */
   completedAt: Date | null;
   overdueAt: Date | null;
   accountsTotal: number;
@@ -558,6 +566,8 @@ export interface EbayTerminationLine {
   runId: string | null;
   finishedAt: Date | null;
   recordsDeleted: number;
+  /** What went from db-main and what stays; null until it is done (PRD 7.3). */
+  mainDb: MainDbDeletion | null;
 }
 
 interface TerminationRow {

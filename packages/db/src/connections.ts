@@ -326,6 +326,16 @@ export class ConnectionRepository {
     });
   }
 
+  /** Its data was deleted (PRD 7.3): the account is never connected again, only a new one. */
+  async dataDeleted(ctx: TenantContext, id: string): Promise<boolean> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql`SELECT 1 FROM app.account_deletions
+           WHERE workspace_id = ${ctx.workspaceId}::uuid
+             AND channel_account_id = ${id}::uuid`.execute(trx),
+    );
+    return rows.length > 0;
+  }
+
   async #rows(trx: Kysely<MainDb>, ctx: TenantContext, id?: string): Promise<Row[]> {
     let query = trx
       .selectFrom('app.channel_accounts as a')

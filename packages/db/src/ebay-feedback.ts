@@ -22,6 +22,8 @@ export interface EbayFeedbackInput {
   itemTitle: string | null;
   piiRef: string | null;
   reply: string | null;
+  /** eBay deleted this buyer before the feedback was read: its words are not kept (ADR-108). */
+  textRemoved?: boolean;
 }
 
 export interface EbayFeedbackRow {
@@ -31,6 +33,8 @@ export interface EbayFeedbackRow {
   companyId: string;
   rating: Rating;
   comment: string | null;
+  /** ADR-109: the comment went on an eBay deletion notice or an erasure request, for good. */
+  commentRemoved: boolean;
   leftAt: Date;
   buyerRef: string | null;
   itemTitle: string | null;
@@ -63,6 +67,7 @@ interface FeedbackSqlRow {
   company_id: string;
   rating: Rating;
   comment: string | null;
+  comment_removed: boolean;
   left_at: Date;
   pii_ref: string | null;
   item_title: string | null;
@@ -81,6 +86,7 @@ const feedbackRow = (r: FeedbackSqlRow): EbayFeedbackRow => ({
   companyId: r.company_id,
   rating: r.rating,
   comment: r.comment,
+  commentRemoved: r.comment_removed,
   leftAt: r.left_at,
   buyerRef: r.pii_ref,
   itemTitle: r.item_title,
@@ -94,8 +100,8 @@ const feedbackRow = (r: FeedbackSqlRow): EbayFeedbackRow => ({
 
 /** An order row is company-scoped, so another company's order reads as none. */
 const FEEDBACK = sql`
-  SELECT f.id, f.external_id, f.channel_account_id, f.company_id, f.rating, f.comment, f.left_at,
-         f.pii_ref, f.item_title, o.id AS order_id, o.external_order_id AS order_ref,
+  SELECT f.id, f.external_id, f.channel_account_id, f.company_id, f.rating, f.comment,
+         f.text_removed_at IS NOT NULL AS comment_removed, f.left_at, f.pii_ref, f.item_title, o.id AS order_id, o.external_order_id AS order_ref,
          f.reply_text, u.name AS reply_by_name, f.reply_at, f.reply_state
     FROM app.ebay_feedback f
     LEFT JOIN app.orders o ON o.workspace_id = f.workspace_id AND o.id = f.order_id
@@ -130,7 +136,16 @@ export class EbayFeedbackRepository {
     channelAccountId: string,
     externalIds: readonly string[],
   ): Promise<
-    Map<string, { id: string; rating: Rating; comment: string | null; reply: string | null }>
+    Map<
+      string,
+      {
+        id: string;
+        rating: Rating;
+        comment: string | null;
+        reply: string | null;
+        textRemoved: boolean;
+      }
+    >
   > {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<{
@@ -139,8 +154,11 @@ export class EbayFeedbackRepository {
         rating: Rating;
         comment: string | null;
         reply: string | null;
+        textRemoved: boolean;
       }>`
-        SELECT external_id, id, rating, comment, reply_text AS reply FROM app.ebay_feedback
+        SELECT external_id, id, rating, comment, reply_text AS reply,
+               text_removed_at IS NOT NULL AS "textRemoved"
+          FROM app.ebay_feedback
          WHERE workspace_id = ${ctx.workspaceId}::uuid
            AND channel_account_id = ${channelAccountId}::uuid
            AND external_id = ANY (${sql.val(externalIds)}::text[])`.execute(trx),
@@ -150,7 +168,8 @@ export class EbayFeedbackRepository {
 
   /**
    * Stores one page. `rated`: what is new or was rated differently before. A reply eBay shows
-   * replaces ours, unless ours is on its way: its own write says how that ended.
+   * replaces ours, unless ours is on its way: its own write says how that ended. A comment and reply
+   * that were removed stay removed, whatever eBay still shows (ADR-108).
    */
   async store(
     ctx: TenantContext,
@@ -168,12 +187,13 @@ export class EbayFeedbackRepository {
       id: f.id,
       external_id: f.externalId,
       rating: f.rating,
-      comment: f.comment,
+      comment: f.textRemoved === true ? null : f.comment,
       left_at: f.leftAt,
       item_id: f.itemId,
       item_title: f.itemTitle,
       pii_ref: f.piiRef,
-      reply: f.reply,
+      reply: f.textRemoved === true ? null : f.reply,
+      removed: f.textRemoved === true,
     }));
     // A line break eBay shows as a space does not make ours another reply.
     const sameWords = sql`btrim(regexp_replace(EXCLUDED.reply_text, '\\s+', ' ', 'g'))
@@ -182,21 +202,27 @@ export class EbayFeedbackRepository {
       sql<{ id: string; external_id: string; rating: Rating; left_at: Date }>`
         INSERT INTO app.ebay_feedback AS f
           (workspace_id, id, origin, channel_account_id, company_id, external_id, rating, comment,
-           left_at, item_id, item_title, pii_ref, reply_text, reply_state, first_seen_at, seen_at)
+           left_at, item_id, item_title, pii_ref, reply_text, reply_state, text_removed_at,
+           first_seen_at, seen_at)
         SELECT ${ctx.workspaceId}::uuid, i.id, 'ebay', ${account.channelAccountId}::uuid,
                ${account.companyId}::uuid, i.external_id, i.rating, i.comment, i.left_at,
                i.item_id, i.item_title, i.pii_ref, i.reply,
-               CASE WHEN i.reply IS NOT NULL THEN 'sent' END, ${at}, ${at}
+               CASE WHEN i.reply IS NOT NULL THEN 'sent' END,
+               CASE WHEN i.removed THEN ${at}::timestamptz END, ${at}, ${at}
           FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb)
                AS i(id uuid, external_id text, rating text, comment text, left_at timestamptz,
-                    item_id text, item_title text, pii_ref uuid, reply text)
+                    item_id text, item_title text, pii_ref uuid, reply text,
+                    removed boolean)
         ON CONFLICT (workspace_id, channel_account_id, external_id) DO UPDATE
-           SET rating = EXCLUDED.rating, comment = EXCLUDED.comment, left_at = EXCLUDED.left_at,
+           SET rating = EXCLUDED.rating, left_at = EXCLUDED.left_at,
+               comment = CASE WHEN f.text_removed_at IS NULL THEN EXCLUDED.comment END,
                item_title = coalesce(EXCLUDED.item_title, f.item_title),
                seen_at = EXCLUDED.seen_at,
-               reply_text = CASE WHEN f.reply_state = 'sending' THEN f.reply_text
+               reply_text = CASE WHEN f.text_removed_at IS NOT NULL THEN NULL
+                                 WHEN f.reply_state = 'sending' THEN f.reply_text
                                  ELSE coalesce(EXCLUDED.reply_text, f.reply_text) END,
-               reply_state = CASE WHEN f.reply_state = 'sending' THEN f.reply_state
+               reply_state = CASE WHEN f.text_removed_at IS NOT NULL THEN NULL
+                                  WHEN f.reply_state = 'sending' THEN f.reply_state
                                   ELSE coalesce(EXCLUDED.reply_state, f.reply_state) END,
                reply_by = CASE WHEN f.reply_state = 'sending' OR EXCLUDED.reply_text IS NULL
                                  OR ${sameWords} THEN f.reply_by END,
@@ -303,8 +329,8 @@ export class EbayFeedbackRepository {
   // ---- The reply -------------------------------------------------------------------------------
 
   /**
-   * CS-3: takes the one reply of a feedback. `taken`: it has one that is sent or on its way, or
-   * the buyer took the feedback back; the row lock settles two at once.
+   * CS-3: takes the one reply of a feedback. `taken`: it has one that is sent or on its way, the
+   * buyer took the feedback back, or its comment was removed; the row lock settles two at once.
    */
   async startReply(
     ctx: TenantContext,
@@ -317,7 +343,8 @@ export class EbayFeedbackRepository {
            SET reply_text = ${reply.text}, reply_by = ${reply.userId}::uuid,
                reply_at = ${reply.at}, reply_state = 'sending', reply_write_id = NULL
          WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${feedbackId}::uuid
-           AND rating <> 'withdrawn' AND (reply_state IS NULL OR reply_state = 'failed')
+           AND rating <> 'withdrawn' AND text_removed_at IS NULL
+           AND (reply_state IS NULL OR reply_state = 'failed')
         RETURNING id`.execute(trx);
       return rows.length === 0;
     });
@@ -443,12 +470,23 @@ export function ebayFeedbackReplyWrite(
   };
 }
 
-/** DP-5: feedback whose buyer a deletion run removed stays, with nobody behind it (CS-3). */
+/**
+ * DP-5: feedback whose buyer a deletion run removed stays, with nobody behind it (CS-3). On an eBay
+ * deletion notice or an erasure request its comment and our reply go too, and a reply not sent yet is
+ * dropped (ADR-108); when the name only expired, they stay.
+ */
 export async function forgetEbayFeedback(
   trx: Transaction<MainDb>,
   ctx: TenantContext,
   piiRefs: readonly string[],
+  run: { trigger: string; at: Date },
 ): Promise<void> {
+  if (run.trigger === 'ebay_account_deletion' || run.trigger === 'erasure') {
+    await sql`SELECT app.ebay_feedback_remove_text(${sql.val(piiRefs)}::uuid[], ${run.at})`.execute(
+      trx,
+    );
+    return;
+  }
   await sql`UPDATE app.ebay_feedback SET pii_ref = NULL
              WHERE workspace_id = ${ctx.workspaceId}::uuid
                AND pii_ref = ANY (${sql.val(piiRefs)}::uuid[])`.execute(trx);

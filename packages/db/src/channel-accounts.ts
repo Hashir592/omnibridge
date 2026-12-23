@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { TenantContext } from '@omnibridge/core';
 import type { Kysely } from 'kysely';
+import { purgeAccountData } from './account-purge.ts';
 import { mapTenancyErrors } from './errors.ts';
 import type { ChannelProvider, MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
@@ -137,6 +138,15 @@ export class ChannelAccountRepository {
         .where('archived_at', 'is not', null)
         .execute(),
     );
+  }
+
+  /** EBAY-11: the data of an archived eBay account, once a termination is started. Rows per store. */
+  purgeEbay(
+    ctx: TenantContext,
+    channelAccountId: string,
+    at: Date,
+  ): Promise<Record<string, number>> {
+    return purgeAccountData(this.#db, ctx, 'ebay_account_purge', channelAccountId, at);
   }
 
   async #write(ctx: TenantContext, fn: (db: Kysely<MainDb>) => Promise<unknown>): Promise<void> {
