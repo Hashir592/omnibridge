@@ -239,7 +239,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 - **AMZ-10** The LWA client secret expires every 180 days. Rotation is manual in the Solution Provider Portal. The secrets store holds `current` and `next` during Amazon's 7-day overlap. Platform reminders go out on day 150, 165 and 173, and on every Amazon notice email. Runbook: rotate early in the week, never on a Friday.
 - **AMZ-11** Access keys unused for 90 days are deleted by Amazon. The weekly keepalive per account prevents this.
 - **AMZ-12** Amazon sends no revocation signal. If token refresh fails with `invalid_grant`, or calls fail with authorisation errors 3 times in 1 hour, mark the account **Needs re-authorisation** and alert the workspace admins and platform admins. Refresh-token lifetime is disputed in Amazon's docs, so also warn admins 330 days after authorisation to re-authorise.
-- **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 10, with warnings on days 1, 5 and 9; main backups keep 14 days (SEC-11), so every copy is gone by day 24 (P-013). Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), kept separately with no PII. That subset is the account's order records and order lines, whole (they hold no PII by design); its ended listings stay only as the IDs those lines point to. Everything else from the account goes on day 10 (listing details and report data, sync cursors, stock writes and their payloads, feed records, the tokens and the seller ID), and the account is archived (v1.4 addendum, 20 Dec 2026).
+- **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 10, with warnings on days 1, 5 and 9; main backups keep 14 days (SEC-11), so every copy is gone by day 24 (P-013). Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), with no PII; 7.3 lists it. Everything else from the account goes on day 10 (listing details and report data, sync cursors, stock writes and their payloads, feed records, the tokens and the seller ID), and the account is archived (v1.4 addendum, 20 Dec 2026).
 - **AMZ-14** Own Evri/DPD labels on Amazon orders do not get Buy Shipping claims protection. The tracking loop (3.8) must therefore be reliable, and the UI shows a one-line note on Amazon orders.
 
 ### 3.2 Amazon Ads API
@@ -275,7 +275,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 | Stock (Inventory-API listings) | Inventory `bulkUpdatePriceQuantity` | Batch size per call **\[Verify in testing\]** (docs say 1 or 25) |
 | Stock (Seller Hub / legacy listings) | Trading `ReviseInventoryStatus` (up to 4 items per call) | Counts against Trading's 5,000/day |
 | Listing discovery | Trading `GetMyeBaySelling` / Inventory `getInventoryItems` | On connect, then daily |
-| Fees and payouts | Finances `getTransactions`, `getPayouts` | Every 6 h |
+| Fees and payouts | Finances `getTransactions`, `getPayouts` | Every 6 h. Each call for a UK seller needs eBay's Digital Signature, so an app signing key; built in M17 (ADR-108) |
 | Messages | Message API: conversations, send, update | Push via `NEW_MESSAGE` / `BUYER_QUESTION`; poll every 15 min as backup |
 | Seller feedback | Trading `GetFeedback`, `RespondToFeedback` | Poll every 2 h + notification |
 | Health | Analytics `getSellerStandardsProfile` (program `PROGRAM_UK`, cycles CURRENT and PROJECTED) | Hard cap: 100 calls/day for the whole app; 1 refresh per account per day + on notification |
@@ -293,7 +293,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
   - No performance comparison between eBay and other channels.
   - No eBay data pushed into any website.
   - eBay buyer usernames and IDs live only in the PII store and are deleted with it.
-  - On termination, destroy all eBay data within 10 days.
+  - On termination, destroy all eBay data within 10 days, except the statutory finance subset (7.3).
 
 ### 3.4 Shipping carriers (shared rules)
 
@@ -855,11 +855,23 @@ Buyer personal data is kept in a separate encrypted store. Every copy of it, inc
 | Expenses, invoice files, intercompany, payroll | 6 years | Delete |
 | Stock change log | 3 years **\[Claude default\]** | Delete |
 | Ads warehouse | While connected; within 30 days of disconnect | Delete |
-| Amazon data after revocation or disconnect | Deleted on day 10; main-database backups keep 14 days, so all copies are gone by day 24, inside Amazon's 30-day limit (P-013); only the statutory finance subset stays: the account's order records and lines, with ended listings as IDs only (AMZ-13) | Delete |
-| eBay data after account deletion notice | Within 30 days; tax fields only if legally required | Delete |
-| All eBay data after eBay API termination | 10 days | Delete and certify |
+| Amazon data after revocation or disconnect | Deleted on day 10; main-database backups keep 14 days, so all copies are gone by day 24, inside Amazon's 30-day limit (P-013); only the statutory finance subset below stays (AMZ-13) | Delete |
+| eBay data after account deletion notice | Within 30 days; tax fields only if legally required. The buyer's feedback keeps its rating and date; its comment and our reply go too, and later reads do not bring them back | Delete |
+| Buyer's username on eBay feedback | 30 days after the feedback was left. The rating, the comment (emails and phone numbers taken out) and the reply stay as the seller's own record, linked to nobody | Hard delete |
+| All eBay data after eBay API termination | 10 days, in the PII store and in the main database; only the statutory finance subset below stays | Delete and certify |
 | Audit and security logs | 6 years finance events; at least 12 months everything else **\[Claude default: 6 years for all\]** | Delete |
 | Notifications | 12 months **\[Claude default\]** | Delete |
+
+**The statutory finance subset.** After day 10 for an Amazon account (AMZ-13), or an eBay termination (EBAY-11), only this stays of the account in the main database. None of it holds buyer data.
+
+- order records and order lines
+- VAT ledger entries
+- refunds and refund lines
+- the status history of each order
+- shipments and parcels, with their tracking numbers and label costs (the record of labels bought from the carrier)
+- the listings those order lines point to, as IDs only
+
+The archived account entry, the workspace's own stock log and audit log, and the records of the deletion itself also stay. Everything else goes, same-buyer groups and label request lists included. The deletion certificate, the runbooks and the tests use this list, and a new table that reaches an account must be put on one side of it.
 
 ### 7.4 Deletion service
 
@@ -1404,3 +1416,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 20 Dec 2026:** AMZ-13 and section 7.3 say what the statutory finance subset is (the order records and lines; ended listings as IDs only) and that a revoked account is archived on day 10. Section 6 gains the platform notice for an Amazon account that needs re-authorisation (AMZ-12). No scope change (ADR-105).
 
 **v1.4 addendum, 22 Dec 2026:** what Amazon's data allows (ADR-107): HLT-6 (star rating and positive counts unknown unless the report holds them), HLT-7 (late shipments only), ORD-7 (returns report name and the claim Estimate), CS-5 (no delivery dates, no request). AMZ-1 and the Operator entry now name the new Ltd and Hashir.
+
+**v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). No scope change.
