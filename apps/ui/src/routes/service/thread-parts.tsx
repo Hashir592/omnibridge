@@ -208,7 +208,7 @@ export function TextDeleted({ next }: { next: string }) {
         </span>
         <p className="text-sm font-medium">The text was deleted under the 30-day rule</p>
         <p className="max-w-md text-13 text-ink-muted">
-          Messages are kept for 30 days after the last activity. The dates and the order stay here.
+          Messages are kept for 30 days after the last activity. The dates and the order stay here.{' '}
           {next}
         </p>
       </div>
