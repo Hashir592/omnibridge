@@ -111,6 +111,7 @@ export {
   type AmazonReportPayload,
   amazonAppWatchJob,
   ebayTerminateJob,
+  ebayAccountPurgeJob,
   ebayTerminationWatchJob,
   ordersSyncSweepJob,
   ordersOrphanSweepPlatformJob,

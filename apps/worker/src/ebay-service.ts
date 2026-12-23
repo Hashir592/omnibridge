@@ -81,15 +81,15 @@ export function ebayFeedbackHandler(
   const { ports, feedback } = deps;
   const now = ports.now ?? (() => new Date());
 
-  /** The buyer's username, while it is kept; null when there is none or eBay deleted the buyer. */
+  /** The buyer's username, while it is kept; none when there is none or eBay deleted the buyer. */
   async function keepBuyer(
     workspaceId: string,
     account: EbayAccountRef,
     id: string,
     f: EbayFeedback,
-  ): Promise<string | null> {
+  ): Promise<{ piiRef: string | null; textRemoved: boolean }> {
     const deleteAfter = new Date(f.leftAt.getTime() + EBAY_FEEDBACK_NAME_DAYS * DAY_MS);
-    if (f.buyer === '' || deleteAfter <= now()) return null;
+    if (f.buyer === '' || deleteAfter <= now()) return { piiRef: null, textRemoved: false };
     try {
       const { pii_ref } = await deps.vault.ingest({
         workspace_id: workspaceId,
@@ -101,10 +101,12 @@ export function ebayFeedbackHandler(
         delete_after: deleteAfter.toISOString(),
         fields: { buyer_username: f.buyer },
       });
-      return pii_ref;
+      return { piiRef: pii_ref, textRemoved: false };
     } catch (err) {
-      // AT-10: eBay deleted this buyer, so the feedback stays without them.
-      if (err instanceof VaultError && err.code === 'buyer_deleted') return null;
+      // AT-10, ADR-108: eBay deleted this buyer, so the rating stays, without them or their words.
+      if (err instanceof VaultError && err.code === 'buyer_deleted') {
+        return { piiRef: null, textRemoved: f.comment !== null || f.reply !== null };
+      }
       throw err;
     }
   }
@@ -148,10 +150,11 @@ export function ebayFeedbackHandler(
         const here = known.get(f.feedbackId);
         const rowId = here?.id ?? randomUUID();
         if (here === undefined) added += 1;
+        // Words removed here stay on eBay: that is no change, or every read would be a full one.
         changed ||=
           here?.rating !== f.rating ||
-          here.comment !== f.comment ||
-          (f.reply !== null && here.reply !== f.reply);
+          (!here.textRemoved &&
+            (here.comment !== f.comment || (f.reply !== null && here.reply !== f.reply)));
         rows.push({
           id: rowId,
           externalId: f.feedbackId,
@@ -160,8 +163,10 @@ export function ebayFeedbackHandler(
           leftAt: f.leftAt,
           itemId: f.itemId,
           itemTitle: f.itemTitle,
-          piiRef: here === undefined ? await keepBuyer(workspaceId, account, rowId, f) : null,
           reply: f.reply,
+          ...(here === undefined
+            ? await keepBuyer(workspaceId, account, rowId, f)
+            : { piiRef: null }),
         });
       }
       await ports.tenancy.runWorkspace(actor, async (ctx) => {

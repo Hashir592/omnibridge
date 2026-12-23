@@ -123,20 +123,30 @@ test('[CS-3] [HLT-3] feedback: counts, a public reply after a clear question, eB
   await expect(panel.getByRole('textbox')).toHaveCount(0);
 });
 
-test('[CS-3] a rating without a comment says so and offers no reply', async ({ page }) => {
+test('[CS-3] a rating without words can be answered, and a removed comment cannot', async ({
+  page,
+}) => {
   await page.goto('/customer-service/ebay-feedback');
-  const bare = page
-    .getByRole('table', { name: 'eBay feedback', exact: true })
-    .getByRole('row')
-    .filter({ hasText: 'No comment to show' });
-  // One buyer wrote nothing, one comment was deleted for eBay (ADR-108).
-  await expect(bare).toHaveCount(2);
-  await expect(bare.getByRole('button', { name: 'Reply' })).toHaveCount(0);
-  await bare.getByRole('button', { name: 'No comment to show' }).first().click();
+  const row = (text: string) =>
+    page
+      .getByRole('table', { name: 'eBay feedback', exact: true })
+      .getByRole('row')
+      .filter({ hasText: text });
   const panel = page.getByRole('dialog', { name: 'eBay feedback' });
-  await expect(panel).toContainText('The buyer left only a rating, or the comment was deleted');
+  // One comment was deleted after a deletion request (ADR-109).
+  await expect(row('Comment removed')).toHaveCount(1);
+  await expect(row('Comment removed').getByRole('button', { name: 'Reply' })).toHaveCount(0);
+  await row('Comment removed').getByRole('button', { name: 'Comment removed' }).click();
+  await expect(panel).toContainText('Deleted for good after a deletion request');
   await expect(panel.getByRole('textbox')).toHaveCount(0);
   await expectNoSeriousA11yIssues(page);
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  // One buyer wrote nothing.
+  await expect(row('No comment to show')).toHaveCount(1);
+  await row('No comment to show').getByRole('button', { name: 'Reply' }).click();
+  await expect(panel).toContainText('The buyer left only a rating.');
+  await expect(panel.getByRole('textbox', { name: 'Reply in public' })).toBeVisible();
 });
 
 test('[HLT-2] [HLT-3] [AT-22] eBay health has both cycles for each account and no Amazon figure', async ({

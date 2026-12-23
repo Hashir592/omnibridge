@@ -902,6 +902,10 @@ export class ShippingRepository {
                        WHERE workspace_id = ${ctx.workspaceId}::uuid
                          AND status IN ('pending_payment', 'awaiting_dispatch', 'label_created')
                          AND overdue_noticed_at IS NULL
+                         -- PRD 7.3: the orders a deleted account leaves raise nothing.
+                         AND NOT EXISTS (SELECT 1 FROM app.account_deletions d
+                                          WHERE d.workspace_id = orders.workspace_id
+                                            AND d.channel_account_id = orders.channel_account_id)
                          AND placed_at < ${new Date(now.getTime() - NOT_DISPATCHED_MS)}
                        ORDER BY id LIMIT 1000
                          FOR UPDATE SKIP LOCKED)

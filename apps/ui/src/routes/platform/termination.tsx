@@ -68,7 +68,7 @@ export function EbayTerminationSection() {
         setStartError(undefined);
         toast({
           title: 'eBay termination started',
-          description: 'Every eBay account’s buyer data is being deleted.',
+          description: 'Every eBay account is being disconnected and its data deleted.',
           tone: 'info',
         });
         return;
@@ -106,9 +106,9 @@ export function EbayTerminationSection() {
       ) : (
         <div className="max-w-xl px-5 py-2">
           <p className="py-2 text-13 text-ink-muted">
-            Use only if eBay has terminated OmniBridge’s developer keys. This deletes the eBay buyer
-            data of every eBay account in every workspace, within eBay’s 10 days. It cannot be
-            undone.
+            Use only if eBay has terminated OmniBridge’s developer keys. This disconnects every eBay
+            account in every workspace and deletes its data, within eBay’s 10 days. Order, VAT and
+            shipment records stay, with no buyer data. It cannot be undone.
           </p>
           {run && (
             <dl>
@@ -179,7 +179,7 @@ export function EbayTerminationSection() {
         onOpenChange={close}
         size="sm"
         title="Start the eBay termination?"
-        description="Every eBay account in every workspace has its eBay buyer data deleted. It cannot be undone or stopped."
+        description="Every eBay account in every workspace is disconnected and its data deleted. Order, VAT and shipment records stay, with no buyer data. It cannot be undone or stopped."
         footer={
           <>
             <Button

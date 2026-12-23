@@ -190,6 +190,21 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
     expect(await groupIds(w)).toEqual([null]);
   });
 
+  it('[ORD-9][AMZ-13][EBAY-11] a recompute that comes after its account was deleted groups nothing again', async () => {
+    const w = await world();
+    const { classes } = await sameBuyer(w, 2);
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, now(), '{}', '{}' FROM app.channel_accounts
+        WHERE id = $1`,
+      [w.account],
+    );
+    expect(await reads.applyGroups(w.ctx, w.account, classes)).toEqual({ groups: 0, full: [] });
+    expect(await groups(w, 'open')).toEqual([]);
+    expect(await groupIds(w)).toEqual([null]);
+  });
+
   it('[ORD-9] a member removed while a recompute runs stays out', async () => {
     const w = await world();
     const { classes, ids, orders } = await sameBuyer(w, 3);

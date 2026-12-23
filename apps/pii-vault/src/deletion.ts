@@ -121,10 +121,11 @@ export class DeletionService {
         },
       ]);
     }
-    // T-1804 (AMZ-13): the account's data in db-main went when this run was queued. The journal is
-    // where a restore of an older db-main learns it (infra/backup/apply-account-deletions.sql).
+    // T-1804, T-1805 (AMZ-13, EBAY-11): the account's data in db-main went when this run was queued.
+    // The journal is where a restore of an older db-main learns it
+    // (infra/backup/apply-account-deletions.sql).
     if (
-      req.trigger === 'amazon_revocation' &&
+      (req.trigger === 'amazon_revocation' || req.trigger === 'ebay_termination') &&
       req.scope.type === 'channel_account' &&
       targets.length < DELETE_BATCH
     ) {

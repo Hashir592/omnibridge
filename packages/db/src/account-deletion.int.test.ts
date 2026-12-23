@@ -6,6 +6,7 @@ import { sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AmazonAccountRepository } from './amazon.ts';
+import { ChannelAccountRepository } from './channel-accounts.ts';
 import { DeletionLog } from './deletion.ts';
 import { migrateMain } from './migrate.ts';
 import { createMainDb, type MainDbHandle } from './pool.ts';
@@ -19,18 +20,93 @@ const REPLAY = readFileSync(
 const T0 = new Date('2026-12-01T09:00:00.000Z');
 const DAY10 = new Date('2026-12-11T09:00:00.000Z');
 
+const PROVIDERS = ['amazon', 'ebay'] as const;
+type Provider = (typeof PROVIDERS)[number];
+
+/** The rows of the orders of account $1. */
+const ORDERS = '(SELECT id FROM app.orders WHERE channel_account_id = $1)';
+const SHIPMENTS = `(SELECT shipment_id FROM app.shipment_orders WHERE order_id IN ${ORDERS})`;
+const direct = 'channel_account_id = $1';
+
 /**
- * T-1804 (AMZ-13, DEL-3, PRD 7.3, ADR-105): day 10 in db-main. The order records and lines stay
- * whole, the listings they point to stay as IDs, and everything else of the account goes, on the
- * day and again after a restore.
+ * PRD 7.3 (ADR-108): every table that reaches a channel account, on one side of the list: the rows
+ * of account $1 that must go, or stay. A new table fails the guard below until it is put here, and
+ * if it goes, in app.account_data_purge.
  */
-describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
+const GOES: Readonly<Record<string, string>> = {
+  outbound_writes: direct,
+  listing_writes: `outbound_write_id IN (SELECT id FROM app.outbound_writes WHERE ${direct})`,
+  movement_pushes: `outbound_write_id IN (SELECT id FROM app.outbound_writes WHERE ${direct})`,
+  stock_reconciliations: direct,
+  channel_stock_settings: direct,
+  sync_cursors: direct,
+  api_usage_daily: direct,
+  order_groups: direct,
+  order_group_exclusions: `order_a IN ${ORDERS} OR order_b IN ${ORDERS}`,
+  label_batch_items: `order_id IN ${ORDERS}`,
+  label_batches: `id IN (SELECT batch_id FROM app.label_batch_items WHERE order_id IN ${ORDERS})`,
+  bulk_confirmations: '$1 = ANY (account_ids)',
+  notifications: `${direct} OR record_id = $1::text OR record_id IN (SELECT id::text FROM app.orders
+    WHERE channel_account_id = $1 UNION SELECT id::text FROM app.listings WHERE channel_account_id = $1
+    UNION SELECT id::text FROM app.order_lines WHERE order_id IN ${ORDERS})`,
+  oauth_states: direct,
+  credentials: direct,
+  amazon_rate_buckets: direct,
+  amazon_health_snapshots: direct,
+  amazon_feedback: direct,
+  amazon_reports: direct,
+  amazon_returns: direct,
+  amazon_solicitations: direct,
+  amazon_review_settings: direct,
+  ebay_accounts: direct,
+  ebay_conversations: direct,
+  ebay_messages: direct,
+  ebay_feedback: direct,
+  ebay_standards_snapshots: direct,
+  ebay_rate_limits: direct,
+};
+const STAYS: Readonly<Record<string, string>> = {
+  orders: direct,
+  order_lines: `order_id IN ${ORDERS}`,
+  vat_ledger: `order_id IN ${ORDERS}`,
+  refunds: `order_id IN ${ORDERS}`,
+  refund_lines: `refund_id IN (SELECT id FROM app.refunds WHERE order_id IN ${ORDERS})`,
+  order_status_events: `order_id IN ${ORDERS}`,
+  shipments: `id IN ${SHIPMENTS}`,
+  shipment_orders: `order_id IN ${ORDERS}`,
+  parcels: `shipment_id IN ${SHIPMENTS}`,
+  // As IDs only, and only those an order line points to.
+  listings: direct,
+};
+/** Reaches an account by a key or a column, and is not the account's data. */
+const NOT_ITS_DATA: Readonly<Record<string, string>> = {
+  channel_accounts: 'the archived account entry stays (PRD 7.3)',
+  amazon_accounts: 'part of the account entry; its seller ID goes (AMZ-13)',
+  account_deletions: 'the record of the deletion itself',
+  deletion_runs: 'the record of the deletion itself',
+  pii_tombstones: 'the record of the deletion itself',
+  stock_movements: 'the workspace’s own stock log; it no longer names a deleted listing',
+  notification_emails: 'goes with its notification (ON DELETE CASCADE)',
+  notification_reads: 'goes with its notification (ON DELETE CASCADE)',
+  website_connections: 'a website account only',
+  website_idempotency: 'a website account only',
+  carrier_service_costs: 'a carrier account only',
+  shipping_rules: 'a carrier account only',
+};
+
+/**
+ * T-1804, T-1805 (AMZ-13, EBAY-11, DEL-3, PRD 7.3, ADR-108): an account's data in db-main, after
+ * day 10 for Amazon and an eBay termination. The statutory finance subset stays and is counted;
+ * everything else goes, on the day and again after a restore.
+ */
+describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
   let cluster: RoleCluster;
   let root: pg.Pool;
   let worker: MainDbHandle;
   let app: MainDbHandle;
 
   interface World {
+    provider: Provider;
     ws: string;
     ctx: TenantContext;
     company: string;
@@ -40,7 +116,14 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     spare: string;
     counted: string;
     order: string;
+    /** The same buyer's second order, sent in the same parcel. */
+    second: string;
+    shipment: string;
     movement: string;
+    /** The label request list with both orders, and any other account's put on it. */
+    batch: string;
+    /** The vault record of the buyer who left the feedback, by reference. */
+    feedbackRef: string;
   }
 
   const insert = async (table: string, row: Record<string, unknown>) => {
@@ -52,8 +135,11 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     );
   };
 
-  /** A used Amazon account: at least one row in every store that names a channel account. */
-  const usedAccount = async (at?: Pick<World, 'ws' | 'company'>): Promise<World> => {
+  /** A used account: at least one row in every store of its channel that reaches an account. */
+  const usedAccount = async (
+    provider: Provider,
+    at?: Pick<World, 'ws' | 'company'> & Partial<Pick<World, 'batch'>>,
+  ): Promise<World> => {
     const ws = at?.ws ?? randomUUID();
     const company = at?.company ?? randomUUID();
     const [account, carrier, sku, order, shipment, write, movement, note] = Array.from(
@@ -61,6 +147,11 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       () => randomUUID(),
     ) as [string, string, string, string, string, string, string, string];
     const [ordered, spare, counted] = [randomUUID(), randomUUID(), randomUUID()];
+    const [second, group, refund, line, conversation] = Array.from({ length: 5 }, () =>
+      randomUUID(),
+    ) as [string, string, string, string, string];
+    const batch = at?.batch ?? randomUUID();
+    const feedbackRef = randomUUID();
     if (at === undefined) {
       await insert('workspaces', { id: ws, name: 'Day 10' });
       await insert('companies', {
@@ -79,26 +170,28 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
         wrapped_key: Buffer.alloc(65),
       });
     }
-    for (const [id, provider] of [
-      [account, 'amazon'],
+    for (const [id, kind] of [
+      [account, provider],
       [carrier, 'evri'],
     ]) {
       await insert('channel_accounts', {
         id,
         workspace_id: ws,
         company_id: company,
-        provider,
+        provider: kind,
         display_name: 'Account',
       });
     }
     const own = { workspace_id: ws, channel_account_id: account };
-    await insert('amazon_accounts', {
-      ...own,
-      company_id: company,
-      selling_partner_id: `A${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`,
-      authorised_at: T0,
-      created_at: T0,
-    });
+    if (provider === 'amazon') {
+      await insert('amazon_accounts', {
+        ...own,
+        company_id: company,
+        selling_partner_id: `A${randomUUID().replaceAll('-', '').slice(0, 13).toUpperCase()}`,
+        authorised_at: T0,
+        created_at: T0,
+      });
+    }
     await insert('master_skus', {
       workspace_id: ws,
       id: sku,
@@ -112,12 +205,12 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       await insert('listings', {
         ...own,
         id,
-        provider: 'amazon',
-        origin: 'amazon',
+        provider,
+        origin: provider,
         external_sku: `EXT-${id}`,
         external_id: `ASIN-${id}`,
         title: 'A synthetic product title',
-        fulfilment: 'mfn',
+        ...(provider === 'amazon' ? { fulfilment: 'mfn' } : { inventory_api: true }),
         channel_qty: 4,
         master_sku_id: sku,
         mapping_source: 'manual',
@@ -130,46 +223,120 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
         updated_at: T0,
       });
     }
-    await insert('orders', {
+    await insert('order_groups', {
       ...own,
-      id: order,
+      id: group,
       company_id: company,
-      provider: 'amazon',
-      origin: 'amazon',
-      external_order_id: `O-${order}`,
-      pii_subject: `${account}:O-${order}`,
-      status: 'dispatched',
-      raw_status: 'Shipped',
-      placed_at: T0,
-      source_updated_at: T0,
-      tax_point_date: '2026-12-01',
-      goods_pence: 1200,
-      gross_pence: 1200,
-      stock_moves: true,
+      state: 'open',
       created_at: T0,
-      updated_at: T0,
     });
-    await insert('order_lines', {
+    for (const [n, id] of [order, second].entries()) {
+      await insert('orders', {
+        ...own,
+        id,
+        company_id: company,
+        provider,
+        origin: provider,
+        external_order_id: `O-${id}`,
+        pii_subject: `${account}:O-${id}`,
+        pii_ref: randomUUID(),
+        order_group_id: group,
+        status: 'dispatched',
+        raw_status: 'Shipped',
+        placed_at: T0,
+        source_updated_at: T0,
+        tax_point_date: '2026-12-01',
+        goods_pence: 1200,
+        gross_pence: 1200,
+        stock_moves: true,
+        created_at: T0,
+        updated_at: T0,
+      });
+      await insert('order_lines', {
+        workspace_id: ws,
+        id: n === 0 ? line : randomUUID(),
+        company_id: company,
+        order_id: id,
+        line_no: 1,
+        external_line_id: 'L1',
+        external_sku: `EXT-${ordered}`,
+        listing_id: ordered,
+        quantity: 1,
+        unit_gross_pence: 1200,
+        line_gross_pence: 1200,
+        provisional_rate_bp: 2000,
+        stored_unmapped: false,
+        created_at: T0,
+      });
+    }
+    const [order_a, order_b] = [order, second].sort();
+    await insert('order_group_exclusions', {
+      workspace_id: ws,
+      order_a,
+      order_b,
+      company_id: company,
+      kind: 'removed',
+      created_at: T0,
+    });
+    await insert('order_status_events', {
       workspace_id: ws,
       id: randomUUID(),
       company_id: company,
       order_id: order,
-      line_no: 1,
-      external_line_id: 'L1',
-      external_sku: `EXT-${ordered}`,
-      listing_id: ordered,
-      quantity: 1,
-      unit_gross_pence: 1200,
-      line_gross_pence: 1200,
-      provisional_rate_bp: 2000,
-      stored_unmapped: false,
+      status: 'dispatched',
+      raw_status: 'Shipped',
+      source_at: T0,
       created_at: T0,
     });
+    await insert('refunds', {
+      workspace_id: ws,
+      id: refund,
+      company_id: company,
+      order_id: order,
+      external_refund_id: 'RF-1',
+      refunded_at: T0,
+      tax_point_date: '2026-12-01',
+      amount_pence: 600,
+      vat_pence: 100,
+      created_at: T0,
+    });
+    await insert('refund_lines', {
+      workspace_id: ws,
+      id: randomUUID(),
+      company_id: company,
+      refund_id: refund,
+      order_line_id: line,
+      quantity: 1,
+      amount_pence: 600,
+    });
+    for (const [kind, sign] of [
+      ['sale', 2],
+      ['refund', -1],
+    ] as const) {
+      await insert('vat_ledger', {
+        workspace_id: ws,
+        id: randomUUID(),
+        company_id: company,
+        order_id: order,
+        refund_id: kind === 'refund' ? refund : null,
+        entry_key: `${kind}:${order}`,
+        kind,
+        group_key: 'rate:2000',
+        rate_bp: 2000,
+        provisional: false,
+        gross_pence: 600 * sign,
+        vat_pence: 100 * sign,
+        net_pence: 500 * sign,
+        tax_point_date: '2026-12-01',
+        period_date: '2026-12-01',
+        created_at: T0,
+      });
+    }
     await insert('outbound_writes', {
       ...own,
       id: write,
-      provider: 'amazon',
-      operation: 'amazon.stock',
+      provider,
+      operation: `${provider}.stock`,
       idempotency_key: `k:${write}`,
       payload: JSON.stringify({ sku: `EXT-${spare}`, quantity: 4 }),
       progress: JSON.stringify({ feed_id: 'F1' }),
@@ -219,82 +386,193 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       provider: 'evri',
       service_code: 'standard',
       status: 'created',
-      idempotency_key: `key:${shipment}`,
+      // A "Ship together" shipment names its group and its orders.
+      group_id: group,
+      idempotency_key: `group:${group}:${order}#1`,
       label_format: 'THERMAL',
       created_at: T0,
       updated_at: T0,
     });
-    await insert('shipment_orders', {
+    for (const [n, id] of [order, second].entries()) {
+      await insert('shipment_orders', {
+        workspace_id: ws,
+        shipment_id: shipment,
+        order_id: id,
+        company_id: company,
+        position: n + 1,
+        cost_share_pence: 150,
+        tracking_write_id: n === 0 ? write : null,
+      });
+    }
+    await insert('parcels', {
       workspace_id: ws,
+      id: randomUUID(),
       shipment_id: shipment,
-      order_id: order,
       company_id: company,
-      position: 1,
-      tracking_write_id: write,
+      carrier_account_id: carrier,
+      parcel_no: 1,
+      client_uid: randomUUID(),
+      weight_g: 500,
+      state: 'created',
+      barcode: 'T00EXAMPLE0001',
+      created_at: T0,
+      updated_at: T0,
+    });
+    if (at?.batch === undefined) {
+      await insert('label_batches', { workspace_id: ws, id: batch, created_at: T0 });
+    }
+    for (const [n, id] of [order, second].entries()) {
+      await insert('label_batch_items', {
+        workspace_id: ws,
+        batch_id: batch,
+        position: (at?.batch === undefined ? 1 : 3) + n,
+        order_id: id,
+        company_id: company,
+        shipment_id: shipment,
+      });
+    }
+    await insert('bulk_confirmations', {
+      workspace_id: ws,
+      token_hash: Buffer.alloc(32, account),
+      user_id: randomUUID(),
+      action: 'stock_push',
+      account_ids: [account, randomUUID()],
+      params: '{}',
+      created_at: T0,
+      expires_at: DAY10,
     });
     const company_id = company;
-    await insert('amazon_reports', { ...own, company_id, kind: 'health', read_at: T0 });
-    await insert('amazon_health_snapshots', {
-      ...own,
-      company_id,
-      day: '2026-12-01',
-      account_status: 'normal',
-      metrics: '{}',
-      parser_version: 1,
-      captured_at: T0,
-    });
-    await insert('amazon_feedback', {
-      ...own,
-      id: randomUUID(),
-      company_id,
-      order_ref: `O-${order.slice(0, 8)}`,
-      stars: 2,
-      left_on: '2026-12-01',
-      comment: 'A synthetic comment',
-      first_seen_at: T0,
-      updated_at: T0,
-    });
-    await insert('amazon_returns', {
-      ...own,
-      id: randomUUID(),
-      company_id,
-      order_ref: `O-${order.slice(0, 8)}`,
-      rma: 'R-1',
-      requested_on: '2026-12-01',
-      status: 'Approved',
-      skus: '{}',
-      refunded_pence: 0,
-      a_to_z: false,
-      first_seen_at: T0,
-      updated_at: T0,
-    });
-    await insert('amazon_solicitations', {
-      ...own,
-      order_id: order,
-      company_id,
-      state: 'not_eligible',
-      checked_at: T0,
-    });
-    await insert('amazon_review_settings', {
-      ...own,
-      company_id,
-      enabled: true,
-      excluded_skus: '{}',
-      updated_at: T0,
-    });
+    if (provider === 'amazon') {
+      await insert('amazon_reports', { ...own, company_id, kind: 'health', read_at: T0 });
+      await insert('amazon_health_snapshots', {
+        ...own,
+        company_id,
+        day: '2026-12-01',
+        account_status: 'normal',
+        metrics: '{}',
+        parser_version: 1,
+        captured_at: T0,
+      });
+      await insert('amazon_feedback', {
+        ...own,
+        id: randomUUID(),
+        company_id,
+        order_ref: `O-${order.slice(0, 8)}`,
+        stars: 2,
+        left_on: '2026-12-01',
+        comment: 'A synthetic comment',
+        first_seen_at: T0,
+        updated_at: T0,
+      });
+      await insert('amazon_returns', {
+        ...own,
+        id: randomUUID(),
+        company_id,
+        order_ref: `O-${order.slice(0, 8)}`,
+        rma: 'R-1',
+        requested_on: '2026-12-01',
+        status: 'Approved',
+        skus: '{}',
+        refunded_pence: 0,
+        a_to_z: false,
+        first_seen_at: T0,
+        updated_at: T0,
+      });
+      await insert('amazon_solicitations', {
+        ...own,
+        order_id: order,
+        company_id,
+        state: 'not_eligible',
+        checked_at: T0,
+      });
+      await insert('amazon_review_settings', {
+        ...own,
+        company_id,
+        enabled: true,
+        excluded_skus: '{}',
+        updated_at: T0,
+      });
+      await insert('amazon_rate_buckets', {
+        ...own,
+        operation: 'patchListingsItem',
+        rate: 5,
+        burst: 5,
+        tokens: 5,
+        refilled_at: T0,
+      });
+    } else {
+      await insert('ebay_accounts', { ...own, company_id, username: 'synthetic_seller' });
+      await insert('ebay_conversations', {
+        ...own,
+        id: conversation,
+        origin: 'ebay',
+        company_id,
+        external_id: `C-${conversation}`,
+        order_id: order,
+        last_message_at: T0,
+        last_message_from: 'buyer',
+        unread: 1,
+        archived: true,
+        read_write_id: write,
+        archive_write_id: write,
+        created_at: T0,
+        updated_at: T0,
+      });
+      await insert('ebay_messages', {
+        ...own,
+        id: randomUUID(),
+        origin: 'ebay',
+        company_id,
+        conversation_id: conversation,
+        client_ref: randomUUID(),
+        sender: 'seller',
+        written_at: T0,
+        pii_ref: randomUUID(),
+        write_id: write,
+      });
+      await insert('ebay_feedback', {
+        ...own,
+        id: randomUUID(),
+        origin: 'ebay',
+        company_id,
+        external_id: `F-${account.slice(0, 8)}`,
+        rating: 'negative',
+        comment: 'A synthetic comment',
+        left_at: T0,
+        pii_ref: feedbackRef,
+        order_id: order,
+        reply_text: 'A synthetic reply',
+        reply_state: 'sending',
+        reply_write_id: write,
+        first_seen_at: T0,
+        seen_at: T0,
+      });
+      await insert('ebay_standards_snapshots', {
+        ...own,
+        company_id,
+        cycle: 'current',
+        day: '2026-12-01',
+        parser_version: 1,
+        captured_at: T0,
+      });
+      await insert('ebay_rate_limits', {
+        scope_key: account,
+        channel_account_id: account,
+        api_context: 'tradingapi',
+        api_name: 'TradingAPI',
+        resource: 'AddItem',
+        time_window_s: 86400,
+        '"limit"': 5000,
+        remaining: 4000,
+        reset_at: DAY10,
+        read_at: T0,
+      });
+    }
     await insert('channel_stock_settings', { ...own, buffer: 2, updated_at: T0 });
     await insert('sync_cursors', { ...own, stream: 'orders.changes', updated_at: T0 });
-    await insert('amazon_rate_buckets', {
-      ...own,
-      operation: 'patchListingsItem',
-      rate: 5,
-      burst: 5,
-      tokens: 5,
-      refilled_at: T0,
-    });
     await insert('api_usage_daily', {
       ...own,
-      provider: 'amazon',
+      provider,
       api: 'listings',
       day: '2026-12-01',
       calls: 3,
@@ -312,23 +590,44 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       created_at: T0,
       updated_at: T0,
     });
+    // Notices about its records, which do not name the account.
+    for (const [type, record_kind, record_id] of [
+      ['orders.not_dispatched', 'order', order],
+      ['inventory.oversold', 'order_line', line],
+      ['inventory.mode_reset', 'listing', spare],
+      ['inventory.sync_failed', 'listing_drift', ordered],
+    ]) {
+      await insert('notifications', {
+        workspace_id: ws,
+        id: randomUUID(),
+        company_id: company,
+        type,
+        severity: 'warning',
+        tab: 'orders',
+        record_kind,
+        record_id,
+        created_at: T0,
+        updated_at: T0,
+      });
+    }
     await insert('oauth_states', {
       ...own,
       state_hash: Buffer.alloc(32, account),
       user_id: randomUUID(),
-      provider: 'amazon',
+      provider,
       created_at: T0,
       expires_at: new Date(T0.getTime() + 600_000),
     });
     await insert('credentials', {
       ...own,
       id: randomUUID(),
-      kind: 'amazon.refresh_token',
+      kind: `${provider}.refresh_token`,
       slot: 'current',
       encrypted_value: Buffer.from('ciphertext'),
       key_version: 1,
     });
     return {
+      provider,
       ws,
       company,
       account,
@@ -336,73 +635,146 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       spare,
       counted,
       order,
+      second,
+      shipment,
       movement,
+      batch,
+      feedbackRef,
       ctx: { workspaceId: ws, companyIds: [company] },
     };
   };
 
-  /** Every store that names a channel account, with the rows it still holds for this one. */
+  /** Every row that reaches this account, per table of both sides. */
   const stores = async (w: World): Promise<Record<string, number>> => {
-    const { rows: tables } = await root.query<{ name: string }>(
-      `SELECT c.table_name AS name FROM information_schema.columns c
-         JOIN information_schema.tables t USING (table_schema, table_name)
-        WHERE c.table_schema = 'app' AND c.column_name = 'channel_account_id'
-          AND t.table_type = 'BASE TABLE' ORDER BY 1`,
-    );
     const out: Record<string, number> = {};
-    for (const { name } of tables) {
+    for (const [table, where] of Object.entries({ ...GOES, ...STAYS })) {
       const { rows } = await root.query<{ n: number }>(
-        `SELECT count(*)::int AS n FROM app.${name} WHERE channel_account_id = $1`,
+        `SELECT count(*)::int AS n FROM app.${table} WHERE ${where}`,
         [w.account],
       );
-      if ((rows[0]?.n ?? 0) > 0) out[name] = rows[0]?.n ?? 0;
+      if ((rows[0]?.n ?? 0) > 0) out[table] = rows[0]?.n ?? 0;
     }
     return out;
   };
   const one = async (sql: string, ...args: unknown[]) =>
     (await root.query<Record<string, unknown>>(sql, args)).rows[0];
-  const markDeleted = (w: World) =>
-    root.query(
-      `UPDATE app.amazon_accounts SET deletion_cause = 'revoked', deletion_started_at = $2,
-              deleted_at = $3, selling_partner_id = NULL, checked_at = NULL
-        WHERE channel_account_id = $1`,
-      [w.account, T0, DAY10],
+  /** What comes before the purge: day 10's mark, or a started termination and an archived account. */
+  const markDeleted = async (w: World) => {
+    if (w.provider === 'amazon') {
+      await root.query(
+        `UPDATE app.amazon_accounts SET deletion_cause = 'revoked', deletion_started_at = $2,
+                deleted_at = $3, selling_partner_id = NULL, checked_at = NULL
+          WHERE channel_account_id = $1`,
+        [w.account, T0, DAY10],
+      );
+      return;
+    }
+    await root.query(
+      `INSERT INTO app.ebay_terminations (id, started_at, started_by, deadline_at)
+       VALUES ($1, $2, $1, $2::timestamptz + interval '10 days') ON CONFLICT (once) DO NOTHING`,
+      [randomUUID(), T0],
     );
+    await root.query('UPDATE app.channel_accounts SET archived_at = $2 WHERE id = $1', [
+      w.account,
+      T0,
+    ]);
+  };
   const purge = (w: World, ctx = w.ctx, db = worker) =>
     new Tenancy(db.db).run(ctx, (c) =>
-      new AmazonAccountRepository(db.db, { environment: 'mock' }).purge(c, w.account, DAY10),
+      w.provider === 'amazon'
+        ? new AmazonAccountRepository(db.db, { environment: 'mock' }).purge(c, w.account, DAY10)
+        : new ChannelAccountRepository(db.db).purgeEbay(c, w.account, DAY10),
     );
   const certificate = (w: World) =>
     new Tenancy(app.db).run(w.ctx, (c) => new DeletionLog(app.db).certificate(c, w.account));
 
-  const GONE = {
+  const GONE_BOTH = {
     outbound_writes: 1,
     stock_reconciliations: 1,
     listings: 2,
     channel_stock_settings: 1,
     sync_cursors: 1,
-    amazon_rate_buckets: 1,
     api_usage_daily: 1,
-    amazon_health_snapshots: 1,
-    amazon_feedback: 1,
-    amazon_reports: 1,
-    amazon_returns: 1,
-    amazon_solicitations: 1,
-    amazon_review_settings: 1,
-    notifications: 1,
+    order_groups: 1,
+    order_group_exclusions: 1,
+    label_batches: 1,
+    label_batch_items: 2,
+    bulk_confirmations: 1,
+    notifications: 5,
     oauth_states: 1,
     credentials: 1,
   };
-  const KEPT = { orders: 1, order_lines: 1, listing_ids: 1 };
-  /** The statutory subset, the account's own row, and the record of the deletion. */
-  const LEFT = { account_deletions: 1, amazon_accounts: 1, listings: 1, orders: 1 };
+  const GONE = {
+    amazon: {
+      ...GONE_BOTH,
+      amazon_rate_buckets: 1,
+      amazon_health_snapshots: 1,
+      amazon_feedback: 1,
+      amazon_reports: 1,
+      amazon_returns: 1,
+      amazon_solicitations: 1,
+      amazon_review_settings: 1,
+    },
+    ebay: {
+      ...GONE_BOTH,
+      ebay_accounts: 1,
+      ebay_conversations: 1,
+      ebay_messages: 1,
+      ebay_feedback: 1,
+      ebay_standards_snapshots: 1,
+      ebay_rate_limits: 1,
+    },
+  };
+  /** Every part of the list in PRD 7.3, counted. */
+  const KEPT = {
+    orders: 2,
+    order_lines: 2,
+    vat_ledger: 2,
+    refunds: 1,
+    refund_lines: 1,
+    order_status_events: 1,
+    shipments: 1,
+    shipment_orders: 2,
+    parcels: 1,
+    listing_ids: 1,
+  };
+  const { listing_ids, ...KEPT_ROWS } = KEPT;
+  const LEFT = { ...KEPT_ROWS, listings: listing_ids };
+
+  /** The records that stay, as they are but for the links to what goes. */
+  const records = async (w: World) => {
+    const out: Record<string, Record<string, unknown>[]> = {};
+    for (const table of Object.keys(KEPT_ROWS)) {
+      const { rows } = await root.query<{ r: Record<string, unknown> }>(
+        `SELECT to_jsonb(t) AS r FROM app.${table} t WHERE ${STAYS[table] ?? ''}
+          ORDER BY to_jsonb(t)::text`,
+        [w.account],
+      );
+      out[table] = rows
+        .map(({ r }) => {
+          if (table === 'orders') return { ...r, order_group_id: null };
+          if (table === 'shipment_orders') return { ...r, tracking_write_id: null };
+          if (table === 'shipments') return { ...r, group_id: null, idempotency_key: null };
+          return r;
+        })
+        .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+    }
+    return out;
+  };
 
   /** Only the statutory subset is left of the account (PRD 7.3). */
-  const expectOnlyTheSubset = async (w: World, before: Record<string, unknown>[]) => {
+  const expectOnlyTheSubset = async (w: World, before: Awaited<ReturnType<typeof records>>) => {
     expect(await stores(w)).toEqual(LEFT);
-    // Orders and lines: whole, to the byte.
+    // Every other column to the byte, tracking numbers and label costs included.
     expect(await records(w)).toEqual(before);
-    // The listing the line points to: its IDs, and nothing Amazon said about it.
+    expect(
+      await one(
+        `SELECT count(*)::int AS n FROM app.orders
+          WHERE channel_account_id = $1 AND order_group_id IS NOT NULL`,
+        w.account,
+      ),
+    ).toEqual({ n: 0 });
+    // The listing the lines point to: its IDs, and nothing the channel said about it.
     const listing = await one(
       'SELECT * FROM app.listings WHERE channel_account_id = $1',
       w.account,
@@ -413,6 +785,7 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
       external_id: `ASIN-${w.ordered}`,
       title: null,
       fulfilment: null,
+      inventory_api: null,
       channel_qty: null,
       master_sku_id: null,
       stock_mode: 'auto',
@@ -425,21 +798,29 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     expect(
       await one('SELECT kind, listing_id FROM app.stock_movements WHERE id = $1', w.movement),
     ).toEqual({ kind: 'allocation', listing_id: null });
+    // The shipment stays, and names neither the group nor, in its key, the orders of one.
     expect(
-      await one('SELECT tracking_write_id FROM app.shipment_orders WHERE order_id = $1', w.order),
-    ).toEqual({ tracking_write_id: null });
+      await one('SELECT group_id, idempotency_key FROM app.shipments WHERE id = $1', w.shipment),
+    ).toEqual({ group_id: null, idempotency_key: `deleted:${w.shipment}` });
   };
-  const records = async (w: World) => [
-    ...(
-      await root.query<Record<string, unknown>>('SELECT * FROM app.orders WHERE id = $1', [w.order])
-    ).rows,
-    ...(
-      await root.query<Record<string, unknown>>(
-        'SELECT * FROM app.order_lines WHERE order_id = $1',
-        [w.order],
-      )
-    ).rows,
-  ];
+
+  /** Tables that reach an account: by a foreign key, however far, or by a column of IDs. */
+  const reaching = async () =>
+    (
+      await root.query<{ name: string }>(`
+        WITH RECURSIVE reached(id) AS (
+          SELECT 'app.channel_accounts'::regclass::oid
+          UNION
+          SELECT c.conrelid FROM pg_constraint c JOIN reached r ON c.confrelid = r.id
+           WHERE c.contype = 'f')
+        SELECT t.relname AS name FROM pg_class t
+         WHERE t.relnamespace = 'app'::regnamespace AND t.relkind IN ('r', 'p')
+           AND (t.oid IN (SELECT id FROM reached)
+                OR EXISTS (SELECT 1 FROM pg_attribute a
+                            WHERE a.attrelid = t.oid AND a.attnum > 0 AND NOT a.attisdropped
+                              AND a.attname ~ '(^|_)(account|order|line|listing|refund|shipment|parcel|conversation|group|batch|write)_ids?$'))
+         ORDER BY 1`)
+    ).rows.map((r) => r.name);
 
   beforeAll(async () => {
     cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_app', 'ob_worker']);
@@ -454,47 +835,100 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     await cluster.container.stop();
   });
 
-  it('[AMZ-13][DEL-3] day 10 leaves the orders and lines whole, their listings as IDs, and nothing else; the certificate counts both', async () => {
-    const w = await usedAccount();
-    const neighbour = await usedAccount(w);
-    const elsewhere = await usedAccount();
-    // The fixture reaches every store the purge names, so nothing passes by being empty.
-    expect(Object.keys(await stores(w))).toEqual(
-      expect.arrayContaining(Object.keys(GONE).filter((k) => k !== 'listings')),
-    );
-    const [mine, next, other] = [
-      await records(w),
-      await stores(neighbour),
-      await stores(elsewhere),
-    ];
-    expect((await certificate(w)).mainDb).toBeNull();
-
-    await markDeleted(w);
-    expect(await purge(w)).toEqual(GONE);
-    await expectOnlyTheSubset(w, mine);
-    expect((await certificate(w)).mainDb).toEqual({ deletedAt: DAY10, deleted: GONE, kept: KEPT });
-    // Another account of the workspace, and another workspace, lose nothing.
-    expect(await stores(neighbour)).toEqual(next);
-    expect(await stores(elsewhere)).toEqual(other);
-
-    // Again: nothing left to delete, and the first record stands.
-    expect(Object.values(await purge(w)).every((n) => n === 0)).toBe(true);
-    expect((await certificate(w)).mainDb).toEqual({ deletedAt: DAY10, deleted: GONE, kept: KEPT });
+  it('[DEL-3][AMZ-13][EBAY-11] every table that reaches an account is on one side of the list in PRD 7.3', async () => {
+    const listed = [GOES, STAYS, NOT_ITS_DATA].flatMap((side) => Object.keys(side));
+    expect(new Set(listed).size).toBe(listed.length);
+    expect(await reaching()).toEqual([...listed.filter((t) => t !== 'label_batches')].sort());
+    // A new table is found however it reaches the account: through a refund, or by IDs alone.
+    await root.query(`
+      CREATE TABLE app.planted_by_key (workspace_id uuid, refund uuid,
+        FOREIGN KEY (workspace_id, refund) REFERENCES app.refunds (workspace_id, id));
+      CREATE TABLE app.planted_by_column (workspace_id uuid, order_ids uuid[]);`);
+    try {
+      const unlisted = (await reaching()).filter((t) => !listed.includes(t));
+      expect(unlisted).toEqual(['planted_by_column', 'planted_by_key']);
+    } finally {
+      await root.query('DROP TABLE app.planted_by_key, app.planted_by_column');
+    }
   });
 
-  it('[AMZ-13][TEN-1] it runs only for an account marked deleted, in its own workspace, as the worker', async () => {
-    const w = await usedAccount();
-    const before = await stores(w);
-    await expect(purge(w)).rejects.toThrow('marked deleted');
+  it.each(PROVIDERS)(
+    '[AMZ-13][EBAY-11][DEL-3] %s: the finance subset stays whole and is counted, and nothing else is left',
+    async (provider) => {
+      const w = await usedAccount(provider);
+      // Its orders are on the first account's label request list too.
+      const neighbour = await usedAccount(provider, w);
+      const elsewhere = await usedAccount(provider);
+      // The fixture reaches every store the purge names, so nothing passes by being empty.
+      expect(Object.keys(await stores(w))).toEqual(
+        expect.arrayContaining([...Object.keys(GONE[provider]), ...Object.keys(LEFT)]),
+      );
+      const [mine, next, other] = [
+        await records(w),
+        await stores(neighbour),
+        await stores(elsewhere),
+      ];
+      expect((await certificate(w)).mainDb).toBeNull();
+
+      await markDeleted(w);
+      // The list still has the neighbour's requests, so the list itself stays.
+      const gone = { ...GONE[provider], label_batches: 0 };
+      expect(await purge(w)).toEqual(gone);
+      await expectOnlyTheSubset(w, mine);
+      const mainDb = { deletedAt: DAY10, deleted: gone, kept: KEPT };
+      expect((await certificate(w)).mainDb).toEqual(mainDb);
+      // Another account of the workspace, and another workspace, lose nothing.
+      expect(await stores(neighbour)).toEqual(next);
+      expect(await stores(elsewhere)).toEqual(other);
+
+      // Again: nothing left to delete, and the first record stands.
+      expect(Object.values(await purge(w)).every((n) => n === 0)).toBe(true);
+      expect((await certificate(w)).mainDb).toEqual(mainDb);
+
+      // The last account on the list takes the list with it.
+      await markDeleted(neighbour);
+      expect(await purge(neighbour)).toEqual(GONE[provider]);
+      expect(await one('SELECT id FROM app.label_batches WHERE id = $1', w.batch)).toBeUndefined();
+    },
+  );
+
+  it.each(PROVIDERS)(
+    '[AMZ-13][EBAY-11][TEN-1] %s: it runs only for an account that is to be deleted, in its own workspace, as the worker',
+    async (provider) => {
+      const w = await usedAccount(provider);
+      const before = await stores(w);
+      await expect(purge(w)).rejects.toThrow('needs an');
+      await markDeleted(w);
+      const other = await usedAccount(provider);
+      await expect(purge(w, other.ctx)).rejects.toThrow('needs an');
+      await expect(purge(w, w.ctx, app)).rejects.toThrow('permission denied');
+      // Neither channel's function takes the other's account, and the shared one is nobody's.
+      const swapped = { ...w, provider: provider === 'amazon' ? 'ebay' : 'amazon' } as const;
+      await expect(purge(swapped)).rejects.toThrow('needs an');
+      await expect(
+        new Tenancy(worker.db).run(w.ctx, (c) =>
+          withTenantTransaction(worker.db, c, (trx) =>
+            sql`SELECT app.account_data_purge(${w.account}::uuid, ${DAY10})`.execute(trx),
+          ),
+        ),
+      ).rejects.toThrow('permission denied');
+      expect(await stores(w)).toEqual(before);
+    },
+  );
+
+  it('[EBAY-11] no eBay account is purged before a termination is started', async () => {
+    const w = await usedAccount('ebay');
     await markDeleted(w);
-    const other = await usedAccount();
-    await expect(purge(w, other.ctx)).rejects.toThrow('marked deleted');
-    await expect(purge(w, w.ctx, app)).rejects.toThrow('permission denied');
-    expect(await stores(w)).toEqual(before);
+    const { rows } = await root.query('DELETE FROM app.ebay_terminations RETURNING *');
+    try {
+      await expect(purge(w)).rejects.toThrow('needs an');
+    } finally {
+      for (const row of rows) await insert('ebay_terminations', row as Record<string, unknown>);
+    }
   });
 
   it('[AMZ-13] a long history is deleted whole: the purge has its own time limit, and the job’s comes back after it', async () => {
-    const w = await usedAccount();
+    const w = await usedAccount('amazon');
     await markDeleted(w);
     // Deleting takes longer than any one statement of a job may.
     await root.query(`
@@ -506,7 +940,7 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     try {
       const after = await new Tenancy(job.db).run(w.ctx, async (c) => {
         const amazon = new AmazonAccountRepository(job.db, { environment: 'mock' });
-        expect(await amazon.purge(c, w.account, DAY10)).toEqual(GONE);
+        expect(await amazon.purge(c, w.account, DAY10)).toEqual(GONE.amazon);
         return withTenantTransaction(job.db, c, (trx) =>
           sql<{ limit: string }>`SELECT current_setting('statement_timeout') AS limit`.execute(trx),
         );
@@ -519,7 +953,7 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
   });
 
   it('[INV-3][DEL-3] the stock log and the record of a deletion stay append-only for the app and the worker', async () => {
-    const w = await usedAccount();
+    const w = await usedAccount('amazon');
     await markDeleted(w);
     await purge(w);
     for (const db of [app, worker]) {
@@ -545,51 +979,109 @@ describe('an Amazon account deleted from db-main (AMZ-13, DEL-3)', () => {
     }
   });
 
-  it('[DEL-2][AMZ-13][AT-8] a db-main restored from before day 10 has the deletion applied again', async () => {
-    const w = await usedAccount();
-    const neighbour = await usedAccount(w);
-    const [mine, next] = [await records(w), await stores(neighbour)];
-    // The restored copy knows no clock and no deletion; only the off-site journal does.
-    const line = (extra: object) =>
+  /** What the drill and the runbook do: the off-site journal into the replay, as the superuser. */
+  const replay = async (lines: readonly string[]) => {
+    const c = new pg.Client({ connectionString: cluster.container.getConnectionUri() });
+    await c.connect();
+    try {
+      await c.query('CREATE TEMP TABLE replay_journal (line text)');
+      for (const l of lines) await c.query('INSERT INTO replay_journal VALUES ($1)', [l]);
+      await c.query(REPLAY);
+    } finally {
+      await c.end();
+    }
+  };
+
+  it.each(PROVIDERS)(
+    '[DEL-2][AMZ-13][EBAY-11][AT-8] %s: a db-main restored from before the deletion has it applied again',
+    async (provider) => {
+      const w = await usedAccount(provider);
+      const neighbour = await usedAccount(provider, { ws: w.ws, company: w.company });
+      const [mine, next] = [await records(w), await stores(neighbour)];
+      // The restored copy knows no clock, no termination and no deletion; only the journal does.
+      const { rows: started } = await root.query('DELETE FROM app.ebay_terminations RETURNING *');
+      const line = (extra: object) =>
+        JSON.stringify({
+          at: DAY10.toISOString(),
+          workspace_id: w.ws,
+          run_id: randomUUID(),
+          trigger: provider === 'amazon' ? 'amazon_revocation' : 'ebay_termination',
+          ...extra,
+        });
+      const lines = [
+        line({ pii_ref: randomUUID(), channel_account_id: w.account }),
+        line({ type: 'account_deleted', channel_account_id: w.account }),
+        // A retried run journals its line twice.
+        line({ type: 'account_deleted', channel_account_id: w.account }),
+        // An account connected after the backup was taken: the copy never had it.
+        line({ type: 'account_deleted', channel_account_id: randomUUID() }),
+      ];
+      await replay(lines);
+      await expectOnlyTheSubset(w, mine);
+      expect(
+        await one('SELECT archived_at FROM app.channel_accounts WHERE id = $1', w.account),
+      ).toEqual({ archived_at: DAY10 });
+      if (provider === 'amazon') {
+        expect(
+          await one(
+            `SELECT deleted_at, selling_partner_id FROM app.amazon_accounts
+              WHERE channel_account_id = $1`,
+            w.account,
+          ),
+        ).toEqual({ deleted_at: DAY10, selling_partner_id: null });
+      }
+      expect((await certificate(w)).mainDb).toEqual({
+        deletedAt: DAY10,
+        deleted: GONE[provider],
+        kept: KEPT,
+      });
+      expect(await stores(neighbour)).toEqual(next);
+      // Safe to run twice (docs/ops/runbooks/restore.md).
+      await replay(lines);
+      await expectOnlyTheSubset(w, mine);
+      for (const row of started) await insert('ebay_terminations', row as Record<string, unknown>);
+    },
+  );
+
+  it('[DEL-2][CS-3][AT-10] a restored db-main loses again the feedback words of a buyer eBay deleted or an erasure request named; an expired name takes no words', async () => {
+    const [notice, expired, erased] = [
+      await usedAccount('ebay'),
+      await usedAccount('ebay'),
+      await usedAccount('ebay'),
+    ];
+    const line = (w: World, trigger: string, ref: string) =>
       JSON.stringify({
         at: DAY10.toISOString(),
         workspace_id: w.ws,
         run_id: randomUUID(),
-        trigger: 'amazon_revocation',
-        ...extra,
+        trigger,
+        pii_ref: ref,
+        channel_account_id: w.account,
       });
-    const lines = [
-      line({ pii_ref: randomUUID(), channel_account_id: w.account }),
-      line({ type: 'account_deleted', channel_account_id: w.account }),
-      // A retried run journals its line twice.
-      line({ type: 'account_deleted', channel_account_id: w.account }),
-      // An account connected after the backup was taken: the copy never had it.
-      line({ type: 'account_deleted', channel_account_id: randomUUID() }),
-    ];
-    const replay = async () => {
-      const c = new pg.Client({ connectionString: cluster.container.getConnectionUri() });
-      await c.connect();
-      try {
-        await c.query('CREATE TEMP TABLE replay_journal (line text)');
-        for (const l of lines) await c.query('INSERT INTO replay_journal VALUES ($1)', [l]);
-        await c.query(REPLAY);
-      } finally {
-        await c.end();
-      }
-    };
-    await replay();
-    await expectOnlyTheSubset(w, mine);
-    expect(
-      await one(
-        `SELECT a.deleted_at, a.selling_partner_id, c.archived_at FROM app.amazon_accounts a
-           JOIN app.channel_accounts c ON c.id = a.channel_account_id WHERE c.id = $1`,
+    await replay([
+      line(notice, 'ebay_account_deletion', notice.feedbackRef),
+      line(expired, 'expiry', expired.feedbackRef),
+      line(erased, 'erasure', erased.feedbackRef),
+    ]);
+    const words = (w: World) =>
+      one(
+        `SELECT rating, comment, reply_text, reply_state, text_removed_at FROM app.ebay_feedback
+          WHERE channel_account_id = $1`,
         w.account,
-      ),
-    ).toEqual({ deleted_at: DAY10, selling_partner_id: null, archived_at: DAY10 });
-    expect((await certificate(w)).mainDb).toEqual({ deletedAt: DAY10, deleted: GONE, kept: KEPT });
-    expect(await stores(neighbour)).toEqual(next);
-    // Safe to run twice (docs/ops/runbooks/restore.md).
-    await replay();
-    await expectOnlyTheSubset(w, mine);
+      );
+    for (const w of [notice, erased]) {
+      expect(await words(w)).toEqual({
+        rating: 'negative',
+        comment: null,
+        reply_text: null,
+        reply_state: null,
+        text_removed_at: DAY10,
+      });
+    }
+    expect(await words(expired)).toMatchObject({
+      comment: 'A synthetic comment',
+      reply_text: 'A synthetic reply',
+      text_removed_at: null,
+    });
   });
 });

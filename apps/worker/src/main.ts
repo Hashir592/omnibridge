@@ -125,7 +125,11 @@ import { amazonReportHandler } from './amazon-reports.ts';
 import { amazonReviewHandler } from './amazon-reviews.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
-import { ebayTerminateHandler, watchEbayTermination } from './ebay-termination.ts';
+import {
+  ebayAccountPurgeHandler,
+  ebayTerminateHandler,
+  watchEbayTermination,
+} from './ebay-termination.ts';
 import {
   ebayMessageOperations,
   ebayMessagesHandler,
@@ -607,8 +611,15 @@ await registerHandlers(queue, {
     notifier,
     audit: new AuditLog(handlerDb.db),
   }),
-  // T-1503 (EBAY-11, DEL-1 6): each eBay account's ebay_termination deletion, per workspace.
+  // T-1503, T-1805 (EBAY-11, DEL-1 6): every eBay account archived, and an hour later its data gone.
   'ebay.terminate': ebayTerminateHandler({
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    listings: catalogueRepo,
+    stock: stockEngine,
+    audit: new AuditLog(handlerDb.db),
+    queue,
+  }),
+  'ebay.account_purge': ebayAccountPurgeHandler({
     accounts: new ChannelAccountRepository(handlerDb.db),
     queue,
   }),

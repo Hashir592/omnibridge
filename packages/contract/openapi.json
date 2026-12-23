@@ -3782,6 +3782,7 @@
           },
           "rating": { "$ref": "#/components/schemas/EbayFeedbackRatingInput" },
           "comment": { "type": ["string", "null"] },
+          "comment_removed": { "type": "boolean" },
           "left_at": {
             "type": "string",
             "format": "date-time",
@@ -3838,6 +3839,7 @@
           "company_id",
           "rating",
           "comment",
+          "comment_removed",
           "left_at",
           "buyer_masked",
           "item_title",
@@ -10530,6 +10532,7 @@
           },
           "rating": { "$ref": "#/components/schemas/EbayFeedbackRating" },
           "comment": { "type": ["string", "null"] },
+          "comment_removed": { "type": "boolean" },
           "left_at": {
             "type": "string",
             "format": "date-time",
@@ -10588,6 +10591,7 @@
           "company_id",
           "rating",
           "comment",
+          "comment_removed",
           "left_at",
           "buyer_masked",
           "item_title",
