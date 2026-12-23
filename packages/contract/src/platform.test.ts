@@ -56,6 +56,10 @@ const CONSOLE_FIELDS = new Set([
   // app secrets (PLAT-4): names and set-on dates, never a value
   'current',
   'next',
+  // T-1701: the eBay signing key's dates and request, never the key
+  'signing_key',
+  'state',
+  'requested_at',
   // health
   'services',
   'web',

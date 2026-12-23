@@ -34,6 +34,7 @@ function governors(now: Date) {
       calls.set(key, used);
       return Promise.resolve({ reserved: true, calls: used, cap: input.cap });
     },
+    reserveApp: () => Promise.resolve(true),
   };
   let held = 0;
   let peak = 0;
@@ -99,7 +100,13 @@ describe('the worker governor (RL-1, RL-2, RL-4, EBAY-8)', () => {
     const amazon = new AmazonGovernor(store, () => now);
     const g = createProviderGovernor({
       amazon,
-      ebay: new EbayGovernor({ reserve: () => Promise.reject(new Error('not eBay')) }, {}),
+      ebay: new EbayGovernor(
+        {
+          reserve: () => Promise.reject(new Error('not eBay')),
+          reserveApp: () => Promise.reject(new Error('not eBay')),
+        },
+        {},
+      ),
       limiter: { acquire: () => Promise.reject(new Error('no')), release: () => Promise.resolve() },
       notifier: { raisePlatform: () => Promise.reject(new Error('no')) },
       now: () => now,

@@ -13,6 +13,8 @@ import {
   LWA_SECRET_LIFETIME_DAYS,
   type AppSecretStore,
   type AuditLog,
+  type EbaySigningKeyStatus,
+  type EbaySigningKeyStore,
   type EbayTermination,
   type PlatformConsole,
   type WorkspaceStatus,
@@ -61,6 +63,8 @@ export interface PlatformOptions {
   };
   /** The app secrets store (T-0505, PLAT-4); without it those routes answer 503. */
   secrets?: Pick<AppSecretStore, 'list' | 'set' | 'promote'>;
+  /** ADR-108 (5): dates and requests of the eBay signing key, never the key; else 503. */
+  signingKey?: Pick<EbaySigningKeyStore, 'status' | 'request'>;
   /** PLAT-2 (T-1801): the Amazon app's authorisations and secret dates; else 503. */
   amazonApp?: AmazonAppOptions;
   /** The queue as the console sees it; without it the job routes answer 503. */
@@ -99,6 +103,18 @@ async function check(fn: () => Promise<boolean>): Promise<'ok' | 'error'> {
 const iso = (d: Date | null) => (d === null ? null : d.toISOString());
 const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
+function signingKeyBody(k: EbaySigningKeyStatus) {
+  const slot = (s: EbaySigningKeyStatus['current']) =>
+    s === null ? null : { set_at: s.setAt.toISOString(), expires_at: s.expiresAt.toISOString() };
+  return {
+    state: k.request?.state ?? ('none' as const),
+    requested_at: iso(k.request?.at ?? null),
+    error_code: k.request?.errorCode ?? null,
+    current: slot(k.current),
+    next: slot(k.next),
+  };
+}
+
 const AUDIT_ACTION: Readonly<Record<WorkspaceStatus, string>> = {
   suspended: 'workspace.suspended',
   active: 'workspace.reactivated',
@@ -129,6 +145,8 @@ export function platformHandlers(
       listAppSecrets: unavailable,
       setAppSecret: unavailable,
       promoteAppSecret: unavailable,
+      getEbaySigningKey: unavailable,
+      requestEbaySigningKey: unavailable,
       getMaintenance: unavailable,
       setMaintenance: unavailable,
       getLiveApiUsage: unavailable,
@@ -142,6 +160,11 @@ export function platformHandlers(
   const needSecrets = () => {
     if (p.secrets === undefined) throw new ApiError({ status: 503, code: 'service_unavailable' });
     return p.secrets;
+  };
+  const needSigningKey = () => {
+    if (p.signingKey === undefined)
+      throw new ApiError({ status: 503, code: 'service_unavailable' });
+    return p.signingKey;
   };
   const needJobs = () => {
     if (p.jobs === undefined) throw new ApiError({ status: 503, code: 'service_unavailable' });
@@ -422,8 +445,23 @@ export function platformHandlers(
             expires_at: expires.toISOString(),
           });
         }
-        items.sort((a, b) => a.expires_at.localeCompare(b.expires_at));
       }
+      // ADR-108 (5): eBay gives its signing key's own end (3 years).
+      if (p.signingKey !== undefined) {
+        const key = await p.signingKey.status(platform.userId);
+        for (const slot of ['current', 'next'] as const) {
+          const expires = key[slot]?.expiresAt;
+          if (expires === undefined || expires > until) continue;
+          items.push({
+            workspace_id: null,
+            channel_account_id: null,
+            kind: 'ebay.signing_key',
+            slot,
+            expires_at: expires.toISOString(),
+          });
+        }
+      }
+      items.sort((a, b) => a.expires_at.localeCompare(b.expires_at));
       return { status: 200, body: { items } };
     },
 
@@ -540,6 +578,27 @@ export function platformHandlers(
         'app secret promoted',
       );
       return { status: 204, body: null };
+    },
+
+    getEbaySigningKey: async ({ platform }) => ({
+      status: 200,
+      body: { signing_key: signingKeyBody(await needSigningKey().status(platform.userId)) },
+    }),
+
+    requestEbaySigningKey: async ({ platform, request }) => {
+      const keys = needSigningKey();
+      const id = randomUUID();
+      if (!(await keys.request(platform.userId, id, now(), request.ip))) {
+        throw conflict('A signing key is being made already');
+      }
+      p.logger.info(
+        { event: 'ebay_signing_key.requested', userId: platform.userId, requestId: id },
+        'eBay signing key requested',
+      );
+      return {
+        status: 202,
+        body: { signing_key: signingKeyBody(await keys.status(platform.userId)) },
+      };
     },
 
     getMaintenance: async ({ platform }) => {

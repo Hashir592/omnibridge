@@ -42,6 +42,7 @@ const GOES: Readonly<Record<string, string>> = {
   channel_stock_settings: direct,
   sync_cursors: direct,
   api_usage_daily: direct,
+  channel_finance_reads: direct,
   order_groups: direct,
   order_group_exclusions: `order_a IN ${ORDERS} OR order_b IN ${ORDERS}`,
   label_batch_items: `order_id IN ${ORDERS}`,
@@ -80,6 +81,10 @@ const STAYS: Readonly<Record<string, string>> = {
   shipments: `id IN ${SHIPMENTS}`,
   shipment_orders: `order_id IN ${ORDERS}`,
   parcels: `shipment_id IN ${SHIPMENTS}`,
+  // ADR-112 (10): the fees and payouts, and the VAT totals of the channel's own invoices.
+  channel_entries: direct,
+  channel_payouts: direct,
+  channel_invoice_vat: direct,
   // As IDs only, and only those an order line points to.
   listings: direct,
 };
@@ -616,6 +621,48 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     }
     await insert('channel_stock_settings', { ...own, buffer: 2, updated_at: T0 });
     await insert('sync_cursors', { ...own, stream: 'orders.changes', updated_at: T0 });
+    // T-1701: how far its money is read, one row, one payout and an invoice total.
+    await insert('channel_finance_reads', {
+      ...own,
+      company_id: company,
+      history_from: T0,
+      read_to: T0,
+    });
+    await insert('channel_entries', {
+      ...own,
+      id: randomUUID(),
+      company_id: company,
+      transaction_ref: 'T-1',
+      line: 'sale:SALE',
+      revision: 1,
+      kind: 'sale',
+      code: 'SALE',
+      payout_ref: 'P-1',
+      posted_at: T0,
+      posted_on: '2026-12-01',
+      period_date: '2026-12-01',
+      amount_pence: 1_700,
+      created_at: T0,
+    });
+    await insert('channel_payouts', {
+      ...own,
+      id: randomUUID(),
+      company_id: company,
+      payout_ref: 'P-1',
+      state: 'paid',
+      net_pence: 1_700,
+      opening_pence: 0,
+      paid_on: '2026-12-02',
+      first_seen_at: T0,
+      updated_at: T0,
+    });
+    await insert('channel_invoice_vat', {
+      ...own,
+      company_id: company,
+      month: '2026-12-01',
+      vat_pence: 100,
+      updated_at: T0,
+    });
     await insert('api_usage_daily', {
       ...own,
       provider,
@@ -741,6 +788,7 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     channel_stock_settings: 1,
     sync_cursors: 1,
     api_usage_daily: 1,
+    channel_finance_reads: 1,
     order_groups: 1,
     order_group_exclusions: 1,
     label_batches: 1,
@@ -786,6 +834,9 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     shipments: 1,
     shipment_orders: 2,
     parcels: 1,
+    channel_entries: 1,
+    channel_payouts: 1,
+    channel_invoice_vat: 1,
     listing_ids: 1,
   };
   const { listing_ids, ...KEPT_ROWS } = KEPT;

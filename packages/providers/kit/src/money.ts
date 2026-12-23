@@ -52,3 +52,13 @@ export const GbpCodeAmount = z
 
 /** eBay's amount for a discount: GBP only, its size. */
 export const GbpDiscount = GbpSignedAmount.transform((v) => Math.abs(v));
+
+/**
+ * Amazon's finances amounts: GBP as a JSON number. It is read by its text, so 10.1 is exactly 1010
+ * pence; more than two decimals is refused, never rounded.
+ */
+export const GbpNumber = z
+  .number()
+  .transform(String)
+  .pipe(z.string().regex(SIGNED, 'money amount'))
+  .transform(signedPence);

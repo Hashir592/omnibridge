@@ -275,6 +275,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'finance',
     'REC-2',
   ),
+  // T-1701: the channel's money rows that are not in pounds or could not be read, counted.
+  t(
+    'finance.set_aside',
+    'Fees or payouts set aside: they could not be stored',
+    ['warning'],
+    ['derived'],
+    'finance',
+    'INT-5',
+  ),
   t('ads.rule_changes', 'Ads rule run made changes', ['info'], ['derived'], 'advertising', 'AD-3'),
   t(
     'platform.report_failure',

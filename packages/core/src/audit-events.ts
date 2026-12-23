@@ -48,6 +48,16 @@ const FINANCE_FIELDS = [
   'attachment',
 ] as const;
 
+const TRANSFER_FIELDS = [
+  'from_company_id',
+  'to_company_id',
+  'type',
+  'date',
+  'net_pence',
+  'vat_pence',
+  'version',
+] as const;
+
 const RECURRING_FIELDS = [
   'company_id',
   'supplier',
@@ -226,15 +236,25 @@ export const AUDIT_EVENTS = {
   'finance.purged': spec('workspace', ['expenses', 'payroll_records', 'employees', 'files'], {
     finance: true,
   }),
-  // Intercompany transfers (ICT-4): edit and delete need a typed reason.
-  'intercompany.edited': spec(
-    'intercompany_transfer',
-    ['from_company_id', 'to_company_id', 'date', 'net_pence', 'vat_pence', 'version'],
-    { finance: true, reasonRequired: true },
-  ),
+  // Intercompany transfers (ICT-4): edit and delete need a typed reason. The lines stay in the
+  // transfer's own history.
+  'intercompany.created': spec('intercompany_transfer', TRANSFER_FIELDS, { finance: true }),
+  'intercompany.edited': spec('intercompany_transfer', TRANSFER_FIELDS, {
+    finance: true,
+    reasonRequired: true,
+  }),
   'intercompany.deleted': spec('intercompany_transfer', ['version'], {
     finance: true,
     reasonRequired: true,
+  }),
+  'intercompany.confirmed': spec('intercompany_transfer', ['version'], { finance: true }),
+  'intercompany.dismissed': spec('intercompany_transfer', ['version'], { finance: true }),
+  // T-1701 (FEE-2, ADR-112 4 and 5): how a fee type's VAT is treated, and the channel's own total.
+  'fee_type.decided': spec('fee_type', ['code', 'treatment', 'amount_includes_vat'], {
+    finance: true,
+  }),
+  'channel_invoice.vat_set': spec('channel_account', ['company_id', 'month', 'vat_pence'], {
+    finance: true,
   }),
   // VAT quarters (VQ-3): unlocking needs a reason.
   'vat_quarter.locked': spec('vat_quarter', ['company_id', 'period'], { finance: true }),

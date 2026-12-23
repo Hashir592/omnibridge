@@ -24,6 +24,10 @@ export const EBAY_DAILY_CAPS: Readonly<Record<string, number>> = {
   'commerce.message': 5_000,
   // EBAY-6 (HLT-2): eBay's hard limit on seller standards, for the whole app.
   'sell.analytics': 100,
+  // EBAY-6 (FEE-1): fees and payouts, a ceiling until eBay's own figure is read.
+  'sell.finances': 5_000,
+  // ADR-108 (5): making a signing key, about once in three years.
+  'developer.key_management': 50,
 };
 
 /** EBAY-8: eBay's API (context and name, as getRateLimits reports it) for each budget name. */
@@ -34,6 +38,7 @@ const BUDGET_APIS: Readonly<Record<string, string>> = {
   'developer.analytics': 'developer.analytics',
   'commerce.message': 'commerce.message',
   'sell.analytics': 'sell.analytics',
+  'sell.finances': 'sell.finances',
 };
 
 /**
@@ -53,6 +58,7 @@ const CALLED_RESOURCES: Readonly<Record<string, ReadonlySet<string>>> = {
   'developer.analytics': new Set(['developer.analytics', 'developer.analytics.rate_limit']),
   'commerce.message': new Set(['commerce.message', 'commerce.message.conversation']),
   'sell.analytics': new Set(['sell.analytics', 'sell.analytics.seller_standards_profile']),
+  'sell.finances': new Set(['sell.finances', 'sell.finances.transaction', 'sell.finances.payout']),
 };
 
 /**
@@ -104,6 +110,8 @@ export interface EbayBudgetStore {
       now: Date;
     },
   ): Promise<{ reserved: boolean; calls: number; cap: number }>;
+  /** One call that belongs to no seller's account; false when the day's limit is reached. */
+  reserveApp(input: { api: string; day: string; cap: number; now: Date }): Promise<boolean>;
 }
 
 export type EbayReservation =
@@ -162,5 +170,13 @@ export class EbayGovernor {
       cap: result.cap,
       crossedNonUrgent: (result.calls - n) * 100 < limit && result.calls * 100 >= limit,
     };
+  }
+
+  /** Reserves one call the app makes for itself (ADR-108 5). False: send nothing. */
+  reserveApp(api: string): Promise<boolean> {
+    const cap = this.#caps[api];
+    if (cap === undefined) throw new Error(`eBay API ${api} has no daily cap configured`);
+    const now = this.#now();
+    return this.#store.reserveApp({ api, day: providerDay('ebay', now), cap, now });
   }
 }

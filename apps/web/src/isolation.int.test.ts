@@ -22,9 +22,11 @@ import {
   BulkConfirmationRepository,
   CatalogueRepository,
   ChannelAccountRepository,
+  ChannelFinanceRepository,
   CompanyRepository,
   ConnectionRepository,
   createMainDb,
+  EbaySigningKeyStore,
   CredentialRepository,
   DeletionLog,
   EbayFeedbackRepository,
@@ -47,6 +49,7 @@ import {
   ShippingRepository,
   StockEngine,
   Tenancy,
+  TransferRepository,
   UserRepository,
   WebsiteConnectionRepository,
   WorkspaceDataKeys,
@@ -191,6 +194,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     employee: randomUUID(),
     payroll: randomUUID(),
   };
+  /** T-1701: B's fee type, payout and transfer, seeded in beforeAll. */
+  const moneyB = { feeType: '', payout: '', transfer: '', second: '' };
   // M10: B's two orders of one buyer, in one same-buyer group (T-1002).
   const ordersB = { first: '', second: '', group: '' };
   const TODAY = '2026-11-21';
@@ -211,6 +216,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
 
   const financeKeys = new WorkspaceDataKeys(parseKeyring('secrets', generateKekLine(1)));
   const finance = () => new FinanceRepository(main.db, { dataKeys: financeKeys });
+  const channelMoney = () => new ChannelFinanceRepository(main.db);
+  const transfers = () =>
+    new TransferRepository(main.db, { render: () => Promise.resolve(Buffer.from('%PDF-1.7')) });
 
   /** Everything workspace B holds, read inside B's own tenant transaction. */
   const snapshotB = () =>
@@ -293,6 +301,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           bank: await finance().bankDetails(ctx, financeB.supplier),
           expenses: await finance().listExpenses(ctx, {}, { offset: 0, limit: 100 }),
           expense: await finance().getExpense(ctx, financeB.expense),
+          // T-1701: B's fees, their VAT treatment, invoice totals, payouts and transfers.
+          fees: await channelMoney().listFees(ctx, {}, { offset: 0, limit: 100 }),
+          feeTypes: await channelMoney().listFeeTypes(ctx, {}),
+          invoiceVat: await channelMoney().listInvoiceVat(ctx, {}, { offset: 0, limit: 100 }),
+          payouts: await channelMoney().listPayouts(ctx, {}, { offset: 0, limit: 100 }),
+          transfer: await transfers().get(ctx, moneyB.transfer),
           recurring: await new RecurringRepository(main.db).list(
             ctx,
             {},
@@ -854,6 +868,66 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       });
       financeB.payroll = record.id;
     });
+    // T-1701: B's fee, payout, invoice total and a transfer between its two companies.
+    await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      moneyB.second = await new CompanyRepository(main.db).create(ctx, {
+        legalName: `${MARKER} second Ltd`,
+        tradingName: `${MARKER} second`,
+        registeredAddress: { line1: '2 Example Street', city: 'Testville', postcode: 'TE1 1ST' },
+      });
+    });
+    await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const by = { actor: { kind: 'system' as const } };
+      const account = {
+        channelAccountId: b.amazon,
+        companyId: b.company,
+        provider: 'amazon' as const,
+      };
+      const at = new Date('2026-12-01T10:00:00Z');
+      await channelMoney().storeEntries(
+        ctx,
+        account,
+        [
+          {
+            transactionRef: `${MARKER}-T1`,
+            line: 'fee:Commission',
+            kind: 'fee',
+            code: 'Commission',
+            amount: -300,
+            vat: null,
+            orderRef: null,
+            payoutRef: `${MARKER}-P1`,
+            postedAt: at,
+          },
+        ],
+        at,
+      );
+      const payout = { payoutRef: `${MARKER}-P1`, state: 'paid' as const, net: -300, opening: 0 };
+      await channelMoney().storePayouts(
+        ctx,
+        account,
+        [{ ...payout, periodFrom: at, periodTo: at, paidAt: at }],
+        at,
+      );
+      await channelMoney().setInvoiceVat(ctx, by, {
+        channelAccountId: b.amazon,
+        month: '2026-12',
+        vat: 77n,
+      });
+      const page = { offset: 0, limit: 1 };
+      moneyB.feeType = (await channelMoney().listFeeTypes(ctx, {})).items[0]?.id ?? '';
+      moneyB.payout = (await channelMoney().listPayouts(ctx, {}, page)).items[0]?.id ?? '';
+      const made = await transfers().create(ctx, by, {
+        clientRef: randomUUID(),
+        fromCompanyId: b.company,
+        toCompanyId: moneyB.second,
+        type: 'other',
+        date: '2026-12-01',
+        description: MARKER,
+        lines: [{ description: MARKER, net: 100n, vat: 'standard' }],
+      });
+      moneyB.transfer = made.id;
+    });
   });
 
   afterAll(async () => {
@@ -884,6 +958,11 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           send: () => Promise.resolve(undefined),
         } as unknown as Pick<JobQueue, 'send'>,
         notifier: new Notifier({ store: new NotificationRepository(main.db) }),
+      },
+      financeSources: {
+        channels: channelMoney(),
+        transfers: transfers(),
+        ebayReady: () => Promise.resolve(true),
       },
       ...stubAuth(),
       people: {
@@ -1111,6 +1190,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           main.db,
           new PlatformKeys(new AuthStore(main.db), parseKeyring('secrets', generateKekLine(1))),
         ),
+        signingKey: new EbaySigningKeyStore(
+          main.db,
+          new PlatformKeys(new AuthStore(main.db), parseKeyring('secrets', generateKekLine(1))),
+        ),
         // T-1801 (PLAT-2): authorisations out of 25 and the LWA secret dates; counts only.
         amazonApp: {
           count: new AmazonAppCount(main.db),
@@ -1280,6 +1363,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           body: { value: 'walker-value' },
         },
         promoteAppSecret: { params: { name: 'ads.client_id' } },
+        getEbaySigningKey: {},
+        requestEbaySigningKey: {},
         getMaintenance: {},
         setMaintenance: { body: { maintenance: false } },
         getLiveApiUsage: {},
@@ -1654,21 +1739,21 @@ ${MARKER}-SKU,99`,
         listFinanceSources: { query: { company_id: b.company } },
         listChannelFees: { query: { company_id: b.company, channel_account_id: b.amazon } },
         listFeeTypes: {},
-        setFeeType: { params: { feeTypeId: b.amazon }, body: { treatment: 'no_vat' } },
-        listChannelInvoiceVat: { query: { channel_account_id: b.amazon } },
+        setFeeType: { params: { feeTypeId: moneyB.feeType }, body: { treatment: 'no_vat' } },
+        listChannelInvoiceVat: { query: { company_id: b.company, channel_account_id: b.amazon } },
         setChannelInvoiceVat: {
           params: { accountId: b.amazon, month: '2026-12' },
           body: { invoice_vat_pence: 1 },
         },
         listPayouts: { query: { company_id: b.company, channel_account_id: b.amazon } },
-        getPayout: { params: { payoutId: b.amazon } },
+        getPayout: { params: { payoutId: moneyB.payout } },
         listTransfers: { query: { company_id: b.company } },
-        getTransfer: { params: { transferId: b.amazon } },
+        getTransfer: { params: { transferId: moneyB.transfer } },
         createTransfer: {
           body: {
             client_ref: randomUUID(),
             from_company_id: b.company,
-            to_company_id: randomUUID(),
+            to_company_id: moneyB.second,
             type: 'other',
             transfer_date: '2026-12-01',
             description: 'Walker',
@@ -1676,18 +1761,22 @@ ${MARKER}-SKU,99`,
           },
         },
         updateTransfer: {
-          params: { transferId: b.amazon },
-          body: { expected_version: 1, reason: 'Walker aims at workspace B' },
+          params: { transferId: moneyB.transfer },
+          body: {
+            expected_version: 1,
+            reason: 'Walker aims at workspace B',
+            description: 'Walker',
+          },
         },
         deleteTransfer: {
-          params: { transferId: b.amazon },
+          params: { transferId: moneyB.transfer },
           body: { expected_version: 1, reason: 'Walker aims at workspace B' },
         },
         decideTransferDraft: {
-          params: { transferId: b.amazon },
+          params: { transferId: moneyB.transfer },
           body: { expected_version: 1, decision: 'confirm' },
         },
-        downloadTransferPdf: { params: { transferId: b.amazon, version: '1' } },
+        downloadTransferPdf: { params: { transferId: moneyB.transfer, version: '1' } },
         // T-1702: nor do its VAT periods, figures, reports and settings.
         listVatPeriods: { params: { companyId: b.company } },
         confirmVatCycle: { params: { companyId: b.company }, body: { cycle: 'monthly' } },
@@ -2040,6 +2129,8 @@ ${MARKER}-SKU,99`,
           body: { value: 'walker-value' },
         },
         promoteAppSecret: { params: { name: 'ads.client_id' } },
+        getEbaySigningKey: {},
+        requestEbaySigningKey: {},
         getMaintenance: {},
         setMaintenance: { body: { maintenance: false } },
         getLiveApiUsage: {},

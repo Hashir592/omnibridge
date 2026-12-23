@@ -29,7 +29,7 @@ const MARGIN = 48;
  * The standard fonts cover Windows-1252 only: any other character is written as "?", so a name
  * in another script prints readably and never stops the whole download.
  */
-function printable(font: PDFFont, text: string): string {
+export function printable(font: PDFFont, text: string): string {
   let out = '';
   for (const ch of text.normalize('NFC')) {
     try {

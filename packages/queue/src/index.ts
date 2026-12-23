@@ -110,6 +110,7 @@ export {
   amazonMailPollJob,
   ebayFeedbackJob,
   ebayStandardsJob,
+  financeReadJob,
   amazonReviewRequestsJob,
   type AmazonReportPayload,
   amazonAppWatchJob,

@@ -12,7 +12,7 @@ OmniBridge reads orders and listings from Amazon UK, sends stock and tracking, a
    | Product Listing | Stock quantities (INV-8) | `listings.patchListingsItem`, `listings.searchListingsItems`, `feeds.*` (`JSON_LISTINGS_FEED`) |
    | Inventory and Order Tracking | Orders, listings report, tracking | `orders.searchOrders`, `orders.getOrder`, `orders.confirmShipment`, `reports.*` (`GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE`) |
    | Direct-to-Consumer Shipping (Restricted) | Delivery name, address and phone for labels | the recipient data of `orders.searchOrders` |
-   | Finance and Accounting | Fees and settlements (M17) | not called yet |
+   | Finance and Accounting | Fees and payouts (FEE-1, FEE-4) | `finances.listTransactions` (2024-06-19), `finances.listFinancialEventGroups` (v0) |
    | Buyer Solicitation | Review requests (CS-5) | `solicitations.getSolicitationActionsForOrder`, `solicitations.createProductReviewAndSellerFeedbackSolicitation` |
    | Selling Partner Insights | Account health and feedback (HLT-1, HLT-6, CS-4) | `reports.*` (`GET_V2_SELLER_PERFORMANCE_REPORT`, `GET_SELLER_FEEDBACK_DATA`) |
    | Every role | The first call and the weekly keepalive | `sellers.getMarketplaceParticipations` |
@@ -73,6 +73,7 @@ Re-authorising before day 10 stops the clock.
 - VAT ledger entries
 - refunds and refund lines
 - the status history of each order
+- fees, sales and refunds as the channel booked them, payouts, and the VAT totals entered from the channel's invoices
 - shipments and parcels, with their tracking numbers and label costs (the record of labels bought from the carrier)
 - the listings those order lines point to, as IDs only
 
@@ -136,3 +137,12 @@ Check each item against the live Amazon sandbox or production before go-live, th
     7. The account's own address stands in `To`, and Amazon's signature covers `To` and `Subject` (the `h=` part of `DKIM-Signature`). If both hold, tell S1: the address is then taken from `To` only.
     8. How many of our addresses one email names. Two or more are refused: if Amazon writes to several at once, S1 decides.
     9. Zoho keeps the flags `\Flagged` and `\Answered` on an email from one connection to the next, and takes them off again when asked (an email that keeps both is deleted unread). If it does not take them, no message is read, and the failed jobs show in the console under Jobs.
+16. **Fees and payouts (FEE-1, FEE-2, FEE-4).** With one real account and one closed settlement:
+    1. The Finance and Accounting role covers both operations in the table above.
+    2. Whether a fee's amount includes VAT, and whether Amazon gives the VAT as its own part. OmniBridge takes the known fee types as 20% VAT inside the amount (the smaller claim). Compare one month with Amazon's VAT invoice.
+    3. The words used: transaction types, breakdown types and `FundTransferStatus`. An unknown one is shown and claims no VAT.
+    4. Fees are negative and charges positive.
+    5. A transaction keeps its `transactionId` when it goes from `DEFERRED` to released.
+    6. A `Transfer` transaction is the payout itself, so OmniBridge leaves it out of the rows.
+    7. `BeginningBalance` is in the payout and in none of its transactions.
+    8. The line "not explained" is £0.00 for a paid payout.

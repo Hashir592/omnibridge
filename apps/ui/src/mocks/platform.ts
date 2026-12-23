@@ -14,6 +14,7 @@ import type {
   DeadLetter,
   EbayBudget,
   EbayRateLimit,
+  EbaySigningKey,
   EbayTermination,
   Maintenance,
   PlatformFlags,
@@ -51,9 +52,29 @@ export const maintenanceMock = () => ({
 });
 let deadLetters: DeadLetter[] = [];
 let secrets: AppSecretStatus[] = [];
+/** ADR-108 (5): when the eBay signing key was asked for; made at the next look. */
+let signingKeyAsked: string | null = null;
 
 // The console state the app's session code reads lives in consoleState.ts (no msw there).
 export { enterConsoleMock, inConsoleMock, mockIncident } from './consoleState.ts';
+
+function signingKey(state: 'waiting' | 'made'): EbaySigningKey {
+  const row = secrets.find((s) => s.name === 'ebay.signing_key');
+  const slot = (at: AppSecretStatus['current'] | undefined) =>
+    at == null
+      ? null
+      : {
+          set_at: at.set_at,
+          expires_at: new Date(Date.parse(at.set_at) + 3 * 365 * DAY).toISOString(),
+        };
+  return {
+    state: signingKeyAsked === null ? 'none' : state,
+    requested_at: signingKeyAsked,
+    error_code: null,
+    current: slot(row?.current),
+    next: slot(row?.next),
+  };
+}
 
 /** Back to the seed (tests, and each page load in the mock-ups). */
 export function resetPlatformMock(): void {
@@ -154,7 +175,9 @@ export function resetPlatformMock(): void {
     { name: 'ebay.client_secret', current: null, next: null },
     { name: 'ebay.dev_id', current: null, next: null },
     { name: 'ebay.verification_token', current: null, next: null },
+    { name: 'ebay.signing_key', current: null, next: null },
   ];
+  signingKeyAsked = null;
 }
 resetPlatformMock();
 
@@ -567,6 +590,21 @@ export const platformHandlers = [
     // The value is read by the server and never stored or echoed by this mock.
     row[slot] = { set_at: new Date().toISOString() };
     return new HttpResponse(null, { status: 204 });
+  }),
+  http.get('*/api/platform/ebay-signing-key', () => {
+    const denied = gate();
+    if (denied) return denied;
+    const row = secrets.find((s) => s.name === 'ebay.signing_key');
+    const waiting = signingKeyAsked !== null && row?.current == null;
+    const body = signingKey(waiting ? 'waiting' : 'made');
+    if (row && waiting) row.current = { set_at: new Date().toISOString() };
+    return HttpResponse.json({ signing_key: body });
+  }),
+  http.post('*/api/platform/ebay-signing-key', () => {
+    const denied = gate();
+    if (denied) return denied;
+    signingKeyAsked = new Date().toISOString();
+    return HttpResponse.json({ signing_key: signingKey('waiting') }, { status: 202 });
   }),
   http.post('*/api/platform/app-secrets/:name/promote', ({ params }) => {
     const denied = gate();

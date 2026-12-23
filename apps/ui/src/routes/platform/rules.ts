@@ -68,6 +68,15 @@ export const SECRET_LABEL: Record<string, string> = {
   'ebay.client_secret': 'eBay client secret (Cert ID)',
   'ebay.dev_id': 'eBay developer ID',
   'ebay.verification_token': 'eBay deletion verification token',
+  'ebay.signing_key': 'eBay signing key',
+};
+
+/** Why the worker could not make an eBay signing key (T-1701), in words. */
+export const SIGNING_KEY_ERROR: Record<string, string> = {
+  app_keys_missing: 'Set the eBay client ID and client secret first.',
+  app_keys_refused: 'eBay refused the client ID or client secret. Check them, then try again.',
+  ebay_refused: 'eBay refused to make a key. Check the application at eBay, then try again.',
+  daily_limit: 'Today’s eBay call limit is reached. Try again tomorrow.',
 };
 
 /** RL-5: every call writes its usage row as it is made, so polling this often is real time. */

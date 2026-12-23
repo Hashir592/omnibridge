@@ -25,10 +25,30 @@ function memoryStore(): EbayBudgetStore & { calls: Map<string, number> } {
       calls.set(key, used + input.n);
       return Promise.resolve({ reserved: true, calls: used + input.n, cap: input.cap });
     },
+    reserveApp: (input) => {
+      const key = `${input.api}|${input.day}`;
+      const used = calls.get(key) ?? 0;
+      if ((used + 1) * 100 > input.cap * 95) return Promise.resolve(false);
+      calls.set(key, used + 1);
+      return Promise.resolve(true);
+    },
   };
 }
 
 describe('eBay governor (RL-2, EBAY-8)', () => {
+  it('[RL-2][EBAY-8] a call the app makes for itself counts in the same budget', async () => {
+    const store = memoryStore();
+    const governor = new EbayGovernor(
+      store,
+      { 'developer.key_management': 4 },
+      () => new Date('2026-12-24T12:00:00.000Z'),
+    );
+    const got: boolean[] = [];
+    for (let i = 0; i < 5; i += 1) got.push(await governor.reserveApp('developer.key_management'));
+    expect(got).toEqual([true, true, true, false, false]);
+    expect(() => governor.reserveApp('unknown.api')).toThrow('no daily cap');
+  });
+
   it('[RL-2] non-urgent work stops at 80% of the daily cap and urgent work at 95%; eBay itself is never reached', async () => {
     expect(EBAY_THRESHOLDS).toEqual({ nonUrgentPercent: 80, hardPercent: 95 });
     const store = memoryStore();

@@ -311,7 +311,10 @@ export const clearIncidentBanner = defineRoute({
   ...platformConsole,
 });
 
-/** The app secrets the store accepts (PLAT-4, T-0505); the register lists each one. */
+/**
+ * The app secrets the store keeps (PLAT-4, T-0505); the register lists each one.
+ * `ebay.signing_key` is made by the worker (T-1701, ADR-108 5): nobody can set it.
+ */
 export const APP_SECRET_NAMES = [
   'amazon.lwa_client_id',
   'amazon.lwa_client_secret',
@@ -323,6 +326,7 @@ export const APP_SECRET_NAMES = [
   'ebay.verification_token',
   'evri.client_id',
   'evri.client_secret',
+  'ebay.signing_key',
 ] as const;
 
 const SecretSlotSet = z.object({ set_at: z.iso.datetime() }).nullable();
@@ -355,7 +359,10 @@ export const setAppSecret = defineRoute({
   method: 'PUT',
   path: '/platform/app-secrets/:name/:slot',
   summary: 'Set an app secret (write-only)',
-  params: z.object({ name: z.enum(APP_SECRET_NAMES), slot: z.enum(['current', 'next']) }),
+  params: z.object({
+    name: z.enum(APP_SECRET_NAMES).exclude(['ebay.signing_key']),
+    slot: z.enum(['current', 'next']),
+  }),
   body: z.object({ value: z.string().min(1).max(4096) }).strict(),
   responses: { 204: NoBody },
   ...platformConsole,
@@ -369,6 +376,46 @@ export const promoteAppSecret = defineRoute({
   summary: 'Promote the next value of an app secret to current',
   params: z.object({ name: z.enum(APP_SECRET_NAMES) }),
   responses: { 204: NoBody },
+  ...platformConsole,
+});
+
+const SigningKeySlot = z
+  .object({ set_at: z.iso.datetime(), expires_at: z.iso.datetime() })
+  .nullable();
+
+/**
+ * T-1701 (EBAY-6, ADR-108 5): the key that signs eBay's money calls for sellers in the UK and the
+ * EU. The worker makes it at eBay and seals it; the key itself is never in any answer.
+ */
+export const EbaySigningKeySchema = z
+  .object({
+    /** The newest request. `waiting`: the worker makes it within two minutes. */
+    state: z.enum(['none', 'waiting', 'made', 'failed']),
+    requested_at: z.iso.datetime().nullable(),
+    /** `failed` only: app_keys_missing, app_keys_refused, ebay_refused, daily_limit, no_answer. */
+    error_code: z.string().nullable(),
+    current: SigningKeySlot,
+    /** A newer key, used once it is promoted (`promoteAppSecret`). */
+    next: SigningKeySlot,
+  })
+  .meta({ id: 'EbaySigningKey' });
+
+export const getEbaySigningKey = defineRoute({
+  id: 'getEbaySigningKey',
+  method: 'GET',
+  path: '/platform/ebay-signing-key',
+  summary: 'The eBay signing key: dates and the newest request only',
+  responses: { 200: z.object({ signing_key: EbaySigningKeySchema }) },
+  ...platformConsole,
+});
+
+/** Asks for a new key. The first is used at once; a later one waits as `next`. 409 while one is being made. Audited. */
+export const requestEbaySigningKey = defineRoute({
+  id: 'requestEbaySigningKey',
+  method: 'POST',
+  path: '/platform/ebay-signing-key',
+  summary: 'Have a new eBay signing key made',
+  responses: { 202: z.object({ signing_key: EbaySigningKeySchema }) },
   ...platformConsole,
 });
 
@@ -535,6 +582,8 @@ export const platformRoutes = [
   listAppSecrets,
   setAppSecret,
   promoteAppSecret,
+  getEbaySigningKey,
+  requestEbaySigningKey,
   getMaintenance,
   setMaintenance,
   getLiveApiUsage,

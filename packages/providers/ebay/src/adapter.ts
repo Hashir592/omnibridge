@@ -36,6 +36,8 @@ import {
 import { z } from 'zod';
 import { bearer, ebayJson } from './call.ts';
 import { ebayFeedback, type EbayFeedbackApi } from './feedback.ts';
+import { ebayFinances, type EbayFinancesApi } from './finances.ts';
+import { ebaySigningKeys, type EbaySigningKeyApi } from './signing.ts';
 import { ebayStandards, type EbayStandardsApi } from './standards.ts';
 import { ebayMessages, type EbayMessagesApi } from './messages.ts';
 import { checkDocument, elements, escapeXml, text, XmlRefused } from './xml.ts';
@@ -66,6 +68,8 @@ export const EBAY_APIS = {
   analytics: 'developer.analytics',
   messages: 'commerce.message',
   standards: 'sell.analytics',
+  finances: 'sell.finances',
+  signingKey: 'developer.key_management',
 } as const;
 
 /** EBAY-8: one rate of one API resource, as eBay's Developer Analytics API reports it. */
@@ -542,7 +546,9 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   OrderSource &
   EbayMessagesApi &
   EbayFeedbackApi &
-  EbayStandardsApi & {
+  EbayStandardsApi &
+  EbayFinancesApi &
+  EbaySigningKeyApi & {
     /** CS-1: the seller's own eBay username (Trading GetUser); the seller can change it. */
     ownUsername(access: AccessToken): Promise<string>;
     exchangeCode(code: string): Promise<TokenGrant>;
@@ -704,6 +710,11 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
     ...ebayMessages(options.http, base, options.pageSize),
     ...ebayFeedback(trading, options.pageSize),
     ...ebayStandards(options.http, base),
+    ...ebayFinances(options.http, {
+      now,
+      ...(options.pageSize === undefined ? {} : { pageSize: options.pageSize }),
+    }),
+    ...ebaySigningKeys(options.http),
 
     async ownUsername(access) {
       const user = elements(await trading(access, 'GetUser', ''), 'User')[0] ?? '';

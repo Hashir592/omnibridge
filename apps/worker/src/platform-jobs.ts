@@ -70,6 +70,7 @@ export async function startPlatformJobs({
   watchAmazon,
   watchAmazonApp,
   readAmazonMail,
+  makeSigningKey,
 }: {
   boss: PgBoss;
   queue: Pick<JobQueue, 'send' | 'releaseFailed'>;
@@ -103,6 +104,8 @@ export async function startPlatformJobs({
   watchAmazonApp: () => Promise<{ reminders: number; used: number }>;
   /** T-1803: the mailbox Amazon sends buyer messages to (CS-6), every 2 minutes. */
   readAmazonMail: () => Promise<void>;
+  /** T-1701 (ADR-108 5): the eBay signing key somebody asked for, if any, every 2 minutes. */
+  makeSigningKey: () => Promise<unknown>;
   /** T-1503: the eBay termination's 10 days (EBAY-11), hourly. */
   watchEbayTermination: (directory: {
     listIds(): Promise<string[]>;
@@ -165,6 +168,9 @@ export async function startPlatformJobs({
         await watchAmazonApp();
       },
       'amazon.mail-poll': readAmazonMail,
+      'ebay.signing-key': async () => {
+        await makeSigningKey();
+      },
       'ebay.termination-watch': async () => {
         const { overdue } = await watchEbayTermination(directory);
         if (overdue)

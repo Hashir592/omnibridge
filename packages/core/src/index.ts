@@ -25,6 +25,27 @@ export {
   atozAnswerBy,
   lateShipmentRecovery,
 } from './amazon-health.ts';
+export {
+  defaultFeeRule,
+  FEE_CHANNELS,
+  feeAmounts,
+  feeLabel,
+  UK_STANDARD_VAT_BP,
+  type FeeAmounts,
+  type FeeChannel,
+  type FeeRule,
+  type FeeTreatment,
+  type FeeVatSource,
+} from './channel-fees.ts';
+export {
+  TRANSFER_VAT,
+  transferReference,
+  transferTotals,
+  type TransferGroup,
+  type TransferLineInput,
+  type TransferTotals,
+  type TransferVat,
+} from './transfers.ts';
 export { cacheKey, companySetHash, type CacheKeyInput, type CompanySetHash } from './cache-key.ts';
 export { readSecretFile, requireEnv } from './env.ts';
 export {

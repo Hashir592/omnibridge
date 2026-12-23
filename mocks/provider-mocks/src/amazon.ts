@@ -12,6 +12,7 @@ import {
   type ScenarioStore,
   type Scenario,
 } from './scenarios.ts';
+import { amazonFinanceRoutes } from './finances.ts';
 
 /*
  * Amazon, from the official docs:
@@ -372,6 +373,7 @@ function feedResult(feedId: string, feed: { messages?: { messageId?: number; sku
 
 export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
   lwaToken(app, scenarios, 'amazon');
+  amazonFinanceRoutes(app, (request, reply, rate) => spApiAccount(scenarios, request, reply, rate));
 
   app.get('/amazon/sellers/v1/marketplaceParticipations', (request, reply) => {
     const account = spApiAccount(scenarios, request, reply, '0.016');
