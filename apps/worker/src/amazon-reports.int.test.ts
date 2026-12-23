@@ -269,7 +269,7 @@ describe('Amazon daily reports (HLT-1, HLT-4 to HLT-6, CS-4)', () => {
          (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
           pii_ref, pii_subject, status, raw_status, placed_at, source_updated_at, tax_point_date,
           goods_pence, gross_pence, stock_moves, created_at, updated_at)
-       VALUES ($1, $2, $3, 'amazon', 'amazon', $4, $5::text, $6, $5::text, 'dispatched', 'x', $7, $7,
+       VALUES ($1, $2::uuid, $3, 'amazon', 'amazon', $4, $5, $6, $2::uuid::text, 'dispatched', 'x', $7, $7,
                '2026-11-20', 100, 100, false, $7, $7)`,
       [A, randomUUID(), company, account, ref, piiRef, NOW],
     );

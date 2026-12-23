@@ -1139,8 +1139,8 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     const refOf = async (w: World) =>
       (
         (await one(
-          `UPDATE app.orders o SET external_order_id = f.order_ref
-             FROM app.amazon_feedback f
+          `UPDATE app.amazon_feedback f SET order_ref = o.external_order_id
+             FROM app.orders o
             WHERE f.channel_account_id = $1 AND o.channel_account_id = f.channel_account_id
               AND o.pii_ref IS NOT NULL
             RETURNING o.pii_ref`,

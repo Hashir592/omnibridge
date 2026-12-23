@@ -43,6 +43,7 @@ const feedbackBody = (f: AmazonFeedbackRow) => ({
   stars: f.stars,
   left_on: f.leftOn,
   comment: f.comment,
+  comment_removed: f.commentRemoved,
   order_ref: f.orderRef,
   order_id: f.orderId,
 });

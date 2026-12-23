@@ -66,7 +66,7 @@
 
    It is safe to run twice.
 
-   **Then db-main (AMZ-13, EBAY-11, CS-3).** An account deleted after the dump was taken, on Amazon's day 10 or by an eBay termination, is back in the restored copy. So are the feedback comments and replies of buyers that an eBay deletion notice or an erasure request named. Load the same off-site journal into `replay_journal` and run `infra/backup/apply-account-deletions.sql` on db-main as the superuser, exactly as `restore-drill.sh` does. It archives each such account again and deletes its data, except the statutory finance subset (PRD 7.3):
+   **Then db-main (AMZ-13, EBAY-11, CS-3).** An account deleted after the dump was taken, on Amazon's day 10 or by an eBay termination, is back in the restored copy. So are the feedback comments and replies of buyers that an eBay deletion notice or an erasure request named, and the comments on Amazon feedback of buyers that an erasure request named. Load the same off-site journal into `replay_journal` and run `infra/backup/apply-account-deletions.sql` on db-main as the superuser, exactly as `restore-drill.sh` does. It archives each such account again and deletes its data, except the statutory finance subset (PRD 7.3):
 
    - order records and order lines
    - VAT ledger entries

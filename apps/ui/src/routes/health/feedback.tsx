@@ -6,7 +6,7 @@ import { StatusLabel } from '../../kit/Badge.tsx';
 import { EmptyCell } from '../../kit/table/cells.tsx';
 import { formatUkDate } from '../../lib/dates.ts';
 import { formatInt } from '../../lib/format.ts';
-import { PERIOD, dataAge, ratingOf, share } from './rules.ts';
+import { PERIOD, dataAge, noComment, ratingOf, share } from './rules.ts';
 
 export const SELLER_CENTRAL =
   'Reply or ask for removal in Seller Central. Amazon has no way to do either from here.';
@@ -154,7 +154,7 @@ function Summary({ f }: { f: AmazonFeedbackSummary }) {
               </span>
               {c.comment === null ? (
                 <span className="min-w-0 flex-1 text-ink-muted max-md:order-last max-md:basis-full">
-                  No comment
+                  {noComment(c)}
                 </span>
               ) : (
                 <span className="min-w-0 flex-1 break-words max-md:order-last max-md:basis-full">

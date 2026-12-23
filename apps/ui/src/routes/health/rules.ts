@@ -1,5 +1,6 @@
 /** The words and sums of the Amazon health screen (HLT-1, HLT-6, HLT-7). Pure, so tests read them. */
 import type {
+  AmazonFeedback,
   AmazonFeedbackSummary,
   AmazonMetric,
   AmazonMetricKey,
@@ -113,6 +114,10 @@ export function dataAge(iso: string, now = Date.now()): string {
   const h = Math.round(mins / 60);
   return h < 48 ? `Updated ${String(h)} h ago` : `Updated ${String(Math.round(h / 24))} days ago`;
 }
+
+/** What stands in for a comment: the buyer left only stars, or asked for erasure (DEL-4). */
+export const noComment = (f: Pick<AmazonFeedback, 'comment_removed'>): string =>
+  f.comment_removed ? 'Comment removed' : 'No comment';
 
 export const ratingOf = (stars: number): FeedbackRating =>
   stars >= 4 ? 'positive' : stars === 3 ? 'neutral' : 'negative';

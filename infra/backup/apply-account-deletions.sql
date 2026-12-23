@@ -1,8 +1,8 @@
 -- Applies again to a restored db-main what was deleted from it after its backup (T-1804, T-1805;
 -- AMZ-13, EBAY-11, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 or by an eBay
 -- termination, and the feedback words of every buyer an eBay deletion notice or an erasure request
--- named. Runs as the cluster superuser (restore tooling only; it reads every workspace) BEFORE any app
--- starts on the restored data. The caller fills one temporary table first:
+-- named (on Amazon an erasure request only, HLT-6). Runs as the cluster superuser (restore tooling
+-- only; it reads every workspace) BEFORE any app starts on the restored data. The caller fills one temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 
@@ -44,9 +44,11 @@ BEGIN
   END LOOP;
 
   FOR d IN
-    SELECT j.workspace_id, j.at, array_agg(DISTINCT j.pii_ref) AS refs
+    SELECT j.workspace_id, j.at, array_agg(DISTINCT j.pii_ref) AS refs,
+           coalesce(array_agg(DISTINCT j.pii_ref) FILTER (WHERE j.erasure), '{}') AS erased
       FROM (SELECT (line::jsonb->>'workspace_id')::uuid AS workspace_id,
                    (line::jsonb->>'pii_ref')::uuid AS pii_ref,
+                   bool_or(line::jsonb->>'trigger' = 'erasure') AS erasure,
                    min((line::jsonb->>'at')::timestamptz) AS at
               FROM replay_journal
              WHERE btrim(line) <> '' AND line::jsonb->>'pii_ref' IS NOT NULL
@@ -55,7 +57,8 @@ BEGIN
      GROUP BY 1, 2 ORDER BY 1, 2
   LOOP
     PERFORM set_config('app.workspace_id', d.workspace_id::text, true);
-    cleared := cleared + app.ebay_feedback_remove_text(d.refs, d.at);
+    cleared := cleared + app.ebay_feedback_remove_text(d.refs, d.at)
+                       + app.amazon_feedback_remove_text(d.erased, d.at);
   END LOOP;
   PERFORM set_config('restore.accounts', applied::text, false);
   PERFORM set_config('restore.feedback', cleared::text, false);

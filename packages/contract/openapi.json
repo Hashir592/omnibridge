@@ -287,6 +287,7 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "comment": { "type": ["string", "null"] },
+          "comment_removed": { "type": "boolean" },
           "order_ref": { "type": "string" },
           "order_id": {
             "anyOf": [
@@ -306,6 +307,7 @@
           "stars",
           "left_on",
           "comment",
+          "comment_removed",
           "order_ref",
           "order_id"
         ]
@@ -6945,6 +6947,7 @@
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "comment": { "type": ["string", "null"] },
+          "comment_removed": { "type": "boolean" },
           "order_ref": { "type": "string" },
           "order_id": {
             "anyOf": [
@@ -6964,6 +6967,7 @@
           "stars",
           "left_on",
           "comment",
+          "comment_removed",
           "order_ref",
           "order_id"
         ],
