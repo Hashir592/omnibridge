@@ -25,4 +25,6 @@ export const AMAZON_APIS = {
   downloadFeedResult: 'feeds.download',
   reviewActions: 'solicitations.getSolicitationActionsForOrder',
   askForReview: 'solicitations.createProductReviewAndSellerFeedbackSolicitation',
+  transactions: 'finances.listTransactions',
+  payouts: 'finances.listFinancialEventGroups',
 } as const;

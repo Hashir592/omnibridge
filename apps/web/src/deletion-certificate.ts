@@ -24,6 +24,7 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['sync_cursors', 'Sync positions'],
   ['amazon_rate_buckets', 'Request-rate counters'],
   ['api_usage_daily', 'Daily API usage counts'],
+  ['channel_finance_reads', 'Fee and payout read positions'],
   ['amazon_health_snapshots', 'Account health readings'],
   ['amazon_feedback', 'Seller feedback'],
   ['amazon_reports', 'Report positions'],
@@ -58,6 +59,9 @@ const KEPT: readonly (readonly [string, string])[] = [
   ['shipments', 'Shipments, with their label costs'],
   ['shipment_orders', 'Orders in those shipments'],
   ['parcels', 'Parcels, with their tracking numbers'],
+  ['channel_entries', 'Fees, sales and refunds as the channel booked them'],
+  ['channel_payouts', 'Payouts'],
+  ['channel_invoice_vat', 'VAT totals of the channel’s own invoices'],
   ['listing_ids', 'Listings those order lines point to, as IDs only'],
 ];
 

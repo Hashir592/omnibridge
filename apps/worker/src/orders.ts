@@ -6,6 +6,7 @@ import {
   ebayFeedbackJob,
   ebayMessagesJob,
   ebayStandardsJob,
+  financeReadJob,
   ordersOrphanSweepJob,
   ordersSyncAccountsJob,
   syncPollJob,
@@ -268,6 +269,15 @@ export function ordersSyncAccountsHandler(deps: {
         channelAccountId: account.id,
         idempotencyKey: `sync.poll:${stream}:${account.id}:${key}`,
         payload: { stream },
+      });
+      sent += 1;
+      if (account.provider === 'website') continue;
+      // FEE-1, FEE-4: an Amazon or eBay account's fees and payouts, every 6 hours.
+      await deps.queue.send(financeReadJob, {
+        ctx,
+        channelAccountId: account.id,
+        idempotencyKey: `finance.read:${account.id}:${slotOf(now(), 360)}`,
+        payload: {},
       });
       sent += 1;
       if (account.provider !== 'ebay') continue;

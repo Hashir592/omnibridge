@@ -205,6 +205,7 @@ describe('audit retention job (AUD-3)', () => {
         'connections.token-watch-sweep': () => Promise.resolve(),
         'ebay.hourly-sweep': () => Promise.resolve(),
         'ebay.termination-watch': () => Promise.resolve(),
+        'ebay.signing-key': () => Promise.resolve(),
         'finance.daily-sweep': () => Promise.resolve(),
         'amazon.watch-sweep': () => Promise.resolve(),
         'amazon.app-watch': () => Promise.resolve(),
@@ -237,6 +238,8 @@ describe('audit retention job (AUD-3)', () => {
         expect.objectContaining({ name: 'amazon.mail-poll', cron: '*/2 * * * *' }),
         // T-2203: jobs pg-boss itself failed let go of their account within a minute.
         expect.objectContaining({ name: 'queue.release-failed', cron: '* * * * *' }),
+        // T-1701: a signing key a platform admin asked for (EBAY-6), within two minutes.
+        expect.objectContaining({ name: 'ebay.signing-key', cron: '*/2 * * * *' }),
         // T-1503: the eBay termination's hourly watch (EBAY-11).
         expect.objectContaining({ name: 'ebay.termination-watch', cron: '23 * * * *' }),
         expect.objectContaining({

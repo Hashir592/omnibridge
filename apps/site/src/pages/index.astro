@@ -101,10 +101,9 @@ const modules = [
           </marker>
         </defs>
         {
-          arrowsIn.map((d, i) => (
+          arrowsIn.map((d) => (
             <path
-              class="flow flow-in"
-              style={`--i:${String(i)}`}
+              class="flow"
               d={d}
               pathLength="1"
               marker-end="url(#arrow-in)"
@@ -112,10 +111,9 @@ const modules = [
           ))
         }
         {
-          arrowsOut.map((d, i) => (
+          arrowsOut.map((d) => (
             <path
-              class="flow flow-out"
-              style={`--i:${String(i)}`}
+              class="flow"
               d={d}
               pathLength="1"
               marker-end="url(#arrow-out)"
@@ -316,12 +314,34 @@ const modules = [
       animation: draw 0.7s ease-out forwards;
     }
 
-    .flow-in {
-      animation-delay: calc(0.15s + var(--i) * 0.12s);
+    /* Each arrow starts 0.12s after the one before. In the stylesheet, by its place among the
+       paths: the site's own policy refuses inline styles. */
+    .flow:nth-of-type(1) {
+      animation-delay: 0.15s;
     }
 
-    .flow-out {
-      animation-delay: calc(1.05s + var(--i) * 0.12s);
+    .flow:nth-of-type(2) {
+      animation-delay: 0.27s;
+    }
+
+    .flow:nth-of-type(3) {
+      animation-delay: 0.39s;
+    }
+
+    .flow:nth-of-type(4) {
+      animation-delay: 1.05s;
+    }
+
+    .flow:nth-of-type(5) {
+      animation-delay: 1.17s;
+    }
+
+    .flow:nth-of-type(6) {
+      animation-delay: 1.29s;
+    }
+
+    .flow:nth-of-type(7) {
+      animation-delay: 1.41s;
     }
 
     .arrow-head {

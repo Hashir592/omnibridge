@@ -2713,6 +2713,24 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/platform/ebay-signing-key': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The eBay signing key: dates and the newest request only */
+    get: operations['getEbaySigningKey'];
+    put?: never;
+    /** Have a new eBay signing key made */
+    post: operations['requestEbaySigningKey'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/platform/ebay-termination': {
     parameters: {
       query?: never;
@@ -4269,7 +4287,8 @@ export interface components {
         | 'ebay.dev_id'
         | 'ebay.verification_token'
         | 'evri.client_id'
-        | 'evri.client_secret';
+        | 'evri.client_secret'
+        | 'ebay.signing_key';
       next: {
         /** Format: date-time */
         set_at: string;
@@ -4291,7 +4310,8 @@ export interface components {
         | 'ebay.dev_id'
         | 'ebay.verification_token'
         | 'evri.client_id'
-        | 'evri.client_secret';
+        | 'evri.client_secret'
+        | 'ebay.signing_key';
       next: {
         /** Format: date-time */
         set_at: string;
@@ -5274,6 +5294,42 @@ export interface components {
     EbaySendState: 'sending' | 'sent' | 'failed';
     /** @enum {string} */
     EbaySendStateInput: 'sending' | 'sent' | 'failed';
+    EbaySigningKey: {
+      current: {
+        /** Format: date-time */
+        expires_at: string;
+        /** Format: date-time */
+        set_at: string;
+      } | null;
+      error_code: string | null;
+      next: {
+        /** Format: date-time */
+        expires_at: string;
+        /** Format: date-time */
+        set_at: string;
+      } | null;
+      requested_at: string | null;
+      /** @enum {string} */
+      state: 'none' | 'waiting' | 'made' | 'failed';
+    };
+    EbaySigningKeyInput: {
+      current: {
+        /** Format: date-time */
+        expires_at: string;
+        /** Format: date-time */
+        set_at: string;
+      } | null;
+      error_code: string | null;
+      next: {
+        /** Format: date-time */
+        expires_at: string;
+        /** Format: date-time */
+        set_at: string;
+      } | null;
+      requested_at: string | null;
+      /** @enum {string} */
+      state: 'none' | 'waiting' | 'made' | 'failed';
+    };
     EbayStandards: {
       evaluated_at: string | null;
       level: components['schemas']['EbaySellerLevel'];
@@ -7451,7 +7507,8 @@ export interface components {
         | 'link_not_allowed'
         | 'period_filed'
         | 'figures_changed'
-        | 'account_codes_missing';
+        | 'account_codes_missing'
+        | 'not_set_up';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -7492,7 +7549,8 @@ export interface components {
         | 'link_not_allowed'
         | 'period_filed'
         | 'figures_changed'
-        | 'account_codes_missing';
+        | 'account_codes_missing'
+        | 'not_set_up';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -9787,8 +9845,13 @@ export interface operations {
           | 'payroll.edited'
           | 'payroll.deleted'
           | 'finance.purged'
+          | 'intercompany.created'
           | 'intercompany.edited'
           | 'intercompany.deleted'
+          | 'intercompany.confirmed'
+          | 'intercompany.dismissed'
+          | 'fee_type.decided'
+          | 'channel_invoice.vat_set'
           | 'vat_quarter.locked'
           | 'vat_quarter.unlocked'
           | 'export.created'
@@ -9824,6 +9887,7 @@ export interface operations {
           | 'employee'
           | 'payroll_record'
           | 'intercompany_transfer'
+          | 'fee_type'
           | 'vat_quarter'
           | 'export'
           | 'audit_log'
@@ -9944,8 +10008,13 @@ export interface operations {
           | 'payroll.edited'
           | 'payroll.deleted'
           | 'finance.purged'
+          | 'intercompany.created'
           | 'intercompany.edited'
           | 'intercompany.deleted'
+          | 'intercompany.confirmed'
+          | 'intercompany.dismissed'
+          | 'fee_type.decided'
+          | 'channel_invoice.vat_set'
           | 'vat_quarter.locked'
           | 'vat_quarter.unlocked'
           | 'export.created'
@@ -9979,6 +10048,7 @@ export interface operations {
           | 'employee'
           | 'payroll_record'
           | 'intercompany_transfer'
+          | 'fee_type'
           | 'vat_quarter'
           | 'export'
           | 'audit_log'
@@ -17697,7 +17767,8 @@ export interface operations {
           | 'ebay.dev_id'
           | 'ebay.verification_token'
           | 'evri.client_id'
-          | 'evri.client_secret';
+          | 'evri.client_secret'
+          | 'ebay.signing_key';
       };
       cookie?: never;
     };
@@ -17767,6 +17838,86 @@ export interface operations {
         content: {
           'application/json': {
             items: components['schemas']['CredentialExpiry'][];
+          };
+        };
+      };
+    };
+  };
+  getEbaySigningKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            signing_key: components['schemas']['EbaySigningKey'];
+          };
+        };
+      };
+    };
+  };
+  requestEbaySigningKey: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            signing_key: components['schemas']['EbaySigningKey'];
           };
         };
       };

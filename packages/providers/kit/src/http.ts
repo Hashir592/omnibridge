@@ -16,7 +16,7 @@ const HOSTS: Readonly<Record<'sandbox' | 'live', Hosts>> = {
       documents: 'tortuga-prod-eu.s3-eu-west-1.amazonaws.com',
     },
     amazon_ads: { api: 'advertising-api-test.amazon.com', lwa: 'api.amazon.co.uk' },
-    ebay: { api: 'api.sandbox.ebay.com' },
+    ebay: { api: 'api.sandbox.ebay.com', apiz: 'apiz.sandbox.ebay.com' },
   },
   live: {
     amazon: {
@@ -27,7 +27,8 @@ const HOSTS: Readonly<Record<'sandbox' | 'live', Hosts>> = {
       documents: 'tortuga-prod-eu.s3-eu-west-1.amazonaws.com',
     },
     amazon_ads: { api: 'advertising-api-eu.amazon.com', lwa: 'api.amazon.co.uk' },
-    ebay: { api: 'api.ebay.com' },
+    // `apiz`: eBay's host for the Finances and Key Management APIs (EBAY-6).
+    ebay: { api: 'api.ebay.com', apiz: 'apiz.ebay.com' },
     // EVRI-1: the Evri Business Accounts (myHermes) API.
     evri: { api: 'api.myhermes.co.uk' },
   },

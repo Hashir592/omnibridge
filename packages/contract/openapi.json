@@ -41,7 +41,8 @@
               "link_not_allowed",
               "period_filed",
               "figures_changed",
-              "account_codes_missing"
+              "account_codes_missing",
+              "not_set_up"
             ]
           },
           "detail": { "type": "string" },
@@ -6109,7 +6110,8 @@
               "ebay.dev_id",
               "ebay.verification_token",
               "evri.client_id",
-              "evri.client_secret"
+              "evri.client_secret",
+              "ebay.signing_key"
             ]
           },
           "current": {
@@ -6146,6 +6148,66 @@
           }
         },
         "required": ["name", "current", "next"]
+      },
+      "EbaySigningKeyInput": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["none", "waiting", "made", "failed"] },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "error_code": { "type": ["string", "null"] },
+          "current": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "set_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["set_at", "expires_at"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "set_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["set_at", "expires_at"]
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["state", "requested_at", "error_code", "current", "next"]
       },
       "MaintenanceInput": {
         "type": "object",
@@ -8212,7 +8274,8 @@
               "link_not_allowed",
               "period_filed",
               "figures_changed",
-              "account_codes_missing"
+              "account_codes_missing",
+              "not_set_up"
             ]
           },
           "detail": { "type": "string" },
@@ -14453,7 +14516,8 @@
               "ebay.dev_id",
               "ebay.verification_token",
               "evri.client_id",
-              "evri.client_secret"
+              "evri.client_secret",
+              "ebay.signing_key"
             ]
           },
           "current": {
@@ -14492,6 +14556,69 @@
           }
         },
         "required": ["name", "current", "next"],
+        "additionalProperties": false
+      },
+      "EbaySigningKey": {
+        "type": "object",
+        "properties": {
+          "state": { "type": "string", "enum": ["none", "waiting", "made", "failed"] },
+          "requested_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "error_code": { "type": ["string", "null"] },
+          "current": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "set_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["set_at", "expires_at"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "next": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "set_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "expires_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  }
+                },
+                "required": ["set_at", "expires_at"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["state", "requested_at", "error_code", "current", "next"],
         "additionalProperties": false
       },
       "Maintenance": {
@@ -17108,8 +17235,13 @@
                 "payroll.edited",
                 "payroll.deleted",
                 "finance.purged",
+                "intercompany.created",
                 "intercompany.edited",
                 "intercompany.deleted",
+                "intercompany.confirmed",
+                "intercompany.dismissed",
+                "fee_type.decided",
+                "channel_invoice.vat_set",
                 "vat_quarter.locked",
                 "vat_quarter.unlocked",
                 "export.created",
@@ -17151,6 +17283,7 @@
                 "employee",
                 "payroll_record",
                 "intercompany_transfer",
+                "fee_type",
                 "vat_quarter",
                 "export",
                 "audit_log",
@@ -17316,8 +17449,13 @@
                 "payroll.edited",
                 "payroll.deleted",
                 "finance.purged",
+                "intercompany.created",
                 "intercompany.edited",
                 "intercompany.deleted",
+                "intercompany.confirmed",
+                "intercompany.dismissed",
+                "fee_type.decided",
+                "channel_invoice.vat_set",
                 "vat_quarter.locked",
                 "vat_quarter.unlocked",
                 "export.created",
@@ -17359,6 +17497,7 @@
                 "employee",
                 "payroll_record",
                 "intercompany_transfer",
+                "fee_type",
                 "vat_quarter",
                 "export",
                 "audit_log",
@@ -20349,7 +20488,8 @@
                 "ebay.dev_id",
                 "ebay.verification_token",
                 "evri.client_id",
-                "evri.client_secret"
+                "evri.client_secret",
+                "ebay.signing_key"
               ]
             },
             "in": "path",
@@ -20365,6 +20505,86 @@
         },
         "responses": {
           "204": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/platform/ebay-signing-key": {
+      "get": {
+        "operationId": "getEbaySigningKey",
+        "summary": "The eBay signing key: dates and the newest request only",
+        "x-permissions": {
+          "auth": "platform",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "signing_key": { "$ref": "#/components/schemas/EbaySigningKey" }
+                  },
+                  "required": ["signing_key"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "requestEbaySigningKey",
+        "summary": "Have a new eBay signing key made",
+        "x-permissions": {
+          "auth": "platform",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "signing_key": { "$ref": "#/components/schemas/EbaySigningKey" }
+                  },
+                  "required": ["signing_key"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
           "4XX": {
             "description": "Client error (RFC 9457 problem)",
             "content": {

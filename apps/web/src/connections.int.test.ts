@@ -22,7 +22,7 @@ import { createLogger } from '@omnibridge/logger';
 import { buildMockServer } from '@omnibridge/provider-mocks';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 import { buildWebApp } from './app.ts';
 import { createOAuthFlows } from './oauth-exchange.ts';
 
@@ -56,6 +56,8 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
 
   /** One master key for every server of this file: they share the workspace's data key. */
   const keyring = parseKeyring('secrets', generateKekLine(1));
+  /** The app keys an operator has saved: all of them unless a test takes one away. */
+  let missing: string | undefined;
   const app = () =>
     buildWebApp({
       logger,
@@ -70,7 +72,8 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
             mode: 'mock',
             mocksUrl: mockUrl,
             mocksPublicUrl: mockUrl,
-            secrets: (name) => Promise.resolve(new Secret(`synthetic-${name}`)),
+            secrets: (name) =>
+              Promise.resolve(name === missing ? undefined : new Secret(`synthetic-${name}`)),
           }),
           states: new OAuthStateRepository(db.db),
           credentials: new AccountCredentials(
@@ -363,6 +366,31 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     } finally {
       await root.query('DELETE FROM app.account_deletions WHERE channel_account_id = $1', [ebay]);
     }
+    await server.close();
+  });
+
+  it('[EBAY-1] without OmniBridge’s eBay keys, connecting says so before eBay’s page', async () => {
+    const server = app();
+    const states = 'SELECT count(*)::int AS n FROM app.oauth_states';
+    const before = (await root.query(states)).rows;
+    onTestFinished(() => {
+      missing = undefined;
+    });
+    for (const key of ['ebay.client_id', 'ebay.client_secret']) {
+      missing = key;
+      const res = await server.inject({
+        method: 'POST',
+        url: `/api/connections/${ebay}/authorise`,
+        headers: { ...asAdmin, origin: APP },
+      });
+      expect(res.statusCode, key).toBe(409);
+      expect(res.json()).toMatchObject({
+        code: 'not_set_up',
+        detail: 'eBay is not set up yet. Ask OmniBridge support.',
+      });
+      expect(res.headers['set-cookie']).toBeUndefined();
+    }
+    expect((await root.query(states)).rows).toEqual(before);
     await server.close();
   });
 

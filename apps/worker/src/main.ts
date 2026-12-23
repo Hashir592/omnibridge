@@ -17,11 +17,13 @@ import {
   AmazonAppCount,
   AmazonBucketRepository,
   EbayBudgetRepository,
+  EbaySigningKeyStore,
   EbayFeedbackRepository,
   EbayInboxRepository,
   EbayStandardsRepository,
   EbayRateLimitRepository,
   ChannelAccountRepository,
+  ChannelFinanceRepository,
   EbayRevisionGuard,
   EbayTerminationWatch,
   OutboundWriteRepository,
@@ -82,6 +84,7 @@ import {
 import { VaultClient } from '@omnibridge/vault-client';
 import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
 import { auditRetentionHandler } from './audit-retention.ts';
+import { financeReadHandler, makeEbaySigningKey } from './channel-finance.ts';
 import {
   listingMappedHandler,
   listingsDiscoverAccountsHandler,
@@ -259,10 +262,8 @@ const providerHttp = new ProviderHttp({
   ...(process.env.PROVIDER_MOCKS_URL ? { mocksUrl: process.env.PROVIDER_MOCKS_URL } : {}),
 });
 const connections = new ConnectionRepository(handlerDb.db, { environment: providerMode });
-const appSecrets = new AppSecretStore(
-  handlerDb.db,
-  new PlatformKeys(new AuthStore(handlerDb.db), secretsKeyring),
-);
+const platformKeys = new PlatformKeys(new AuthStore(handlerDb.db), secretsKeyring);
+const appSecrets = new AppSecretStore(handlerDb.db, platformKeys);
 const appSecret = async (name: Parameters<AppSecretStore['get']>[0]) => {
   const value = await appSecrets.get(name);
   if (value === undefined) throw new PermanentJobError('provider.not_configured');
@@ -270,9 +271,10 @@ const appSecret = async (name: Parameters<AppSecretStore['get']>[0]) => {
 };
 // The rate governors (T-0702): the Amazon bucket and eBay budget, each its own package (RL-3),
 // and the carrier and website cap of 4 per account on the PostgreSQL semaphore (RL-4).
+const ebayGovernor = new EbayGovernor(new EbayBudgetRepository(handlerDb.db));
 const providerGovernor = createProviderGovernor({
   amazon: new AmazonGovernor(new AmazonBucketRepository(handlerDb.db)),
-  ebay: new EbayGovernor(new EbayBudgetRepository(handlerDb.db)),
+  ebay: ebayGovernor,
   limiter: new JobLeaseRepository(handlerDb.db),
   notifier,
 });
@@ -567,6 +569,16 @@ await registerHandlers(queue, {
     notifier,
     logger: log,
   }),
+  // T-1701 (FEE-1, FEE-4): each Amazon and eBay account's fees and payouts, every 6 hours.
+  'finance.read': financeReadHandler({
+    ports: syncPorts,
+    amazon: amazonAdapter,
+    ebay: ebayAdapter,
+    signingKey: () => appSecrets.get('ebay.signing_key'),
+    finance: new ChannelFinanceRepository(handlerDb.db),
+    notifier,
+    logger: log,
+  }),
   // T-1802 (CS-5): the daily review requests, through the gate and the two switches.
   'amazon.review_requests': amazonReviewHandler({
     ports: syncPorts,
@@ -725,6 +737,14 @@ const closePlatformJobs = await startPlatformJobs({
       count: new AmazonAppCount(handlerDb.db),
       notifier,
       now: new Date(),
+    }),
+  // T-1701 (ADR-108 5): the eBay signing key a platform admin asked for.
+  makeSigningKey: () =>
+    makeEbaySigningKey({
+      keys: new EbaySigningKeyStore(handlerDb.db, platformKeys),
+      ebay: ebayAdapter,
+      reserve: (api) => ebayGovernor.reserveApp(api),
+      logger: log,
     }),
   // T-1803: Amazon's emails with buyer messages, every 2 minutes (CS-6).
   readAmazonMail: async () => {

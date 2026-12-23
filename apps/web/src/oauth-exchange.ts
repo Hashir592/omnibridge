@@ -42,7 +42,10 @@ export interface EvriFlow {
 }
 
 export interface OAuthFlows {
-  /** The consent page with our state on it, or undefined when this provider cannot connect yet. */
+  /**
+   * The consent page with our state on it, or undefined when this provider cannot connect yet.
+   * Throws OAuthNotConfigured while an app key it needs is not saved (PLAT-4).
+   */
   consent(provider: OAuthProvider, state: string, redirectUri: string): Promise<string | undefined>;
   exchange(provider: OAuthProvider, code: string, redirectUri: string): Promise<TokenGrant>;
 }
@@ -100,6 +103,7 @@ export function createOAuthFlows(options: {
       const page = consentUrl(options.mode, provider, options.mocksPublicUrl);
       if (page === undefined) return undefined;
       if (provider === 'ebay') {
+        await need('ebay.client_secret');
         page.searchParams.set('client_id', (await need('ebay.client_id')).reveal());
         page.searchParams.set('redirect_uri', ebayRedirect(redirectUri));
         page.searchParams.set('response_type', 'code');
@@ -108,6 +112,9 @@ export function createOAuthFlows(options: {
         const applicationId =
           options.mode === 'mock' ? 'mock-amazon-application' : options.amazonApplicationId;
         if (applicationId === undefined) return undefined;
+        // Not on the page itself, but without them the seller agrees and the exchange then fails.
+        await need('amazon.lwa_client_id');
+        await need('amazon.lwa_client_secret');
         page.searchParams.set('application_id', applicationId);
         page.searchParams.set('redirect_uri', redirectUri);
         // AMZ-2: the app stays in Draft, so Amazon wants its beta consent flow.

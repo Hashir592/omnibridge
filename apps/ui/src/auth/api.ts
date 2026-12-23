@@ -399,6 +399,9 @@ export type CredentialExpiry = components['schemas']['CredentialExpiry'];
 export type PlatformHealth = components['schemas']['PlatformHealth'];
 export type AppSecretStatus = components['schemas']['AppSecretStatus'];
 export type AppSecretName = AppSecretStatus['name'];
+/** ADR-108 (5): the worker makes this one; nobody types it in. */
+export type SettableSecretName = Exclude<AppSecretName, 'ebay.signing_key'>;
+export type EbaySigningKey = components['schemas']['EbaySigningKey'];
 export type Maintenance = components['schemas']['Maintenance'];
 /** EBAY-11, DEL-3 (T-1503): the one eBay termination run and its progress. */
 export type EbayTermination = components['schemas']['EbayTermination'];
@@ -564,13 +567,21 @@ export const platformApi = {
   appSecrets: async () =>
     (await read<{ items: AppSecretStatus[] }>(api.GET('/platform/app-secrets'))).items,
   /** Write-only (PLAT-4): 204 and nothing comes back. */
-  setAppSecret: async (name: AppSecretName, slot: SecretSlot, value: string) =>
+  setAppSecret: async (name: SettableSecretName, slot: SecretSlot, value: string) =>
     reply<never>(
       api.PUT('/platform/app-secrets/{name}/{slot}', {
         params: { path: { name, slot } },
         body: { value },
         headers: await csrfHeaders(),
       }),
+    ),
+  ebaySigningKey: async () =>
+    (await read<{ signing_key: EbaySigningKey }>(api.GET('/platform/ebay-signing-key')))
+      .signing_key,
+  /** 202: the worker makes it within two minutes; 409 while one is being made. */
+  requestEbaySigningKey: async () =>
+    reply<{ signing_key: EbaySigningKey }>(
+      api.POST('/platform/ebay-signing-key', { headers: await csrfHeaders() }),
     ),
   /** 204; 409 when there is no next value to promote. */
   promoteAppSecret: async (name: AppSecretName) =>

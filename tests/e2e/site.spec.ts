@@ -39,11 +39,17 @@ test('[WWW-3] no third-party script, request or cookie on any page', async ({ pa
   page.on('request', (req) => {
     if (!req.url().startsWith(origin) && !req.url().startsWith('data:')) outside.push(req.url());
   });
+  // The site's own policy refuses nothing that its pages use.
+  const refused: string[] = [];
+  page.on('console', (m) => {
+    if (m.type() === 'error') refused.push(m.text());
+  });
   for (const path of PAGES) {
     await page.goto(siteUrl + path, { waitUntil: 'networkidle' });
     expect({ path, scripts: await page.locator('script').count() }).toEqual({ path, scripts: 0 });
   }
   expect(outside).toEqual([]);
+  expect(refused).toEqual([]);
   expect(await context.cookies()).toEqual([]);
 });
 

@@ -377,6 +377,38 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
     expect([...accounts]).toEqual(['E']);
   });
 
+  it('[FEE-1][FEE-4] the money of each Amazon and eBay account is read once in every 6 hours', async () => {
+    const keys = new Set<string>();
+    for (const time of ['00:00', '05:58', '06:00', '13:30']) {
+      await ordersSyncAccountsHandler({
+        connections: {
+          list: () =>
+            Promise.resolve([
+              { id: 'A', provider: 'amazon', status: 'active' },
+              { id: 'E', provider: 'ebay', status: 'active' },
+              { id: 'W', provider: 'website', status: 'active' },
+              { id: 'X', provider: 'amazon', status: 'disconnected' },
+            ] as never),
+        },
+        queue: {
+          send: (job, input) => {
+            if (job.type === 'finance.read') keys.add(input.idempotencyKey);
+            return Promise.resolve({ id: 'j', created: true });
+          },
+        },
+        now: () => new Date(`2026-12-19T${time}:00Z`),
+      })({ ctx: { workspaceId: 'w', companyIds: [] } } as never);
+    }
+    expect([...keys]).toEqual([
+      'finance.read:A:2026-12-19T00:00',
+      'finance.read:E:2026-12-19T00:00',
+      'finance.read:A:2026-12-19T06:00',
+      'finance.read:E:2026-12-19T06:00',
+      'finance.read:A:2026-12-19T12:00',
+      'finance.read:E:2026-12-19T12:00',
+    ]);
+  });
+
   it('[CAP-6] each sweep run sends its own fan-out: a 5-minute key would drop the 2-minute runs', async () => {
     const keys: string[] = [];
     const queue = {

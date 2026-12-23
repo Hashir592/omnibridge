@@ -16,6 +16,7 @@ export {
   type GovernedCall,
 } from './adapter.ts';
 export { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
+export { parseAmazonPayouts, parseAmazonTransactions } from './finances.ts';
 export { parseFeedbackReport, type AmazonFeedbackRow } from './feedback-report.ts';
 export {
   HEALTH_PARSER_VERSION,

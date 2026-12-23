@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   platformApi,
   type AppSecretName,
   type AppSecretStatus,
+  type EbaySigningKey,
   type SecretSlot,
+  type SettableSecretName,
 } from '../../auth/api.ts';
 import { Card, SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { Button } from '../../kit/Button.tsx';
@@ -13,9 +15,11 @@ import { Field, Input } from '../../kit/Field.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { formatDateTime } from '../../lib/format.ts';
 import { CONSOLE, ConsoleFailure, Loading, refusal } from './parts.tsx';
-import { SECRET_LABEL } from './rules.ts';
+import { SECRET_LABEL, SIGNING_KEY_ERROR } from './rules.ts';
 
 const SECRETS_KEY = [CONSOLE, 'app-secrets'] as const;
+const SIGNING_KEY = [CONSOLE, 'ebay-signing-key'] as const;
+const SIGNING_KEY_POLL_MS = 10_000;
 const SLOT_LABEL: Record<SecretSlot, string> = { current: 'current', next: 'next' };
 
 /**
@@ -27,7 +31,7 @@ export function SecretsSection() {
   const qc = useQueryClient();
   const toast = useToast();
   const list = useQuery({ queryKey: SECRETS_KEY, queryFn: platformApi.appSecrets });
-  const [editing, setEditing] = useState<{ name: AppSecretName; slot: SecretSlot }>();
+  const [editing, setEditing] = useState<{ name: SettableSecretName; slot: SecretSlot }>();
   const [promoting, setPromoting] = useState<AppSecretName>();
   const [error, setError] = useState<string>();
 
@@ -36,6 +40,7 @@ export function SecretsSection() {
     Promise.all([
       qc.invalidateQueries({ queryKey: SECRETS_KEY }),
       qc.invalidateQueries({ queryKey: [CONSOLE, 'amazon-app'] }),
+      qc.invalidateQueries({ queryKey: SIGNING_KEY }),
     ]);
 
   const promote = useMutation({
@@ -117,24 +122,7 @@ export function SecretsSection() {
                 </Td>
                 <Td align="right">
                   <span className="inline-flex flex-wrap justify-end gap-2">
-                    <Button
-                      size="sm"
-                      aria-label={`Set the current value of ${label(s.name)}`}
-                      onClick={() => {
-                        setEditing({ name: s.name, slot: 'current' });
-                      }}
-                    >
-                      Set current
-                    </Button>
-                    <Button
-                      size="sm"
-                      aria-label={`Set the next value of ${label(s.name)}`}
-                      onClick={() => {
-                        setEditing({ name: s.name, slot: 'next' });
-                      }}
-                    >
-                      Set next
-                    </Button>
+                    <SetButtons name={s.name} onSet={setEditing} onKeyMade={refresh} />
                     {s.next && (
                       <Button
                         size="sm"
@@ -194,6 +182,102 @@ export function SecretsSection() {
 }
 
 const label = (name: AppSecretName) => SECRET_LABEL[name] ?? name;
+
+/** The buttons that fill a slot. The worker makes the eBay signing key: nobody types it in. */
+function SetButtons({
+  name,
+  onSet,
+  onKeyMade,
+}: {
+  name: AppSecretName;
+  onSet: (edit: { name: SettableSecretName; slot: SecretSlot }) => void;
+  onKeyMade: () => Promise<unknown>;
+}) {
+  if (name === 'ebay.signing_key') return <SigningKeyAction onMade={onKeyMade} />;
+  return (['current', 'next'] as const).map((slot) => (
+    <Button
+      key={slot}
+      size="sm"
+      aria-label={`Set the ${slot} value of ${label(name)}`}
+      onClick={() => {
+        onSet({ name, slot });
+      }}
+    >
+      Set {slot}
+    </Button>
+  ));
+}
+
+/** What the newest request came to; nothing when the key is simply there. */
+function signingKeyNote(k: EbaySigningKey | undefined): string | undefined {
+  if (k?.state === 'waiting') return 'Being made. This takes up to 2 minutes.';
+  if (k?.state !== 'failed') return undefined;
+  return SIGNING_KEY_ERROR[k.error_code ?? ''] ?? 'eBay did not answer. Try again.';
+}
+
+/** ADR-108 (5): asks the worker for a new key and waits for it. The key itself is never shown. */
+function SigningKeyAction({ onMade }: { onMade: () => Promise<unknown> }) {
+  const qc = useQueryClient();
+  const key = useQuery({
+    queryKey: SIGNING_KEY,
+    queryFn: platformApi.ebaySigningKey,
+    refetchInterval: (q) => (q.state.data?.state === 'waiting' ? SIGNING_KEY_POLL_MS : false),
+  });
+  const waiting = key.data?.state === 'waiting';
+  const wasWaiting = useRef(false);
+  useEffect(() => {
+    if (wasWaiting.current && !waiting) {
+      void onMade();
+      void qc.invalidateQueries({ queryKey: [CONSOLE, 'credential-expiry'] });
+    }
+    wasWaiting.current = waiting;
+  }, [waiting, onMade, qc]);
+  const [error, setError] = useState<string>();
+  const ask = useMutation({
+    mutationFn: platformApi.requestEbaySigningKey,
+    onSuccess: (r) => {
+      setError(
+        r.ok || r.status === 409
+          ? undefined
+          : (refusal(r.status) ?? 'The key could not be asked for. Try again.'),
+      );
+    },
+    onError: () => {
+      setError('The key could not be asked for. Try again.');
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: SIGNING_KEY }),
+  });
+  const note = signingKeyNote(key.data);
+  return (
+    <span className="inline-flex flex-col items-end gap-1">
+      <Button
+        size="sm"
+        disabled={waiting || ask.isPending || key.isPending}
+        onClick={() => {
+          ask.mutate();
+        }}
+      >
+        Make a new key
+      </Button>
+      {error ? (
+        <span role="alert" className="text-xs text-danger">
+          {error}
+        </span>
+      ) : (
+        note && (
+          <span
+            role="status"
+            className={
+              key.data?.state === 'failed' ? 'text-xs text-danger' : 'text-xs text-ink-muted'
+            }
+          >
+            {note}
+          </span>
+        )
+      )}
+    </span>
+  );
+}
 
 function SlotDate({ slot }: { slot: AppSecretStatus['current'] }) {
   return slot ? (

@@ -1,0 +1,52 @@
+# eBay runbook (EBAY-6, FEE-1, FEE-4, T-1701)
+
+For the platform admin and the devops person. The account deletion endpoint is in `early-deploy.md`.
+
+## The signing key (ADR-108 5)
+
+eBay wants every call for a UK or EU seller's money signed. Without a signing key, OmniBridge reads no eBay fees or payouts, and the Finance tab says so.
+
+There is one key per environment. The worker makes it at eBay and seals it. Nobody sees it, no answer or log holds it, and the database gives it to the worker only.
+
+**Before go-live:**
+
+1. Set `ebay.client_id` and `ebay.client_secret` in the console, under App secrets.
+2. In the same list, on the row eBay signing key, choose **Make a new key**. It takes up to 2 minutes.
+3. The row shows the date under Current. The next read, within 6 hours, fetches the fees and payouts of the last 90 days.
+
+If it fails, the row says why:
+
+| It says | Do this |
+|---|---|
+| Set the client ID and client secret first | Step 1 |
+| eBay refused the client ID or client secret | Check both in eBay's developer portal |
+| eBay refused to make a key | Check that the keyset is not disabled at eBay |
+| Today's eBay call limit is reached | Try again tomorrow |
+| eBay did not answer | Try again |
+
+**Every 3 years.** eBay ends a key after 3 years. The console's credential calendar shows the date.
+
+1. Choose **Make a new key**. It waits under Next.
+2. Choose **Promote next**. The next read uses the new key, and the old one is deleted here. eBay lets the old key end by itself.
+
+**If the key may have leaked,** do the same at once. eBay has no call that ends a key early: ask eBay's developer support to disable the old one.
+
+## Fees and payouts (FEE-1, FEE-4)
+
+The worker reads each account every 6 hours (`finance.read`), only reading. It keeps the amounts, the order number and eBay's own references. The buyer's name, memos and bank details never leave the reader.
+
+A fee type OmniBridge does not know claims no VAT until an admin decides, under Fee types in the Finance tab. Every eBay type starts undecided, because eBay's documents do not say which fees carry UK VAT.
+
+## Verify live (M22)
+
+With one real account:
+
+1. **The signature.** One signed `getTransactions` call works. OmniBridge signs the path without its query, as eBay's own SDK does.
+2. **The scope.** An account connected before M17 has `sell.finances` in its consent.
+3. **A sale's `amount`.** It is after fees, and `totalFeeAmount` is what was taken off. OmniBridge adds the two for the gross sale. Compare one sale with Seller Hub.
+4. **VAT in the fees.** Whether each fee amount includes VAT, and which fees are reverse-charged. Compare one month with eBay's tax invoice, then decide each fee type.
+5. **Refunds.** The amount and sign of a full and a partial refund, and whether the fees come back in the same transaction.
+6. **Charity.** What a sale with a donation looks like.
+7. **Many rows.** eBay pages through at most 5,000 rows of one question (`offset` plus `limit`). OmniBridge asks for shorter times above that.
+8. **A payout adds up.** The line "not explained" is £0.00 for a paid payout.
+9. **The key's end.** `expirationTime` is 3 years after the key was made.

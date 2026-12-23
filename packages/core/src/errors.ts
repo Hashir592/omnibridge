@@ -42,6 +42,8 @@ export const ERROR_CODES = [
   'figures_changed',
   // XP-2 (M17): a line of the Xero journals has no account code yet.
   'account_codes_missing',
+  // EBAY-1, AMZ-2 (M18): OmniBridge's own keys for this channel are not saved yet.
+  'not_set_up',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -35,6 +35,9 @@ import {
   MemberAccessRepository,
   ping,
   AppSecretStore,
+  ChannelFinanceRepository,
+  EbaySigningKeyStore,
+  TransferRepository,
   PayrollRepository,
   PlatformConsole,
   RecurringRepository,
@@ -73,6 +76,7 @@ import { PlatformKeys } from './auth/platform-keys.ts';
 import { AuthService } from './auth/service.ts';
 import { createEvriFlow, createOAuthFlows } from './oauth-exchange.ts';
 import { loadSpa } from './spa.ts';
+import { renderTransferRecord } from './transfer-pdf.ts';
 import { ebayWebhookFromEnv } from './webhooks/ebay.ts';
 import { websiteIngest, websiteMapped } from './website.ts';
 
@@ -433,6 +437,8 @@ const app = buildWebApp({
     })(),
     // App secrets (PLAT-4): sealed under the platform data key, which secrets_kek wraps.
     secrets: new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring)),
+    // ADR-108 (5): asked for here, made by the worker.
+    signingKey: new EbaySigningKeyStore(main.db, new PlatformKeys(authStore, secretsKeyring)),
     // PLAT-2, AMZ-2, AMZ-10: authorisations out of 25 and the LWA secret's dates.
     amazonApp: {
       count: new AmazonAppCount(main.db),
@@ -463,6 +469,15 @@ const app = buildWebApp({
     files: fileStore,
     queue,
     notifier: new Notifier({ store: new NotificationRepository(main.db) }),
+  },
+  // Finance II, the sources (T-1701): the worker reads the channels, web shows what it stored.
+  financeSources: {
+    channels: new ChannelFinanceRepository(main.db),
+    transfers: new TransferRepository(main.db, { render: renderTransferRecord }),
+    ebayReady: () =>
+      new EbaySigningKeyStore(main.db, new PlatformKeys(authStore, secretsKeyring)).ready(
+        new Date(),
+      ),
   },
   // The eBay account deletion endpoint (EBAY-2), when its secrets are mounted.
   ...(() => {

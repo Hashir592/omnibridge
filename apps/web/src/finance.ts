@@ -95,12 +95,14 @@ const CONFLICTS: Partial<Record<FinanceRefusal, string>> = {
   recurring_ended: 'This recurring expense has ended. Add a new one instead.',
   duplicate_reference: 'That company already has an employee with this reference.',
   duplicate_month: 'This employee already has a payroll record for that month.',
+  not_a_draft: 'This transfer is no longer a suggestion. Load it again.',
+  not_posted: 'This transfer was deleted or dismissed, so it cannot change.',
   employee_has_payroll:
     'This employee has payroll records, which stay with the company that paid them. End them ' +
     'here and add them to the other company.',
 };
 
-function refused(err: unknown): never {
+export function refused(err: unknown): never {
   if (!(err instanceof FinanceRefused)) throw err;
   const field = FIELD_ERRORS[err.code];
   if (field !== undefined) {
@@ -114,6 +116,13 @@ function refused(err: unknown): never {
   const conflict = CONFLICTS[err.code];
   if (conflict !== undefined) {
     throw new ApiError({ status: 409, code: 'conflict', detail: conflict });
+  }
+  if (err.code === 'version_conflict') {
+    throw new ApiError({
+      status: 409,
+      code: 'version_conflict',
+      detail: 'Somebody else changed this first. Load it again.',
+    });
   }
   if (err.code === 'reason_required') {
     throw new ApiError({
@@ -341,7 +350,7 @@ const importInput = (b: ImportBody) => ({
 });
 
 /** Leaves out what the request left out, so a patch changes only what it names. */
-function given<T extends object>(values: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+export function given<T extends object>(values: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined)) as {
     [K in keyof T]?: Exclude<T[K], undefined>;
   };

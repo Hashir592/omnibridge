@@ -18,6 +18,8 @@ export const APP_SECRET_NAMES = [
   'ebay.client_secret',
   'ebay.dev_id',
   'ebay.verification_token',
+  // EBAY-6 (ADR-108 5): made by the worker, never typed in (the database refuses it).
+  'ebay.signing_key',
   // EVRI-1, EVRI-2 (T-1201): the platform's client credentials, shared by every Evri account.
   'evri.client_id',
   'evri.client_secret',
@@ -111,11 +113,94 @@ export class AppSecretStore {
   /** The value of one slot, or undefined when it is not set. */
   async get(name: AppSecretName, slot: AppSecretSlot = 'current'): Promise<Secret | undefined> {
     if (!isAppSecretName(name)) throw new Error('Unknown app secret');
-    const { rows } = await sql<{ ciphertext: Buffer; key_version: string }>`
+    const { rows } = await sql<{ ciphertext: Buffer | null; key_version: string }>`
       SELECT ciphertext, key_version FROM app.app_secret_read(${name}, ${slot})`.execute(this.#db);
     const row = rows[0];
     if (row === undefined) return undefined;
+    // The database gives eBay's signing key to the worker only (ADR-108 5).
+    if (row.ciphertext === null) throw new Error('This process may not read that app secret');
     const key = await this.#keys.version(Number(row.key_version));
     return new Secret(key.decrypt(row.ciphertext, aad(name)).toString('utf8'));
+  }
+}
+
+/** What the console shows of the eBay signing key: dates and the newest request, never the key. */
+export interface EbaySigningKeyStatus {
+  /** The newest request; null when nobody asked yet. */
+  request: { state: 'waiting' | 'made' | 'failed'; at: Date; errorCode: string | null } | null;
+  current: { setAt: Date; expiresAt: Date } | null;
+  next: { setAt: Date; expiresAt: Date } | null;
+}
+
+/**
+ * eBay's signing key (EBAY-6, ADR-108 5): a platform admin asks for one, the worker has eBay make it
+ * and seals it here. No person ever sees it, and nobody can put one in by hand.
+ */
+export class EbaySigningKeyStore {
+  readonly #db: Kysely<MainDb>;
+  readonly #keys: Pick<PlatformKeys, 'current'>;
+
+  constructor(db: Kysely<MainDb>, keys: Pick<PlatformKeys, 'current'>) {
+    this.#db = db;
+    this.#keys = keys;
+  }
+
+  /** False while one is being made. */
+  async request(userId: string, id: string, now: Date, ip: string | null): Promise<boolean> {
+    const { rows } = await sql<{ ok: boolean }>`
+      SELECT app.ebay_signing_key_request(${userId}::uuid, ${id}::uuid, ${now}, ${ip}::inet)
+             AS ok`.execute(this.#db);
+    return rows[0]?.ok === true;
+  }
+
+  async status(userId: string): Promise<EbaySigningKeyStatus> {
+    const { rows } = await sql<{
+      state: 'waiting' | 'made' | 'failed' | null;
+      requested_at: Date | null;
+      error_code: string | null;
+      current_set_at: Date | null;
+      current_expires_at: Date | null;
+      next_set_at: Date | null;
+      next_expires_at: Date | null;
+    }>`SELECT * FROM app.ebay_signing_key_status(${userId}::uuid)`.execute(this.#db);
+    const r = rows[0];
+    const slot = (setAt: Date | null | undefined, expiresAt: Date | null | undefined) =>
+      setAt == null || expiresAt == null ? null : { setAt, expiresAt };
+    return {
+      request:
+        r?.state == null || r.requested_at === null
+          ? null
+          : { state: r.state, at: r.requested_at, errorCode: r.error_code },
+      current: slot(r?.current_set_at, r?.current_expires_at),
+      next: slot(r?.next_set_at, r?.next_expires_at),
+    };
+  }
+
+  /** False until there is a key, and again once eBay has ended it (3 years). */
+  async ready(now: Date): Promise<boolean> {
+    const { rows } = await sql<{ ok: boolean }>`
+      SELECT app.ebay_signing_key_ready(${now}) AS ok`.execute(this.#db);
+    return rows[0]?.ok === true;
+  }
+
+  /** The request the worker has to do (ob_worker). */
+  async waiting(): Promise<string | undefined> {
+    const { rows } = await sql<{ id: string | null }>`
+      SELECT app.ebay_signing_key_waiting() AS id`.execute(this.#db);
+    return rows[0]?.id ?? undefined;
+  }
+
+  /** Seals the new key: in use at once when there is none, else as the next one. */
+  async made(id: string, key: { secret: Secret; expiresAt: Date }, now: Date): Promise<boolean> {
+    const dataKey = await this.#keys.current();
+    const sealed = dataKey.encrypt(key.secret.reveal(), aad('ebay.signing_key'));
+    const { rows } = await sql<{ ok: boolean }>`
+      SELECT app.ebay_signing_key_made(${id}::uuid, ${sealed}, ${dataKey.version},
+                                       ${key.expiresAt}, ${now}) AS ok`.execute(this.#db);
+    return rows[0]?.ok === true;
+  }
+
+  async failed(id: string, code: string, now: Date): Promise<void> {
+    await sql`SELECT app.ebay_signing_key_failed(${id}::uuid, ${code}, ${now})`.execute(this.#db);
   }
 }

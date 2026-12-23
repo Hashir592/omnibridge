@@ -25,6 +25,8 @@ export const AMAZON_OPERATION_LIMITS: Readonly<Record<string, { rate: number; bu
   'reports.getReportDocument': { rate: 0.0167, burst: 15 },
   'solicitations.getSolicitationActionsForOrder': { rate: 1, burst: 5 },
   'solicitations.createProductReviewAndSellerFeedbackSolicitation': { rate: 1, burst: 5 },
+  'finances.listTransactions': { rate: 0.5, burst: 10 },
+  'finances.listFinancialEventGroups': { rate: 0.5, burst: 30 },
 };
 /** An operation not listed yet gets a cautious plan until its own is added. */
 const UNKNOWN = { rate: 0.5, burst: 1 };

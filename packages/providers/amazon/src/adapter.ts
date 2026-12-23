@@ -15,6 +15,9 @@ import {
   type AccessToken,
   type ChannelAdapter,
   type ChannelOrder,
+  type FinanceEntry,
+  type FinancePage,
+  type FinancePayout,
   type ListingInfo,
   type OrderSource,
   type Page,
@@ -25,6 +28,7 @@ import {
 } from '@omnibridge/provider-kit';
 import { z } from 'zod';
 import { AMAZON_APIS, UK_MARKETPLACE_ID } from './apis.ts';
+import { parseAmazonPayouts, parseAmazonTransactions } from './finances.ts';
 import { openListingsReport, type ListingsReport } from './listings-report.ts';
 import { readReportText } from './report-text.ts';
 import { parseAmazonOrderPage } from './orders.ts';
@@ -256,6 +260,21 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
     mayAskForReview(access: AccessToken, orderId: string): Promise<boolean>;
     /** CS-5: asks Amazon to send the buyer its one review request. */
     askForReview(access: AccessToken, orderId: string): Promise<void>;
+    /**
+     * FEE-1: transactions by the time Amazon posted them (at most 180 days), or all of one payout.
+     * A page can be empty and still have a next one.
+     */
+    financeTransactions(
+      access: AccessToken,
+      which: { from: Date; to: Date } | { payoutRef: string },
+      page?: string,
+    ): Promise<FinancePage<FinanceEntry>>;
+    /** FEE-4: payouts whose period starts in this time. */
+    financePayouts(
+      access: AccessToken,
+      which: { from: Date; to: Date },
+      page?: string,
+    ): Promise<FinancePage<FinancePayout>>;
     /** The feed's outcome: still processing, or a result per SKU (INV-8). */
     stockFeedResult(
       access: AccessToken,
@@ -353,6 +372,21 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
     const was = open;
     open = undefined;
     await was?.report.close();
+  };
+
+  /**
+   * A Finances call. As for Solicitations below, a 403 refuses this call (no Finance role), not the
+   * account's access.
+   */
+  const finances = async (access: AccessToken, path: string, params: Record<string, string>) => {
+    const url = new URL(`finances/${path}`, api);
+    for (const [name, value] of Object.entries(params)) url.searchParams.set(name, value);
+    const res = await options.http.request('amazon', { url, headers: headers(access) });
+    if (res.status === 403) {
+      await res.body?.cancel();
+      throw new ProviderRejected('amazon', 'http_403');
+    }
+    return spJson(res);
   };
 
   /**
@@ -682,6 +716,34 @@ export function createAmazonAdapter(options: AmazonAdapterOptions): AmazonAdapte
         else refused.push({ sku: level.sku, code });
       });
       return { accepted, refused };
+    },
+
+    async financeTransactions(access, which, page) {
+      return parseAmazonTransactions(
+        await finances(access, '2024-06-19/transactions', {
+          ...('payoutRef' in which
+            ? {
+                relatedIdentifierName: 'FINANCIAL_EVENT_GROUP_ID',
+                relatedIdentifierValue: which.payoutRef,
+              }
+            : {
+                postedAfter: which.from.toISOString(),
+                postedBefore: which.to.toISOString(),
+              }),
+          ...(page === undefined ? {} : { nextToken: page }),
+        }),
+      );
+    },
+
+    async financePayouts(access, which, page) {
+      return parseAmazonPayouts(
+        await finances(access, 'v0/financialEventGroups', {
+          MaxResultsPerPage: '100',
+          FinancialEventGroupStartedAfter: which.from.toISOString(),
+          FinancialEventGroupStartedBefore: which.to.toISOString(),
+          ...(page === undefined ? {} : { NextToken: page }),
+        }),
+      );
     },
 
     async pushStock(access, levels: readonly StockLevel[]): Promise<WriteResult> {

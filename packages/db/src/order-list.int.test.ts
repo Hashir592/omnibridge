@@ -283,6 +283,40 @@ describe('the order list (T-1004)', () => {
     expect(await reads.filterVisible(w.ctx, { companyId: randomUUID() })).toBe(false);
   });
 
+  it('[AMZ-13][EBAY-11][SHP-1] the open orders of a deleted account are in All orders only', async () => {
+    const w = await world();
+    const set = (ref: string, value: string) =>
+      root.query(
+        `UPDATE app.orders SET ship_by = $3 WHERE workspace_id = $1 AND external_order_id = $2`,
+        [w.ctx.workspaceId, ref, value],
+      );
+    await put(w, { ref: 'D-LATE', at: '2026-11-18T10:00:00Z' });
+    await put(w, { ref: 'D-TODAY', at: '2026-11-19T10:00:00Z' });
+    await set('D-LATE', '2026-11-19T08:00:00Z');
+    await set('D-TODAY', '2026-11-20T20:00:00Z');
+    const counts = () => reads.viewCounts(w.ctx, {}, COUNT_CAP);
+    expect(await counts()).toMatchObject({ all: 2, awaiting: 2, today: 1, overdue: 1 });
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, now(), '{}', '{}' FROM app.channel_accounts
+        WHERE id = $1`,
+      [w.account],
+    );
+    expect(await counts()).toMatchObject({ all: 2, awaiting: 0, today: 0, overdue: 0 });
+    // Each list shows what its count says; All orders keeps them, with their status.
+    for (const f of [
+      { status: 'awaiting_dispatch' },
+      { shipBy: 'today' },
+      { shipBy: 'overdue' },
+    ] as const)
+      expect((await refs(w, f)).refs).toEqual([]);
+    expect((await refs(w, {})).items.map((o) => o.status)).toEqual([
+      'awaiting_dispatch',
+      'awaiting_dispatch',
+    ]);
+  });
+
   it('[ORD-1] ADR-096: the any-flag filter, a capped count per view, and the order’s labels on its detail', async () => {
     const w = await world();
     const set = (ref: string, sqlSet: string) =>

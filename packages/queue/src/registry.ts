@@ -466,6 +466,18 @@ export const ebayStandardsJob = defineJob({
 });
 
 /**
+ * T-1701 (FEE-1, FEE-4): one Amazon or eBay account's fees and payouts, every 6 hours, queued by
+ * orders.sync_accounts. A wait for the rate limit goes on from the last day that was stored.
+ */
+export const financeReadJob = defineJob({
+  type: 'finance.read',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 3, delaySeconds: 600, backoff: true, maxDelaySeconds: 7_200 },
+  expireInSeconds: 1_800,
+});
+
+/**
  * CS-5: one Amazon account's review requests, once a day while they are switched on. What is done
  * is kept per order, so a wait for the rate limit or a retry goes on with the next order.
  */
@@ -595,6 +607,7 @@ export const JOBS: readonly JobDefinition[] = [
   amazonMessageTestJob,
   ebayFeedbackJob,
   ebayStandardsJob,
+  financeReadJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,
@@ -716,6 +729,16 @@ export const amazonMailPollJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * ADR-108 (5): makes the eBay signing key a platform admin asked for, within 2 minutes. Light: a run
+ * with nothing asked is one query.
+ */
+export const ebaySigningKeyJob = definePlatformJob({
+  type: 'ebay.signing-key',
+  cron: '*/2 * * * *',
+  heavy: false,
+});
+
 /** FA-10: the nightly orphan sweep, one orders.orphan_sweep job per workspace (03:40 London). */
 export const ordersOrphanSweepPlatformJob = definePlatformJob({
   type: 'orders.orphan-sweep',
@@ -748,4 +771,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   amazonWatchSweepJob,
   amazonAppWatchJob,
   amazonMailPollJob,
+  ebaySigningKeyJob,
 ];

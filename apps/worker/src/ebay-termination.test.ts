@@ -57,12 +57,8 @@ describe('eBay termination (EBAY-11, DEL-1, DEL-3)', () => {
     const did: string[] = [];
     const handler = ebayTerminateHandler({
       accounts: {
-        list: () =>
-          Promise.resolve([
-            account('a-ebay-1', 'ebay'),
-            account('a-site', 'website'),
-            account('a-ebay-2', 'ebay'),
-          ]),
+        listTerminated: () =>
+          Promise.resolve([account('a-ebay-1', 'ebay'), account('a-ebay-2', 'ebay')]),
         // The second was disconnected before.
         archive: (_ctx, id) => {
           did.push(`archive ${id}`);

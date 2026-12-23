@@ -496,6 +496,10 @@ export class ShippingRepository {
         sql`o.workspace_id = ${ctx.workspaceId}::uuid`,
         sql`o.status = 'awaiting_dispatch'`,
         sql`NOT o.fba`,
+        // AMZ-13, EBAY-11: the address and the account are gone, so no label is possible.
+        sql`NOT EXISTS (SELECT 1 FROM app.account_deletions d
+                         WHERE d.workspace_id = o.workspace_id
+                           AND d.channel_account_id = o.channel_account_id)`,
       ];
       if (filter.companyId !== undefined) where.push(sql`o.company_id = ${filter.companyId}::uuid`);
       if (filter.channelAccountId !== undefined) {

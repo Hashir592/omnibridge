@@ -46,7 +46,10 @@ export type FinanceRefusal =
   | 'duplicate_reference'
   | 'employee_has_payroll'
   | 'duplicate_month'
-  | 'net_above_total';
+  | 'net_above_total'
+  | 'version_conflict'
+  | 'not_a_draft'
+  | 'not_posted';
 
 /** A finance change that breaks a rule; nothing is saved. */
 export class FinanceRefused extends Error {

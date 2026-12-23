@@ -1,5 +1,6 @@
 import { EBAY_SDK_SAMPLE } from '@omnibridge/provider-ebay/testing';
 import { ebayMessageRoutes, MOCK_SELLER } from './ebay-messages.ts';
+import { ebayFinanceRoutes } from './finances.ts';
 import { ebayFeedbackMock, ebayStandardsMock } from './ebay-service.ts';
 import {
   accessToken,
@@ -104,6 +105,7 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
   };
   ebayMessageRoutes(app, scenarios, callAccount);
   ebayStandardsMock(app, scenarios, callAccount);
+  ebayFinanceRoutes(app, APP_TOKEN, callAccount);
 
   app.get<{ Querystring: { filter?: string; limit?: string; offset?: string } }>(
     '/ebay/sell/fulfillment/v1/order',

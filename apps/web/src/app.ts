@@ -54,7 +54,7 @@ import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
 import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers } from './finance-figures.ts';
-import { financeSourceHandlers } from './finance-sources.ts';
+import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
 import type { AuthService } from './auth/service.ts';
 import { contractRoutesPlugin, installContract, type Handlers } from './contract.ts';
 import type { SpaFiles } from './spa.ts';
@@ -167,6 +167,7 @@ export interface WebAppOptions {
   shipping?: ShippingOptions;
   /** Finance I (T-1601); without it those routes answer 404. */
   finance?: FinanceOptions;
+  financeSources?: FinanceSourceOptions;
   /** ADR-059: reads a workspace's module toggles; without it every route behind one answers 404. */
   modules?: Pick<WorkspaceRepository, 'moduleOn'>;
   /** Collect the OpenAPI document; set by the contract generator and tests only. */
@@ -270,6 +271,7 @@ export function buildWebApp({
   ebayService,
   shipping,
   finance,
+  financeSources,
   modules,
 }: WebAppOptions) {
   const app = Fastify({ loggerInstance: logger, trustProxy: trustedProxies ?? false });
@@ -348,7 +350,7 @@ export function buildWebApp({
     ...websiteHandlers(website),
     ...shippingHandlers(shipping),
     ...financeHandlers(finance),
-    ...financeSourceHandlers(),
+    ...financeSourceHandlers(financeSources),
     ...financeFigureHandlers(),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);

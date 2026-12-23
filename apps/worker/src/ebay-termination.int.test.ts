@@ -218,4 +218,23 @@ describe('an eBay termination in db-main (EBAY-11, DEL-1, DEL-3)', () => {
       completedAt: later,
     });
   });
+
+  it('[EBAY-11][DEL-1] an account connected after the termination started keeps its data, also when its workspace’s job runs late', async () => {
+    const late = await seller(new Date(T0.getTime() + 2 * 24 * HOUR_MS));
+    clock = new Date(T0.getTime() + 3 * 24 * HOUR_MS);
+    sent.length = 0;
+    expect(await terminate(late.ws)).toEqual({ accounts: 0 });
+    expect(sent).toEqual([]);
+    // A job that names it all the same is refused by the database, and changes nothing.
+    await expect(purge(late.ws, late.account)).rejects.toThrow('ebay_account_purge');
+    const { rows } = await root.query(
+      `SELECT c.archived_at, l.ended_at,
+              (SELECT count(*)::int FROM app.sync_cursors s
+                WHERE s.channel_account_id = c.id) AS cursors
+         FROM app.channel_accounts c JOIN app.listings l ON l.channel_account_id = c.id
+        WHERE c.id = $1`,
+      [late.account],
+    );
+    expect(rows).toEqual([{ archived_at: null, ended_at: null, cursors: 1 }]);
+  });
 });

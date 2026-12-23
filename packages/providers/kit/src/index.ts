@@ -8,11 +8,20 @@ export {
   GbpAmount,
   GbpCodeAmount,
   GbpDiscount,
+  GbpNumber,
   GbpSignedAmount,
   PenceAmount,
   PenceDiscount,
   penceFromAmount,
 } from './money.ts';
+export {
+  financeEntries,
+  type FinanceEntry,
+  type FinanceKind,
+  type FinancePage,
+  type FinancePayout,
+  type FinancePayoutState,
+} from './finance.ts';
 export type {
   AccessToken,
   AdsAdapter,

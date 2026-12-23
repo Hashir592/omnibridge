@@ -23,7 +23,7 @@ import { createLogger } from '@omnibridge/logger';
 import { buildMockServer } from '@omnibridge/provider-mocks';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import { buildWebApp } from './app.ts';
 import { createOAuthFlows } from './oauth-exchange.ts';
 
@@ -95,12 +95,15 @@ describe('connecting an Amazon seller (T-1801)', () => {
     };
   };
 
+  /** An app key no operator has saved yet. */
+  let missing: string | undefined;
   const build = () => {
     const flows = createOAuthFlows({
       mode: 'mock',
       mocksUrl: mockUrl,
       mocksPublicUrl: mockUrl,
-      secrets: (name) => Promise.resolve(new Secret(`synthetic-${name}`)),
+      secrets: (name) =>
+        Promise.resolve(name === missing ? undefined : new Secret(`synthetic-${name}`)),
     });
     return buildWebApp({
       logger,
@@ -291,6 +294,25 @@ describe('connecting an Amazon seller (T-1801)', () => {
       [accountId],
     );
     expect(held.rows).toEqual([{ held: true }]);
+  });
+
+  it('[AMZ-2] without OmniBridge’s Amazon keys, connecting says so before Amazon’s page and takes no place', async () => {
+    const states = 'SELECT count(*)::int AS n FROM app.amazon_connect_states';
+    const before = (await root.query(states)).rows;
+    onTestFinished(() => {
+      missing = undefined;
+    });
+    for (const key of ['amazon.lwa_client_id', 'amazon.lwa_client_secret']) {
+      missing = key;
+      const res = await connect(a);
+      expect(res.statusCode, key).toBe(409);
+      expect(res.json()).toMatchObject({
+        code: 'not_set_up',
+        detail: 'Amazon is not set up yet. Ask OmniBridge support.',
+      });
+      expect(res.headers['set-cookie']).toBeUndefined();
+    }
+    expect((await root.query(states)).rows).toEqual(before);
   });
 
   it('[AMZ-6] a missing, reused, expired or foreign state is refused: nothing is exchanged or stored', async () => {

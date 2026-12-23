@@ -96,6 +96,14 @@ export class EbayBudgetRepository implements EbayBudgetStore {
       return { reserved: row.reserved, calls: Number(row.calls), cap: Number(row.cap) };
     });
   }
+
+  /** One call of the app itself, which belongs to no seller (ob_worker). False: not today. */
+  async reserveApp(input: { api: string; day: string; cap: number; now: Date }): Promise<boolean> {
+    const { rows } = await sql<{ ok: boolean }>`
+      SELECT app.ebay_app_call_reserve(${input.api}, ${input.day}::date, ${input.cap}::bigint,
+                                       ${input.now}::timestamptz) AS ok`.execute(this.#db);
+    return rows[0]?.ok === true;
+  }
 }
 
 /** EBAY-8: one rate eBay reported, as stored. */
