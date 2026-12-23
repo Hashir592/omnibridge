@@ -47,7 +47,7 @@ import { stockHandlers, type StockOptions } from './stock.ts';
 import { ordersHandlers, type OrdersOptions } from './orders.ts';
 import { amazonHandlers } from './amazon.ts';
 import { amazonHealthHandlers, type AmazonHealthOptions } from './amazon-health.ts';
-import { amazonMessageHandlers } from './amazon-messages.ts';
+import { amazonMessageHandlers, type AmazonMessagesOptions } from './amazon-messages.ts';
 import { ebayServiceHandlers, type EbayServiceOptions } from './ebay-service.ts';
 import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
@@ -158,6 +158,8 @@ export interface WebAppOptions {
   /** Shipping, Evri and labels (T-1201); without it those routes answer 404. */
   /** T-1802: Amazon health and feedback. */
   amazonHealth?: AmazonHealthOptions;
+  /** Amazon buyer messages (T-1803). Absent: its routes answer 404. */
+  amazonMessages?: AmazonMessagesOptions;
   /** T-1502: the eBay messages inbox. Absent: its routes answer 404. */
   ebayService?: EbayServiceOptions;
   shipping?: ShippingOptions;
@@ -262,6 +264,7 @@ export function buildWebApp({
   orders,
   website,
   amazonHealth,
+  amazonMessages,
   ebayService,
   shipping,
   finance,
@@ -336,7 +339,7 @@ export function buildWebApp({
     ),
     ...amazonHealthHandlers(amazonHealth),
     ...ebayServiceHandlers(ebayService),
-    ...amazonMessageHandlers(),
+    ...amazonMessageHandlers(amazonMessages),
     ...catalogueHandlers(catalogue),
     ...stockHandlers(stock),
     ...ordersHandlers(orders),

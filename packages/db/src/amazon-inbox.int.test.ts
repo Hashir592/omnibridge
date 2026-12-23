@@ -3,13 +3,20 @@ import type { TenantContext } from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { AmazonInboxRepository, type AmazonMessageInput } from './amazon-inbox.ts';
+import {
+  AmazonInboxRepository,
+  amazonReplyWrite,
+  type AmazonInboxFilter,
+  type AmazonMessageInput,
+} from './amazon-inbox.ts';
 import { ChannelAccountRepository } from './channel-accounts.ts';
 import { CompanyRepository } from './companies.ts';
 import { DeletionLog } from './deletion.ts';
 import { migrateMain } from './migrate.ts';
+import { OutboundWriteRepository } from './outbound.ts';
 import { createMainDb, type MainDbHandle } from './pool.ts';
 import { Tenancy } from './tenant.ts';
+import { MembershipRepository, UserRepository } from './users.ts';
 import { WorkspaceRepository } from './workspaces.ts';
 
 const NOW = new Date('2026-12-22T09:00:00.000Z');
@@ -25,6 +32,8 @@ describe('the Amazon messages inbox in db-main (CS-6, TEN-1)', () => {
   let worker: MainDbHandle;
   let app: MainDbHandle;
   let inbox: AmazonInboxRepository;
+  /** As the web app has it: one user's companies only. */
+  let web: AmazonInboxRepository;
 
   const world = async () => {
     const workspaceId = randomUUID();
@@ -105,6 +114,7 @@ describe('the Amazon messages inbox in db-main (CS-6, TEN-1)', () => {
     worker = createMainDb({ ...cluster.connection('ob_worker'), max: 3 });
     app = createMainDb({ ...cluster.connection('ob_app'), max: 1 });
     inbox = new AmazonInboxRepository(worker.db);
+    web = new AmazonInboxRepository(app.db);
   });
 
   afterAll(async () => {
@@ -281,6 +291,235 @@ describe('the Amazon messages inbox in db-main (CS-6, TEN-1)', () => {
     expect(
       await w.run((c) => inbox.pick(c, w.account.channelAccountId, [conversationId], null)),
     ).toBeUndefined();
+  });
+
+  /** A user of the workspace, and what they do to a conversation. */
+  const member = async (w: Awaited<ReturnType<typeof world>>) => {
+    const userId = randomUUID();
+    const asUser = <T>(fn: (c: TenantContext) => Promise<T>, companyIds = [w.account.companyId]) =>
+      new Tenancy(app.db).run({ workspaceId: w.workspaceId, companyIds, userId }, fn);
+    await asUser(async (c) => {
+      await new UserRepository(app.db).create(c, {
+        id: userId,
+        email: `${userId}@example.test`,
+        name: 'Sam Packer',
+      });
+      await new MembershipRepository(app.db).add(c, { userId, role: 'admin' });
+    });
+    const reply = (conversationId: string, at: Date, clientRef = randomUUID()) =>
+      asUser(async (c) => {
+        const added = await web.addReply(c, {
+          conversationId,
+          clientRef,
+          piiRef: randomUUID(),
+          userId,
+          at,
+        });
+        if (added === undefined || added === 'deleted' || !added.created)
+          return { added, writeId: '' };
+        const { id } = await new OutboundWriteRepository(app.db).insert(
+          c,
+          amazonReplyWrite(
+            { id: conversationId, channelAccountId: w.account.channelAccountId },
+            added.message,
+          ),
+          at,
+        );
+        await web.setReplyWrite(c, added.message.id, id);
+        return { added, writeId: id };
+      });
+    /** The write ends as the sender would end it. */
+    const ends = async (writeId: string, sentAt: Date | null) => {
+      const writes = new OutboundWriteRepository(worker.db);
+      await w.run((c) =>
+        sentAt === null
+          ? writes.fail(c, writeId, { code: 'amazon.reply_refused', attempted: true, at: NOW })
+          : writes.sent(c, writeId, { sent_at: sentAt.toISOString() }, sentAt),
+      );
+      return w.run((c) => inbox.settled(c, writeId, NOW));
+    };
+    const list = (view: AmazonInboxFilter['view'], companyIds?: string[]) =>
+      asUser((c) => web.list(c, { view }, { offset: 0, limit: 50 }, 10_001), companyIds);
+    return { asUser, reply, ends, list };
+  };
+
+  it('[CS-6][TEN-3] the three views and their counts hold a user’s own companies only', async () => {
+    const w = await world();
+    const u = await member(w);
+    const order = await w.order('202-4444444-4444444');
+    const [open, unread, done] = [
+      await w.store({ writtenAt: ago(3), orderId: order }),
+      await w.store({ writtenAt: ago(2) }),
+      await w.store({ writtenAt: ago(1) }),
+    ];
+    await u.asUser((c) => web.update(c, open.conversationId, { read: true }, NOW));
+    await u.asUser((c) => web.update(c, done.conversationId, { done: true }, NOW));
+    const { items, views } = await u.list('open');
+    expect(items.map((c) => c.id)).toEqual([unread.conversationId, open.conversationId]);
+    expect(items[1]).toMatchObject({
+      buyerRef: open.piiRef,
+      orderId: order,
+      orderRef: '202-4444444-4444444',
+      unread: 0,
+      waitingSince: ago(3),
+    });
+    expect(views).toEqual({ open: 2, unread: 1, done: 1 });
+    expect((await u.list('unread')).items.map((c) => c.id)).toEqual([unread.conversationId]);
+    expect((await u.list('done')).items.map((c) => c.id)).toEqual([done.conversationId]);
+    // Open again: it waits for its answer as before.
+    expect(
+      await u.asUser((c) => web.update(c, done.conversationId, { done: false, read: false }, NOW)),
+    ).toMatchObject({ done: false, unread: 1, waitingSince: ago(1) });
+    // Another company's user has none of it, by any way in.
+    const none = [randomUUID()];
+    expect(await u.list('open', none)).toMatchObject({
+      items: [],
+      views: { open: 0, unread: 0, done: 0 },
+    });
+    const id = open.conversationId;
+    expect(await u.asUser((c) => web.thread(c, id, 200), none)).toBeUndefined();
+    expect(await u.asUser((c) => web.update(c, id, { done: true }, NOW), none)).toBeUndefined();
+    expect(
+      await u.asUser((c) => web.messaging(c, w.account.channelAccountId), none),
+    ).toBeUndefined();
+  });
+
+  it('[CS-6] a thread has its messages oldest first, with their files; one file is found by its conversation', async () => {
+    const w = await world();
+    const u = await member(w);
+    const files = [
+      { id: randomUUID(), contentType: 'image/png', sizeBytes: 9, state: 'clean' as const },
+      { id: randomUUID(), contentType: 'text/plain', sizeBytes: 5, state: 'infected' as const },
+    ];
+    const first = await w.store({ writtenAt: ago(5), files, filesLeftOut: 1 });
+    const { conversationId } = first;
+    await w.store({ conversationId, writtenAt: ago(4) });
+    const other = await w.store({ writtenAt: ago(1) });
+    const thread = await u.asUser((c) => web.thread(c, conversationId, 200));
+    expect(thread?.messages.map((m) => [m.writtenAt, m.files.length, m.filesLeftOut])).toEqual([
+      [ago(5), 2, 1],
+      [ago(4), 0, 0],
+    ]);
+    expect(thread?.messages[0]?.files).toEqual(files.map((f, position) => ({ ...f, position })));
+    expect(thread?.deleteAfter).toEqual(new Date('2027-01-21T05:00:00.000Z'));
+    const file = (id: string, companies?: string[]) =>
+      u.asUser((c) => web.file(c, id, files[1]?.id ?? ''), companies);
+    expect(await file(conversationId)).toEqual({ ...files[1], position: 1, piiRef: first.piiRef });
+    expect(await file(other.conversationId)).toBeUndefined();
+    expect(await file(conversationId, [randomUUID()])).toBeUndefined();
+  });
+
+  it('[CS-6] a reply is kept once, is handed over once, and answers what the buyer wrote before it', async () => {
+    const w = await world();
+    const u = await member(w);
+    const { conversationId } = await w.store({ writtenAt: ago(5) });
+    const clientRef = randomUUID();
+    const { added, writeId } = await u.reply(conversationId, ago(4), clientRef);
+    expect(added).toMatchObject({
+      created: true,
+      message: { sender: 'seller', sentByName: 'Sam Packer', state: 'sending' },
+    });
+    expect((await u.reply(conversationId, ago(3), clientRef)).added).toMatchObject({
+      created: false,
+    });
+    const handOver = () => w.run((c) => inbox.handOver(c, writeId, ago(3)));
+    expect(await handOver()).toBe(true);
+    // A worker that died here may have sent it: the next one is told no.
+    expect(await handOver()).toBe(false);
+    await w.run((c) => inbox.handBack(c, writeId));
+    expect(await handOver()).toBe(true);
+    expect(await u.ends(writeId, ago(3))).toBe(conversationId);
+    expect(await w.row(conversationId)).toMatchObject({
+      last_message_at: ago(3),
+      last_message_from: 'seller',
+      waiting_since: null,
+    });
+    expect(await handOver()).toBe(false);
+    expect(await w.run((c) => inbox.settled(c, writeId, NOW))).toBeUndefined();
+
+    // The buyer wrote again while the next reply was on its way: that one still waits.
+    await w.store({ conversationId, writtenAt: ago(2.5) });
+    const second = await u.reply(conversationId, ago(2));
+    await w.store({ conversationId, writtenAt: ago(1.5) });
+    await u.ends(second.writeId, ago(1));
+    expect(await w.row(conversationId)).toMatchObject({
+      last_message_at: ago(1),
+      last_message_from: 'buyer',
+      waiting_since: ago(1.5),
+    });
+    // One that failed answers nothing.
+    const third = await u.reply(conversationId, ago(0.5));
+    expect(await u.ends(third.writeId, null)).toBe(conversationId);
+    expect(await w.row(conversationId)).toMatchObject({
+      last_message_at: ago(1),
+      waiting_since: ago(1.5),
+    });
+    const thread = await u.asUser((c) => web.thread(c, conversationId, 200));
+    expect(thread?.messages.map((m) => m.state)).toEqual([
+      'sent',
+      'sent',
+      'sent',
+      'sent',
+      'sent',
+      'failed',
+    ]);
+  });
+
+  it('[CS-6][DP-5] a conversation whose words are deleted takes no reply, nor one of another company', async () => {
+    const w = await world();
+    const u = await member(w);
+    const { conversationId, piiRef } = await w.store({ writtenAt: ago(5) });
+    const input = {
+      conversationId,
+      clientRef: randomUUID(),
+      piiRef: randomUUID(),
+      userId: randomUUID(),
+      at: NOW,
+    };
+    expect(await u.asUser((c) => web.addReply(c, input), [randomUUID()])).toBeUndefined();
+    await w.forget([piiRef]);
+    expect(await u.asUser((c) => web.addReply(c, input))).toBe('deleted');
+    expect(await u.asUser((c) => web.thread(c, conversationId, 200))).toMatchObject({
+      conversation: { buyerRef: null },
+      messages: [],
+      deleteAfter: null,
+    });
+  });
+
+  it('[CS-6] a test email counts for the account and the test it was sent for only', async () => {
+    const [w, other] = [await world(), await world()];
+    const u = await member(w);
+    const id = w.account.channelAccountId;
+    const [first, second] = [randomUUID(), randomUUID()];
+    const start = (test: string, at: Date) => u.asUser((c) => web.startTest(c, id, test, at));
+    const state = async () => (await u.asUser((c) => web.messaging(c, id)))?.test?.state;
+    expect(await u.asUser((c) => web.messaging(c, id))).toEqual({
+      companyId: w.account.companyId,
+      token: null,
+      lastReceivedAt: null,
+      test: null,
+    });
+    expect(await start(first, NOW)).toBe(false);
+    const token = newToken();
+    await u.asUser((c) => web.start(c, w.account, token, NOW));
+    await other.run((c) => inbox.start(c, other.account, newToken(), NOW));
+    expect(await start(first, ago(1))).toBe(true);
+    expect(await start(second, new Date(ago(1).getTime() + 60_000))).toBe(false);
+    expect(await w.run((c) => inbox.testAddress(c, id, first))).toBe(token);
+    // Two minutes on, a new one takes its place.
+    expect(await start(second, new Date(ago(1).getTime() + 120_000))).toBe(true);
+    expect(await w.run((c) => inbox.testAddress(c, id, first))).toBeUndefined();
+    const end = (test: string, how: 'arrived' | 'failed') =>
+      w.run((c) => inbox.endTest(c, id, test, how));
+    expect(await end(first, 'arrived')).toBe(false);
+    expect(
+      await other.run((c) => inbox.endTest(c, other.account.channelAccountId, second, 'arrived')),
+    ).toBe(false);
+    expect(await state()).toBe('sending');
+    expect(await end(second, 'arrived')).toBe(true);
+    // Its email came in, whatever the sender heard.
+    expect(await end(second, 'failed')).toBe(true);
+    expect(await state()).toBe('arrived');
   });
 
   it('[CS-6] the mailbox’s last read moves forward only', async () => {

@@ -67,7 +67,7 @@ import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-ama
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
 import { createWebsiteAdapter, websiteOrderStream } from '@omnibridge/provider-website';
-import { mailboxServer, openMailbox } from '@omnibridge/provider-zoho-mail';
+import { mailboxServer, openMailbox, sendingServer } from '@omnibridge/provider-zoho-mail';
 import { AccessTokenCache, ProviderHttp } from '@omnibridge/provider-kit';
 import { withCarrierSlot } from '@omnibridge/provider-kit/carrier';
 import {
@@ -125,6 +125,11 @@ import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from '.
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import { watchAmazonApp } from './amazon-app.ts';
 import { readAmazonMailbox } from './amazon-mail.ts';
+import {
+  amazonMessageTestHandler,
+  amazonReplyOperations,
+  amazonReplySettled,
+} from './amazon-replies.ts';
 import { amazonReportHandler } from './amazon-reports.ts';
 import { amazonReviewHandler } from './amazon-reviews.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
@@ -327,6 +332,14 @@ const amazonMailPassword = process.env.AMAZON_MAIL_PASSWORD_FILE
   : providerMode === 'mock'
     ? new Secret('mock')
     : undefined;
+/** The same mailbox, sending: a reply to its buyer's address at Amazon, or our own test email. */
+const amazonOutgoing =
+  amazonMailPassword === undefined
+    ? undefined
+    : {
+        server: sendingServer({ mode: providerMode, mocksUrl: process.env.PROVIDER_MOCKS_URL }),
+        password: amazonMailPassword,
+      };
 const catalogueRepo = new CatalogueRepository(handlerDb.db);
 const orderIngest: OrderIngest = new OrderIngest(handlerDb.db, {
   catalogue: catalogueRepo,
@@ -369,6 +382,7 @@ const labelDeps = {
 // T-1502: the eBay inbox. A reply that was sent keeps the conversation's text 30 days more (CS-2).
 const ebayInbox = new EbayInboxRepository(handlerDb.db);
 const ebayFeedback = new EbayFeedbackRepository(handlerDb.db);
+const amazonSettled = amazonReplySettled({ inbox: amazonInbox, queue });
 const ebayReplySettled = ebaySettled({ inbox: ebayInbox, feedback: ebayFeedback, queue });
 await registerHandlers(queue, {
   'files.scan': scanFileHandler({
@@ -450,6 +464,15 @@ await registerHandlers(queue, {
         feedback: ebayFeedback,
         tenancy: syncPorts.tenancy,
       }),
+      // T-1803 (CS-6): the replies to Amazon buyers, by email.
+      ...amazonReplyOperations({
+        adapter: amazonAdapter,
+        mail: amazonOutgoing,
+        vault: workerVault,
+        inbox: amazonInbox,
+        tenancy: syncPorts.tenancy,
+        logger: log,
+      }),
       ...outboundOperations({
         ebay: ebayAdapter,
         website: websiteAdapter,
@@ -471,6 +494,7 @@ await registerHandlers(queue, {
       await stockEngine.recordPushResult(ctx, writeId);
       await shipping.trackingSettled(ctx, writeId);
       await ebayReplySettled(ctx, writeId);
+      await amazonSettled(ctx, writeId);
     },
     logger: log,
   }),
@@ -518,6 +542,12 @@ await registerHandlers(queue, {
     tenancy: syncPorts.tenancy,
     inbox: amazonInbox,
     vault: workerVault,
+  }),
+  'amazon.message_test': amazonMessageTestHandler({
+    tenancy: syncPorts.tenancy,
+    mail: amazonOutgoing,
+    inbox: amazonInbox,
+    logger: log,
   }),
   // T-1502 (CS-3, HLT-2, HLT-4): each eBay account's feedback every 2 hours, and its seller
   // standards once a day.

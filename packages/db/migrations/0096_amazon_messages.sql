@@ -22,11 +22,14 @@ CREATE TABLE app.amazon_message_accounts (
   token text NOT NULL CHECK (token ~ '^[0-9a-f]{32}$'),
   created_at timestamptz NOT NULL,
   last_received_at timestamptz,
+  -- The test email carries this id, so that only our own one counts as arrived.
+  test_id uuid,
   test_sent_at timestamptz,
   test_state text CHECK (test_state IN ('sending', 'arrived', 'failed')),
   PRIMARY KEY (workspace_id, channel_account_id),
   CONSTRAINT amazon_message_accounts_token UNIQUE (token),
-  CONSTRAINT amazon_message_accounts_test CHECK ((test_sent_at IS NULL) = (test_state IS NULL)),
+  CONSTRAINT amazon_message_accounts_test CHECK (
+    (test_sent_at IS NULL) = (test_state IS NULL) AND (test_id IS NULL) = (test_state IS NULL)),
   CONSTRAINT amazon_message_accounts_account_fk FOREIGN KEY (workspace_id, channel_account_id)
     REFERENCES app.channel_accounts (workspace_id, id),
   CONSTRAINT amazon_message_accounts_company_fk FOREIGN KEY (workspace_id, company_id)
@@ -107,6 +110,8 @@ CREATE TABLE app.amazon_messages (
   state text NOT NULL DEFAULT 'sent' CHECK (state IN ('sending', 'sent', 'failed')),
   client_ref uuid,
   write_id uuid,
+  -- A reply's email went to the mail server: from here on it may have been sent, so never again.
+  handed_over_at timestamptz,
   PRIMARY KEY (workspace_id, id),
   CONSTRAINT amazon_messages_client_ref UNIQUE (workspace_id, conversation_id, client_ref),
   CONSTRAINT amazon_messages_source CHECK (external_id IS NOT NULL OR client_ref IS NOT NULL),

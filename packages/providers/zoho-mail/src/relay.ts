@@ -142,11 +142,14 @@ async function wordsOf(mail: ParsedMail): Promise<string> {
   return (await simpleParser(Buffer.from(alone, 'utf8'), PARSE)).text ?? '';
 }
 
-/** One email, checked and taken apart; or the word for why it is not a buyer message. */
+/**
+ * One email, checked and taken apart; a test email of ours by its id, which the caller checks; or the
+ * word for why it is neither.
+ */
 export async function readRelayMail(
   source: Buffer,
   options: { cut?: boolean } = {},
-): Promise<RelayMail | { refused: MailRefusal }> {
+): Promise<RelayMail | { test: TestMail } | { refused: MailRefusal }> {
   let mail: ParsedMail;
   try {
     mail = await simpleParser(source, PARSE);
@@ -162,6 +165,9 @@ export async function readRelayMail(
   );
   const [token] = tokens;
   if (token === undefined || tokens.length > 1) return { refused: 'address' };
+  const [test, ...tests] = of(TEST_HEADER);
+  const id = /^[^:]*:\s*([0-9a-f-]{36})\s*$/i.exec(test ?? '')?.[1];
+  if (id !== undefined && tests.length === 0) return { test: { token, id } };
   if (!signedByAmazon(lines)) return { refused: 'signature' };
   const from = mail.from?.value ?? [];
   const sender = from[0]?.address ?? '';

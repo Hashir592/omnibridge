@@ -3,12 +3,19 @@ import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { amazonInboundAddress, Notifier, type TenantContext } from '@omnibridge/core';
+import {
+  amazonInboundAddress,
+  amazonTokensIn,
+  messageTextExpiry,
+  Notifier,
+  type TenantContext,
+} from '@omnibridge/core';
 import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
   AmazonAccountRepository,
   AmazonInboxRepository,
+  amazonReplyWrite,
   ChannelAccountRepository,
   CompanyRepository,
   ConnectionRepository,
@@ -18,18 +25,27 @@ import {
   ErasureRequestRepository,
   migrateMain,
   NotificationRepository,
+  OutboundWriteRepository,
   Tenancy,
+  UserRepository,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
+import { AccessTokenCache, type OutboundPorts } from '@omnibridge/provider-kit';
 import {
   MOCK_BUYER,
   MockMailbox,
+  MockOutbox,
   relayEmail,
   type MockRelayEmail,
 } from '@omnibridge/provider-mocks';
-import { mailboxServer, MailUnavailable, openMailbox } from '@omnibridge/provider-zoho-mail';
+import {
+  mailboxServer,
+  MailUnavailable,
+  openMailbox,
+  sendingServer,
+} from '@omnibridge/provider-zoho-mail';
 import type { JobQueue, PreparingJob } from '@omnibridge/queue';
 import { scanDatabaseForMarkers, startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { VaultClient } from '@omnibridge/vault-client';
@@ -37,9 +53,15 @@ import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startTestVault, type TestVault } from '../../pii-vault/src/testing.ts';
 import { readAmazonMailbox, type AmazonMailDeps, type AmazonMailRun } from './amazon-mail.ts';
+import {
+  amazonMessageTestHandler,
+  amazonReplyOperations,
+  amazonReplySettled,
+} from './amazon-replies.ts';
 import { gateAmazonAccounts } from './amazon.ts';
 import { piiExpiryHandler } from './deletion.ts';
 import { ebayMessagesKeepHandler } from './ebay-messages.ts';
+import { outboundSendHandler } from './outbound.ts';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -49,7 +71,14 @@ const logger = createLogger({
   version: '0',
   destination: { write: (line: string) => (lines.push(line), true) },
 });
-const NOTHING: AmazonMailRun = { stored: 0, known: 0, waiting: 0, failed: 0, refused: {} };
+const NOTHING: AmazonMailRun = {
+  stored: 0,
+  known: 0,
+  waiting: 0,
+  failed: 0,
+  tests: 0,
+  refused: {},
+};
 const orderRef = () =>
   `202-${String(1_000_000 + Math.floor(Math.random() * 8_999_999))}-${String(1_000_000 + Math.floor(Math.random() * 8_999_999))}`;
 const buyer = () => `piimark-${randomBytes(5).toString('hex')}@marketplace.amazon.co.uk`;
@@ -95,6 +124,9 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
   let credentials: AccountCredentials;
   let clock = new Date();
   const mailbox = new MockMailbox();
+  const outbox = new MockOutbox();
+  let outboxPort = 0;
+  let ports: Omit<OutboundPorts, 'writes' | 'dispatch'>;
   const labelsDir = mkdtempSync(join(tmpdir(), 'ob-labels-'));
   const kept: { workspaceId: string; conversationId: string }[] = [];
 
@@ -235,6 +267,122 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     await s.inW((ctx) => handler.commit({ ...job, ctx }, result));
   };
 
+  const outgoing = () => ({
+    server: sendingServer({ mode: 'mock', mocksUrl: 'http://127.0.0.1:1', mockPort: outboxPort }),
+    password: new Secret('synthetic'),
+    timeoutMs: 3_000,
+  });
+  /** A conversation with one message, and replies to it as the web app makes them. */
+  const conversation = async () => {
+    const s = await seller();
+    const { id: accountId, to } = await s.account();
+    const from = buyer();
+    const writes = (text: string, hoursAgo = 0) =>
+      arrives({ to, from, subject: 'PIIMARK-Question', text: `PIIMARK-${text}` }, hoursAgo);
+    writes('Where is it?', 2);
+    await run();
+    const id = (await conversations(accountId))[0]?.id ?? '';
+    const userId = randomUUID();
+    await tenancy.run({ workspaceId: s.workspaceId, companyIds: [], userId }, (c) =>
+      new UserRepository(db.db).create(c, {
+        id: userId,
+        email: `${userId}@example.test`,
+        name: 'Sam Packer',
+      }),
+    );
+    const reply = async (text: string, fields: Record<string, string> = {}) => {
+      const { pii_ref } = await vault.ingest({
+        workspace_id: s.workspaceId,
+        kind: 'amazon_message',
+        channel: 'amazon',
+        channel_account_id: accountId,
+        subject_type: 'conversation',
+        subject_id: id,
+        delete_after: messageTextExpiry(clock, clock).toISOString(),
+        fields: {
+          message_body: text,
+          subject: 'PIIMARK-Question',
+          buyer_address: from,
+          ...fields,
+        },
+      });
+      const writeId = await s.inW(async (c) => {
+        const added = await inbox.addReply(c, {
+          conversationId: id,
+          clientRef: randomUUID(),
+          piiRef: pii_ref,
+          userId,
+          at: clock,
+        });
+        if (added === undefined || added === 'deleted') throw new Error('no reply');
+        const write = await new OutboundWriteRepository(db.db).insert(
+          c,
+          amazonReplyWrite({ id, channelAccountId: accountId }, added.message),
+          clock,
+        );
+        await inbox.setReplyWrite(c, added.message.id, write.id);
+        return write.id;
+      });
+      const state = async () => {
+        const row = (
+          await root.query<{ message: string; write: string; code: string | null }>(
+            `SELECT m.state AS message, w.state AS write, w.last_error_code AS code
+               FROM app.amazon_messages m JOIN app.outbound_writes w ON w.id = m.write_id
+              WHERE w.id = $1`,
+            [writeId],
+          )
+        ).rows[0];
+        const why = lines
+          .map((l) => JSON.parse(l) as { event?: string; errorCode?: string })
+          .findLast((l) => l.event === 'amazon_mail.reply_failed')?.errorCode;
+        return row?.write === 'failed' ? { ...row, why } : row;
+      };
+      return { writeId, piiRef: pii_ref, state };
+    };
+    const send = async (
+      writeId: string,
+      more: Partial<Parameters<typeof amazonReplyOperations>[0]> = {},
+    ) => {
+      const handler = outboundSendHandler({
+        ports: {
+          ...ports,
+          writes: new OutboundWriteRepository(db.db),
+          dispatch: () => Promise.resolve(),
+        },
+        operations: amazonReplyOperations({
+          adapter: () =>
+            Promise.resolve({
+              authenticate: () =>
+                Promise.resolve({
+                  token: new Secret('synthetic-access'),
+                  expiresAt: new Date(clock.getTime() + HOUR),
+                }),
+            }),
+          mail: outgoing(),
+          vault,
+          inbox,
+          tenancy,
+          logger,
+          now: () => clock,
+          ...more,
+        }),
+        settled: amazonReplySettled({ inbox, queue: deps.queue, now: () => clock }),
+        logger,
+      });
+      const job = jobOf(s.workspaceId, 'outbound.send', { write_id: writeId });
+      const result = await handler.prepare(job);
+      return s.inW((ctx) => handler.commit({ ...job, ctx }, result));
+    };
+    const row = async () =>
+      (
+        await root.query<{ last_message_from: string; waiting_since: Date | null }>(
+          'SELECT last_message_from, waiting_since FROM app.amazon_conversations WHERE id = $1',
+          [id],
+        )
+      ).rows[0];
+    return { s, id, accountId, to, from, writes, reply, send, row };
+  };
+
   beforeAll(async () => {
     clamd = await fakeClamd();
     [main, pii] = await Promise.all([
@@ -267,6 +415,7 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
       }),
     );
     const mockPort = await mailbox.listen();
+    outboxPort = await outbox.listen();
     const queue: Pick<JobQueue, 'send'> = {
       send: (_def, input) => {
         kept.push({
@@ -297,6 +446,19 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
       logger,
       now: () => clock,
     };
+    ports = {
+      tenancy,
+      accounts: deps.accounts,
+      credentials,
+      health: new ConnectionRepository(db.db, { environment: 'mock' }),
+      notifier: new Notifier({ store: new NotificationRepository(db.db) }),
+      tokens: new AccessTokenCache(),
+      governor: {
+        admit: () => Promise.resolve({ ok: true, usageRecorded: false }),
+        run: (_input, fn) => fn(),
+      },
+      now: () => clock,
+    };
   }, 300_000);
 
   beforeEach(() => {
@@ -304,12 +466,17 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     clock = new Date(Math.floor(Date.now() / 1000) * 1000);
     mailbox.clear();
     mailbox.down = false;
+    outbox.sent.length = 0;
+    outbox.down = false;
+    outbox.silent = false;
+    outbox.answer = undefined;
     kept.length = 0;
     lines.length = 0;
   });
 
   afterAll(async () => {
     await mailbox.close();
+    await outbox.close();
     clamd.server.close();
     await vaultServer.close();
     await db.destroy();
@@ -624,5 +791,153 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     await expire(s);
     expect(await conversations(id)).toMatchObject([{ messages: 4, older_deleted: true }]);
     expect((await messages(id))[0]?.written_at).toEqual(new Date(start.getTime() + 25 * DAY));
+  });
+
+  it('[AT-28][AT-9][CS-6] a reply goes to the buyer’s relay address only, once, and its words stay in the vault', async () => {
+    const c = await conversation();
+    const r = await c.reply('PIIMARK-By Friday');
+    await c.send(r.writeId);
+    expect(outbox.sent.map((m) => [m.from, m.to])).toEqual([
+      ['amazon-msg@omnibridge.co.uk', [c.from]],
+    ]);
+    expect(outbox.sent[0]?.raw).toContain('PIIMARK-By Friday');
+    expect(await r.state()).toEqual({ message: 'sent', write: 'sent', code: null });
+    expect(await c.row()).toEqual({ last_message_from: 'seller', waiting_since: null });
+    // Its text goes with the conversation's, 30 days after this.
+    expect(kept.map((k) => k.conversationId)).toContain(c.id);
+    // The same job again sends nothing.
+    await c.send(r.writeId);
+    expect(outbox.sent).toHaveLength(1);
+    expect(await scanDatabaseForMarkers(main)).toEqual([]);
+    expect(lines.filter((l) => l.toLowerCase().includes('piimark'))).toEqual([]);
+  });
+
+  it('[AT-28] a reply whose record names any other address is never sent', async () => {
+    const c = await conversation();
+    const r = await c.reply('PIIMARK-x', { buyer_address: 'kim@example.com' });
+    await c.send(r.writeId);
+    expect(outbox.sent).toEqual([]);
+    expect(await r.state()).toEqual({
+      message: 'failed',
+      write: 'failed',
+      code: 'provider.rejected',
+      why: 'amazon.reply_refused',
+    });
+  });
+
+  it('[CS-6] a reply that may have gone ends failed and is never sent again by itself', async () => {
+    const c = await conversation();
+    const lost = await c.reply('PIIMARK-Lost answer');
+    outbox.silent = true;
+    await c.send(lost.writeId);
+    outbox.silent = false;
+    const unconfirmed = {
+      message: 'failed',
+      write: 'failed',
+      code: 'provider.rejected',
+      why: 'amazon.reply_unconfirmed',
+    };
+    expect(await lost.state()).toEqual(unconfirmed);
+    // A worker died after it told the database and before it heard from the mail server.
+    const dead = await c.reply('PIIMARK-Dead worker');
+    await c.s.inW((ctx) => inbox.handOver(ctx, dead.writeId, clock));
+    await c.send(dead.writeId);
+    expect(await dead.state()).toEqual(unconfirmed);
+    expect(outbox.sent).toHaveLength(1);
+    expect((await c.row())?.waiting_since).not.toBeNull();
+  });
+
+  it('[CS-6] a reply waits while the mail server or the vault is away, and goes once', async () => {
+    const c = await conversation();
+    const r = await c.reply('PIIMARK-Later');
+    const waits = { message: 'sending', write: 'pending', code: null };
+    outbox.down = true;
+    await c.send(r.writeId);
+    expect(await r.state()).toEqual(waits);
+    outbox.down = false;
+    outbox.answer = '451 PIIMARK later';
+    await c.send(r.writeId);
+    expect(await r.state()).toEqual(waits);
+    outbox.answer = undefined;
+    await c.send(r.writeId, {
+      vault: new VaultClient({ baseUrl: 'http://127.0.0.1:9', token: 'x' }),
+    });
+    expect(await r.state()).toEqual(waits);
+    await c.send(r.writeId, { mail: undefined });
+    expect(await r.state()).toEqual(waits);
+    await c.send(r.writeId);
+    expect(await r.state()).toMatchObject({ message: 'sent' });
+    expect(outbox.sent).toHaveLength(1);
+
+    const given = await c.reply('PIIMARK-Never');
+    outbox.down = true;
+    for (let i = 0; i < 11; i += 1) await c.send(given.writeId);
+    expect(await given.state()).toEqual({
+      message: 'failed',
+      write: 'failed',
+      code: 'provider.rejected',
+      why: 'amazon.reply_not_sent',
+    });
+    expect(lines.filter((l) => l.toLowerCase().includes('piimark'))).toEqual([]);
+  });
+
+  it('[CS-6][DP-5] a reply whose text is deleted is not sent, and an answered buyer who writes again waits', async () => {
+    const c = await conversation();
+    const r = await c.reply('PIIMARK-Gone');
+    await vault.setExpiry({
+      workspace_id: c.s.workspaceId,
+      pii_refs: [r.piiRef],
+      delete_after: clock.toISOString(),
+      reason: 'orphan',
+    });
+    clock = new Date(clock.getTime() + 1_000);
+    kept.length = 0;
+    await expire(c.s);
+    await c.send(r.writeId);
+    expect(outbox.sent).toEqual([]);
+    const next = await c.reply('PIIMARK-Here');
+    await c.send(next.writeId);
+    clock = new Date(clock.getTime() + 60_000);
+    c.writes('Thanks, one more thing');
+    expect(await run()).toEqual({ ...NOTHING, stored: 1 });
+    expect(await c.row()).toEqual({ last_message_from: 'buyer', waiting_since: clock });
+  });
+
+  it('[CS-6][AT-28] a test email proves the address; nobody else’s email can', async () => {
+    const s = await seller();
+    const [a, b] = [await s.account(), await s.account()];
+    const testId = randomUUID();
+    await s.inW((c) => inbox.startTest(c, a.id, testId, clock));
+    const state = async (id: string) => (await s.inW((c) => inbox.messaging(c, id)))?.test?.state;
+    const test = async (id: string, mail = outgoing()) => {
+      const job = jobOf(s.workspaceId, 'amazon.message_test', { test_id: id });
+      return amazonMessageTestHandler({ tenancy, mail, inbox, logger }).prepare({
+        ...job,
+        envelope: { ...job.envelope, channel_account_id: a.id },
+      });
+    };
+    expect(await test(testId)).toEqual({ sent: true });
+    const raw = outbox.sent[0]?.raw ?? '';
+    expect(outbox.sent.map((m) => m.to)).toEqual([[a.to]]);
+    // Somebody who knows the address, but not the id; and the id sent to another account's address.
+    mailbox.deliver(Buffer.from(raw.replaceAll(testId, randomUUID())), clock);
+    mailbox.deliver(Buffer.from(raw.replaceAll(a.to, b.to)), clock);
+    expect(amazonTokensIn(raw)).toHaveLength(1);
+    expect(await run()).toEqual({ ...NOTHING, refused: { unknown_test: 2 } });
+    expect(await state(a.id)).toBe('sending');
+    mailbox.deliver(Buffer.from(raw), clock);
+    expect(await run()).toEqual({ ...NOTHING, tests: 1 });
+    expect(await state(a.id)).toBe('arrived');
+    expect(mailbox.uids).toEqual([]);
+    expect(await conversations(a.id)).toEqual([]);
+
+    // An old job of a test that ended sends nothing; one the server refuses has failed at once.
+    const next = randomUUID();
+    await s.inW((c) => inbox.startTest(c, a.id, next, clock));
+    expect(await test(testId)).toEqual({ sent: false });
+    outbox.answer = '554 no';
+    expect(await test(next)).toEqual({ sent: false });
+    expect(await state(a.id)).toBe('failed');
+    expect(outbox.sent).toHaveLength(1);
   });
 });

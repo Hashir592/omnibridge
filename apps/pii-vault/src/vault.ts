@@ -174,6 +174,16 @@ export const HARD_LIMIT_MS = 90 * 24 * 60 * 60 * 1000;
 export const EXPIRY_PAST_MS = 24 * 60 * 60 * 1000;
 /** Search answers at most this many matches; `truncated` says when there were more. */
 const SEARCH_LIMIT = 5000;
+/** CS-6: the list ingest was given. An error here could quote a name, so a broken one is empty. */
+const fileNames = (value: string): string[] => {
+  try {
+    const names: unknown = JSON.parse(value);
+    return Array.isArray(names) ? names.map(String) : [];
+  } catch {
+    return [];
+  }
+};
+
 const FIELD_TABLE = 'record_fields';
 
 /**
@@ -707,7 +717,7 @@ export class Vault {
   }
 
   /**
-   * CS-1: the text of a conversation's messages, for the inbox. One read of the thread is one line
+   * CS-1, CS-6: the words of a conversation's messages, for the inbox. One read of the thread is one line
    * in the log, with the number of messages it opened. A message with no text (a picture only)
    * answers an empty one.
    */
@@ -716,12 +726,17 @@ export class Vault {
     actor: Actor,
   ): Promise<ReadConversationResponse> {
     return this.#tx(req.workspace_id, async (c, tx) => {
-      const found = await c.query<{ pii_ref: string; ciphertext: Buffer | null }>(
-        `SELECT r.pii_ref, f.ciphertext FROM vault.records r
+      const found = await c.query<{
+        pii_ref: string;
+        field: string | null;
+        ciphertext: Buffer | null;
+      }>(
+        `SELECT r.pii_ref, f.field, f.ciphertext FROM vault.records r
            LEFT JOIN vault.record_fields f
              ON f.workspace_id = r.workspace_id AND f.pii_ref = r.pii_ref
-            AND f.field = 'message_body'
-          WHERE r.workspace_id = $1 AND r.pii_ref = ANY($2::uuid[]) AND r.kind = 'ebay_message'
+            AND f.field IN ('message_body', 'subject', 'file_names')
+          WHERE r.workspace_id = $1 AND r.pii_ref = ANY($2::uuid[])
+            AND r.kind IN ('ebay_message', 'amazon_message')
             AND r.subject_type = 'conversation' AND r.subject_id = $3 AND NOT r.canary
           ORDER BY r.pii_ref`,
         [req.workspace_id, req.pii_refs, req.conversation_id],
@@ -730,6 +745,23 @@ export class Vault {
       if (first === undefined) return { messages: [] };
       const keys = await this.#loadKeys(tx, req.workspace_id, false);
       if (keys === undefined) return { messages: [] };
+      const messages = new Map<string, ReadConversationResponse['messages'][number]>();
+      for (const r of found.rows) {
+        const message = messages.get(r.pii_ref) ?? { pii_ref: r.pii_ref, text: '' };
+        messages.set(r.pii_ref, message);
+        if (r.field === null || r.ciphertext === null) continue;
+        const value = keys.data
+          .decrypt(r.ciphertext, {
+            workspaceId: req.workspace_id,
+            table: FIELD_TABLE,
+            column: r.field,
+            rowId: r.pii_ref,
+          })
+          .toString('utf8');
+        if (r.field === 'message_body') message.text = value;
+        else if (r.field === 'subject') message.subject = value;
+        else message.file_names = fileNames(value);
+      }
       await this.#log(
         c,
         req.workspace_id,
@@ -737,24 +769,9 @@ export class Vault {
         'read_full',
         'inbox',
         first.pii_ref,
-        found.rows.length,
+        messages.size,
       );
-      return {
-        messages: found.rows.map((r) => ({
-          pii_ref: r.pii_ref,
-          text:
-            r.ciphertext === null
-              ? ''
-              : keys.data
-                  .decrypt(r.ciphertext, {
-                    workspaceId: req.workspace_id,
-                    table: FIELD_TABLE,
-                    column: 'message_body',
-                    rowId: r.pii_ref,
-                  })
-                  .toString('utf8'),
-        })),
-      };
+      return { messages: [...messages.values()] };
     });
   }
 

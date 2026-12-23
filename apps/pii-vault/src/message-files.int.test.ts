@@ -106,6 +106,48 @@ describe('Amazon messages in the vault (CS-6)', () => {
     expect(rows).toEqual([{ purpose: 'inbox', actor_user_id: user }]);
   });
 
+  it('[CS-6][DP-5] a conversation is read with its subject and file names, as one logged read', async () => {
+    const conversation = randomUUID();
+    const reader = randomUUID();
+    const mine = await ingest(conversation);
+    const reply = await clients.web.ingest({
+      workspace_id: ws,
+      kind: 'amazon_message',
+      channel: 'amazon',
+      channel_account_id: account,
+      subject_type: 'conversation',
+      subject_id: conversation,
+      delete_after: new Date(clock.getTime() + 30 * DAY).toISOString(),
+      fields: { message_body: `${PII_MARKER}Friday`, buyer_address: BUYER },
+    });
+    const elsewhere = await ingest(randomUUID());
+    const { messages } = await clients.web.readConversation({
+      workspaceId: ws,
+      conversationId: conversation,
+      piiRefs: [mine, reply.pii_ref, elsewhere],
+      actorUserId: reader,
+    });
+    expect(new Map(messages.map((m) => [m.pii_ref, m]))).toEqual(
+      new Map([
+        [
+          mine,
+          {
+            pii_ref: mine,
+            text: `${PII_MARKER}Where is it?`,
+            subject: `${PII_MARKER}Question`,
+            file_names: [`${PII_MARKER}photo.jpg`],
+          },
+        ],
+        [reply.pii_ref, { pii_ref: reply.pii_ref, text: `${PII_MARKER}Friday` }],
+      ]),
+    );
+    const { rows } = await owner.query<{ n: string }>(
+      `SELECT result_count AS n FROM vault.access_log WHERE actor_user_id = $1`,
+      [reader],
+    );
+    expect(rows).toEqual([{ n: '2' }]);
+  });
+
   it('[CS-6][TEN-1] a file belongs to a message that is here, in one workspace, and only web hands it out', async () => {
     const ref = await ingest(randomUUID());
     const other = await ingest(randomUUID());

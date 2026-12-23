@@ -112,7 +112,7 @@ describe('reading an email from the relay (CS-6, AT-28)', () => {
   it('[CS-6] one Message-ID is one message, and HTML becomes plain text', async () => {
     const id = async (messageId: string) => {
       const m = await read({ messageId });
-      return 'refused' in m ? m.refused : m.externalId;
+      return 'externalId' in m ? m.externalId : m;
     };
     expect(await id('<a@x.example>')).toBe(await id('<a@x.example>'));
     expect(await id('<a@x.example>')).not.toBe(await id('<b@x.example>'));

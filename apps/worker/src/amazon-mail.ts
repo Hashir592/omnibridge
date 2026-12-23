@@ -39,7 +39,13 @@ const FAILURES_IN_A_ROW = 3;
  * to a connected account, so its workspace is told; the others are nobody's.
  */
 export type AmazonMailRefusal =
-  MailRefusal | 'unknown_address' | 'disconnected' | 'other_order' | 'too_old' | 'given_up';
+  | MailRefusal
+  | 'unknown_address'
+  | 'unknown_test'
+  | 'disconnected'
+  | 'other_order'
+  | 'too_old'
+  | 'given_up';
 
 export interface AmazonMailRun {
   stored: number;
@@ -48,6 +54,8 @@ export interface AmazonMailRun {
   /** Left in the mailbox: its order, or its account's first check, may still come. */
   waiting: number;
   failed: number;
+  /** Our own test emails that arrived. */
+  tests: number;
   refused: Partial<Record<AmazonMailRefusal, number>>;
 }
 
@@ -56,7 +64,10 @@ export interface AmazonMailDeps {
   tenancy: Pick<TenantRunner, 'runWorkspace'>;
   /** Gated: an account not confirmed, or whose data is deleted, reads as disconnected. */
   accounts: SyncPorts['accounts'];
-  inbox: Pick<AmazonInboxRepository, 'address' | 'look' | 'pick' | 'store' | 'mailboxRead'>;
+  inbox: Pick<
+    AmazonInboxRepository,
+    'address' | 'look' | 'pick' | 'store' | 'mailboxRead' | 'endTest'
+  >;
   vault: Pick<VaultClient, 'ingest' | 'sameSender' | 'storeMessageFile' | 'setExpiry'>;
   clamd: ClamdOptions;
   notifier: Pick<Notifier, 'raise'>;
@@ -67,7 +78,7 @@ export interface AmazonMailDeps {
   perRun?: number;
 }
 
-type Outcome = 'stored' | 'known' | 'waiting' | { refused: AmazonMailRefusal };
+type Outcome = 'stored' | 'known' | 'waiting' | 'tests' | { refused: AmazonMailRefusal };
 type StoredFile = Parameters<AmazonInboxRepository['store']>[2]['files'][number];
 
 class ScannerAway extends Error {
@@ -90,7 +101,7 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
   const { inbox, vault, tenancy, logger } = deps;
   const now = deps.now ?? (() => new Date());
   const startedAt = now();
-  const run: AmazonMailRun = { stored: 0, known: 0, waiting: 0, failed: 0, refused: {} };
+  const run: AmazonMailRun = { stored: 0, known: 0, waiting: 0, failed: 0, tests: 0, refused: {} };
   let scannerAway = false;
 
   const scan = async (content: Buffer) => {
@@ -233,8 +244,16 @@ export async function readAmazonMailbox(deps: AmazonMailDeps): Promise<AmazonMai
   async function take(source: Buffer, cut: boolean, receivedAt: Date): Promise<Outcome> {
     const mail = await readRelayMail(source, { cut });
     if ('refused' in mail) return mail;
-    const to = await inbox.address(mail.token);
+    const test = 'test' in mail ? mail.test : undefined;
+    const to = await inbox.address(test?.token ?? ('token' in mail ? mail.token : ''));
     if (to === undefined) return { refused: 'unknown_address' };
+    if (!('token' in mail)) {
+      // Only the worker sent the id, so no one else's email can say the address works.
+      const ours = await tenancy.runWorkspace({ workspaceId: to.workspaceId }, (ctx) =>
+        inbox.endTest(ctx, to.channelAccountId, mail.test.id, 'arrived'),
+      );
+      return ours ? 'tests' : { refused: 'unknown_test' };
+    }
     const age = now().getTime() - receivedAt.getTime();
     const { account, known, orders } = await tenancy.runWorkspace(
       { workspaceId: to.workspaceId },

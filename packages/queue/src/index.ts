@@ -106,6 +106,7 @@ export {
   ebayMessagesJob,
   ebayMessagesKeepJob,
   amazonMessagesKeepJob,
+  amazonMessageTestJob,
   amazonMailPollJob,
   ebayFeedbackJob,
   ebayStandardsJob,

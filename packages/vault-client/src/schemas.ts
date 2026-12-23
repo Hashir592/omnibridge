@@ -227,7 +227,19 @@ export const ReadConversationRequest = z
   .strict();
 export type ReadConversationRequest = z.infer<typeof ReadConversationRequest>;
 export const ReadConversationResponse = z
-  .object({ messages: z.array(z.object({ pii_ref: uuid, text: z.string() }).strict()) })
+  .object({
+    messages: z.array(
+      z
+        .object({
+          pii_ref: uuid,
+          text: z.string(),
+          /** CS-6: an Amazon email's subject, and the names of its files in their order. */
+          subject: z.string().optional(),
+          file_names: z.array(z.string()).optional(),
+        })
+        .strict(),
+    ),
+  })
   .strict();
 export type ReadConversationResponse = z.infer<typeof ReadConversationResponse>;
 

@@ -433,6 +433,14 @@ export const amazonMessagesKeepJob = defineJob({
   expireInSeconds: 300,
 });
 
+/** CS-6: the test email to an account's inbound address. Its own answer says when it failed. */
+export const amazonMessageTestJob = defineJob({
+  type: 'amazon.message_test',
+  payload: z.object({ test_id: z.uuid() }).strict(),
+  retry: { limit: 2, delaySeconds: 15, backoff: true, maxDelaySeconds: 60 },
+  expireInSeconds: 300,
+});
+
 /**
  * T-1502 (CS-3): one eBay account's seller feedback, every 2 hours (EBAY-6), queued by
  * orders.sync_accounts. A retry reads again from the newest; what is stored stays.
@@ -584,6 +592,7 @@ export const JOBS: readonly JobDefinition[] = [
   ebayMessagesJob,
   ebayMessagesKeepJob,
   amazonMessagesKeepJob,
+  amazonMessageTestJob,
   ebayFeedbackJob,
   ebayStandardsJob,
   listingsDiscoverJob,
