@@ -77,7 +77,7 @@ Required fix:
 - S1 rules which of these stay, and AMZ-13 and 7.3 say so. S4 proposes: VAT ledger, refunds and their lines stay as finance records; the status history stays with its order; shipments and parcels belong to the carrier account and stay.
 - `amazon_account_purge` counts every store that stays in `kept` (a new migration; 0088 holds the live version), and deletes any S1 rules out. The certificate, `amazon.md` and `restore.md` name them.
 - The test also covers tables that reach the account through an order, a refund or a shipment, so a new one fails until it is listed as gone or kept.
-Resolution:
+Resolution: fixed in 8b7eff9 (T-1805, ADR-108). `app.account_data_purge` (0093) is the one rule for Amazon's day 10 and an eBay termination. It counts every part of PRD 7.3's list in `kept`, and both certificates, `amazon.md` and `restore.md` name them. Same-buyer groups and their exclusions, label request lists, and notices that name the account's records now go too. The guard in `packages/db/src/account-deletion.int.test.ts` follows every foreign key and ID column to an account, also through an order, a refund, a shipment or a conversation, so a new table fails until it is listed as gone or kept.
 
 ## F-M18-milestone-02 — Minor — Re-authorising can take a 26th place
 
