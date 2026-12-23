@@ -614,7 +614,10 @@ describe('eBay feedback and seller standards in the worker (CS-3, HLT-2, HLT-4, 
     expect(recent.length).toBeGreaterThan(1);
     for (const row of recent) expect(row).toMatchObject({ buyerRef: null, comment: null });
     const old = rows.filter((r) => r.leftAt <= kept);
-    expect(old.map((r) => [r.comment, r.commentRemoved])).toEqual([['It was late', false]]);
+    expect(old.map((r) => [r.comment, r.commentRemoved])).toEqual([
+      ['It was late', false],
+      [null, false],
+    ]);
     expect((await negative(id)).commentRemoved).toBe(true);
     await readFeedback(id);
     expect(await negative(id)).toMatchObject({ comment: null, commentRemoved: true });
