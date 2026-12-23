@@ -37,7 +37,7 @@ It prints a link. The operator then does this, on the VPN:
 4. Saves the ten recovery codes in a password manager. Each works once if the phone is lost.
 5. Accepts the terms, then picks **Platform console**.
 
-The command refuses an email that already has an ordinary sign-in in a workspace. Use another address for the operator, so that the two stay apart. Every refusal is kept in the platform audit log as `operator.refused`, with the command and the reason, and never the email.
+The command refuses an email that already has an ordinary sign-in in a workspace. Use another address for the operator, so that the two stay apart. Every refusal is kept in the table `app.platform_operator_refusals`, with the command, the reason and the time, never the email.
 
 Have at least **two** operators, so that one can still work when the other cannot.
 
