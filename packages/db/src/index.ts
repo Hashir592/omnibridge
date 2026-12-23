@@ -56,6 +56,11 @@ export {
   type ReviewRequestResult,
 } from './amazon-reviews.ts';
 export {
+  AmazonInboxRepository,
+  type AmazonMessageAddress,
+  type AmazonMessageInput,
+} from './amazon-inbox.ts';
+export {
   ebayChangeWrite,
   ebayReplyWrite,
   EbayInboxRepository,

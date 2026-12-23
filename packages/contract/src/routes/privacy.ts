@@ -50,7 +50,7 @@ export const BuyerIdentifiersSchema = z
 export const ErasureMatchSchema = z
   .object({
     piiRef: z.uuid(),
-    kind: z.enum(['buyer_contact', 'ebay_message', 'ebay_feedback']),
+    kind: z.enum(['buyer_contact', 'ebay_message', 'ebay_feedback', 'amazon_message']),
     subjectType: z.string(),
     subjectId: z.string(),
     channelAccountId: z.uuid().nullable(),

@@ -28,6 +28,11 @@ export const RECORD_FIELDS = {
   /** The buyer is the sender of their own message, and `buyer_username` on the seller's (CS-2). */
   ebay_message: ['message_body', 'sender_username', 'buyer_username'],
   ebay_feedback: ['buyer_username'],
+  /**
+   * CS-6: the buyer is their anonymous address at Amazon, the sender of their own message and
+   * `buyer_address` on the seller's. `file_names`: a JSON list, in the order of the message's files.
+   */
+  amazon_message: ['message_body', 'subject', 'sender_address', 'buyer_address', 'file_names'],
 } as const;
 
 export type RecordKind = keyof typeof RECORD_FIELDS;
@@ -73,9 +78,9 @@ export const PURPOSE_KINDS: Readonly<Record<ReadPurpose, readonly RecordKind[]>>
   order_detail: ['buyer_contact'],
   /** SHP-6: the delivery name and address on a slip rendered on demand, never stored. */
   packing_slip: ['buyer_contact'],
-  inbox: ['buyer_contact', 'ebay_message', 'ebay_feedback'],
+  inbox: ['buyer_contact', 'ebay_message', 'ebay_feedback', 'amazon_message'],
   /** DEL-5: everything held about one buyer, for the export the buyer asked for. */
-  subject_access: ['buyer_contact', 'ebay_message', 'ebay_feedback'],
+  subject_access: ['buyer_contact', 'ebay_message', 'ebay_feedback', 'amazon_message'],
 };
 
 /** Why a search runs (ORD-2 order search, DEL-4 erasure, DEL-5 access request). Logged. */
@@ -87,7 +92,10 @@ export const SEARCH_PURPOSES = [
 ] as const;
 export type SearchPurpose = (typeof SEARCH_PURPOSES)[number];
 
-const fieldValue = z.string().min(1).max(4000);
+const FIELD_MAX = 4000;
+const fieldValue = z.string().min(1).max(FIELD_MAX);
+/** An Amazon message comes with the text Amazon puts around it (CS-6). */
+export const AMAZON_MESSAGE_TEXT_MAX = 20_000;
 
 /** The sales channels a buyer can come from. */
 export const CHANNELS = ['amazon', 'ebay', 'website'] as const;
@@ -111,7 +119,7 @@ export const IngestRequest = z
     channel: z.enum(CHANNELS).optional(),
     /** The channel's time of the update these fields came with (orders only). */
     source_updated_at: z.iso.datetime({ offset: true }).optional(),
-    fields: z.record(z.string(), fieldValue),
+    fields: z.record(z.string(), z.string().min(1).max(AMAZON_MESSAGE_TEXT_MAX)),
   })
   .strict()
   .superRefine((req, ctx) => {
@@ -126,6 +134,10 @@ export const IngestRequest = z
           path: ['fields', name],
           message: `not a ${req.kind} field`,
         });
+      }
+      const long = req.kind === 'amazon_message' && name === 'message_body';
+      if (!long && (req.fields[name]?.length ?? 0) > FIELD_MAX) {
+        ctx.addIssue({ code: 'custom', path: ['fields', name], message: 'too long' });
       }
     }
   });
@@ -328,6 +340,38 @@ export const SameBuyerRequest = z
 export type SameBuyerRequest = z.infer<typeof SameBuyerRequest>;
 export const SameBuyerResponse = z.object({ pii_refs: z.array(uuid) }).strict();
 export type SameBuyerResponse = z.infer<typeof SameBuyerResponse>;
+
+/**
+ * CS-6: which conversations of one Amazon account are with this buyer, the newest first. An email
+ * names its buyer by address only, so this is how it finds its thread: an address in, the caller's
+ * own conversation IDs out.
+ */
+export const SameSenderRequest = z
+  .object({ workspace_id: uuid, channel_account_id: uuid, address: z.string().min(3).max(254) })
+  .strict();
+export type SameSenderRequest = z.infer<typeof SameSenderRequest>;
+export const SameSenderResponse = z.object({ subject_ids: z.array(z.string()) }).strict();
+export type SameSenderResponse = z.infer<typeof SameSenderResponse>;
+
+// ---- Files a buyer sent (CS-6): the worker stores one once it is scanned, web hands it out --------
+
+export const MESSAGE_FILE_MAX_BYTES = 10 * 1024 * 1024;
+export const MessageFileStoreRequest = z
+  .object({
+    workspace_id: uuid,
+    file_id: uuid,
+    /** The message it came with: the file goes when that does. */
+    pii_ref: uuid,
+    content_base64: z.base64().min(4),
+  })
+  .strict();
+export type MessageFileStoreRequest = z.infer<typeof MessageFileStoreRequest>;
+export const MessageFileStoreResponse = z.object({ stored: z.boolean() }).strict();
+export type MessageFileStoreResponse = z.infer<typeof MessageFileStoreResponse>;
+export const MessageFileReadRequest = z
+  .object({ workspace_id: uuid, file_id: uuid, pii_ref: uuid, actor_user_id: uuid })
+  .strict();
+export type MessageFileReadRequest = z.infer<typeof MessageFileReadRequest>;
 
 /**
  * SEC-12 (T-0503): what the security alerts need from one workspace's vault logs, as counts and

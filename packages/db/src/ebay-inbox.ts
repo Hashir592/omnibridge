@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { messageTextExpiry, type TenantContext } from '@omnibridge/core';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import { expiryGroups } from './message-expiry.ts';
 import type { NewOutboundWrite } from './outbound.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
@@ -411,12 +412,13 @@ export class EbayInboxRepository {
          WHERE v.workspace_id = ${ctx.workspaceId}::uuid AND v.id = ${conversationId}::uuid
          ORDER BY m.written_at, m.id`.execute(trx),
     );
-    const byTime = new Map<number, string[]>();
-    for (const r of rows) {
-      const at = messageTextExpiry(r.written_at, r.last_message_at).getTime();
-      byTime.set(at, [...(byTime.get(at) ?? []), r.pii_ref]);
-    }
-    return [...byTime].map(([at, piiRefs]) => ({ piiRefs, deleteAfter: new Date(at) }));
+    const last = rows[0]?.last_message_at;
+    return last === undefined
+      ? []
+      : expiryGroups(
+          rows.map((r) => ({ piiRef: r.pii_ref, writtenAt: r.written_at })),
+          last,
+        );
   }
 
   /**

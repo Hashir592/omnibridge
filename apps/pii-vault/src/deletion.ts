@@ -22,6 +22,20 @@ export interface LabelFiles {
   deleteFor(workspaceId: string, piiRefs: readonly string[]): Promise<number>;
   expire(workspaceId: string, at: Date): Promise<number>;
 }
+
+/** The files of several stores, as one: a deletion run takes a record's files wherever they are. */
+export function allFiles(...stores: readonly LabelFiles[]): LabelFiles {
+  const each = async (run: (store: LabelFiles) => Promise<number>) => {
+    let n = 0;
+    for (const store of stores) n += await run(store);
+    return n;
+  };
+  return {
+    deleteFor: (workspaceId, piiRefs) => each((s) => s.deleteFor(workspaceId, piiRefs)),
+    expire: (workspaceId, at) => each((s) => s.expire(workspaceId, at)),
+  };
+}
+
 export const NO_LABEL_FILES: LabelFiles = {
   deleteFor: () => Promise.resolve(0),
   expire: () => Promise.resolve(0),

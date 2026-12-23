@@ -58,6 +58,10 @@ const GOES: Readonly<Record<string, string>> = {
   amazon_returns: direct,
   amazon_solicitations: direct,
   amazon_review_settings: direct,
+  amazon_message_accounts: direct,
+  amazon_conversations: direct,
+  amazon_messages: direct,
+  amazon_message_files: `message_id IN (SELECT id FROM app.amazon_messages WHERE ${direct})`,
   ebay_accounts: direct,
   ebay_conversations: direct,
   ebay_messages: direct,
@@ -492,6 +496,47 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
         excluded_skus: '{}',
         updated_at: T0,
       });
+      await insert('amazon_message_accounts', {
+        ...own,
+        company_id,
+        token: account.replaceAll('-', ''),
+        created_at: T0,
+      });
+      await insert('amazon_conversations', {
+        ...own,
+        id: conversation,
+        origin: 'amazon',
+        company_id,
+        order_id: order,
+        last_message_at: T0,
+        last_message_from: 'buyer',
+        unread: 1,
+        created_at: T0,
+        updated_at: T0,
+      });
+      const message = randomUUID();
+      await insert('amazon_messages', {
+        ...own,
+        id: message,
+        origin: 'amazon',
+        company_id,
+        conversation_id: conversation,
+        client_ref: randomUUID(),
+        sender: 'seller',
+        written_at: T0,
+        pii_ref: randomUUID(),
+        write_id: write,
+      });
+      await insert('amazon_message_files', {
+        workspace_id: ws,
+        id: randomUUID(),
+        company_id,
+        message_id: message,
+        position: 0,
+        content_type: 'image/png',
+        size_bytes: 10,
+        state: 'clean',
+      });
       await insert('amazon_rate_buckets', {
         ...own,
         operation: 'patchListingsItem',
@@ -714,6 +759,10 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
       amazon_returns: 1,
       amazon_solicitations: 1,
       amazon_review_settings: 1,
+      amazon_message_accounts: 1,
+      amazon_conversations: 1,
+      amazon_messages: 1,
+      amazon_message_files: 1,
     },
     ebay: {
       ...GONE_BOTH,

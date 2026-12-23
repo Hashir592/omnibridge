@@ -1,0 +1,225 @@
+import { amazonInboundAddress } from '@omnibridge/core';
+import { Secret } from '@omnibridge/crypto';
+import {
+  mailboxServer,
+  MailUnavailable,
+  MAX_FILE_BYTES,
+  openMailbox,
+  readRelayMail,
+} from '@omnibridge/provider-zoho-mail';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { GOOD_SIGNATURE, MOCK_BUYER, MockMailbox, relayEmail } from './mailbox.ts';
+
+const token = 'ab'.repeat(16);
+const to = amazonInboundAddress(token);
+const ORDER = '202-1234567-7654321';
+
+describe('the Amazon messages mailbox over IMAP (CS-6)', () => {
+  const mailbox = new MockMailbox();
+  let port = 0;
+  const open = (password = 'synthetic') =>
+    openMailbox({
+      server: mailboxServer({ mode: 'mock', mocksUrl: 'http://127.0.0.1:1', mockPort: port }),
+      user: 'amazon-msg@omnibridge.co.uk',
+      password: new Secret(password),
+      timeoutMs: 3_000,
+    });
+
+  beforeAll(async () => {
+    port = await mailbox.listen();
+  });
+  beforeEach(() => {
+    mailbox.clear();
+    mailbox.down = false;
+  });
+  afterAll(async () => {
+    await mailbox.close();
+  });
+
+  it('[CS-6] lists the oldest first, reads an email byte for byte, and deletes it for good', async () => {
+    const raw = relayEmail({ to, text: 'PIIMARK-Grüße £5 😀' });
+    const first = mailbox.deliver(raw, new Date('2026-12-01T09:00:00.000Z'));
+    const second = mailbox.deliver(relayEmail({ to }), new Date('2026-12-01T10:00:00.000Z'));
+    const box = await open();
+    expect(await box.list(10)).toEqual([
+      { uid: first, receivedAt: new Date('2026-12-01T09:00:00.000Z') },
+      { uid: second, receivedAt: new Date('2026-12-01T10:00:00.000Z') },
+    ]);
+    expect((await box.list(1)).map((m) => m.uid)).toEqual([first]);
+    const read = await box.read(first, 100_000);
+    expect(read?.cut).toBe(false);
+    expect(read?.source.equals(raw)).toBe(true);
+    expect(await box.read(first, 50)).toEqual({ source: raw.subarray(0, 50), cut: true });
+    await box.remove(first);
+    expect(mailbox.uids).toEqual([second]);
+    expect(await box.read(first, 100_000)).toBeUndefined();
+    await box.close();
+  });
+
+  it('[CS-6] an empty mailbox is no error; one that is away or refuses says so without a word of it', async () => {
+    const box = await open();
+    expect(await box.list(10)).toEqual([]);
+    await box.close();
+    const refused = await open('wrong').catch((err: unknown) => err);
+    expect(refused).toBeInstanceOf(MailUnavailable);
+    expect((refused as MailUnavailable).refused).toBe(true);
+    mailbox.down = true;
+    const away = await open().catch((err: unknown) => err);
+    expect(away).toBeInstanceOf(MailUnavailable);
+    expect((away as MailUnavailable).refused).toBe(false);
+    expect(String(away)).toMatch(/^MailUnavailable: mailbox unavailable \([A-Za-z0-9_]+\)$/);
+  });
+
+  it('[CS-6] the live server is fixed, and mock mode reaches the mocks only', () => {
+    expect(mailboxServer({ mode: 'live', mocksUrl: 'http://127.0.0.1:1' })).toEqual({
+      host: 'imappro.zoho.eu',
+      port: 993,
+      secure: true,
+    });
+    expect(() => mailboxServer({ mode: 'mock' })).toThrow();
+  });
+});
+
+describe('reading an email from the relay (CS-6, AT-28)', () => {
+  const read = (mail: Partial<Parameters<typeof relayEmail>[0]>) =>
+    readRelayMail(relayEmail({ to, ...mail }));
+
+  it('[CS-6] a good one gives the token, the buyer, plain text, its order and its files', async () => {
+    const file = {
+      name: '../PIIMARK-photo\r\n.jpg',
+      contentType: 'image/jpeg',
+      content: Buffer.from('jpeg'),
+    };
+    const mail = await read({
+      subject: `PIIMARK-Question from Kim (Order: ${ORDER})`,
+      text: 'PIIMARK-Hello\u0000\u202e\r\n\r\n\r\n\r\n\r\nIt is broken',
+      files: [{ ...file, name: '../PIIMARK-photo.jpg' }],
+    });
+    expect(mail).toMatchObject({
+      token,
+      sender: MOCK_BUYER,
+      subject: `PIIMARK-Question from Kim (Order: ${ORDER})`,
+      text: 'PIIMARK-Hello\n\n\nIt is broken',
+      orderIds: [ORDER],
+      files: [{ name: '.. PIIMARK-photo.jpg', contentType: 'image/jpeg' }],
+      filesLeftOut: 0,
+    });
+  });
+
+  it('[CS-6] one Message-ID is one message, and HTML becomes plain text', async () => {
+    const id = async (messageId: string) => {
+      const m = await read({ messageId });
+      return 'refused' in m ? m.refused : m.externalId;
+    };
+    expect(await id('<a@x.example>')).toBe(await id('<a@x.example>'));
+    expect(await id('<a@x.example>')).not.toBe(await id('<b@x.example>'));
+    const mail = await readRelayMail(
+      relayEmail({ to, html: '<p>Hello <b>there</b></p><script>steal()</script>' }),
+    );
+    expect(mail).toMatchObject({ text: 'Hello there', files: [] });
+    const whole = Buffer.from(
+      relayEmail({ to })
+        .toString('utf8')
+        .replace(
+          /Content-Type: multipart[^]*$/,
+          'Content-Type: text/html\r\n\r\n<p>Hello again</p>',
+        ),
+    );
+    expect(await readRelayMail(whole)).toMatchObject({ text: 'Hello again' });
+  });
+
+  it('[CS-6] a file over 10 MB, or one past the tenth, is left out and counted; the text stays', async () => {
+    const big = await read({
+      text: 'PIIMARK-See the video',
+      files: [
+        { name: 'video.mp4', content: Buffer.alloc(MAX_FILE_BYTES + 1) },
+        { name: 'small.txt', content: Buffer.from('ok') },
+      ],
+    });
+    expect(big).toMatchObject({ text: 'PIIMARK-See the video', filesLeftOut: 1 });
+    expect('files' in big && big.files.map((f) => f.name)).toEqual(['small.txt']);
+    const many = await read({
+      files: Array.from({ length: 12 }, (_, i) => ({
+        name: `${String(i)}.txt`,
+        content: Buffer.from('x'),
+      })),
+    });
+    expect('files' in many && many.files.length).toBe(10);
+    expect(many).toMatchObject({ filesLeftOut: 2 });
+    // An email longer than is read: its files are not whole, so none is kept.
+    const cut = await readRelayMail(
+      relayEmail({
+        to,
+        text: 'PIIMARK-Cut',
+        files: [{ name: 'a.bin', content: Buffer.alloc(9_000) }],
+      }).subarray(0, 4_000),
+      { cut: true },
+    );
+    expect(cut).toMatchObject({ text: 'PIIMARK-Cut', files: [], filesLeftOut: 1 });
+  });
+
+  it.each<[string, Partial<Parameters<typeof relayEmail>[0]>]>([
+    ['no line of Zoho', { authentication: '' }],
+    [
+      'a signature that failed',
+      { authentication: 'mx.zohomail.eu; dkim=fail header.i=@marketplace.amazon.co.uk' },
+    ],
+    [
+      'no signature',
+      {
+        authentication:
+          'mx.zohomail.eu; dkim=none; spf=pass smtp.mailfrom=x@marketplace.amazon.co.uk',
+      },
+    ],
+    [
+      'another domain',
+      { authentication: 'mx.zohomail.eu; dkim=pass header.i=@amazon.co.uk.example' },
+    ],
+    ['another server', { authentication: 'mx.other.example; dkim=pass header.d=amazon.co.uk' }],
+    [
+      'a line the sender wrote',
+      { authentication: '', senderHeaders: [`Authentication-Results: ${GOOD_SIGNATURE}`] },
+    ],
+    [
+      'a second line',
+      { authentication: `${GOOD_SIGNATURE}\r\nAuthentication-Results: ${GOOD_SIGNATURE}` },
+    ],
+    [
+      'a result hidden in the sender address',
+      {
+        authentication:
+          'mx.zohomail.eu; spf=pass (zohomail.eu: domain of "a); dkim=pass header.d=amazon.co.uk ("@x.example designates) smtp.mailfrom=x',
+      },
+    ],
+    [
+      'brackets left open',
+      { authentication: 'mx.zohomail.eu; spf=pass (of a) b); dkim=pass header.d=amazon.co.uk' },
+    ],
+  ])('[AT-28] is refused with %s', async (_what, mail) => {
+    expect(await read(mail)).toEqual({ refused: 'signature' });
+  });
+
+  it('[AT-28] is refused without our address, with two of them, or from anybody but the relay', async () => {
+    const other = amazonInboundAddress('cd'.repeat(16));
+    expect(await read({ to: 'amazon-msg@omnibridge.co.uk' })).toEqual({ refused: 'address' });
+    expect(await read({ to: `${to}, ${other}` })).toEqual({ refused: 'address' });
+    expect(await read({ from: 'Kim <kim@example.com>' })).toEqual({ refused: 'sender' });
+    expect(await read({ from: '"k@marketplace.amazon.co.uk" <kim@example.com>' })).toEqual({
+      refused: 'sender',
+    });
+    expect(await read({ from: `${MOCK_BUYER}, kim@example.com` })).toEqual({
+      refused: 'unreadable',
+    });
+    expect(await read({ senderHeaders: ['From: kim@example.com'] })).toEqual({
+      refused: 'unreadable',
+    });
+    expect(await readRelayMail(Buffer.from('not an email'))).toEqual({ refused: 'address' });
+  });
+
+  it('[CS-6] both of Amazon’s signing domains count, as d= or i=', async () => {
+    for (const property of ['header.d=amazon.co.uk', 'header.i=bounce@marketplace.amazon.co.uk'])
+      expect(await read({ authentication: `mx.zohomail.eu; dkim=pass ${property}` })).toMatchObject(
+        { token },
+      );
+  });
+});

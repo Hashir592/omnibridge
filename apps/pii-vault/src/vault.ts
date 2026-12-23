@@ -25,6 +25,8 @@ import {
   type ReadPurpose,
   type ReplaceRequest,
   type SameBuyerRequest,
+  type SameSenderRequest,
+  type SameSenderResponse,
   type SameBuyerResponse,
   type SearchResponse,
   type SignalsRequest,
@@ -37,6 +39,7 @@ import {
   indexValues,
   maskFields,
   normaliseBuyerExact,
+  normaliseEmail,
   queryValues,
 } from './normalise.ts';
 
@@ -771,6 +774,31 @@ export class Vault {
       );
       await this.#log(c, req.workspace_id, actor, 'match', 'same_buyer', req.pii_ref, rows.length);
       return { pii_refs: rows.map((r) => r.pii_ref) };
+    });
+  }
+
+  /** CS-6: the conversations of one Amazon account with the buyer of this address, newest first. */
+  async sameSender(req: SameSenderRequest, actor: Actor): Promise<SameSenderResponse> {
+    return this.#tx(req.workspace_id, async (c, tx) => {
+      const keys = await this.#loadKeys(tx, req.workspace_id, false);
+      if (keys === undefined) return { subject_ids: [] };
+      const { rows } = await c.query<{ subject_id: string; newest: string }>(
+        `SELECT r.subject_id, max(r.pii_ref::text) AS newest
+           FROM vault.blind_index b
+           JOIN vault.records r ON r.workspace_id = b.workspace_id AND r.pii_ref = b.pii_ref
+          WHERE b.workspace_id = $1 AND b.field = 'email' AND b.mac = $2
+            AND r.kind = 'amazon_message' AND r.channel_account_id = $3 AND NOT r.canary
+          GROUP BY r.subject_id ORDER BY newest DESC LIMIT 100`,
+        [
+          req.workspace_id,
+          keys.index.mac('email', normaliseEmail(req.address)),
+          req.channel_account_id,
+        ],
+      );
+      const ref = rows[0]?.newest;
+      if (ref !== undefined)
+        await this.#log(c, req.workspace_id, actor, 'match', 'same_sender', ref, rows.length);
+      return { subject_ids: rows.map((r) => r.subject_id) };
     });
   }
 
