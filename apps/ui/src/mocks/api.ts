@@ -5,17 +5,9 @@
  */
 import type { AdsOverview } from './ads.ts';
 import type { ForecastPage } from './forecast.ts';
-import type {
-  AmazonInbox,
-  AmazonThread,
-  Conversation,
-  Feedback,
-  FeedbackSummary,
-  Thread,
-} from './inbox.ts';
+import type { AmazonInbox, AmazonThread } from './inbox.ts';
 import type { Note, Reminder } from './tools.ts';
 import type { Pnl, VatCompany } from './finance.ts';
-import type { EbayHealth } from './health.ts';
 import type { HomeSummary } from './home.ts';
 import type { ProfitSummary } from './profit.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
@@ -39,19 +31,6 @@ export const mockApi = {
   vat: (companyId: string) =>
     getJson<VatCompany>(`/api/mock/finance/vat/${encodeURIComponent(companyId)}`),
   pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),
-  ebayHealth: (company: string) =>
-    getJson<EbayHealth[]>(`/api/mock/account-health/ebay?company=${encodeURIComponent(company)}`),
-  conversations: (params: Params) =>
-    getJson<{
-      items: Conversation[];
-      counts: { open: number; unread: number; archived: number };
-    }>(`/api/mock/customer-service/conversations?${qs(params)}`),
-  thread: (id: string) =>
-    getJson<Thread>(`/api/mock/customer-service/conversations/${encodeURIComponent(id)}`),
-  feedback: (company: string) =>
-    getJson<{ items: Feedback[]; ebaySummary: FeedbackSummary[] }>(
-      `/api/mock/customer-service/feedback?${qs({ company })}`,
-    ),
   ads: (params: Params) => getJson<AdsOverview>(`/api/mock/advertising?${qs(params)}`),
   forecast: (params: Params) => getJson<ForecastPage>(`/api/mock/forecasting?${qs(params)}`),
   reminders: () => getJson<Reminder[]>('/api/mock/reminders'),
@@ -66,14 +45,10 @@ export const mockApi = {
     getJson<AmazonThread>(
       `/api/mock/customer-service/amazon/conversations/${encodeURIComponent(id)}`,
     ),
-  patchConversation: (
-    channel: 'ebay' | 'amazon',
-    id: string,
-    patch: { unread?: boolean; state?: 'open' | 'archived' | 'done' },
-  ) =>
+  patchAmazonConversation: (id: string, patch: { unread?: boolean; state?: 'open' | 'done' }) =>
     send<undefined>(
       'POST',
-      `/api/mock/customer-service/${channel === 'amazon' ? 'amazon/' : ''}conversations/${encodeURIComponent(id)}`,
+      `/api/mock/customer-service/amazon/conversations/${encodeURIComponent(id)}`,
       patch,
     ),
   removeFromGroup: (groupId: string, orderId: string, reason: string) =>

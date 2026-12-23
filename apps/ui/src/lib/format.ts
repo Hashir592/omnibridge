@@ -79,6 +79,12 @@ export function overdueText(iso: string, now = new Date()): string {
   return `Overdue ${String(late)} day${late === 1 ? '' : 's'}`;
 }
 
+/** "14:05" today, "Yesterday", else "18/10/2026", for the time beside a list row. */
+export function formatWhen(iso: string, now = new Date()): string {
+  const d = daysFromToday(iso, now);
+  return d === 0 ? formatTime(iso) : d === -1 ? 'Yesterday' : formatDate(iso);
+}
+
 /** Whole London calendar days from today to the given instant (negative = past). */
 export function daysFromToday(iso: string, now = new Date()): number {
   return dayNumber(new Date(iso)) - dayNumber(now);

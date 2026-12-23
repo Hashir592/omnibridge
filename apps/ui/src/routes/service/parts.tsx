@@ -1,5 +1,5 @@
 /** The Customer Service tab's frame and section links; each section has its own address. */
-import { Link, useRouterState } from '@tanstack/react-router';
+import { Link } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { isShown } from '../../app/nav.ts';
 import {
@@ -9,47 +9,31 @@ import {
   sectionNavClass,
 } from '../../components/Card.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
-import { cn } from '../../lib/cn.ts';
 
-/** Amazon and eBay feedback are separate sections, never one list (HLT-3, AT-22). */
+/** Amazon and eBay are separate sections, never one list (HLT-3, AT-22). */
 function ServiceNav() {
-  const here = useRouterState({
-    select: (s) => ({
-      path: s.location.pathname,
-      section: (s.location.search as { section?: string }).section,
-    }),
-  });
-  const link = (on: boolean) => ({
-    'aria-current': on ? ('page' as const) : undefined,
-    className: cn(sectionLinkClass, on && sectionLinkActiveClass),
-  });
-  const mock = (section?: string) =>
-    link(here.path === '/customer-service' && here.section === section);
+  const link = {
+    className: sectionLinkClass,
+    activeOptions: { exact: true, includeSearch: false },
+    activeProps: { className: sectionLinkActiveClass, 'aria-current': 'page' as const },
+  };
   return (
     <nav aria-label="Customer Service" className={sectionNavClass}>
-      {isShown('service-messages') && (
-        <>
-          <Link to="/customer-service" {...mock()}>
-            eBay messages
-          </Link>
-          <Link to="/customer-service" search={{ section: 'feedback' }} {...mock('feedback')}>
-            eBay feedback
-          </Link>
-          <Link to="/customer-service" search={{ section: 'amazon' }} {...mock('amazon')}>
-            Amazon messages
-          </Link>
-        </>
+      <Link to="/customer-service" {...link}>
+        eBay messages
+      </Link>
+      <Link to="/customer-service/ebay-feedback" {...link}>
+        eBay feedback
+      </Link>
+      {isShown('service-amazon-messages') && (
+        <Link to="/customer-service/amazon-messages" {...link}>
+          Amazon messages
+        </Link>
       )}
-      <Link
-        to="/customer-service/amazon-feedback"
-        {...link(here.path === '/customer-service/amazon-feedback')}
-      >
+      <Link to="/customer-service/amazon-feedback" {...link}>
         Amazon feedback
       </Link>
-      <Link
-        to="/customer-service/review-requests"
-        {...link(here.path === '/customer-service/review-requests')}
-      >
+      <Link to="/customer-service/review-requests" {...link}>
         Amazon review requests
       </Link>
     </nav>

@@ -53,9 +53,13 @@ export function SaveForm({
 /**
  * Runs one write at a time. `lost` is for no answer at all: it may or may not have been saved.
  * `done` is not called once the form has gone (browser Back, another tab): an answer that comes
- * late must not pull someone back in.
+ * late must not pull someone back in. `late` gets that answer instead, for a write whose failure
+ * the person still has to hear about.
  */
-export function useWrite<T>(onSaving: (busy: boolean) => void) {
+export function useWrite<T>(
+  onSaving: (busy: boolean) => void,
+  late?: (r: ApiReply<T> | undefined) => void,
+) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const running = useRef(false);
@@ -85,7 +89,10 @@ export function useWrite<T>(onSaving: (busy: boolean) => void) {
     }
     running.current = false;
     onSaving(false);
-    if (!here.current) return;
+    if (!here.current) {
+      late?.(r);
+      return;
+    }
     setBusy(false);
     setError(r === undefined ? lost : done(r));
   };

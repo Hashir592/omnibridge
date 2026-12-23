@@ -17,8 +17,10 @@ import type { ReturnsSearch } from './routes/returns.tsx';
 import type { ShippingSearch } from './routes/shipping/desk.tsx';
 import type { AdsSearch } from './routes/advertising.tsx';
 import { isAction, isRecord, type AuditSearch } from './routes/audit-rules.ts';
-import type { CsSearch } from './routes/customer-service.tsx';
 import type { AmazonFeedbackSearch } from './routes/service/amazon-feedback.tsx';
+import type { AmazonMessagesSearch } from './routes/service/amazon-messages.tsx';
+import type { EbayFeedbackSearch } from './routes/service/ebay-feedback.tsx';
+import type { EbayInboxSearch } from './routes/service/ebay-messages.tsx';
 import type { FinanceSearch } from './routes/finance.tsx';
 import type { EmployeesSearch } from './routes/finance/employees.tsx';
 import type { ExpensesSearch } from './routes/finance/expenses.tsx';
@@ -395,7 +397,7 @@ const financePayroll = createRoute({
   },
   component: lazyRouteComponent(() => import('./routes/finance/payroll.tsx'), 'PayrollPage'),
 });
-// T-0327 on the T-1802 routes. eBay health is a page of its own (HLT-3), and a mock-up for now.
+// T-0327 on the T-1802 routes, T-0328 on the T-1502 ones: a page for each channel (HLT-3).
 const accountHealth = createRoute({
   getParentRoute: () => root,
   path: '/account-health',
@@ -404,15 +406,18 @@ const accountHealth = createRoute({
     'AmazonHealthPage',
   ),
 });
-// The messages and eBay feedback are mock-ups, so in production the tab opens Amazon feedback.
+const ebayHealth = createRoute({
+  getParentRoute: () => root,
+  path: '/account-health/ebay',
+  component: lazyRouteComponent(() => import('./routes/health/ebay-health.tsx'), 'EbayHealthPage'),
+});
+// The tab opens the eBay inbox. `c` is the open conversation: an ID, never buyer text.
 const customerService = createRoute({
   getParentRoute: () => root,
   path: '/customer-service',
-  validateSearch: (s: Record<string, unknown>): CsSearch => {
-    const out: CsSearch = {};
-    const section = oneOf(s.section, ['amazon', 'feedback'] as const);
-    if (section) out.section = section;
-    const view = oneOf(s.view, ['unread', 'archived', 'done'] as const);
+  validateSearch: (s: Record<string, unknown>): EbayInboxSearch => {
+    const out: EbayInboxSearch = { ...pageParams(s) };
+    const view = oneOf(s.view, ['unread', 'archived'] as const);
     if (view) out.view = view;
     for (const k of ['account', 'c'] as const) {
       const v = str(s[k]);
@@ -420,18 +425,26 @@ const customerService = createRoute({
     }
     return out;
   },
-  beforeLoad: () => {
-    if (!isShown('service-messages'))
-      redirect({ to: '/customer-service/amazon-feedback', replace: true, throw: true });
+  component: lazyRouteComponent(
+    () => import('./routes/service/ebay-messages.tsx'),
+    'EbayMessagesPage',
+  ),
+});
+const ebayFeedback = createRoute({
+  getParentRoute: () => root,
+  path: '/customer-service/ebay-feedback',
+  validateSearch: (s: Record<string, unknown>): EbayFeedbackSearch => {
+    const out: EbayFeedbackSearch = { ...pageParams(s) };
+    const account = str(s.account);
+    if (account) out.account = account;
+    const rating = oneOf(s.rating, ['positive', 'neutral', 'negative', 'withdrawn'] as const);
+    if (rating) out.rating = rating;
+    return out;
   },
-  ...(import.meta.env.DEV
-    ? {
-        component: lazyRouteComponent(
-          () => import('./routes/customer-service.tsx'),
-          'CustomerServicePage',
-        ),
-      }
-    : {}),
+  component: lazyRouteComponent(
+    () => import('./routes/service/ebay-feedback.tsx'),
+    'EbayFeedbackPage',
+  ),
 });
 const amazonFeedback = createRoute({
   getParentRoute: () => root,
@@ -579,12 +592,22 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
   });
-  const ebayHealth = createRoute({
+  const amazonMessages = createRoute({
     getParentRoute: () => root,
-    path: '/account-health/ebay',
+    path: '/customer-service/amazon-messages',
+    validateSearch: (s: Record<string, unknown>): AmazonMessagesSearch => {
+      const out: AmazonMessagesSearch = {};
+      const view = oneOf(s.view, ['unread', 'done'] as const);
+      if (view) out.view = view;
+      for (const k of ['amz', 'c'] as const) {
+        const v = str(s[k]);
+        if (v) out[k] = v;
+      }
+      return out;
+    },
     component: lazyRouteComponent(
-      () => import('./routes/account-health-ebay.tsx'),
-      'EbayHealthPage',
+      () => import('./routes/service/amazon-messages.tsx'),
+      'AmazonMessagesPage',
     ),
   });
   const advertising = createRoute({
@@ -627,7 +650,7 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
   });
-  return [salesProfit, ebayHealth, advertising, forecasting, reminders, notes] as const;
+  return [salesProfit, amazonMessages, advertising, forecasting, reminders, notes] as const;
 }
 // The empty list keeps the routes' types, so links between mock-up screens still type-check.
 const mockups = import.meta.env.DEV
@@ -652,7 +675,9 @@ const preview = [
   financeEmployees,
   financePayroll,
   accountHealth,
+  ebayHealth,
   customerService,
+  ebayFeedback,
   amazonFeedback,
   reviewRequests,
   users,

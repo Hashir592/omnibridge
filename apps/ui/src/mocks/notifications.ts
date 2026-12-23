@@ -7,6 +7,7 @@
  */
 import { HttpResponse, http } from 'msw/http';
 import type { EmailPreference, Notification } from '../auth/api.ts';
+import { uid } from './ids.ts';
 import { HOUR, ago } from './random.ts';
 import { getPersona, type Persona } from '../app/persona.ts';
 import { currentSession } from './session.ts';
@@ -37,6 +38,11 @@ const TYPES: Record<string, MockType> = {
     tab: 'shipping',
   },
   'inventory.oversold': { title: 'Oversold', severity: 'critical', tab: 'stock-catalogue' },
+  'health.status_changed': {
+    title: 'Account status or seller level changed',
+    severity: 'critical',
+    tab: 'account-health',
+  },
   'health.band_changed': {
     title: 'Health metric changed band',
     severity: 'warning',
@@ -85,6 +91,7 @@ interface Seed {
   severity?: Severity;
   signal: Notification['signal'];
   companyId: string | null;
+  channelAccountId?: string;
   record: Notification['record'];
   params?: Notification['params'];
   hoursAgo: number;
@@ -125,7 +132,8 @@ const SEEDS: Seed[] = [
     type: 'health.band_changed',
     signal: 'native',
     companyId: 'co_2',
-    record: { kind: 'channel_account', id: uuid(7004) },
+    channelAccountId: 'ca_3',
+    record: { kind: 'channel_account', id: 'ca_3' },
     hoursAgo: 5,
   },
   {
@@ -133,7 +141,8 @@ const SEEDS: Seed[] = [
     type: 'cs.negative_feedback',
     signal: 'native',
     companyId: 'co_1',
-    record: { kind: 'feedback', id: uuid(7005) },
+    channelAccountId: 'ca_2',
+    record: { kind: 'ebay_feedback', id: uid('ebay_feedback_1') },
     hoursAgo: 9,
     read: true,
   },
@@ -163,7 +172,8 @@ const SEEDS: Seed[] = [
     type: 'cs.ebay_message',
     signal: 'native',
     companyId: 'co_3',
-    record: { kind: 'message', id: uuid(7008) },
+    channelAccountId: 'ca_5',
+    record: { kind: 'ebay_conversation', id: uid('ebay_conv_2') },
     hoursAgo: 26,
     read: true,
     resolved: true,
@@ -206,6 +216,16 @@ const SEEDS: Seed[] = [
     hoursAgo: 11,
     read: true,
   },
+  {
+    n: 13,
+    type: 'health.status_changed',
+    signal: 'native',
+    companyId: 'co_3',
+    channelAccountId: 'ca_5',
+    record: { kind: 'channel_account', id: 'ca_5' },
+    hoursAgo: 28,
+    read: true,
+  },
 ];
 
 const stamp = (hoursAgo: number) => ago(hoursAgo * HOUR);
@@ -223,7 +243,7 @@ const build = (): Notification[] =>
       signal: s.signal,
       tab: t.tab,
       companyId: s.companyId,
-      channelAccountId: null,
+      channelAccountId: s.channelAccountId ?? null,
       record: s.record,
       params: s.params ?? {},
       state: s.resolved ? 'resolved' : s.read ? 'read' : 'unread',

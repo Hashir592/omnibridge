@@ -1,5 +1,5 @@
 import { Field as BaseField } from '@base-ui/react/field';
-import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
+import type { InputHTMLAttributes, ReactNode, Ref, TextareaHTMLAttributes } from 'react';
 import { cn } from '../lib/cn.ts';
 
 /** Shared look of every text-like control: 36 px, 8 px radius, petrol border on focus. */
@@ -58,6 +58,30 @@ export function Input({
       className={cn(controlClass, className)}
       onValueChange={(v) => onChange?.(v)}
       {...rest}
+    />
+  );
+}
+
+/** Several lines of plain text, wired to its <Field> like <Input>. */
+export function TextArea({
+  className,
+  ref,
+  onChange,
+  value,
+  ...rest
+}: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> & {
+  value: string;
+  onChange: (value: string) => void;
+  ref?: Ref<HTMLTextAreaElement>;
+}) {
+  return (
+    <BaseField.Control
+      value={value}
+      onValueChange={(v) => {
+        onChange(v);
+      }}
+      className={cn(controlClass, 'h-auto resize-y py-2 leading-5', className)}
+      render={<textarea ref={ref} {...rest} />}
     />
   );
 }

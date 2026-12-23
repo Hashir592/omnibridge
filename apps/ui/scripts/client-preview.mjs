@@ -170,7 +170,7 @@ const ALL = [
   ['17-users', '/users', 'Two-step sign-in'],
   ['18-user-tabs-and-companies', '/users/usr_5', 'Tabs this user can see'],
   ['19-connections', '/connections', 'Sales channels'],
-  ['20-customer-service-messages', '/customer-service', 'Send reply'],
+  ['20-customer-service-messages', '/customer-service', 'Choose a conversation'],
   ['21-customer-service-feedback', '/customer-service/amazon-feedback', 'ratings'],
   ['22-amazon-review-requests', '/customer-service/review-requests', 'Latest results'],
   ['23-advertising-campaigns', '/advertising', 'Budget / day'],

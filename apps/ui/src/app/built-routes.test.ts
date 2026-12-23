@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import type { AnyRoute } from '@tanstack/react-router';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { BUILT, NAV, type NavKey } from './nav.ts';
+import { BUILT, NAV, type NavKey, type Screen } from './nav.ts';
 
 // F-T0323-01 (ADR-105): BUILT says which screens ship, and the router decides which routes a
 // production build has. They are two lists, so this reads the production router and compares them.
@@ -54,10 +54,15 @@ describe('the production routes and the list of built screens (F-T0323-01)', () 
     expect(page !== undefined).toBe(BUILT.has('finance-vat') || BUILT.has('finance-pnl'));
   });
 
-  it('[AT-22] [HLT-3] no route of a production build leads to eBay health or the message mock-ups', () => {
-    expect(inShell()).toContain('/account-health');
-    expect(inShell()).not.toContain('/account-health/ebay');
-    const service = routes.find((r) => pathOf(r) === '/customer-service')?.options.component;
-    expect(service !== undefined).toBe(BUILT.has('service-messages'));
+  it('[CS-1] [HLT-3] each part of a tab has its route exactly when it is built', () => {
+    const PARTS: Array<[Screen, string]> = [
+      ['account-health-ebay', '/account-health/ebay'],
+      ['service-ebay-messages', '/customer-service'],
+      ['service-ebay-feedback', '/customer-service/ebay-feedback'],
+      ['service-amazon-messages', '/customer-service/amazon-messages'],
+    ];
+    for (const [screen, path] of PARTS)
+      expect(inShell().includes(path), path).toBe(BUILT.has(screen));
+    expect(BUILT.has('service-amazon-messages')).toBe(false);
   });
 });

@@ -1,24 +1,11 @@
 /**
- * Customer Service for the client preview (T-0305). PROPOSED SHAPE (mock only), CS-1..3, CS-6.
- * Message bodies and buyer usernames are buyer PII (CS-2): the thread route returns them from
- * pii-vault and logs every view; lists carry masked usernames and no message text.
- * All text is synthetic.
+ * Amazon buyer messages for the client preview (client change C6, CS-6). PROPOSED SHAPE (mock only)
+ * until T-1803. Message bodies are buyer PII: the thread route returns them from pii-vault and logs
+ * every view; the list carries no message text. eBay's inbox is on its real routes
+ * (mocks/ebayServiceApi.ts). All text is synthetic.
  */
 import { channelAccounts, orders } from './data.ts';
 import { DAY, HOUR, ago, rng } from './random.ts';
-
-export interface Conversation {
-  id: string;
-  channelAccountId: string;
-  companyId: string;
-  buyerMasked: string;
-  topic: string;
-  lastAt: string;
-  unread: number;
-  state: 'open' | 'archived';
-  order: { id: string; ref: string } | null;
-  messages: number;
-}
 
 export interface Message {
   id: string;
@@ -28,209 +15,8 @@ export interface Message {
   text: string;
 }
 
-export interface Thread {
-  conversation: Conversation;
-  messages: Message[];
-  /** CS-2: the body is deleted 30 days after the last activity; metadata stays. */
-  deleteAfter: string;
-}
-
-export interface Feedback {
-  id: string;
-  channelAccountId: string;
-  companyId: string;
-  rating: 'positive' | 'neutral' | 'negative';
-  comment: string;
-  at: string;
-  order: { id: string; ref: string } | null;
-  reply: string | null;
-}
-
-export interface FeedbackSummary {
-  channelAccountId: string;
-  counts: Array<{ period: string; positive: number; neutral: number; negative: number }>;
-}
-
-export const TEMPLATES = [
-  {
-    id: 'tpl_1',
-    name: 'Dispatched today',
-    text: 'Thank you for your message. Your order was dispatched today and the tracking number is on the order page.',
-  },
-  {
-    id: 'tpl_2',
-    name: 'Return instructions',
-    text: 'Sorry to hear the item is not right. Please open a return from your order page and we will send a label.',
-  },
-  {
-    id: 'tpl_3',
-    name: 'Combined postage',
-    text: 'We can combine postage on several items. Add them to your basket and we will refund the difference.',
-  },
-];
-
-const r = rng(4_5);
-const TOPICS = [
-  'Question about an item',
-  'Where is my order?',
-  'Return request',
-  'Item arrived damaged',
-  'Combined postage',
-  'Question about an item',
-];
-const BUYER = [
-  'How long does delivery usually take to Scotland?',
-  'Hello, I ordered on Friday and have not had a tracking update yet. Can you check?',
-  'The lid on one of the jars was cracked when it arrived. Can you send a replacement?',
-  'Do you have this in the large size as well?',
-  'I would like to return this as it is the wrong colour, how do I do that?',
-];
-const SELLER = [
-  'Thanks for getting in touch. It was sent with a tracked service yesterday and should arrive tomorrow.',
-  'Sorry about that. We have sent a replacement today, no need to return the damaged one.',
-  'Yes, the large size is listed separately. I have sent you the link.',
-];
-
-const ebayAccounts = channelAccounts.filter((a) => a.channel === 'ebay');
-const ebayOrders = orders.filter((o) => o.channel === 'ebay');
 const amazonAccounts = channelAccounts.filter((a) => a.channel === 'amazon');
 const amazonOrders = orders.filter((o) => o.channel === 'amazon');
-
-const mask = () =>
-  `${r.pick(['j', 'm', 'a', 'k', 's', 'p', 't'])}***${r.pick(['e', 'n', '7', '2', 'y', 'o'])}`;
-
-const CONVERSATIONS: Array<Conversation & { body: Message[] }> = Array.from(
-  { length: 34 },
-  (_, i) => {
-    const a = r.pick(ebayAccounts);
-    const own = ebayOrders.filter((x) => x.channelAccountId === a.id);
-    const o = own.length > 0 && r.chance(0.7) ? r.pick(own) : undefined;
-    const lastAt = ago(i * 3.1 * HOUR + r.int(5, 90) * 60_000);
-    const n = r.int(1, 4);
-    const body: Message[] = Array.from({ length: n }, (_, k) => {
-      const buyer = k % 2 === 0;
-      return {
-        id: `msg_${String(i)}_${String(k)}`,
-        from: buyer ? 'buyer' : 'seller',
-        by: buyer ? null : r.pick(['Jo Support', 'Sam Admin']),
-        at: new Date(Date.parse(lastAt) - (n - 1 - k) * 2.5 * HOUR).toISOString(),
-        text: buyer ? r.pick(BUYER) : r.pick(SELLER),
-      };
-    });
-    const lastFromBuyer = body[body.length - 1]?.from === 'buyer';
-    return {
-      id: `cnv_${String(i)}`,
-      channelAccountId: a.id,
-      companyId: a.companyId,
-      buyerMasked: mask(),
-      topic: r.pick(TOPICS),
-      lastAt,
-      unread: lastFromBuyer && i < 14 ? r.int(1, 2) : 0,
-      state: i > 26 ? 'archived' : 'open',
-      order: o ? { id: o.id, ref: o.ref } : null,
-      messages: n,
-      body,
-    };
-  },
-);
-
-/** The list shape: everything but the message bodies (PII stays on the thread route). */
-const strip = (c: Conversation & { body?: Message[] }): Conversation => {
-  const copy = { ...c };
-  delete copy.body;
-  return copy;
-};
-
-export function conversations(allowed: Set<string>, p: URLSearchParams) {
-  const company = p.get('company');
-  const view = p.get('view') ?? 'open';
-  const account = p.get('account');
-  const base = CONVERSATIONS.filter(
-    (c) => allowed.has(c.companyId) && (!company || company === 'all' || c.companyId === company),
-  );
-  const items = base.filter(
-    (c) =>
-      (view === 'unread' ? c.unread > 0 && c.state === 'open' : c.state === view) &&
-      (!account || c.channelAccountId === account),
-  );
-  return {
-    items: items.map(strip),
-    counts: {
-      open: base.filter((c) => c.state === 'open').length,
-      unread: base.filter((c) => c.unread > 0 && c.state === 'open').length,
-      archived: base.filter((c) => c.state === 'archived').length,
-    },
-  };
-}
-
-export function thread(allowed: Set<string>, id: string): Thread | null {
-  const c = CONVERSATIONS.find((x) => x.id === id);
-  if (!c || !allowed.has(c.companyId)) return null;
-  return {
-    conversation: strip(c),
-    messages: c.body,
-    deleteAfter: new Date(Date.parse(c.lastAt) + 30 * DAY).toISOString(),
-  };
-}
-
-const FEEDBACK_TEXT = {
-  good: [
-    'Fast delivery, well packed. Thank you.',
-    'Exactly as described.',
-    'Great seller, would buy again.',
-  ],
-  mid: ['Item fine but took a week to arrive.', 'Smaller than I expected.'],
-  bad: ['Arrived damaged and no reply for two days.', 'Wrong colour sent.'],
-};
-
-const FEEDBACK: Feedback[] = [
-  ...Array.from({ length: 16 }, (_, i): Feedback => {
-    const a = r.pick(ebayAccounts);
-    const rating = i === 1 ? 'negative' : i === 4 ? 'neutral' : 'positive';
-    const o = r.pick(ebayOrders);
-    return {
-      id: `fb_e${String(i)}`,
-      channelAccountId: a.id,
-      companyId: a.companyId,
-      rating,
-      comment: r.pick(
-        rating === 'positive'
-          ? FEEDBACK_TEXT.good
-          : rating === 'neutral'
-            ? FEEDBACK_TEXT.mid
-            : FEEDBACK_TEXT.bad,
-      ),
-      at: ago(i * 9 * HOUR + HOUR),
-      order: { id: o.id, ref: o.ref },
-      reply: i === 4 ? 'Sorry for the wait. Royal Mail had delays in your area that week.' : null,
-    };
-  }),
-];
-
-export function feedback(allowed: Set<string>, company: string | null) {
-  const ok = (companyId: string) =>
-    allowed.has(companyId) && (!company || company === 'all' || companyId === company);
-  return {
-    items: FEEDBACK.filter((f) => ok(f.companyId)),
-    ebaySummary: ebayAccounts
-      .filter((a) => ok(a.companyId))
-      .map((a, i): FeedbackSummary => ({
-        channelAccountId: a.id,
-        counts: [
-          { period: '30 days', positive: 84 - i * 40, neutral: 1, negative: 1 - i },
-          { period: '6 months', positive: 512 - i * 230, neutral: 4, negative: 3 - i },
-          {
-            period: '12 months',
-            positive: 1_046 - i * 480,
-            neutral: 9 - i * 3,
-            negative: 5 - i * 2,
-          },
-        ],
-      })),
-  };
-}
-
-/* ---------- Amazon buyer messages (client change C6, CS-6) ---------- */
 
 export interface AmazonConversation {
   id: string;
@@ -353,24 +139,9 @@ export function amazonThread(allowed: Set<string>, id: string): AmazonThread | n
   };
 }
 
-/* ---------- conversation actions (mark read, unread, archived or done) ---------- */
-
 export interface ConversationPatch {
   unread?: boolean;
-  state?: 'open' | 'archived' | 'done';
-}
-
-/** eBay: read, unread, archived (CS-1). Returns false for an unknown or not-permitted thread. */
-export function patchConversation(
-  allowed: Set<string>,
-  id: string,
-  patch: ConversationPatch,
-): boolean {
-  const c = CONVERSATIONS.find((x) => x.id === id);
-  if (!c || !allowed.has(c.companyId)) return false;
-  if (patch.unread !== undefined) c.unread = patch.unread ? Math.max(1, c.unread) : 0;
-  if (patch.state === 'open' || patch.state === 'archived') c.state = patch.state;
-  return true;
+  state?: 'open' | 'done';
 }
 
 /** Amazon: read, unread, done (CS-6). */
@@ -382,6 +153,6 @@ export function patchAmazonConversation(
   const c = AMAZON_CONVERSATIONS.find((x) => x.id === id);
   if (!c || !allowed.has(c.companyId)) return false;
   if (patch.unread !== undefined) c.unread = patch.unread ? Math.max(1, c.unread) : 0;
-  if (patch.state === 'open' || patch.state === 'done') c.state = patch.state;
+  if (patch.state !== undefined) c.state = patch.state;
   return true;
 }

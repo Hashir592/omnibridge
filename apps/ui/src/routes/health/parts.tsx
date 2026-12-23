@@ -2,7 +2,6 @@
 import { Link } from '@tanstack/react-router';
 import { CircleCheck, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { isShown } from '../../app/nav.ts';
 import { useAppState } from '../../app/session.tsx';
 import type { AmazonHealthBand } from '../../auth/api.ts';
 import {
@@ -63,20 +62,16 @@ export function HealthShell({ actions, children }: { actions?: ReactNode; childr
         <div className="mx-auto max-w-[1280px] px-4 pt-2 pb-12 lg:px-6">
           <PageHeader
             title="Account Health"
-            {...(isShown('account-health-ebay')
-              ? {
-                  nav: (
-                    <nav aria-label="Account Health" className={sectionNavClass}>
-                      <Link to="/account-health" {...link}>
-                        Amazon
-                      </Link>
-                      <Link to="/account-health/ebay" {...link}>
-                        eBay
-                      </Link>
-                    </nav>
-                  ),
-                }
-              : {})}
+            nav={
+              <nav aria-label="Account Health" className={sectionNavClass}>
+                <Link to="/account-health" {...link}>
+                  Amazon
+                </Link>
+                <Link to="/account-health/ebay" {...link}>
+                  eBay
+                </Link>
+              </nav>
+            }
             actions={actions}
           />
           <div className="mt-3">{children}</div>
