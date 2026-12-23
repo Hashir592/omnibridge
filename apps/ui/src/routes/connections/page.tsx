@@ -22,6 +22,7 @@ import { Sheet } from '../../kit/Dialog.tsx';
 import { ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
+import { BuyerMessages } from './amazon-messaging.tsx';
 import { AmazonDetails, ConnectAmazonDialog, useAmazonConnection } from './amazon.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
@@ -137,7 +138,8 @@ function Connections() {
   const items = list.data?.items ?? [];
 
   return (
-    <div className="h-full overflow-y-auto">
+    // `relative` keeps the hidden labels inside: without it they stretch the window past its edge.
+    <div className="relative h-full overflow-y-auto">
       <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
         <PageHeader
           actions={
@@ -356,6 +358,8 @@ export function AccountCard({
           onCertificate={onCertificate}
         />
       )}
+      {/* CS-6. Not once the account's data is gone: there is nothing left to answer. */}
+      {!a?.deletion?.deleted_at && <BuyerMessages c={c} />}
     </ConnectionCard>
   );
 }

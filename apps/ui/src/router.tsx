@@ -18,7 +18,7 @@ import type { ShippingSearch } from './routes/shipping/desk.tsx';
 import type { AdsSearch } from './routes/advertising.tsx';
 import { isAction, isRecord, type AuditSearch } from './routes/audit-rules.ts';
 import type { AmazonFeedbackSearch } from './routes/service/amazon-feedback.tsx';
-import type { AmazonMessagesSearch } from './routes/service/amazon-messages.tsx';
+import type { AmazonInboxSearch } from './routes/service/amazon-messages.tsx';
 import type { EbayFeedbackSearch } from './routes/service/ebay-feedback.tsx';
 import type { EbayInboxSearch } from './routes/service/ebay-messages.tsx';
 import type { FinanceSearch } from './routes/finance.tsx';
@@ -430,6 +430,25 @@ const customerService = createRoute({
     'EbayMessagesPage',
   ),
 });
+// T-0329 on the T-1803 routes (CS-6): a page of its own, never one list with eBay's.
+const amazonMessages = createRoute({
+  getParentRoute: () => root,
+  path: '/customer-service/amazon-messages',
+  validateSearch: (s: Record<string, unknown>): AmazonInboxSearch => {
+    const out: AmazonInboxSearch = { ...pageParams(s) };
+    const view = oneOf(s.view, ['unread', 'done'] as const);
+    if (view) out.view = view;
+    for (const k of ['account', 'c'] as const) {
+      const v = str(s[k]);
+      if (v) out[k] = v;
+    }
+    return out;
+  },
+  component: lazyRouteComponent(
+    () => import('./routes/service/amazon-messages.tsx'),
+    'AmazonMessagesPage',
+  ),
+});
 const ebayFeedback = createRoute({
   getParentRoute: () => root,
   path: '/customer-service/ebay-feedback',
@@ -592,24 +611,6 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
   });
-  const amazonMessages = createRoute({
-    getParentRoute: () => root,
-    path: '/customer-service/amazon-messages',
-    validateSearch: (s: Record<string, unknown>): AmazonMessagesSearch => {
-      const out: AmazonMessagesSearch = {};
-      const view = oneOf(s.view, ['unread', 'done'] as const);
-      if (view) out.view = view;
-      for (const k of ['amz', 'c'] as const) {
-        const v = str(s[k]);
-        if (v) out[k] = v;
-      }
-      return out;
-    },
-    component: lazyRouteComponent(
-      () => import('./routes/service/amazon-messages.tsx'),
-      'AmazonMessagesPage',
-    ),
-  });
   const advertising = createRoute({
     getParentRoute: () => root,
     path: '/advertising',
@@ -650,7 +651,7 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
   });
-  return [salesProfit, amazonMessages, advertising, forecasting, reminders, notes] as const;
+  return [salesProfit, advertising, forecasting, reminders, notes] as const;
 }
 // The empty list keeps the routes' types, so links between mock-up screens still type-check.
 const mockups = import.meta.env.DEV
@@ -678,6 +679,7 @@ const preview = [
   ebayHealth,
   customerService,
   ebayFeedback,
+  amazonMessages,
   amazonFeedback,
   reviewRequests,
   users,

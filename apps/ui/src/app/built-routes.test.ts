@@ -54,7 +54,7 @@ describe('the production routes and the list of built screens (F-T0323-01)', () 
     expect(page !== undefined).toBe(BUILT.has('finance-vat') || BUILT.has('finance-pnl'));
   });
 
-  it('[CS-1] [HLT-3] each part of a tab has its route exactly when it is built', () => {
+  it('[CS-1] [CS-6] [HLT-3] each part of a tab has its route exactly when it is built', () => {
     const PARTS: Array<[Screen, string]> = [
       ['account-health-ebay', '/account-health/ebay'],
       ['service-ebay-messages', '/customer-service'],
@@ -63,6 +63,6 @@ describe('the production routes and the list of built screens (F-T0323-01)', () 
     ];
     for (const [screen, path] of PARTS)
       expect(inShell().includes(path), path).toBe(BUILT.has(screen));
-    expect(BUILT.has('service-amazon-messages')).toBe(false);
+    expect(BUILT.has('service-amazon-messages')).toBe(true);
   });
 });

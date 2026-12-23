@@ -43,6 +43,14 @@ export const channelAccounts: ChannelAccount[] = [
   { id: 'ca_5', channel: 'ebay', name: 'eBay · kestrel-home', companyId: 'co_3' },
 ];
 
+/**
+ * Connected today, with no order yet (T-0329). Apart from the list above, because the seeded orders
+ * and figures are drawn from that one.
+ */
+export const newAccounts: ChannelAccount[] = [
+  { id: 'ca_6', channel: 'amazon', name: 'Amazon UK · Kestrel', companyId: 'co_3' },
+];
+
 const AREAS = [
   'G2',
   'M14',

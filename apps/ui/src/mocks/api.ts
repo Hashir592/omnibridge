@@ -5,7 +5,6 @@
  */
 import type { AdsOverview } from './ads.ts';
 import type { ForecastPage } from './forecast.ts';
-import type { AmazonInbox, AmazonThread } from './inbox.ts';
 import type { Note, Reminder } from './tools.ts';
 import type { Pnl, VatCompany } from './finance.ts';
 import type { HomeSummary } from './home.ts';
@@ -39,18 +38,6 @@ export const mockApi = {
   // T-0306 client changes (PROPOSED SHAPES).
   todayOrders: (channel: Channel, company: string) =>
     getJson<TodayOrders>(`/api/mock/home/today-orders?${qs({ channel, company })}`),
-  amazonInbox: (params: Params) =>
-    getJson<AmazonInbox>(`/api/mock/customer-service/amazon/conversations?${qs(params)}`),
-  amazonThread: (id: string) =>
-    getJson<AmazonThread>(
-      `/api/mock/customer-service/amazon/conversations/${encodeURIComponent(id)}`,
-    ),
-  patchAmazonConversation: (id: string, patch: { unread?: boolean; state?: 'open' | 'done' }) =>
-    send<undefined>(
-      'POST',
-      `/api/mock/customer-service/amazon/conversations/${encodeURIComponent(id)}`,
-      patch,
-    ),
   removeFromGroup: (groupId: string, orderId: string, reason: string) =>
     send<undefined>(
       'POST',
