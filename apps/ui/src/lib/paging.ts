@@ -3,6 +3,11 @@ export const PAGE_SIZES = [20, 50, 100] as const;
 export type PageSize = (typeof PAGE_SIZES)[number];
 
 /** Page numbers to show: always first and last, the current page and its neighbours. */
+/** The page to show instead of `page` when it came back empty: its last rows are gone. */
+export function pageBefore(page: number, size: number, total: number): number {
+  return Math.max(1, Math.min(page - 1, Math.ceil(total / size)));
+}
+
 export function pageList(page: number, count: number): Array<number | 'gap'> {
   const want = new Set([1, count, page - 1, page, page + 1].filter((p) => p >= 1 && p <= count));
   const sorted = [...want].sort((a, b) => a - b);

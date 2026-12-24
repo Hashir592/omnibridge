@@ -24,6 +24,8 @@ describe('the list of built screens (ADR-103)', () => {
       'customer-service',
       'account-health',
       'finance',
+      'reminders',
+      'notes',
       'connections',
       'users',
       'settings',
@@ -35,7 +37,8 @@ describe('the list of built screens (ADR-103)', () => {
 
   it('[PERM-3] a child sees only their ticked tabs, and no admin page', () => {
     expect(keys(child('home', 'shipping', 'orders'), false)).toEqual(['orders', 'shipping']);
-    expect(keys(child('notes'), false)).toEqual([]);
+    expect(keys(child('notes'), false)).toEqual(['notes']);
+    expect(keys(child('advertising'), false)).toEqual([]);
     expect(keys(undefined, false)).toEqual([]);
   });
 
@@ -45,7 +48,7 @@ describe('the list of built screens (ADR-103)', () => {
     expect(startItem(child('home', 'finance'), false)?.path).toBe('/finance');
     // A new child has no tabs (PERM-6), and one with only unbuilt tabs has nothing to open yet.
     expect(startItem(child(), false)).toBeUndefined();
-    expect(startItem(child('home', 'notes'), false)).toBeUndefined();
+    expect(startItem(child('home', 'advertising'), false)).toBeUndefined();
   });
 
   it('[NFR-8] VAT and P&L stay out of Finance until they are built', () => {

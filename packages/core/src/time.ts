@@ -123,3 +123,17 @@ export function parseDay(text: string): string | undefined {
   const out = `${y}-${m}-${d}`;
   return day.toISOString().slice(0, 10) === out ? out : undefined;
 }
+
+/**
+ * The instant a London clock shows this day and `HH:mm`. In spring the clocks jump over an hour:
+ * a time in it becomes the hour after. In autumn an hour comes twice: the first one counts.
+ */
+export function londonInstant(day: string, time: string): Date {
+  const winter = new Date(`${day}T${time}:00Z`);
+  assertValid(winter);
+  const summer = new Date(winter.getTime() - 3_600_000);
+  const p = partsInLondon(summer);
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}` === `${day}T${time}`
+    ? summer
+    : winter;
+}

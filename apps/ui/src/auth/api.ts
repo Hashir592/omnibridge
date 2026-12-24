@@ -795,6 +795,90 @@ export const amazonMessagesApi = {
     ),
 };
 
+/* ---------- Reminders and Notes (T-1401) ---------- */
+
+export type Reminder = components['schemas']['Reminder'];
+export type ReminderRecurrence = Reminder['recurrence'];
+export type ReminderSnooze = 'hour' | 'tomorrow' | 'next_week';
+export type Note = components['schemas']['Note'];
+export type NoteSummary = components['schemas']['NoteSummary'];
+export type ToolPerson = components['schemas']['ToolPerson'];
+
+export interface ReminderInput {
+  title: string;
+  details: string;
+  /** On the London clock. */
+  due_date: string;
+  due_time: string;
+  recurrence: ReminderRecurrence;
+  assignee_id: string;
+}
+export interface NoteInput {
+  title: string;
+  body: string;
+  shared: boolean;
+}
+
+const reminderPath = (reminderId: string) => ({ params: { path: { reminderId } } });
+const notePath = (noteId: string) => ({ params: { path: { noteId } } });
+
+/** A change names the version it was made on: 409 `version_conflict` when that is not the latest. */
+export const toolsApi = {
+  reminders: (q: {
+    state: 'open' | 'done';
+    page?: number | undefined;
+    limit?: 20 | 50 | 100 | undefined;
+  }) => read<Paged<Reminder>>(api.GET('/reminders', { params: { query: defined(q) } })),
+  reminderAssignees: async () =>
+    (await read<{ items: ToolPerson[] }>(api.GET('/reminder-assignees'))).items,
+  createReminder: async (body: ReminderInput) =>
+    reply<Reminder>(api.POST('/reminders', { body, headers: await csrfHeaders() })),
+  updateReminder: async (id: string, body: ReminderInput & { expected_version: number }) =>
+    reply<Reminder>(
+      api.PUT('/reminders/{reminderId}', {
+        ...reminderPath(id),
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  completeReminder: async (id: string, version: number) =>
+    reply<{ completed: Reminder; next: Reminder | null }>(
+      api.POST('/reminders/{reminderId}/complete', {
+        ...reminderPath(id),
+        body: { expected_version: version },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  snoozeReminder: async (id: string, version: number, until: ReminderSnooze) =>
+    reply<Reminder>(
+      api.POST('/reminders/{reminderId}/snooze', {
+        ...reminderPath(id),
+        body: { expected_version: version, until },
+        headers: await csrfHeaders(),
+      }),
+    ),
+  deleteReminder: async (id: string) =>
+    reply<null>(
+      api.DELETE('/reminders/{reminderId}', {
+        ...reminderPath(id),
+        headers: await csrfHeaders(),
+      }),
+    ),
+
+  /** Without the text: that comes from `note`. */
+  notes: (q: { page?: number | undefined; limit?: 20 | 50 | 100 | undefined }) =>
+    read<Paged<NoteSummary>>(api.GET('/notes', { params: { query: defined(q) } })),
+  note: (id: string) => read<Note>(api.GET('/notes/{noteId}', notePath(id))),
+  createNote: async (body: NoteInput) =>
+    reply<Note>(api.POST('/notes', { body, headers: await csrfHeaders() })),
+  updateNote: async (id: string, body: NoteInput & { expected_version: number }) =>
+    reply<Note>(
+      api.PUT('/notes/{noteId}', { ...notePath(id), body, headers: await csrfHeaders() }),
+    ),
+  deleteNote: async (id: string) =>
+    reply<null>(api.DELETE('/notes/{noteId}', { ...notePath(id), headers: await csrfHeaders() })),
+};
+
 /* ---------- eBay messages, feedback and health (T-1502 routes, T-0328 screens) ---------- */
 
 export type EbayConversation = components['schemas']['EbayConversation'];

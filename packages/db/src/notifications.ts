@@ -110,11 +110,15 @@ function pageOf(rows: Row[], limit: number): Page {
 const CURSOR_SQL = (col: string) =>
   sql<string>`to_char(${sql.ref(col)} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
-/** The rows a member may see: a child only those of a ticked tab (RLS adds the companies). */
+/**
+ * The rows a member may see: a child only those of a ticked tab (RLS adds the companies), and a
+ * notice for one member only that member.
+ */
 function visible(viewer: NotificationViewer) {
+  const forMe = sql<boolean>`(n.user_id IS NULL OR n.user_id = ${viewer.userId}::uuid)`;
   return viewer.tabs === 'all'
-    ? sql<boolean>`true`
-    : sql<boolean>`n.tab = ANY (${[...viewer.tabs]}::text[])`;
+    ? forMe
+    : sql<boolean>`(${forMe} AND n.tab = ANY (${[...viewer.tabs]}::text[]))`;
 }
 
 const READ_SQL = sql<boolean>`(r.version IS NOT NULL AND r.version >= n.version)`;
@@ -164,16 +168,17 @@ export class NotificationRepository implements NotificationStore {
       const { rows } = await sql<RaiseRow>`
         INSERT INTO app.notifications AS n
                (workspace_id, id, type, severity, signal, tab, company_id, channel_account_id,
-                record_kind, record_id, params, created_at, updated_at)
+                user_id, record_kind, record_id, params, created_at, updated_at)
         VALUES (${ctx.workspaceId}, ${randomUUID()}, ${raise.type.code}, ${raise.severity},
                 ${raise.signal}, ${raise.type.tab ?? null}, ${raise.companyId},
-                ${raise.channelAccountId}, ${raise.record.kind}, ${raise.record.id},
-                ${JSON.stringify(raise.params)}::jsonb, ${now}, ${now})
+                ${raise.channelAccountId}, ${raise.userId}, ${raise.record.kind},
+                ${raise.record.id}, ${JSON.stringify(raise.params)}::jsonb, ${now}, ${now})
         ON CONFLICT (workspace_id, type, record_kind, record_id) DO UPDATE
           SET severity = excluded.severity,
               signal = excluded.signal,
               company_id = excluded.company_id,
               channel_account_id = excluded.channel_account_id,
+              user_id = excluded.user_id,
               params = excluded.params,
               updated_at = excluded.updated_at,
               resolved_at = NULL,

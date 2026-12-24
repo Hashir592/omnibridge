@@ -412,6 +412,19 @@ export {
   type XeroJournals,
 } from './finance-figures.ts';
 export {
+  NoteRepository,
+  ReminderRepository,
+  ToolRefused,
+  type Note,
+  type NoteInput,
+  type NoteSummary,
+  type Reminder,
+  type ReminderInput,
+  type ToolActor,
+  type ToolPerson,
+  type ToolRefusal,
+} from './tools.ts';
+export {
   FinanceRefused,
   type FinanceActor,
   type FinanceRefusal,

@@ -95,6 +95,8 @@ export {
   financeDailyJob,
   financeDailySweepJob,
   financeRetentionJob,
+  remindersDueJob,
+  remindersDueSweepJob,
   tokenWatchJob,
   tokenWatchSweepJob,
   ebayHourlyJob,

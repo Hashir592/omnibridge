@@ -584,6 +584,21 @@ const notificationLink = createRoute({
   component: notificationCentre,
 });
 
+const reminders = createRoute({
+  getParentRoute: () => root,
+  path: '/reminders',
+  component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
+});
+const notes = createRoute({
+  getParentRoute: () => root,
+  path: '/notes',
+  validateSearch: (s: Record<string, unknown>): NotesSearch => {
+    const n = str(s.n);
+    return n ? { n } : {};
+  },
+  component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
+});
+
 /**
  * The mock-up screens of modules that are not built yet (ADR-103). Development only: a production
  * build never calls this, so it drops the routes and their code. A module that lands moves its
@@ -637,21 +652,7 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
   });
-  const reminders = createRoute({
-    getParentRoute: () => root,
-    path: '/reminders',
-    component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
-  });
-  const notes = createRoute({
-    getParentRoute: () => root,
-    path: '/notes',
-    validateSearch: (s: Record<string, unknown>): NotesSearch => {
-      const n = str(s.n);
-      return n ? { n } : {};
-    },
-    component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
-  });
-  return [salesProfit, advertising, forecasting, reminders, notes] as const;
+  return [salesProfit, advertising, forecasting] as const;
 }
 // The empty list keeps the routes' types, so links between mock-up screens still type-check.
 const mockups = import.meta.env.DEV
@@ -687,6 +688,8 @@ const preview = [
   buyerData,
   userDetail,
   connections,
+  reminders,
+  notes,
   auditLog,
   settings,
   notifications,

@@ -160,6 +160,8 @@ describe('db-main roles and migrations', () => {
       '0100_finance_sources',
       '0101_late_ebay_account',
       '0102_finance_figures',
+      '0103_reminders_notes',
+      '0104_validate_notification_user',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

@@ -17,7 +17,7 @@ import { notificationHandlers } from './notifications.ts';
 import { profitSummary } from './profit.ts';
 import { currentSession } from './session.ts';
 import { skuDetail, skuPage } from './stock.ts';
-import { notes, reminders } from './tools.ts';
+import { toolHandlers } from './toolsApi.ts';
 import type { Tab } from './types.ts';
 
 const forbidden = () => HttpResponse.json({ code: 'forbidden' }, { status: 403 });
@@ -74,10 +74,8 @@ export const previewHandlers = [
   http.get('*/api/mock/forecasting', ({ request }) =>
     gate('forecasting') ? HttpResponse.json(forecastPage(params(request))) : forbidden(),
   ),
-  http.get('*/api/mock/reminders', () =>
-    gate('reminders') ? HttpResponse.json(reminders) : forbidden(),
-  ),
-  http.get('*/api/mock/notes', () => (gate('notes') ? HttpResponse.json(notes) : forbidden())),
+  // The real T-1401 routes: reminders and notes.
+  ...toolHandlers,
   // The real audit routes (AUD-4, T-0323).
   ...auditHandlers,
   // The real route since T-0204 (GET /users); the mock answers it for the preview.

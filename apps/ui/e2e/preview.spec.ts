@@ -172,6 +172,39 @@ test('[TOOL-3] notes warn before saving text that looks like customer details', 
   await expect(page.getByRole('alert')).toContainText('phone number');
 });
 
+test('[TOOL-2] a new note is saved, found in the list and deleted', async ({ page }) => {
+  await open(page, '/notes', 'Save note');
+  await page.getByRole('button', { name: 'New note' }).click();
+  await page.getByRole('textbox', { name: 'Title' }).fill('Tape sizes');
+  // Leaving asks first, so typed text is never lost by a click.
+  await page.getByRole('button', { name: /Supplier lead times/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.getByText('Note saved')).toBeVisible();
+  const row = page.getByRole('list', { name: 'Notes' }).getByRole('button', { name: /Tape sizes/ });
+  await expect(row).toContainText('Private');
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete note' }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('[TOOL-1] a reminder is added, snoozed and completed', async ({ page }) => {
+  await open(page, '/reminders', 'Coming up');
+  await page.getByRole('button', { name: 'New reminder' }).click();
+  const form = page.getByRole('dialog', { name: 'New reminder' });
+  await form.getByRole('textbox', { name: 'Title' }).fill('Order tape');
+  await form.getByRole('textbox', { name: 'Due date' }).fill('01/01/2099');
+  await form.getByRole('button', { name: 'Save reminder' }).click();
+  const row = page.getByRole('listitem').filter({ hasText: 'Order tape' });
+  await expect(row).toContainText('01/01/2099, 09:00');
+  await expect(row).toContainText('For you');
+  await row.getByRole('button', { name: /Snooze/ }).click();
+  await page.getByRole('menuitem', { name: 'Tomorrow' }).click();
+  await expect(row).toContainText('02/01/2099, 09:00');
+  await row.getByRole('button', { name: 'Mark Order tape done' }).click();
+  await expect(page.getByRole('list', { name: 'Done' })).toContainText('Order tape');
+});
+
 test('[PERM-3] a child user opening an admin page by link sees no data', async ({ page }) => {
   await open(page, '/', 'Needs action');
   await page.getByRole('button', { name: /Sam Admin/ }).click();
