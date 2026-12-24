@@ -176,6 +176,43 @@ test('[ORD-7] returns and refunds list every channel’s refunds', async ({ page
   await expectNoSeriousA11yIssues(page);
 });
 
+test('[INV-3] a refund’s goods go back in stock once, after a question; a refund of money only says why not', async ({
+  page,
+}) => {
+  await page.goto('/orders/returns?size=100');
+  const table = page.getByRole('table', { name: 'Returns and refunds' });
+  const buttons = table.getByRole('button', { name: /^Return to stock, order/ });
+  await expect(buttons.first()).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+  const notices = page.getByRole('region', { name: 'Notifications' });
+  const names = await buttons.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
+  // One of each: a full refund with its goods, and a refund of money only.
+  const seen = { done: false, refused: false };
+  for (const name of names.slice(0, 12)) {
+    const button = table.getByRole('button', { name: name ?? '', exact: true });
+    await button.click();
+    await page
+      .getByRole('alertdialog', { name: 'Return these goods to stock?' })
+      .getByRole('button', { name: 'Return to stock' })
+      .click();
+    const bad = notices.getByText('Not put back in stock');
+    await expect(notices.getByText('Back in stock', { exact: true }).or(bad)).toBeVisible();
+    if (await bad.isVisible()) {
+      seen.refused = true;
+      await expect(notices.getByText(/names no goods/)).toBeVisible();
+      await expect(button).toBeVisible();
+    } else {
+      seen.done = true;
+      await expect(button).toHaveCount(0);
+    }
+    if (seen.done && seen.refused) break;
+    // One notice at a time, so the next answer is read from its own.
+    await notices.getByLabel('Dismiss').click();
+    await expect(notices.getByLabel('Dismiss')).toHaveCount(0);
+  }
+  expect(seen).toEqual({ done: true, refused: true });
+});
+
 test('[ORD-8] the CSV export holds no customer details', async ({ page }) => {
   await page.goto('/orders');
   await expect(page.getByText('of 500 orders')).toBeVisible();

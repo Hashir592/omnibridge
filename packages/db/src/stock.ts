@@ -440,7 +440,8 @@ export class StockEngine {
         // Once per shipment (the movement key): a repeated void moves nothing.
         sourceId: `${line}@${move.shipmentId}`,
         orderLineId: line,
-        onHand: -still.onHand,
+        // Units a refund already put back do not come back twice (T-0902).
+        onHand: Math.min(-still.onHand, await this.#stillOut(trx, ctx, line, still.sku)),
         reserved: -still.reserved,
         listingId: move.listingId,
         companyId: move.companyId ?? null,
@@ -454,21 +455,29 @@ export class StockEngine {
 
   /**
    * A refund with "return to stock": on hand up (INV-3). Never for a line Amazon shipped: its unit
-   * goes back to Amazon's shelf (INV-9, ADR-082 3).
+   * goes back to Amazon's shelf (INV-9, ADR-082 3). The goods are those that left: a line that was
+   * dispatched goes back to that SKU, also when its listing sells another one now.
    */
   async returnToStock(
     ctx: TenantContext,
     move: { refundLineId: string; listingId: string; quantity: number; companyId?: string | null },
   ): Promise<{ applied: boolean }> {
     return this.#tx(ctx, async (trx, ctx) => {
-      const { rows: byAmazon } = await sql`
-        SELECT 1 FROM app.refund_lines rl
+      const { rows: sold } = await sql<{ id: string; quantity: string; fba: boolean }>`
+        SELECT l.id, l.quantity, l.fba FROM app.refund_lines rl
           JOIN app.order_lines l ON l.workspace_id = rl.workspace_id AND l.id = rl.order_line_id
          WHERE rl.workspace_id = ${ctx.workspaceId}::uuid
-           AND rl.id = ${move.refundLineId}::uuid AND l.fba`.execute(trx);
-      if (byAmazon.length > 0) return { applied: false };
-      const sku = await this.#listingSku(trx, ctx, move.listingId);
-      if (sku === undefined) return { applied: false };
+           AND rl.id = ${move.refundLineId}::uuid`.execute(trx);
+      const line = sold[0];
+      if (line?.fba === true) return { applied: false };
+      const listing = await this.#listingSku(trx, ctx, move.listingId);
+      if (listing === undefined) return { applied: false };
+      const left = line === undefined ? undefined : await this.#lastDispatch(trx, ctx, line.id);
+      const each = left === undefined ? 0 : -left.onHand / n(line?.quantity ?? 0);
+      const sku =
+        left !== undefined && Number.isInteger(each) && each > 0
+          ? { component: left.sku, pack: each }
+          : listing;
       const now = this.#now();
       const moved = await this.#move(trx, ctx, sku.component, {
         kind: 'return',
@@ -1421,6 +1430,27 @@ export class StockEngine {
     const r = rows[0];
     if (r === undefined) return undefined;
     return { sku: r.master_sku_id, onHand: n(r.on_hand_change), reserved: n(r.reserved_change) };
+  }
+
+  /** Units of a line that left and are not back: dispatched, less voided, less returned. */
+  async #stillOut(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    line: string,
+    sku: string,
+  ): Promise<number> {
+    const { rows } = await sql<{ out: string }>`
+      SELECT coalesce(-sum(on_hand_change), 0) AS out FROM app.stock_movements
+       WHERE workspace_id = ${ctx.workspaceId}::uuid AND master_sku_id = ${sku}::uuid
+         AND ((kind IN ('dispatch', 'dispatch_reversal')
+               AND (order_line_id = ${line}
+                    OR (order_line_id IS NULL AND source_kind = 'order_line'
+                        AND source_id = ${line})))
+              OR (kind = 'return' AND source_kind = 'refund_line'
+                  AND source_id IN (SELECT rl.id::text FROM app.refund_lines rl
+                                     WHERE rl.workspace_id = ${ctx.workspaceId}::uuid
+                                       AND rl.order_line_id::text = ${line})))`.execute(trx);
+    return Math.max(0, n(rows[0]?.out ?? 0));
   }
 
   /**

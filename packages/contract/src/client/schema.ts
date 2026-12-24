@@ -2580,6 +2580,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/orders/{orderId}/refunds/{refundId}/return-to-stock': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Put the goods of a refund back in stock */
+    post: operations['returnRefundToStock'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/orders/{orderId}/tracking': {
     parameters: {
       query?: never;
@@ -3862,6 +3879,24 @@ export interface paths {
     put?: never;
     /** eBay account deletion notice */
     post: operations['ebayAccountDeletion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workspace/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Workspace settings */
+    get: operations['getWorkspaceSettings'];
+    /** Change the workspace settings */
+    put: operations['putWorkspaceSettings'];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -8089,6 +8124,7 @@ export interface components {
       claim_deadline_estimate: string | null;
       /** Format: uuid */
       company_id: string;
+      fba: boolean;
       /** Format: uuid */
       id: string;
       /** @enum {string} */
@@ -8114,6 +8150,7 @@ export interface components {
       claim_deadline_estimate: string | null;
       /** Format: uuid */
       company_id: string;
+      fba: boolean;
       /** Format: uuid */
       id: string;
       /** @enum {string} */
@@ -9586,6 +9623,12 @@ export interface components {
     WorkspaceModulesInput: {
       website_connector: boolean;
     };
+    WorkspaceSettings: {
+      group_midnight_grace_hours: number;
+    };
+    WorkspaceSettingsInput: {
+      group_midnight_grace_hours: number;
+    };
     WorkspaceStatusChange: {
       /** Format: uuid */
       id: string;
@@ -10042,6 +10085,7 @@ export interface operations {
           | 'website.keys_reissued'
           | 'workspace.status_changed'
           | 'workspace.module_changed'
+          | 'workspace.settings_changed'
           | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
@@ -10057,6 +10101,7 @@ export interface operations {
           | 'catalogue.imported'
           | 'order.customer_viewed'
           | 'order.notes_changed'
+          | 'refund.returned_to_stock'
           | 'order_group.dismissed'
           | 'order_group.member_removed'
           | 'note.shared'
@@ -10117,6 +10162,7 @@ export interface operations {
           | 'vat_rate'
           | 'catalogue_import'
           | 'order'
+          | 'refund'
           | 'order_group'
           | 'note'
           | 'finance_record'
@@ -10213,6 +10259,7 @@ export interface operations {
           | 'website.keys_reissued'
           | 'workspace.status_changed'
           | 'workspace.module_changed'
+          | 'workspace.settings_changed'
           | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
@@ -10228,6 +10275,7 @@ export interface operations {
           | 'catalogue.imported'
           | 'order.customer_viewed'
           | 'order.notes_changed'
+          | 'refund.returned_to_stock'
           | 'order_group.dismissed'
           | 'order_group.member_removed'
           | 'note.shared'
@@ -10286,6 +10334,7 @@ export interface operations {
           | 'vat_rate'
           | 'catalogue_import'
           | 'order'
+          | 'refund'
           | 'order_group'
           | 'note'
           | 'finance_record'
@@ -17836,6 +17885,50 @@ export interface operations {
       };
     };
   };
+  returnRefundToStock: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orderId: string;
+        refundId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            /** @enum {boolean} */
+            return_to_stock: true;
+          };
+        };
+      };
+    };
+  };
   listOrderTracking: {
     parameters: {
       query?: never;
@@ -21772,6 +21865,88 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  getWorkspaceSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WorkspaceSettings'];
+        };
+      };
+    };
+  };
+  putWorkspaceSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          group_midnight_grace_hours: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WorkspaceSettings'];
+        };
       };
     };
   };

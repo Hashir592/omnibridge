@@ -15,6 +15,7 @@ import { ErrorState } from '../kit/states.tsx';
 import { Tabs } from '../kit/Tabs.tsx';
 import { VAT_PERIOD } from '../lib/companyForm.ts';
 import { EditCompany } from './settings/company.tsx';
+import { Grouping } from './settings/grouping.tsx';
 
 export type SettingsSection = 'workspace' | 'companies' | 'notifications' | 'security';
 
@@ -67,7 +68,7 @@ function Settings() {
               });
             }}
             items={[
-              { value: 'workspace', label: 'Workspace', content: <Workspace /> },
+              { value: 'workspace', label: 'Workspace', content: <WorkspaceSection /> },
               { value: 'companies', label: 'Companies', content: companies },
               { value: 'notifications', label: 'Notifications', content: <EmailPreferences /> },
               { value: 'security', label: 'My account', content: <Security /> },
@@ -75,6 +76,15 @@ function Settings() {
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+function WorkspaceSection() {
+  return (
+    <div className="flex flex-col gap-5">
+      <Workspace />
+      <Grouping />
     </div>
   );
 }

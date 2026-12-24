@@ -64,6 +64,8 @@ describe('finance figure routes (T-1702)', () => {
     finance: randomUUID(),
     /** The Finance tab, the first company only. */
     single: randomUUID(),
+    /** The Sales & Profit tab, both companies, without Finance. */
+    sales: randomUUID(),
     first: '',
     second: '',
     amazon: '',
@@ -150,9 +152,10 @@ describe('finance figure routes (T-1702)', () => {
       );
     W.first = await company('First');
     W.second = await company('Second');
-    for (const [id, companyIds] of [
-      [W.finance, [W.first, W.second]],
-      [W.single, [W.first]],
+    for (const [id, tab, companyIds] of [
+      [W.finance, 'finance', [W.first, W.second]],
+      [W.single, 'finance', [W.first]],
+      [W.sales, 'sales-profit', [W.first, W.second]],
     ] as const) {
       await tenancy.run({ workspaceId: W.id, companyIds: [], userId: id }, (ctx) =>
         users.create(ctx, { id, email: `${id}@example.test`, name: 'Child' }),
@@ -161,7 +164,7 @@ describe('finance figure routes (T-1702)', () => {
         await members.add(ctx, { userId: id, role: 'member' });
         await new MemberAccessRepository(db.db).set(ctx, id, {
           role: 'member',
-          tabs: ['finance'],
+          tabs: [tab],
           companyIds: [...companyIds],
         });
       });
@@ -286,7 +289,7 @@ describe('finance figure routes (T-1702)', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('[XP-1] six reports, each for a company or combined', async () => {
+  it('[XP-1][XP-3] all six reports, each for a company or combined', async () => {
     const payouts = await report(W.finance, `/reports/payouts?${RANGE}`);
     expect(payouts[0]?.slice(0, 4)).toEqual(['payout_id', 'company', 'channel', 'channel_account']);
     expect(payouts[1]?.join(' ')).toBe(
@@ -568,6 +571,17 @@ describe('finance figure routes (T-1702)', () => {
     );
     expect(income.body).toMatchObject({ total: 1, total_pence: 667 });
     expect(JSON.stringify(income.body)).not.toContain(W.second);
+  });
+
+  it('[PL-4] the P&L belongs to Finance: the Sales & Profit view does not open it', async () => {
+    for (const url of [
+      `/profit-and-loss?${RANGE}`,
+      `/profit-and-loss/rows?${RANGE}&line=transfer_income&limit=20`,
+      `/reports/profit-and-loss?${RANGE}`,
+    ]) {
+      expect([url, (await send(W.sales, 'GET', url)).statusCode]).toEqual([url, 403]);
+      expect([url, (await send(W.finance, 'GET', url)).statusCode]).toEqual([url, 200]);
+    }
   });
 
   it('[PL-2][FIN-5] settings are for the workspace; the marketplace setting starts on its day', async () => {

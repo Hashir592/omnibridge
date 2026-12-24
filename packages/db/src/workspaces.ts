@@ -104,4 +104,28 @@ export class WorkspaceRepository {
       createdAt: row.created_at,
     };
   }
+
+  /** ORD-9: how many hours across midnight two orders of one buyer still go together. */
+  async groupGraceHours(ctx: TenantContext): Promise<number | undefined> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ hours: string }>`
+        SELECT group_midnight_grace_hours AS hours FROM app.workspaces
+         WHERE id = ${ctx.workspaceId}::uuid`.execute(trx),
+    );
+    return rows[0] === undefined ? undefined : Number(rows[0].hours);
+  }
+
+  /** Sets it (0 to 12) for the next grouping, and returns what it was. */
+  async setGroupGraceHours(ctx: TenantContext, hours: number): Promise<number | undefined> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ hours: string }>`
+        SELECT group_midnight_grace_hours AS hours FROM app.workspaces
+         WHERE id = ${ctx.workspaceId}::uuid FOR NO KEY UPDATE`.execute(trx);
+      if (rows[0] === undefined) return undefined;
+      await sql`
+        UPDATE app.workspaces SET group_midnight_grace_hours = ${hours}
+         WHERE id = ${ctx.workspaceId}::uuid`.execute(trx);
+      return Number(rows[0].hours);
+    });
+  }
 }

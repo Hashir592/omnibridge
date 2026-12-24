@@ -22,6 +22,7 @@ import {
   ErasureRequestRepository,
   NoteRepository,
   NotificationRepository,
+  RefundStock,
   ReminderRepository,
   AuditLog,
   AuthStore,
@@ -374,7 +375,12 @@ const app = buildWebApp({
   },
   // Orders (T-1002): db-main reads under the user's company scope, masked and full values from
   // pii-vault with the web token (ORD-5).
-  orders: { reads: new OrderReads(main.db), vault, audit: new AuditLog(main.db) },
+  orders: {
+    reads: new OrderReads(main.db),
+    vault,
+    audit: new AuditLog(main.db),
+    refunds: new RefundStock(main.db, stockEngine),
+  },
   amazonHealth: {
     health: new AmazonHealthRepository(main.db),
     reviews: new AmazonReviewRepository(main.db),

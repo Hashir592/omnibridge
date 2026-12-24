@@ -162,6 +162,7 @@ describe('db-main roles and migrations', () => {
       '0102_finance_figures',
       '0103_reminders_notes',
       '0104_validate_notification_user',
+      '0105_return_to_stock',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

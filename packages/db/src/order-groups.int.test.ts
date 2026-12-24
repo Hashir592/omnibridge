@@ -11,6 +11,7 @@ import { OrderGroupRefused, OrderReads } from './order-reads.ts';
 import { OrderIngest, piiSubject, type IncomingOrder } from './orders.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
+import { WorkspaceRepository } from './workspaces.ts';
 
 const p = (n: number) => pence(BigInt(n));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -413,11 +414,7 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
       [evening, night].map((o) => [piiSubject(w.account, o.externalId), 'buyer']),
     );
     const grouped = async (hours: number) => {
-      // No route sets it yet (TEN-6), so no app role may.
-      await root.query('UPDATE app.workspaces SET group_midnight_grace_hours = $1 WHERE id = $2', [
-        hours,
-        w.ctx.workspaceId,
-      ]);
+      await new WorkspaceRepository(db).setGroupGraceHours(w.ctx, hours);
       return (await reads.applyGroups(w.ctx, w.account, classes)).groups;
     };
     expect(await grouped(3)).toBe(1);

@@ -172,6 +172,8 @@ export interface ReturnRowView {
   vatPence: bigint;
   skus: string[];
   returnToStock: boolean;
+  /** Shipped by Amazon: the goods never come back here (INV-9). */
+  fba: boolean;
   /** Amazon's own return row (T-1802); undefined for a refund. */
   amazonReturn:
     | { reason: string | null; status: string; aToZ: boolean; claimSeenOn: string | null }
@@ -868,6 +870,7 @@ export class OrderReads {
         amount_pence: string;
         vat_pence: string;
         return_to_stock: boolean;
+        fba: boolean;
         skus: string[] | null;
         reason: string | null;
         return_status: string | null;
@@ -876,7 +879,7 @@ export class OrderReads {
       }>`
         SELECT r.id, r.order_id, o.external_order_id, o.provider, o.channel_account_id,
                a.display_name AS account_name, r.company_id, r.at, r.amount_pence,
-               r.vat_pence, r.return_to_stock, r.reason, r.return_status, r.a_to_z,
+               r.vat_pence, r.return_to_stock, o.fba, r.reason, r.return_status, r.a_to_z,
                r.claim_seen_on,
                coalesce(r.skus,
                (SELECT array_agg(DISTINCT coalesce(s.sku, l.external_sku))
@@ -911,6 +914,7 @@ export class OrderReads {
           vatPence: big(r.vat_pence),
           skus: r.skus ?? [],
           returnToStock: r.return_to_stock,
+          fba: r.fba,
           amazonReturn:
             r.return_status === null
               ? undefined

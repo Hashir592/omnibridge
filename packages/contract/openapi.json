@@ -2751,6 +2751,7 @@
           "vat_pence": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
           "skus": { "type": "array", "items": { "type": "string" } },
           "return_to_stock": { "type": "boolean" },
+          "fba": { "type": "boolean" },
           "reason": { "type": ["string", "null"] },
           "return_status": { "type": ["string", "null"] },
           "a_to_z": { "type": ["boolean", "null"] },
@@ -2779,6 +2780,7 @@
           "vat_pence",
           "skus",
           "return_to_stock",
+          "fba",
           "reason",
           "return_status",
           "a_to_z",
@@ -4190,6 +4192,13 @@
           }
         },
         "required": ["id"]
+      },
+      "WorkspaceSettingsInput": {
+        "type": "object",
+        "properties": {
+          "group_midnight_grace_hours": { "type": "integer", "minimum": 0, "maximum": 12 }
+        },
+        "required": ["group_midnight_grace_hours"]
       },
       "FigureRowInput": {
         "type": "object",
@@ -11196,6 +11205,7 @@
           "vat_pence": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
           "skus": { "type": "array", "items": { "type": "string" } },
           "return_to_stock": { "type": "boolean" },
+          "fba": { "type": "boolean" },
           "reason": { "type": ["string", "null"] },
           "return_status": { "type": ["string", "null"] },
           "a_to_z": { "type": ["boolean", "null"] },
@@ -11224,6 +11234,7 @@
           "vat_pence",
           "skus",
           "return_to_stock",
+          "fba",
           "reason",
           "return_status",
           "a_to_z",
@@ -12681,6 +12692,14 @@
           }
         },
         "required": ["id"],
+        "additionalProperties": false
+      },
+      "WorkspaceSettings": {
+        "type": "object",
+        "properties": {
+          "group_midnight_grace_hours": { "type": "integer", "minimum": 0, "maximum": 12 }
+        },
+        "required": ["group_midnight_grace_hours"],
         "additionalProperties": false
       },
       "FigureRow": {
@@ -17274,6 +17293,83 @@
         }
       }
     },
+    "/workspace/settings": {
+      "get": {
+        "operationId": "getWorkspaceSettings",
+        "summary": "Workspace settings",
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSettings" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "putWorkspaceSettings",
+        "summary": "Change the workspace settings",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "group_midnight_grace_hours": { "type": "integer", "minimum": 0, "maximum": 12 }
+                },
+                "required": ["group_midnight_grace_hours"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSettings" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
     "/platform/workspaces": {
       "post": {
         "operationId": "createWorkspace",
@@ -17490,6 +17586,7 @@
                 "website.keys_reissued",
                 "workspace.status_changed",
                 "workspace.module_changed",
+                "workspace.settings_changed",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -17505,6 +17602,7 @@
                 "catalogue.imported",
                 "order.customer_viewed",
                 "order.notes_changed",
+                "refund.returned_to_stock",
                 "order_group.dismissed",
                 "order_group.member_removed",
                 "note.shared",
@@ -17571,6 +17669,7 @@
                 "vat_rate",
                 "catalogue_import",
                 "order",
+                "refund",
                 "order_group",
                 "note",
                 "finance_record",
@@ -17712,6 +17811,7 @@
                 "website.keys_reissued",
                 "workspace.status_changed",
                 "workspace.module_changed",
+                "workspace.settings_changed",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -17727,6 +17827,7 @@
                 "catalogue.imported",
                 "order.customer_viewed",
                 "order.notes_changed",
+                "refund.returned_to_stock",
                 "order_group.dismissed",
                 "order_group.member_removed",
                 "note.shared",
@@ -17793,6 +17894,7 @@
                 "vat_rate",
                 "catalogue_import",
                 "order",
+                "refund",
                 "order_group",
                 "note",
                 "finance_record",
@@ -23886,6 +23988,67 @@
                     "totalCapped": { "type": "boolean" }
                   },
                   "required": ["items", "page", "limit", "total", "totalCapped"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/refunds/{refundId}/return-to-stock": {
+      "post": {
+        "operationId": "returnRefundToStock",
+        "summary": "Put the goods of a refund back in stock",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "orderId",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "refundId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "orders",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "return_to_stock": { "type": "boolean", "enum": [true] } },
+                  "required": ["return_to_stock"],
                   "additionalProperties": false
                 }
               }

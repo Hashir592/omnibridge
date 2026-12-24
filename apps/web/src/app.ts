@@ -90,7 +90,10 @@ export interface JobProgressReader {
 
 /** Workspaces and companies, for the platform routes and the company switcher (TEN-2, TEN-5). */
 export interface TenantDirectory {
-  workspaces: Pick<WorkspaceRepository, 'create' | 'get'>;
+  workspaces: Pick<
+    WorkspaceRepository,
+    'create' | 'get' | 'groupGraceHours' | 'setGroupGraceHours'
+  >;
   companies: Pick<CompanyRepository, 'create' | 'list' | 'get' | 'update'>;
 }
 
@@ -464,6 +467,28 @@ export function buildWebApp({
         });
       }
       return { status: 200, body: companyDetail(saved.after) };
+    },
+    getWorkspaceSettings: async ({ tenant }) => {
+      const hours = await needDirectory().workspaces.groupGraceHours(tenant);
+      if (hours === undefined) throw new ApiError({ status: 404, code: 'not_found' });
+      return { status: 200, body: { group_midnight_grace_hours: hours } };
+    },
+    putWorkspaceSettings: async ({ body, tenant, session, request }) => {
+      const hours = body.group_midnight_grace_hours;
+      const before = await needDirectory().workspaces.setGroupGraceHours(tenant, hours);
+      if (before === undefined) throw new ApiError({ status: 404, code: 'not_found' });
+      // Saving the form as it was is not an edit (AUD-1).
+      if (before !== hours) {
+        await needAudit().record(tenant, {
+          action: 'workspace.settings_changed',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: tenant.workspaceId,
+          before: { group_midnight_grace_hours: before },
+          after: { group_midnight_grace_hours: hours },
+          ip: request.ip,
+        });
+      }
+      return { status: 200, body: { group_midnight_grace_hours: hours } };
     },
     createWorkspace: async ({ body, platform }) => {
       const { workspaces } = needDirectory();

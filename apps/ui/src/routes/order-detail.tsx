@@ -17,6 +17,7 @@ import { lastOrdersSearch } from '../app/lastSearch.ts';
 import { useAppState } from '../app/session.tsx';
 import { ordersApi, type OrderCustomer, type OrderDetail, type OrderGroup } from '../auth/api.ts';
 import { ChannelMark, CompanySwatch, STATUS, StatusChip } from '../components/badges.tsx';
+import { ReturnToStock } from '../components/ReturnToStock.tsx';
 import { NotSameBuyerDialog } from '../components/sameBuyer.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { Button } from '../kit/Button.tsx';
@@ -482,6 +483,11 @@ function Refunds({ d }: { d: OrderDetail }) {
                 {r.return_to_stock ? 'Back to stock' : 'Not back to stock'}
               </span>
             </div>
+            {!r.return_to_stock && !d.flags.includes('fba') && (
+              <div className="mt-2 flex justify-end">
+                <ReturnToStock orderId={d.id} refundId={r.id} orderRef={d.order_ref} />
+              </div>
+            )}
           </li>
         ))}
       </ul>

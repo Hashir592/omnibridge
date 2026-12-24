@@ -9,6 +9,7 @@ import { migrateMain } from './migrate.ts';
 import { OrderReads, type OrderFilter } from './order-reads.ts';
 import { OrderIngest, type IncomingOrder, type OrderIngestPorts } from './orders.ts';
 import { OutboundWriteRepository } from './outbound.ts';
+import { RefundStock } from './refund-stock.ts';
 import type { MainDb } from './schema.ts';
 import { StockEngine } from './stock.ts';
 import { Tenancy, withTenantTransaction } from './tenant.ts';
@@ -1084,6 +1085,214 @@ describe('order ingest (T-1001)', () => {
     expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '0' });
     expect(await back(order({ lines }))).toEqual({ applied: true });
     expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '0' });
+  });
+
+  // ---- T-0902: "Return to stock" on a refund ----------------------------------------------------
+
+  const refundOf = (
+    refundId: string,
+    lines: { lineId: string; quantity: number; amount: ReturnType<typeof p> }[] | null,
+  ) => ({ refundId, refundedAt: new Date('2026-11-12T09:00:00Z'), amount: p(100), lines });
+  const returned = (o: IncomingOrder, ...refunds: IncomingOrder['refunds']): IncomingOrder => ({
+    ...shippedOn(o),
+    updatedAt: new Date('2026-11-12T09:00:00Z'),
+    refunds,
+  });
+  const tick = async (w: World, o: IncomingOrder, refundId = 'R1') => {
+    const [row] = await q<{ order_id: string; id: string }>(
+      w,
+      sql`SELECT r.order_id, r.id FROM app.refunds r
+            JOIN app.orders o ON o.workspace_id = r.workspace_id AND o.id = r.order_id
+           WHERE o.external_order_id = ${o.externalId} AND r.external_refund_id = ${refundId}`,
+    );
+    return new RefundStock(db, stock).returnToStock(
+      w.ctx,
+      { actor: { kind: 'user', userId: randomUUID() } },
+      row?.order_id ?? '',
+      row?.id ?? '',
+    );
+  };
+  const ticked = (w: World) =>
+    q<{ external_refund_id: string; return_to_stock: boolean }>(
+      w,
+      sql`SELECT external_refund_id, return_to_stock FROM app.refunds ORDER BY 1`,
+    );
+  const returnAudit = (w: World) =>
+    q<{ after: object }>(
+      w,
+      sql`SELECT after FROM app.audit_events WHERE action = 'refund.returned_to_stock'`,
+    );
+  const both = [
+    { lineId: 'L1', quantity: 2, amount: p(60) },
+    { lineId: 'L2', quantity: 1, amount: p(40) },
+  ];
+  const twoAndOne = () => [line('L1', 'STD-1', 2, 1200n), line('L2', 'ZERO-1', 1, 600n)];
+
+  it('[INV-3][INV-4] a refund ticked twice, and by two users at once, puts each line back once and tells the other channels', async () => {
+    const w = await world();
+    const other = randomUUID();
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      trx
+        .insertInto('app.channel_accounts')
+        .values({
+          id: other,
+          workspace_id: w.ctx.workspaceId,
+          company_id: w.company,
+          provider: 'website',
+          display_name: 'shop',
+        })
+        .execute(),
+    );
+    await catalogue.upsertDiscovered(
+      w.ctx,
+      other,
+      'website',
+      [
+        {
+          externalSku: 'STD-1',
+          externalId: 'shop-1',
+          title: null,
+          fulfilment: null,
+          inventoryApi: null,
+          quantity: null,
+        },
+      ],
+      clock,
+    );
+    const shown = async () =>
+      (
+        await q<{ last_queued_qty: string | null }>(
+          w,
+          sql`SELECT last_queued_qty FROM app.listings WHERE channel_account_id = ${other}::uuid`,
+        )
+      )[0]?.last_queued_qty;
+    const o = order({ lines: twoAndOne() });
+    await ingest.apply(w.ctx, w.account, [o]);
+    await ingest.apply(w.ctx, w.account, [returned(o, refundOf('R1', both))]);
+    expect(await level(w, w.std)).toEqual({ on_hand: '8', reserved: '0' });
+    expect(await shown()).toBe('8');
+
+    const atOnce = await Promise.all([tick(w, o), tick(w, o)]);
+    expect(atOnce.map((x) => x.moved).sort()).toEqual([false, true]);
+    expect(await tick(w, o)).toEqual({ moved: false });
+    expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '0' });
+    expect(await level(w, w.zero)).toEqual({ on_hand: '10', reserved: '0' });
+    expect(await shown()).toBe('10');
+    expect(await ticked(w)).toEqual([{ external_refund_id: 'R1', return_to_stock: true }]);
+    expect((await returnAudit(w)).map((x) => x.after)).toEqual([
+      { order_id: expect.any(String) as string, units: 3 },
+    ]);
+  });
+
+  it('[INV-3][INV-9] refuses an FBA line, an order not dispatched, a refund without lines, a listing without a SKU and more than was sold: nothing moves', async () => {
+    const w = await world();
+    const refuse = async (o: IncomingOrder, code: string, refundId = 'R1') => {
+      await expect(tick(w, o, refundId), code).rejects.toMatchObject({ code });
+    };
+    const store = async (o: IncomingOrder, shipped: IncomingOrder) => {
+      await ingest.apply(w.ctx, w.account, [o]);
+      await ingest.apply(w.ctx, w.account, [shipped]);
+    };
+    const one = [{ lineId: 'L1', quantity: 1, amount: p(100) }];
+    const lines = [line('L1', 'STD-1', 1, 1200n)];
+
+    const fba = order({ fba: true, lines });
+    await store(fba, returned(fba, refundOf('R1', one)));
+    await refuse(fba, 'fba');
+
+    const open = order({ lines });
+    await store(open, {
+      ...open,
+      updatedAt: new Date('2026-11-12T09:00:00Z'),
+      refunds: [refundOf('R1', one)],
+    });
+    await refuse(open, 'not_dispatched');
+
+    const amountOnly = order({ lines });
+    await store(
+      amountOnly,
+      returned(
+        amountOnly,
+        refundOf('R1', null),
+        refundOf('R2', [{ lineId: 'L1', quantity: 0, amount: p(100) }]),
+      ),
+    );
+    await refuse(amountOnly, 'no_lines');
+    await refuse(amountOnly, 'no_lines', 'R2');
+
+    const mixed = order({ lines: [...lines, line('L2', 'NEW-ITEM', 1, 600n)] });
+    await store(
+      mixed,
+      returned(
+        mixed,
+        refundOf(
+          'R1',
+          both.map((l) => ({ ...l, quantity: 1 })),
+        ),
+      ),
+    );
+    await refuse(mixed, 'unmapped');
+
+    // Two refunds of a one-unit line: money came back twice, the goods once.
+    const twice = order({ lines });
+    await store(twice, returned(twice, refundOf('R1', one), refundOf('R2', one)));
+    const before = await level(w, w.std);
+    expect(await tick(w, twice)).toEqual({ moved: true });
+    await refuse(twice, 'more_than_sold', 'R2');
+
+    expect(Number((await level(w, w.std))?.on_hand)).toBe(Number(before?.on_hand) + 1);
+    expect(await returnAudit(w)).toHaveLength(1);
+    expect((await ticked(w)).filter((r) => r.return_to_stock)).toHaveLength(1);
+    await expect(
+      new RefundStock(db, stock).returnToStock(
+        w.ctx,
+        { actor: { kind: 'user', userId: randomUUID() } },
+        randomUUID(),
+        randomUUID(),
+      ),
+    ).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('[INV-3][CAT-5] goods come back to the SKU they left from, also when the listing sells another one now', async () => {
+    const w = await world();
+    const o = order({ lines: [line('L1', 'STD-1', 2, 1200n)] });
+    await ingest.apply(w.ctx, w.account, [o]);
+    await ingest.apply(w.ctx, w.account, [
+      returned(o, refundOf('R1', [{ lineId: 'L1', quantity: 1, amount: p(100) }])),
+    ]);
+    await catalogue.unmapListing(w.ctx, w.listings.std, clock);
+    await catalogue.mapListing(w.ctx, w.listings.std, w.zero, 'manual', null, clock);
+    expect(await tick(w, o)).toEqual({ moved: true });
+    expect(await level(w, w.std)).toEqual({ on_hand: '9', reserved: '0' });
+    expect(await level(w, w.zero)).toEqual({ on_hand: '10', reserved: '0' });
+  });
+
+  it('[INV-3] a label voided after its goods were put back gives back only the rest', async () => {
+    const w = await world();
+    const o = order({ lines: [line('L1', 'STD-1', 2, 1200n)] });
+    await ingest.apply(w.ctx, w.account, [o]);
+    await ingest.apply(w.ctx, w.account, [
+      returned(o, refundOf('R1', [{ lineId: 'L1', quantity: 1, amount: p(100) }])),
+    ]);
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '8' });
+    await tick(w, o);
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '9' });
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ id: string }>`
+        SELECT l.id FROM app.order_lines l JOIN app.orders o ON o.id = l.order_id
+         WHERE o.external_order_id = ${o.externalId}`.execute(trx),
+    );
+    const move = { orderLineId: rows[0]?.id ?? '', listingId: w.listings.std, quantity: 2 };
+    const voided = { ...move, shipmentId: randomUUID() };
+    expect(await stock.reverseDispatch(w.ctx, voided)).toEqual({ applied: true });
+    // Two had left: one is back by the refund, one by the void.
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '10' });
+    expect(await stock.reverseDispatch(w.ctx, voided)).toEqual({ applied: false });
+    // Labelled again: the units leave again, and that label's void gives them all back.
+    await stock.dispatch(w.ctx, move);
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '8' });
+    await stock.reverseDispatch(w.ctx, { ...move, shipmentId: randomUUID() });
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '10' });
   });
 
   it('[INV-6][CAT-6] an order that has already shipped is never flagged Oversold by the back-fill', async () => {
