@@ -42,7 +42,7 @@ You build OmniBridge one task at a time from `docs/backlog.json`. Each task cove
    - Proof that tests can fail is the red-first commit. Plant a fault by hand only for a guard that cannot be red first, on that test alone. No fault run over about 15 minutes; task-wide fault runs are S4's (ADR-085).
    - Every test title names the IDs it proves, for example `it('[USR-5] locks after 10 failures', …)`.
    - Use only synthetic data. PII-like fixture values carry the `PIIMARK-` prefix so the marker scan can find leaks.
-6. **Check by tier** (the task's `risk`, ADR-043). While working, run `scripts/verify.sh --quick`. Then:
+6. **Check by tier** (the task's `risk`, ADR-043). While working, run `scripts/verify.sh --quick`. Before each PR with code, also run `scripts/verify.sh --only=depcruise,names,coverage,squawk,build` (about 2 minutes; `--quick` leaves some of these out, ADR-116). Then:
    - **light** and **normal**: no local full run. CI runs the full gate on the PR and must be green before merge.
    - **high** and **critical**: tests first; run `--quick` plus the integration tests your task touches locally. CI runs the full gate (ADR-054).
    - Never weaken, skip or delete a test.
