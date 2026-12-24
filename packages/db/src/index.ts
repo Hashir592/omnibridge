@@ -413,6 +413,17 @@ export {
   type XeroJournals,
 } from './finance-figures.ts';
 export {
+  ProfitRepository,
+  type OrderProfit,
+  type ProfitBreakdownBy,
+  type ProfitBreakdownRow,
+  type ProfitCluster,
+  type ProfitFigures,
+  type ProfitPoint,
+  type ProfitSignals,
+  type ProfitSummary,
+} from './profit.ts';
+export {
   NoteRepository,
   ReminderRepository,
   ToolRefused,

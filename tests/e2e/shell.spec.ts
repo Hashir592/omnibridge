@@ -20,6 +20,7 @@ const ADMIN_MENU = [
   ['Stock & Catalogue', 'Stock & Catalogue'],
   ['Customer Service', 'Customer Service'],
   ['Account Health', 'Account Health'],
+  ['Sales & Profit', 'Sales & Profit'],
   ['Finance', 'Finance'],
   ['Reminders', 'Reminders'],
   ['Notes', 'Notes'],

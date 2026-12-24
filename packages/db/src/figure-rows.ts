@@ -36,6 +36,7 @@ const COLUMNS = [
   'reverse_charge',
   'amount',
   'derived',
+  'sku_id',
 ] as const;
 
 interface Source {
@@ -58,11 +59,15 @@ function union(sources: readonly Source[], lines?: readonly string[]): RawBuilde
   );
   const none = sql`SELECT NULL::text, NULL::uuid, NULL::uuid, NULL::text, NULL::uuid, NULL::text,
     NULL::text, NULL::text, NULL::date, NULL::date, NULL::text, NULL::bigint, NULL::uuid,
-    NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, NULL::boolean WHERE false`;
-  const all = sql.join([none, ...wanted.map((s) => s.rows)], sql` UNION ALL `);
-  const only = lines === undefined ? sql`true` : sql`x.line = ANY (${[...lines]}::text[])`;
-  return sql`(SELECT * FROM (${all}) AS x (${sql.raw(COLUMNS.join(', '))})
-               WHERE x.amount <> 0 AND ${only}) r`;
+    NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, NULL::boolean, NULL::uuid WHERE false`;
+  const columns = sql.raw(COLUMNS.join(', '));
+  // Only a source that also gives lines nobody asked for is filtered: the planner counts it wrong.
+  const asked = ({ lines: gives, rows }: Source) =>
+    lines === undefined || gives.every((l) => lines.includes(l))
+      ? rows
+      : sql`SELECT * FROM (${rows}) AS y (${columns}) WHERE y.line = ANY (${[...lines]}::text[])`;
+  const all = sql.join([none, ...wanted.map(asked)], sql` UNION ALL `);
+  return sql`(SELECT * FROM (${all}) AS x (${columns}) WHERE x.amount <> 0) r`;
 }
 
 type Day = 'counted' | 'dated';
@@ -79,12 +84,21 @@ function parts({ ctx, companyId, range }: FigureScope) {
   };
 }
 
-/** FIN-5: the setting on the order's own tax point, so a refund goes with its sale. */
-const MARKETPLACE = sql`coalesce(
-  (SELECT s.accounting FROM app.channel_vat_settings s
-    WHERE s.workspace_id = o.workspace_id AND s.channel_account_id = o.channel_account_id
-      AND s.from_day <= o.tax_point_date ORDER BY s.from_day DESC LIMIT 1)
-  = 'marketplace_accounts_for_vat', false)`;
+/**
+ * FIN-5: the setting on the tax point of the order `o`, so a refund goes with its sale. A join
+ * without a window function: a sub-query per row or a window, and PostgreSQL reads none of the rows
+ * in parallel.
+ */
+export const marketplaceSetting = ({ workspaceId }: TenantContext) => sql`LEFT JOIN (
+    SELECT s.channel_account_id, s.from_day, min(n.from_day) AS until,
+           s.accounting = 'marketplace_accounts_for_vat' AS marketplace
+      FROM app.channel_vat_settings s
+      LEFT JOIN app.channel_vat_settings n ON n.workspace_id = s.workspace_id
+        AND n.channel_account_id = s.channel_account_id AND n.from_day > s.from_day
+     WHERE s.workspace_id = ${workspaceId}::uuid
+     GROUP BY s.channel_account_id, s.from_day, s.accounting) m
+  ON m.channel_account_id = o.channel_account_id AND o.tax_point_date >= m.from_day
+ AND (m.until IS NULL OR o.tax_point_date < m.until)`;
 
 /** Sales and refunds: the VAT ledger. Without the VAT where the marketplace accounts for it. */
 function ledger(scope: FigureScope, by: Day): RawBuilder<unknown> {
@@ -96,9 +110,10 @@ function ledger(scope: FigureScope, by: Day): RawBuilder<unknown> {
            CASE WHEN l.refund_id IS NULL THEN 'Sale' ELSE 'Refund' END
              || CASE WHEN l.kind = 'adjustment' THEN ', VAT rate corrected' ELSE '' END AS label,
            l.tax_point_date AS dated_on, l.period_date AS counted_on, l.refund_id IS NOT NULL AS refund,
-           l.rate_bp, l.vat_type, l.net_pence AS net, l.vat_pence AS vat, ${MARKETPLACE} AS marketplace
+           l.rate_bp, l.vat_type, l.net_pence AS net, l.vat_pence AS vat, coalesce(m.marketplace, false) AS marketplace
       FROM app.vat_ledger l
       JOIN app.orders o ON o.workspace_id = l.workspace_id AND o.id = l.order_id
+      ${marketplaceSetting(scope.ctx)}
      WHERE ${mine('l')} AND ${during(by === 'counted' ? sql`l.period_date` : sql`l.tax_point_date`)}
   ) l`;
 }
@@ -114,14 +129,15 @@ function invoices(scope: FigureScope, by: Day): RawBuilder<unknown> {
   return sql`(
     SELECT v.channel_account_id::text || ':' || to_char(v.month, 'YYYY-MM') AS id, v.company_id,
            v.channel_account_id, 'VAT total of the invoice for ' || to_char(v.month, 'MM/YYYY') AS label,
-           ${end} AS dated_on, ${end} AS counted_on, v.vat_pence - coalesce(f.vat, 0)::bigint AS vat
+           ${end} AS dated_on, ${end} AS counted_on,
+           v.vat_pence - coalesce(sum(e.vat_pence), 0)::bigint AS vat
       FROM app.channel_invoice_vat v
-      CROSS JOIN LATERAL (
-        SELECT sum(e.vat_pence) AS vat FROM app.channel_entries e
-         WHERE e.workspace_id = v.workspace_id AND e.channel_account_id = v.channel_account_id
-           AND e.company_id = v.company_id AND e.kind = 'fee' AND e.period_date = e.posted_on
-           AND e.posted_on >= v.month AND e.posted_on < v.month + interval '1 month') f
+      LEFT JOIN app.channel_entries e
+        ON e.workspace_id = v.workspace_id AND e.channel_account_id = v.channel_account_id
+       AND e.company_id = v.company_id AND e.kind = 'fee' AND e.period_date = e.posted_on
+       AND e.posted_on >= v.month AND e.posted_on < v.month + interval '1 month'
      WHERE ${mine('v')} AND ${during(end)}
+     GROUP BY v.channel_account_id, v.month, v.company_id, v.vat_pence
     UNION ALL
     SELECT 'late:' || e.id::text, e.company_id, e.channel_account_id,
            'Already in the invoice for ' || to_char(v.month, 'MM/YYYY'),
@@ -155,7 +171,7 @@ export function vatRows(
       SELECT e.id::text, e.company_id, e.channel_account_id, 'channel_fee', e.id,
              coalesce(e.order_ref, e.transaction_ref), ft.code, ft.provider, e.posted_on,
              e.period_date, ${line}, NULL::bigint, NULL::uuid, e.net_pence, e.vat_pence,
-             e.reverse_charge_vat_pence, ${amount}, e.vat_source = 'derived'
+             e.reverse_charge_vat_pence, ${amount}, e.vat_source = 'derived', NULL::uuid
         FROM app.channel_entries e
         JOIN app.fee_types ft ON ft.workspace_id = e.workspace_id AND ft.id = e.fee_type_id
        WHERE ${mine('e')} AND e.kind = 'fee' AND ${during(sql`e.period_date`)}`,
@@ -165,7 +181,7 @@ export function vatRows(
     rows: sql`
       SELECT t.transfer_id::text, t.company_id, NULL::uuid, 'transfer', t.transfer_id,
              ${TRANSFER_REFERENCE}, ${TRANSFER_LABEL}, NULL, t.transfer_date, t.transfer_date,
-             ${line}, NULL::bigint, NULL::uuid, t.net_pence, t.vat_pence, 0::bigint, t.vat_pence, false
+             ${line}, NULL::bigint, NULL::uuid, t.net_pence, t.vat_pence, 0::bigint, t.vat_pence, false, NULL::uuid
         FROM app.transfer_figures(${from}::date, ${to}::date) t
        WHERE t.side = ${side} AND ${inCompany(scope.companyId)}`,
   });
@@ -188,7 +204,7 @@ export function vatRows(
                       ELSE 'sales_net_zero' END,
                  CASE WHEN l.rate_bp > 0 AND NOT l.refund AND NOT l.marketplace THEN l.rate_bp END,
                  NULL::uuid, l.net, CASE WHEN l.marketplace THEN 0 ELSE l.vat END, 0::bigint,
-                 CASE WHEN l.marketplace OR l.rate_bp = 0 THEN l.net ELSE l.vat END, false
+                 CASE WHEN l.marketplace OR l.rate_bp = 0 THEN l.net ELSE l.vat END, false, NULL::uuid
             FROM ${ledger(scope, 'counted')}`,
       },
       {
@@ -196,7 +212,7 @@ export function vatRows(
         rows: sql`
           SELECT x.id::text, x.company_id, NULL::uuid, 'expense', x.id, x.invoice_number, s.name,
                  NULL, x.invoice_date, x.invoice_date, 'expenses_vat', NULL::bigint, x.category_id,
-                 x.net_pence, x.vat_pence, 0::bigint, x.vat_pence, false
+                 x.net_pence, x.vat_pence, 0::bigint, x.vat_pence, false, NULL::uuid
             FROM app.expenses x
             JOIN app.suppliers s ON s.workspace_id = x.workspace_id AND s.id = x.supplier_id
            WHERE ${mine('x')} AND ${during(sql`x.invoice_date`)}`,
@@ -209,7 +225,7 @@ export function vatRows(
         rows: sql`
           SELECT i.id, i.company_id, i.channel_account_id, 'channel_invoice', i.channel_account_id,
                  NULL, i.label, NULL, i.dated_on, i.counted_on, 'channel_invoices_vat', NULL::bigint,
-                 NULL::uuid, 0::bigint, i.vat, 0::bigint, i.vat, false
+                 NULL::uuid, 0::bigint, i.vat, 0::bigint, i.vat, false, NULL::uuid
             FROM ${invoices(scope, 'counted')}`,
       },
       transfers('transfers_output_vat', 'from'),
@@ -241,8 +257,7 @@ export function pnlRows(
   const { mine, during } = parts(scope);
   const { from, to } = scope.range;
   const recharge = sql`(t.type = 'stock_recharge' AND ${scope.basis === 'cogs'})`;
-  const refunded = sql`(SELECT coalesce(-sum(v.gross_pence), 0)::bigint FROM app.vat_ledger v
-    WHERE v.workspace_id = f.workspace_id AND v.order_id = f.order_id AND v.refund_id = f.id)`;
+  const above = sql`coalesce(-sum(v.gross_pence), 0)::bigint - f.amount_pence`;
   return union(
     [
       {
@@ -251,7 +266,7 @@ export function pnlRows(
           SELECT l.id, l.company_id, l.channel_account_id, l.kind, l.source_id, l.reference, l.label,
                  NULL, l.dated_on, l.counted_on, CASE WHEN l.refund THEN 'refunds' ELSE 'sales' END,
                  NULL::bigint, NULL::uuid, l.net, CASE WHEN l.marketplace THEN 0 ELSE l.vat END,
-                 0::bigint, l.net, false
+                 0::bigint, l.net, false, NULL::uuid
             FROM ${ledger(scope, 'dated')}`,
       },
       {
@@ -260,12 +275,16 @@ export function pnlRows(
         rows: sql`
           SELECT 'above:' || f.id::text, f.company_id, o.channel_account_id, 'refund', f.id,
                  o.external_order_id, 'Refund above the order''s total', NULL, f.tax_point_date,
-                 f.tax_point_date, 'refunds', NULL::bigint, NULL::uuid, ${refunded} - f.amount_pence,
-                 0::bigint, 0::bigint, ${refunded} - f.amount_pence, false
+                 f.tax_point_date, 'refunds', NULL::bigint, NULL::uuid, ${above},
+                 0::bigint, 0::bigint, ${above}, false, NULL::uuid
             FROM app.refunds f
             JOIN app.orders o ON o.workspace_id = f.workspace_id AND o.id = f.order_id
+            LEFT JOIN app.vat_ledger v ON v.workspace_id = f.workspace_id
+              AND v.order_id = f.order_id AND v.refund_id = f.id
            WHERE ${mine('f')} AND ${during(sql`f.tax_point_date`)}
-             AND 'refund_above' = ANY (o.amounts_differ) AND o.vat_recorded_at IS NOT NULL`,
+             AND 'refund_above' = ANY (o.amounts_differ) AND o.vat_recorded_at IS NOT NULL
+           GROUP BY f.id, f.company_id, o.channel_account_id, o.external_order_id,
+                    f.tax_point_date, f.amount_pence`,
       },
       {
         lines: ['cogs'],
@@ -273,7 +292,7 @@ export function pnlRows(
           SELECT l.id::text, l.company_id, o.channel_account_id, 'order', o.id, o.external_order_id,
                  coalesce(l.title, l.external_sku, 'Item'), NULL, o.tax_point_date, o.tax_point_date,
                  'cogs', NULL::bigint, NULL::uuid, l.cogs_pence * l.quantity, 0::bigint, 0::bigint,
-                 l.cogs_pence * l.quantity, false
+                 l.cogs_pence * l.quantity, false, l.master_sku_id
             FROM app.orders o
             JOIN app.order_lines l ON l.workspace_id = o.workspace_id AND l.order_id = o.id
            WHERE ${mine('o')} AND ${during(sql`o.tax_point_date`)} AND ${SOLD}
@@ -287,7 +306,7 @@ export function pnlRows(
                  o.external_order_id, 'Back in stock: ' || coalesce(l.title, l.external_sku, 'Item'),
                  NULL, f.returned_to_stock_on, f.returned_to_stock_on, 'cogs', NULL::bigint,
                  NULL::uuid, -l.cogs_pence * b.quantity, 0::bigint, 0::bigint,
-                 -l.cogs_pence * b.quantity, false
+                 -l.cogs_pence * b.quantity, false, l.master_sku_id
             FROM app.refunds f
             JOIN app.refund_lines b ON b.workspace_id = f.workspace_id AND b.refund_id = f.id
             JOIN app.order_lines l ON l.workspace_id = b.workspace_id AND l.id = b.order_line_id
@@ -302,7 +321,7 @@ export function pnlRows(
                  NULL, x.invoice_date, x.invoice_date,
                  CASE WHEN x.carrier_invoice THEN 'carrier_invoices'
                       WHEN ${IS_STOCK} THEN 'stock_purchases' ELSE 'expenses' END, NULL::bigint,
-                 x.category_id, x.net_pence, x.vat_pence, 0::bigint, x.net_pence, false
+                 x.category_id, x.net_pence, x.vat_pence, 0::bigint, x.net_pence, false, NULL::uuid
             FROM app.expenses x
             JOIN app.suppliers s ON s.workspace_id = x.workspace_id AND s.id = x.supplier_id
             JOIN app.expense_categories c
@@ -315,7 +334,7 @@ export function pnlRows(
           SELECT e.id::text, e.company_id, e.channel_account_id, 'channel_fee', e.id,
                  coalesce(e.order_ref, e.transaction_ref), ft.code, ft.provider, e.posted_on,
                  e.period_date, 'channel_fees', NULL::bigint, NULL::uuid, e.net_pence, e.vat_pence,
-                 e.reverse_charge_vat_pence, e.net_pence, e.vat_source = 'derived'
+                 e.reverse_charge_vat_pence, e.net_pence, e.vat_source = 'derived', NULL::uuid
             FROM app.channel_entries e
             JOIN app.fee_types ft ON ft.workspace_id = e.workspace_id AND ft.id = e.fee_type_id
            WHERE ${mine('e')} AND e.kind = 'fee' AND ${during(sql`e.posted_on`)}`,
@@ -326,7 +345,7 @@ export function pnlRows(
         rows: sql`
           SELECT i.id, i.company_id, i.channel_account_id, 'channel_invoice', i.channel_account_id,
                  NULL, i.label, NULL, i.dated_on, i.counted_on, 'channel_fees', NULL::bigint,
-                 NULL::uuid, -i.vat, i.vat, 0::bigint, -i.vat, false
+                 NULL::uuid, -i.vat, i.vat, 0::bigint, -i.vat, false, NULL::uuid
             FROM ${invoices(scope, 'dated')}`,
       },
       {
@@ -337,7 +356,7 @@ export function pnlRows(
                  CASE s.provider WHEN 'evri' THEN 'Evri label' ELSE 'DPD label' END, NULL,
                  (s.created_at AT TIME ZONE 'Europe/London')::date,
                  (s.created_at AT TIME ZONE 'Europe/London')::date, 'labels', NULL::bigint,
-                 NULL::uuid, s.cost_pence, 0::bigint, 0::bigint, s.cost_pence, false
+                 NULL::uuid, s.cost_pence, 0::bigint, 0::bigint, s.cost_pence, false, NULL::uuid
             FROM app.shipments s
            WHERE ${mine('s')} AND s.status = 'created' AND s.cost_pence IS NOT NULL
              AND ${during(sql`(s.created_at AT TIME ZONE 'Europe/London')::date`)}`,
@@ -349,7 +368,7 @@ export function pnlRows(
           SELECT p.id::text, p.company_id, NULL::uuid, 'payroll', p.id, p.provider_reference,
                  'Payroll ' || to_char(p.month, 'MM/YYYY'), NULL, p.month, p.month, 'payroll',
                  NULL::bigint, NULL::uuid, p.total_cost_pence, 0::bigint, 0::bigint,
-                 p.total_cost_pence, false
+                 p.total_cost_pence, false, NULL::uuid
             FROM app.payroll_records p
            WHERE ${mine('p')} AND ${during(sql`p.month`)}`,
       },
@@ -366,7 +385,7 @@ export function pnlRows(
                  t.transfer_date,
                  CASE WHEN ${recharge} THEN 'stock_recharge_' ELSE 'transfer_' END
                    || CASE t.side WHEN 'from' THEN 'income' ELSE 'expense' END,
-                 NULL::bigint, NULL::uuid, t.net_pence, t.vat_pence, 0::bigint, t.net_pence, false
+                 NULL::bigint, NULL::uuid, t.net_pence, t.vat_pence, 0::bigint, t.net_pence, false, NULL::uuid
             FROM (SELECT t.*, count(*) OVER (PARTITION BY t.transfer_id) AS sides
                     FROM app.transfer_figures(${from}::date, ${to}::date) t
                    WHERE ${inCompany(scope.companyId)}) t

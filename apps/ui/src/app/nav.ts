@@ -73,6 +73,7 @@ export type Screen =
  */
 export const BUILT: ReadonlySet<Screen> = new Set<Screen>([
   'orders',
+  'sales-profit',
   'shipping',
   'stock-catalogue',
   'customer-service', // Amazon feedback and review requests, and:

@@ -61,9 +61,17 @@ describe('website_connector off (WEB-1)', () => {
   });
 
   it('[WEB-1] Sales & Profit: no website account or cluster in the breakdowns', async () => {
-    for (const by of ['account', 'cluster']) {
-      expect(await onThenOff(`/api/mock/sales-profit?by=${by}`)).toEqual({ on: true, off: false });
-    }
+    const path = '/api/sales-profit/breakdown?by=';
+    expect(await onThenOff(`${path}channel_account`)).toEqual({ on: true, off: false });
+    // The website's account is the one that is in no cluster, so its row goes with it.
+    const rest = async () =>
+      (JSON.parse(await json(`${path}cluster`)) as { items: { id: string | null }[] }).items.filter(
+        (r) => r.id === null,
+      ).length;
+    setPersona('admin');
+    expect(await rest()).toBe(1);
+    setPersona('starter');
+    expect(await rest()).toBe(0);
   });
 
   it('[WEB-1] Finance: no website sales line in the P&L', async () => {

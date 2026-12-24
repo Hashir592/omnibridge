@@ -23,6 +23,7 @@ describe('the list of built screens (ADR-103)', () => {
       'stock-catalogue',
       'customer-service',
       'account-health',
+      'sales-profit',
       'finance',
       'reminders',
       'notes',

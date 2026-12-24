@@ -33,7 +33,7 @@ import type { NotificationsSearch } from './routes/notifications.tsx';
 import type { PlatformSearch } from './routes/platform/console.tsx';
 import { isLaterStep, isSection, isSetup } from './routes/platform/rules.ts';
 import type { SettingsSearch } from './routes/settings.tsx';
-import type { SalesProfitSearch } from './routes/sales-profit.tsx';
+import { salesProfitSearch } from './routes/sales-profit-rules.ts';
 import type { StockSearch } from './routes/stock/list.tsx';
 import type { MovementsSearch } from './routes/stock/movements.tsx';
 import type { ListingsSearch } from './routes/catalogue/listings.tsx';
@@ -599,33 +599,19 @@ const notes = createRoute({
   component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
 });
 
+const salesProfit = createRoute({
+  getParentRoute: () => root,
+  path: '/sales-profit',
+  validateSearch: salesProfitSearch,
+  component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
+});
+
 /**
  * The mock-up screens of modules that are not built yet (ADR-103). Development only: a production
  * build never calls this, so it drops the routes and their code. A module that lands moves its
  * route out of here and adds its screen to BUILT (app/nav.ts).
  */
 function mockupRoutes() {
-  const salesProfit = createRoute({
-    getParentRoute: () => root,
-    path: '/sales-profit',
-    validateSearch: (s: Record<string, unknown>): SalesProfitSearch => {
-      const out: SalesProfitSearch = {};
-      const period = oneOf(s.period, [
-        'today',
-        'yesterday',
-        '7d',
-        'month',
-        'last_month',
-        'quarter',
-      ] as const);
-      if (period) out.period = period;
-      if (s.compare === 'last_year') out.compare = 'last_year';
-      const by = oneOf(s.by, ['account', 'sku', 'cluster'] as const);
-      if (by) out.by = by;
-      return out;
-    },
-    component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
-  });
   const advertising = createRoute({
     getParentRoute: () => root,
     path: '/advertising',
@@ -652,7 +638,7 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
   });
-  return [salesProfit, advertising, forecasting] as const;
+  return [advertising, forecasting] as const;
 }
 // The empty list keeps the routes' types, so links between mock-up screens still type-check.
 const mockups = import.meta.env.DEV
@@ -660,6 +646,7 @@ const mockups = import.meta.env.DEV
   : ([] as unknown as ReturnType<typeof mockupRoutes>);
 
 const preview = [
+  salesProfit,
   stock,
   stockMovements,
   stockBuffers,

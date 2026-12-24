@@ -227,6 +227,10 @@ export const AUDIT_EVENTS = {
     finance: true,
     reasonRequired: true,
   }),
+  // T-2001 (PRF-3): the clusters of Sales & Profit.
+  'profit_cluster.created': spec('profit_cluster', ['name', 'channel_account_ids']),
+  'profit_cluster.changed': spec('profit_cluster', ['name', 'channel_account_ids']),
+  'profit_cluster.deleted': spec('profit_cluster', ['name', 'channel_account_ids']),
   // T-1601 (EXP-2, EXP-3): suppliers and categories. Bank details are never a value here, only
   // whether a supplier has them.
   'finance.category_created': spec('expense_category', ['name'], { finance: true }),

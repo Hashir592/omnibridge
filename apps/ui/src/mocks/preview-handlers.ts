@@ -14,7 +14,6 @@ import { amazonHealthHandlers } from './amazonHealthApi.ts';
 import { amazonMessagesHandlers } from './amazonMessagesApi.ts';
 import { ebayServiceHandlers } from './ebayServiceApi.ts';
 import { notificationHandlers } from './notifications.ts';
-import { profitSummary } from './profit.ts';
 import { currentSession } from './session.ts';
 import { skuDetail, skuPage } from './stock.ts';
 import { toolHandlers } from './toolsApi.ts';
@@ -41,11 +40,6 @@ export const previewHandlers = [
     if (!allowed) return forbidden();
     const d = skuDetail(allowed, String(p.id));
     return d ? HttpResponse.json(d) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
-  }),
-
-  http.get('*/api/mock/sales-profit', ({ request }) => {
-    const allowed = gate('sales-profit');
-    return allowed ? HttpResponse.json(profitSummary(allowed, params(request))) : forbidden();
   }),
 
   http.get('*/api/mock/finance/vat/:companyId', ({ params: p }) => {

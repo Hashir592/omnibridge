@@ -1,56 +1,53 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { ArrowDownRight, ArrowUpRight, Download, Minus } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type TooltipContentProps,
-} from 'recharts';
+import { ArrowDownRight, ArrowUpRight, Download, Minus, TriangleAlert } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
-import { ChannelMark, CompanySwatch } from '../components/badges.tsx';
-import { Card, Figure, PageHeader, SimpleTable, Stack, Td, Tr } from '../components/Card.tsx';
+import { saveFile } from '../auth/api.ts';
+import { Card, Figure, PageHeader } from '../components/Card.tsx';
 import { Statement } from '../components/Statement.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { SignalLabel } from '../kit/Badge.tsx';
 import { Button } from '../kit/Button.tsx';
+import { DatePicker } from '../kit/DatePicker.tsx';
+import { Field } from '../kit/Field.tsx';
 import { Select } from '../kit/Select.tsx';
 import { Tabs } from '../kit/Tabs.tsx';
+import { useToast } from '../kit/Toast.tsx';
 import { ErrorState } from '../kit/states.tsx';
 import { ViewTabs } from '../kit/table/Toolbar.tsx';
 import { cn } from '../lib/cn.ts';
-import { formatDate, formatInt, formatPence, formatTime } from '../lib/format.ts';
-import { mockApi } from '../mocks/api.ts';
-import type {
-  ProfitBreakdown,
-  ProfitCompare,
-  ProfitFigures,
-  ProfitPeriod,
-  ProfitSummary,
-} from '../mocks/profit.ts';
+import { addDays, formatUkDate, todayLondon } from '../lib/dates.ts';
+import { formatInt, formatPence } from '../lib/format.ts';
+import {
+  profitApi,
+  type ProfitBreakdownBy,
+  type ProfitQuery,
+  type ProfitSummary,
+} from './sales-profit-api.ts';
+import { ProfitBreakdown } from './sales-profit-breakdown.tsx';
+import { ProfitChart } from './sales-profit-chart.tsx';
+import {
+  counted,
+  percent,
+  periodProblem,
+  profitQuery,
+  type SalesProfitSearch,
+} from './sales-profit-rules.ts';
 
-export interface SalesProfitSearch {
-  period?: ProfitPeriod | undefined;
-  compare?: ProfitCompare | undefined;
-  by?: ProfitBreakdown | undefined;
-}
+export type { SalesProfitSearch } from './sales-profit-rules.ts';
 
 const route = getRouteApi('/sales-profit');
 
-const PERIODS: Array<{ id: ProfitPeriod; label: string }> = [
+const PERIODS: Array<{ id: ProfitQuery['period']; label: string }> = [
   { id: 'today', label: 'Today' },
   { id: 'yesterday', label: 'Yesterday' },
-  { id: '7d', label: '7 days' },
-  { id: '30d', label: '30 days' },
-  { id: 'month', label: 'This month' },
+  { id: 'last_7_days', label: '7 days' },
+  { id: 'last_30_days', label: '30 days' },
+  { id: 'this_month', label: 'This month' },
   { id: 'last_month', label: 'Last month' },
-  { id: 'quarter', label: 'This quarter' },
+  { id: 'this_quarter', label: 'This quarter' },
+  { id: 'custom', label: 'Custom' },
 ];
 
 const COMPARE = [
@@ -58,10 +55,15 @@ const COMPARE = [
   { value: 'last_year', label: 'Same period last year' },
 ];
 
-/** Chart colours: petrol for this period, a recessive dashed grey for the comparison. */
-/** The --color-brand-600 token; the legend swatch uses the same token as a class. */
-const CURRENT = '#0F766E';
-const COMPARE_INK = '#8C939E';
+const BREAKDOWNS: Array<{ value: ProfitBreakdownBy; label: string; content: null }> = [
+  { value: 'company', label: 'By company', content: null },
+  { value: 'channel_account', label: 'By channel account', content: null },
+  { value: 'sku', label: 'By Master SKU', content: null },
+  { value: 'cluster', label: 'By cluster', content: null },
+];
+
+const days = (r: ProfitSummary['range']) =>
+  r.from === r.to ? formatUkDate(r.from) : `${formatUkDate(r.from)} to ${formatUkDate(r.to)}`;
 
 export function SalesProfitPage() {
   return (
@@ -72,27 +74,70 @@ export function SalesProfitPage() {
 }
 
 function SalesProfit() {
-  const search = route.useSearch();
+  const search: SalesProfitSearch = route.useSearch();
   const navigate = useNavigate({ from: '/sales-profit' });
+  const toast = useToast();
   const { session, persona, companyId, company } = useAppState();
-  const period = search.period ?? '30d';
+  const [exporting, setExporting] = useState(false);
   const compare = search.compare ?? 'previous';
   const by = search.by ?? 'company';
-  const set = (patch: Partial<SalesProfitSearch>) =>
-    void navigate({ search: (prev: SalesProfitSearch) => ({ ...prev, ...patch }), replace: true });
+  const problem = periodProblem(search);
+  const q = profitQuery(search, companyId === 'all' ? undefined : companyId);
 
-  const query = useQuery({
-    queryKey: ['sales-profit', persona, companyId, period, compare, by],
-    queryFn: () => mockApi.salesProfit({ company: companyId, period, compare, by }),
+  const set = useCallback(
+    (patch: Partial<SalesProfitSearch>) =>
+      void navigate({
+        search: (prev: SalesProfitSearch) => ({ ...prev, page: undefined, ...patch }),
+        replace: true,
+      }),
+    [navigate],
+  );
+  const setPage = useCallback(
+    (page: number) => {
+      set({ page: page === 1 ? undefined : page });
+    },
+    [set],
+  );
+  const setPeriod = (period: ProfitQuery['period']) => {
+    const dates =
+      period === 'custom'
+        ? { from: addDays(todayLondon(), -29), to: todayLondon() }
+        : { from: undefined, to: undefined };
+    set({ period: period === 'last_30_days' ? undefined : period, ...dates });
+  };
+
+  const summary = useQuery({
+    queryKey: ['sales-profit', 'summary', persona, q],
+    queryFn: () => profitApi.summary(q),
     placeholderData: keepPreviousData,
-    enabled: !!session,
+    enabled: !!session && problem === null,
   });
-  const d = query.data;
-  const scope =
-    companyId === 'all'
-      ? `Combined, ${String(session?.companies.length ?? 0)} companies`
-      : (company(companyId)?.tradingName ?? '');
-  const compareName = compare === 'previous' ? 'previous period' : 'same period last year';
+  const d = summary.data;
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      const r = await profitApi.exportCsv({ ...q, by });
+      if (!r.ok) throw new Error(String(r.status));
+      const name = BREAKDOWNS.find((b) => b.value === by)
+        ?.label.toLowerCase()
+        .replaceAll(' ', '-');
+      const range = d ? `-${d.range.from}-to-${d.range.to}` : '';
+      saveFile(r.body as Blob, `sales-profit-${name ?? by}${range}.csv`);
+    } catch {
+      toast({
+        title: 'The export could not be downloaded',
+        description: 'Try again; if it keeps failing, check Status.',
+        tone: 'error',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const scope = (ids: string[]) =>
+    ids.length === 1
+      ? (company(ids[0] ?? '')?.tradingName ?? '1 company')
+      : `Combined, ${String(ids.length)} companies`;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -102,8 +147,7 @@ function SalesProfit() {
           sub={
             d && (
               <>
-                {formatDate(d.period.from)} to {formatDate(d.period.to)}, {scope}. Updated{' '}
-                {formatTime(d.asOf)}
+                {days(d.range)}, {scope(d.company_ids)}. Compared with {days(d.before_range)}
               </>
             )
           }
@@ -119,54 +163,100 @@ function SalesProfit() {
                   }}
                 />
               </div>
-              <Button icon={<Download />}>Export CSV</Button>
+              <Button
+                icon={<Download />}
+                busy={exporting}
+                disabled={problem !== null}
+                onClick={() => void exportCsv()}
+              >
+                Export CSV
+              </Button>
             </>
           }
         />
         <div className="mt-4">
-          <ViewTabs
-            label="Period"
-            value={period}
-            onChange={(v) => {
-              set({ period: v === '30d' ? undefined : v });
-            }}
-            tabs={PERIODS}
-          />
+          <ViewTabs label="Period" value={q.period} onChange={setPeriod} tabs={PERIODS} />
         </div>
+        {search.period === 'custom' && (
+          <div className="mt-3 flex flex-wrap items-start gap-3">
+            <Field label="From">
+              <DatePicker
+                value={search.from ?? null}
+                onChange={(from) => {
+                  if (from !== null) set({ from });
+                }}
+              />
+            </Field>
+            <Field label="To" error={problem ?? undefined}>
+              <DatePicker
+                value={search.to ?? null}
+                onChange={(to) => {
+                  if (to !== null) set({ to });
+                }}
+              />
+            </Field>
+          </div>
+        )}
 
-        {query.isError ? (
+        {summary.isError ? (
           <Card className="mt-4">
             <ErrorState
               title="Figures could not load"
               body="The server did not answer. Try again; if it keeps failing, check Status."
-              action={{ label: 'Try again', onClick: () => void query.refetch() }}
+              action={{ label: 'Try again', onClick: () => void summary.refetch() }}
             />
           </Card>
         ) : d ? (
-          <Body
-            d={d}
-            compareName={compareName}
-            by={by}
-            onBy={(v) => {
-              set({ by: v === 'company' ? undefined : v });
-            }}
-          />
+          <div
+            aria-busy={summary.isPlaceholderData || undefined}
+            className={cn(summary.isPlaceholderData && 'opacity-60')}
+          >
+            <Figures
+              d={d}
+              compareName={compare === 'previous' ? 'previous period' : 'same period last year'}
+            />
+          </div>
         ) : (
-          <div aria-busy className="mt-4 h-96" />
+          <div aria-busy={problem === null} className="mt-4 h-96" />
+        )}
+
+        {problem === null && !!session && (
+          <Card className="mt-5">
+            <div className="px-5 pt-2">
+              <Tabs<ProfitBreakdownBy>
+                label="Breakdown"
+                value={by}
+                onChange={(v) => {
+                  set({ by: v === 'company' ? undefined : v });
+                }}
+                items={BREAKDOWNS}
+              />
+            </div>
+            <ProfitBreakdown
+              query={q}
+              by={by}
+              page={search.page ?? 1}
+              size={search.size ?? 50}
+              onPage={setPage}
+              onSize={(size) => {
+                set({ size: size === 50 ? undefined : size });
+              }}
+            />
+            <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
+              {by === 'sku'
+                ? "Allocated estimate: an order's fees and label cost are shared over its items by net sales."
+                : 'Channels are compared on money and margin only.'}
+            </p>
+          </Card>
         )}
       </div>
     </div>
   );
 }
 
-function pct(cur: number, prev: number): number | null {
-  if (prev === 0) return null;
-  return ((cur - prev) / Math.abs(prev)) * 100;
-}
-
 function Delta({ cur, prev, against }: { cur: number; prev: number; against: string }) {
-  const p = pct(cur, prev);
-  if (p === null) return <span>No figures for the {against}</span>;
+  if (prev === 0) return <span>No figures for the {against}</span>;
+  const p = ((cur - prev) / Math.abs(prev)) * 100;
   const Icon = Math.abs(p) < 0.05 ? Minus : p > 0 ? ArrowUpRight : ArrowDownRight;
   return (
     <span className="inline-flex items-center gap-1">
@@ -177,31 +267,21 @@ function Delta({ cur, prev, against }: { cur: number; prev: number; against: str
   );
 }
 
-const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/** Contribution as a % of sales less refunds; 0 when nothing was kept. */
-const margin = (f: ProfitFigures) => {
-  const net = f.grossPence - f.refundsPence;
-  return net === 0 ? 0 : (f.contributionPence / net) * 100;
-};
-
-function Body({
-  d,
-  compareName,
-  by,
-  onBy,
-}: {
-  d: ProfitSummary;
-  compareName: string;
-  by: ProfitBreakdown;
-  onBy: (v: ProfitBreakdown) => void;
-}) {
-  const c = d.current;
-  const p = d.previous;
-  const provisional = (on: boolean) =>
-    on ? (
-      <SignalLabel signal="Provisional" title="Amazon has not settled these days yet" />
-    ) : undefined;
+function Figures({ d, compareName }: { d: ProfitSummary; compareName: string }) {
+  const { current: c, before: p, signals } = d;
+  const mark = (
+    <>
+      {signals.fees_estimated && (
+        <SignalLabel signal="Estimate" title="The VAT in some fees was worked out here" />
+      )}
+      {signals.orders_without_fees > 0 && (
+        <SignalLabel signal="Provisional" title="Some orders have no channel fees yet" />
+      )}
+    </>
+  );
+  const against = (cur: number, prev: number) => (
+    <Delta cur={cur} prev={prev} against={compareName} />
+  );
 
   return (
     <>
@@ -209,41 +289,38 @@ function Body({
         <div className="grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 md:grid-cols-3 lg:grid-cols-6">
           <Figure
             label="Gross sales"
-            value={formatPence(c.grossPence)}
-            sub={<Delta cur={c.grossPence} prev={p.grossPence} against={compareName} />}
+            value={formatPence(c.gross_sales_pence)}
+            sub={against(c.gross_sales_pence, p.gross_sales_pence)}
           />
-          <Figure
-            label="Orders"
-            value={formatInt(c.orders)}
-            sub={<Delta cur={c.orders} prev={p.orders} against={compareName} />}
-          />
-          <Figure
-            label="Units"
-            value={formatInt(c.units)}
-            sub={<Delta cur={c.units} prev={p.units} against={compareName} />}
-          />
+          <Figure label="Orders" value={formatInt(c.orders)} sub={against(c.orders, p.orders)} />
+          <Figure label="Units" value={formatInt(c.units)} sub={against(c.units, p.units)} />
           <Figure
             label="Refunds"
-            value={formatPence(c.refundsPence)}
-            sub={<Delta cur={c.refundsPence} prev={p.refundsPence} against={compareName} />}
+            value={formatPence(c.refunds_pence)}
+            sub={against(c.refunds_pence, p.refunds_pence)}
           />
           <Figure
-            label={<>Contribution profit {provisional(d.signals.feesProvisional)}</>}
+            label={<>Contribution profit {mark}</>}
             value={
-              <span className={cn(c.contributionPence < 0 && 'text-danger')}>
-                {formatPence(c.contributionPence)}
+              <span className={cn(c.contribution_profit_pence < 0 && 'text-danger')}>
+                {formatPence(c.contribution_profit_pence)}
               </span>
             }
-            sub={
-              <Delta cur={c.contributionPence} prev={p.contributionPence} against={compareName} />
-            }
+            sub={against(c.contribution_profit_pence, p.contribution_profit_pence)}
           />
           <Figure
             label="Margin"
-            value={`${margin(c).toFixed(1)}%`}
-            sub={`${margin(p).toFixed(1)}% in the ${compareName}`}
+            value={percent(c.margin_bp)}
+            sub={
+              <>
+                Of sales after VAT
+                <br />
+                {percent(p.margin_bp)} in the {compareName}
+              </>
+            }
           />
         </div>
+        <NotFinal signals={signals} />
       </Card>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -253,23 +330,25 @@ function Body({
             label="Contribution profit"
             columns={['This period']}
             lines={[
-              { label: 'Gross sales', values: [c.grossPence] },
-              { label: 'Less refunds', values: [-c.refundsPence] },
-              { label: 'Less output VAT', values: [-c.outputVatPence] },
+              { label: 'Gross sales', values: [c.gross_sales_pence] },
+              { label: 'Less refunds', values: [-c.refunds_pence] },
+              { label: 'Less output VAT', values: [-c.output_vat_pence] },
               {
                 label: 'Less channel fees',
                 note: 'Net of reclaimable VAT',
-                values: [-c.feesPence],
-                signal: provisional(d.signals.feesProvisional),
+                values: [-c.channel_fees_pence],
+                signal: mark,
               },
+              c.ad_spend_pence === null
+                ? { label: 'Less ad spend', note: 'Not connected', values: [null] }
+                : { label: 'Less ad spend', values: [-c.ad_spend_pence] },
+              { label: 'Less COGS', note: 'From order-line snapshots', values: [-c.cogs_pence] },
+              { label: 'Less label cost', values: [-c.label_cost_pence] },
               {
-                label: 'Less ad spend',
-                values: [-c.adSpendPence],
-                signal: provisional(d.signals.adSpendProvisional),
+                label: 'Contribution profit',
+                kind: 'total',
+                values: [c.contribution_profit_pence],
               },
-              { label: 'Less COGS', note: 'From order-line snapshots', values: [-c.cogsPence] },
-              { label: 'Less label cost', values: [-c.labelPence] },
-              { label: 'Contribution profit', kind: 'total', values: [c.contributionPence] },
             ]}
           />
           <p className="px-5 py-3 text-xs text-ink-muted">
@@ -277,236 +356,34 @@ function Body({
           </p>
         </Card>
       </div>
-
-      <Card className="mt-5">
-        <div className="px-5 pt-2">
-          <Tabs<ProfitBreakdown>
-            label="Breakdown"
-            value={by}
-            onChange={onBy}
-            items={[
-              { value: 'company', label: 'By company', content: null },
-              { value: 'account', label: 'By channel account', content: null },
-              { value: 'sku', label: 'By Master SKU', content: null },
-              { value: 'cluster', label: 'By cluster', content: null },
-            ]}
-          />
-        </div>
-        <Breakdown d={d} compareName={compareName} />
-        <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
-          Channels are compared on money only: revenue, costs, profit and margin (PRF-4).
-          {d.signals.skuAllocated && ' Ad spend per SKU is an allocated estimate.'}
-        </p>
-      </Card>
     </>
   );
 }
 
-const axisMoney = (pence: number) => {
-  const pounds = pence / 100;
-  return Math.abs(pounds) >= 1000
-    ? `£${(pounds / 1000).toFixed(pounds % 1000 === 0 ? 0 : 1)}k`
-    : `£${String(Math.round(pounds))}`;
-};
-const shortDate = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/London',
-  day: '2-digit',
-  month: '2-digit',
-});
-
-function ProfitChart({ d, compareName }: { d: ProfitSummary; compareName: string }) {
-  const [asTable, setAsTable] = useState(false);
+/** PRF-5: what the figures still miss, as plain lines. */
+function NotFinal({ signals: s }: { signals: ProfitSummary['signals'] }) {
+  const notes = [
+    s.orders_without_fees > 0 &&
+      `${counted(s.orders_without_fees, 'order has', 'orders have')} no channel fees yet, so the fees and the profit will still change.`,
+    s.lines_without_cogs > 0 &&
+      `${counted(s.lines_without_cogs, 'order line has', 'order lines have')} no COGS, so the cost counts as £0.00.`,
+    s.labels_without_cost > 0 &&
+      `${counted(s.labels_without_cost, 'label has', 'labels have')} no price in the cost table, so the cost counts as £0.00.`,
+    s.lines_with_provisional_vat > 0 &&
+      `${counted(s.lines_with_provisional_vat, 'unmapped order line counts', 'unmapped order lines count')} at the default VAT rate until mapped.`,
+  ].filter((n) => n !== false);
+  if (notes.length === 0) return null;
   return (
-    <Card
-      title="Contribution profit by day"
-      aside={
-        <>
-          <span className="hidden items-center gap-3 text-xs text-ink-muted sm:flex">
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="size-2.5 rounded-[3px] bg-brand-600" />
-              This period
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden className="h-0 w-4 border-t-2 border-dashed border-[#8C939E]" />
-              {capital(compareName)}
-            </span>
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setAsTable((v) => !v);
-            }}
-          >
-            {asTable ? 'Show chart' : 'Show table'}
-          </Button>
-        </>
-      }
+    <ul
+      aria-label="Not final yet"
+      className="flex flex-col gap-1.5 border-t border-divider px-5 py-3 text-13"
     >
-      {asTable ? (
-        <div className="max-h-[300px] overflow-y-auto">
-          <SimpleTable
-            label="Contribution profit by day"
-            head={[
-              { label: 'Day' },
-              { label: 'Gross sales', align: 'right' },
-              { label: 'Contribution profit', align: 'right' },
-              { label: capital(compareName), align: 'right' },
-            ]}
-          >
-            {d.series.map((s) => (
-              <Tr key={s.date}>
-                <Td>
-                  <span className="num">{formatDate(s.date)}</span>
-                </Td>
-                <Td align="right">{formatPence(s.grossPence)}</Td>
-                <Td align="right">{formatPence(s.contributionPence)}</Td>
-                <Td align="right">{formatPence(s.compareContributionPence)}</Td>
-              </Tr>
-            ))}
-          </SimpleTable>
-        </div>
-      ) : (
-        <div
-          className="h-[300px] px-2 pt-4 pb-2"
-          role="img"
-          aria-label={`Contribution profit by day, ${String(d.series.length)} days. Use Show table for the figures.`}
-        >
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart
-              data={d.series}
-              margin={{ top: 4, right: 12, bottom: 0, left: 4 }}
-              barCategoryGap={d.series.length > 40 ? 1 : 3}
-            >
-              <CartesianGrid vertical={false} stroke="#ECEEF2" />
-              <XAxis
-                dataKey="date"
-                tickFormatter={(v: string) => shortDate.format(new Date(v))}
-                tick={{ fontSize: 12, fill: '#5C6370' }}
-                tickLine={false}
-                axisLine={{ stroke: '#DDE1E7' }}
-                minTickGap={24}
-              />
-              <YAxis
-                tickFormatter={axisMoney}
-                tick={{ fontSize: 12, fill: '#5C6370' }}
-                tickLine={false}
-                axisLine={false}
-                width={52}
-              />
-              <Tooltip
-                cursor={{ fill: '#F5F7F9' }}
-                content={(props: TooltipContentProps) => (
-                  <ChartTip {...props} compareName={compareName} />
-                )}
-              />
-              <Bar
-                dataKey="contributionPence"
-                fill={CURRENT}
-                radius={[4, 4, 0, 0]}
-                maxBarSize={28}
-                isAnimationActive={false}
-              />
-              <Line
-                dataKey="compareContributionPence"
-                stroke={COMPARE_INK}
-                strokeWidth={2}
-                strokeDasharray="4 3"
-                dot={false}
-                type="monotone"
-                isAnimationActive={false}
-              />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
-      )}
-    </Card>
-  );
-}
-
-function ChartTip({ active, payload, compareName }: TooltipContentProps & { compareName: string }) {
-  const row = payload[0]?.payload as ProfitSummary['series'][number] | undefined;
-  if (!active || !row) return null;
-  const line = (label: ReactNode, v: number) => (
-    <div className="flex justify-between gap-6">
-      <span className="text-ink-muted">{label}</span>
-      <span className="num font-medium">{formatPence(v)}</span>
-    </div>
-  );
-  return (
-    <div className="min-w-56 rounded-card border border-border bg-card px-3 py-2.5 text-13 shadow-pop">
-      <p className="num mb-1.5 font-semibold">{formatDate(row.date)}</p>
-      {line('Contribution profit', row.contributionPence)}
-      {line(capital(compareName), row.compareContributionPence)}
-      {line('Gross sales', row.grossPence)}
-    </div>
-  );
-}
-
-function Breakdown({ d, compareName }: { d: ProfitSummary; compareName: string }) {
-  const { company } = useAppState();
-  return (
-    <SimpleTable
-      label="Profit breakdown"
-      head={[
-        { label: 'Name' },
-        { label: 'Orders', align: 'right' },
-        { label: 'Gross sales', align: 'right' },
-        { label: 'Fees', align: 'right' },
-        { label: 'Ad spend', align: 'right' },
-        { label: 'COGS', align: 'right' },
-        { label: 'Labels', align: 'right' },
-        { label: 'Contribution', align: 'right' },
-        { label: 'Margin', align: 'right' },
-      ]}
-    >
-      {d.breakdown.map((r) => {
-        const co = r.companyId ? company(r.companyId) : undefined;
-        return (
-          <Tr key={r.id}>
-            <Td className="max-w-[300px]">
-              <span className="flex min-w-0 items-center gap-2">
-                {r.channel ? (
-                  <span className="inline-grid shrink-0 grid-cols-[18px] [&>span:last-child]:sr-only">
-                    <ChannelMark channel={r.channel} />
-                  </span>
-                ) : co ? (
-                  <CompanySwatch company={co} />
-                ) : null}
-                <Stack
-                  value={<span className={cn(d.signals.skuAllocated && 'ref')}>{r.name}</span>}
-                  sub={r.sub}
-                />
-              </span>
-            </Td>
-            <Td align="right">{formatInt(r.figures.orders)}</Td>
-            <Td align="right">{formatPence(r.figures.grossPence)}</Td>
-            <Td align="right">{formatPence(r.figures.feesPence)}</Td>
-            <Td align="right">{formatPence(r.figures.adSpendPence)}</Td>
-            <Td align="right">{formatPence(r.figures.cogsPence)}</Td>
-            <Td align="right">{formatPence(r.figures.labelPence)}</Td>
-            <Td align="right">
-              <Stack
-                value={
-                  <span
-                    className={cn('font-medium', r.figures.contributionPence < 0 && 'text-danger')}
-                  >
-                    {formatPence(r.figures.contributionPence)}
-                  </span>
-                }
-                sub={
-                  <Delta
-                    cur={r.figures.contributionPence}
-                    prev={r.compareContributionPence}
-                    against={compareName === 'previous period' ? 'previous' : 'last year'}
-                  />
-                }
-              />
-            </Td>
-            <Td align="right">{margin(r.figures).toFixed(1)}%</Td>
-          </Tr>
-        );
-      })}
-    </SimpleTable>
+      {notes.map((n) => (
+        <li key={n} className="flex items-start gap-2">
+          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+          <span>{n}</span>
+        </li>
+      ))}
+    </ul>
   );
 }

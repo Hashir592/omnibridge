@@ -43,6 +43,7 @@ import {
   EbaySigningKeyStore,
   TransferRepository,
   PayrollRepository,
+  ProfitRepository,
   PlatformConsole,
   RecurringRepository,
   Tenancy,
@@ -500,6 +501,7 @@ const app = buildWebApp({
     files: fileStore,
     audit: new AuditLog(main.db),
   },
+  profit: { repo: new ProfitRepository(main.db), audit: new AuditLog(main.db) },
   tools: { reminders: new ReminderRepository(main.db), notes: new NoteRepository(main.db) },
   // The eBay account deletion endpoint (EBAY-2), when its secrets are mounted.
   ...(() => {

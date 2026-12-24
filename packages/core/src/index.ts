@@ -284,3 +284,19 @@ export {
   type VatTotals,
   type XeroLine,
 } from './finance-figures.ts';
+export {
+  comparedRange,
+  marginBp,
+  orderProfitCard,
+  profitMoney,
+  profitRange,
+  type CardLine,
+  type CostAtRate,
+  type NetVat,
+  type OrderProfitCard,
+  type OrderProfitInput,
+  type ProfitCompare,
+  type ProfitMoney,
+  type ProfitPreset,
+  type ProfitSums,
+} from './profit.ts';

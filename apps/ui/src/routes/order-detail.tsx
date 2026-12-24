@@ -26,6 +26,7 @@ import { cn } from '../lib/cn.ts';
 import { formatUkDate } from '../lib/dates.ts';
 import { formatDate, formatDateTime, formatPence, overdueText } from '../lib/format.ts';
 import type { Channel } from '../app/types.ts';
+import { OrderProfitCard } from './order-profit-card.tsx';
 import { TRACKING_STATE } from './orders-rules.ts';
 import {
   AddressCheck,
@@ -131,6 +132,7 @@ function Detail({ d }: { d: OrderDetail }) {
         <div className="flex min-w-0 flex-col gap-5">
           <Items d={d} />
           <Vat d={d} />
+          <OrderProfitCard orderId={d.id} />
           {d.refunds.length > 0 && <Refunds d={d} />}
           <History d={d} />
         </div>
