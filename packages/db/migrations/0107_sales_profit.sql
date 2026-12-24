@@ -1,5 +1,5 @@
--- 0107 Sales & Profit (T-2001: PRF-3, ADR-115 8). Runs as ob_owner. Expand only: two new tables, two
--- indexes on tables that hold no rows in production yet, one function replaced under its signature.
+-- 0107 Sales & Profit (T-2001: PRF-3, ADR-115 8). Runs as ob_owner. Expand only: two new tables, one
+-- function replaced under its signature. The indexes of its reads are in 0108.
 --
 -- * A cluster is a saved group of channel accounts. An account is in one cluster at most (the
 --   primary key), so the clusters of a breakdown add up to its total.
@@ -53,9 +53,6 @@ CREATE POLICY profit_cluster_accounts_scope ON app.profit_cluster_accounts AS RE
                                     '{}'::uuid[])))
   WITH CHECK (company_id = ANY (coalesce(nullif(current_setting('app.company_ids', true), '')::uuid[],
                                          '{}'::uuid[])));
-
-CREATE INDEX vat_ledger_tax_point ON app.vat_ledger (workspace_id, tax_point_date);
-CREATE INDEX orders_tax_point ON app.orders (workspace_id, tax_point_date);
 
 -- ---- What a deletion keeps (PRD 7.3) -----------------------------------------------------------
 -- 0100's function with one change: the account leaves its cluster, and an empty cluster goes.

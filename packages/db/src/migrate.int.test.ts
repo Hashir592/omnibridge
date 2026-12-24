@@ -165,6 +165,7 @@ describe('db-main roles and migrations', () => {
       '0105_return_to_stock',
       '0106_filed_bills_carrier_invoices',
       '0107_sales_profit',
+      '0108_sales_profit_indexes',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

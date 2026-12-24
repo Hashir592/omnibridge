@@ -141,7 +141,8 @@ function breakdownTable(
       pounds(r.figures.cogs),
       pounds(r.figures.labelCost),
       pounds(r.figures.contributionProfit),
-      r.figures.marginBp === null ? '' : `${(r.figures.marginBp / 100).toFixed(2)}%`,
+      // Basis points have two decimals, as pence do.
+      r.figures.marginBp === null ? '' : `${pounds(BigInt(r.figures.marginBp))}%`,
       pounds(r.beforeContribution),
       r.allocated ? 'Yes' : 'No',
     ]),
