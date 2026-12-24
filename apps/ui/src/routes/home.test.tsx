@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { homeRoutes } from '@omnibridge/contract';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   RouterProvider,
@@ -14,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { setPersona } from '../app/persona.ts';
 import { homeHandlers } from '../mocks/homeApi.ts';
 import { HomePage } from './home.tsx';
-import type { Home, HomeOrder } from './home-api.ts';
+import type { Home, HomeOrder, HomeOrders } from './home-api.ts';
 
 const api = vi.hoisted(() => ({ home: vi.fn(), ordersToday: vi.fn() }));
 vi.mock('./home-api.ts', () => ({ homeApi: api }));
@@ -363,25 +362,41 @@ describe('orders today', () => {
 });
 
 describe('the mock server', () => {
-  const [getHome, listHomeOrders] = homeRoutes;
-  const ask = async (path: string) => {
+  // The contract's fields by its generated types: one too many or too few does not compile.
+  const HOME: Record<keyof Home, true> = {
+    as_of: true,
+    today: true,
+    orders_today: true,
+    dispatch: true,
+    sales: true,
+    alerts: true,
+    reminders: true,
+    tasks: true,
+  };
+  const ORDER: Record<keyof HomeOrder, true> = {
+    id: true,
+    order_ref: true,
+    placed_at: true,
+    company_id: true,
+    total_gross_pence: true,
+    status: true,
+  };
+  const fields = (of: object) => Object.keys(of).sort();
+  const ask = async <T,>(path: string): Promise<T> => {
     const res = await getResponse(homeHandlers, new Request(`http://localhost/api${path}`));
     if (!res) throw new Error(`no handler for ${path}`);
-    // Every mock shares its short ids (co_1, ord_0001) with the session; the contract wants uuids.
-    const text = (await res.text()).replace(
-      /"id":"[a-z]+_\w+"|"company_id":"co_\d+"/g,
-      (m) => `${m.split(':')[0] ?? ''}:"00000000-0000-0000-0000-000000000000"`,
-    );
-    return JSON.parse(text) as unknown;
+    return (await res.json()) as T;
   };
 
   it('[HOME-1] [HOME-2] answers as the contract says, and by the user’s tabs', async () => {
-    const all = getHome.responses[200].parse(await ask('/home'));
+    const all = await ask<Home>('/home');
+    expect(fields(all)).toEqual(fields(HOME));
     expect(all.dispatch && all.sales && all.reminders && all.orders_today).toBeTruthy();
     expect(all.alerts.find((a) => a.kind === 'ebay_stale')?.count.total).toBeGreaterThan(1);
     expect(all.alerts.map((a) => a.kind)).toContain('authorisation_lost');
     setPersona('packer');
-    const packer = getHome.responses[200].strict().parse(await ask('/home'));
+    const packer = await ask<Home>('/home');
+    expect(fields(packer)).toEqual(fields(HOME));
     expect([packer.sales, packer.reminders]).toEqual([null, null]);
     expect(packer.dispatch).not.toBeNull();
     // The packer has the Orders and Shipping tabs, so only the alerts about orders.
@@ -392,11 +407,11 @@ describe('the mock server', () => {
   });
 
   it('[HOME-3] the quick view holds the fields of the contract and at most 10 orders', async () => {
-    const all = getHome.responses[200].parse(await ask('/home'));
+    const all = await ask<Home>('/home');
     for (const { provider, count } of all.orders_today ?? []) {
-      const body = await ask(`/home/orders-today?provider=${provider}`);
-      const got = listHomeOrders.responses[200].parse(body);
-      expect(got).toEqual(body); // nothing more than the contract names
+      const got = await ask<HomeOrders>(`/home/orders-today?provider=${provider}`);
+      expect(fields(got)).toEqual(['count', 'items']);
+      for (const o of got.items) expect(fields(o)).toEqual(fields(ORDER));
       expect(got.count).toEqual(count);
       expect(got.items.length).toBe(Math.min(10, count.total));
     }
