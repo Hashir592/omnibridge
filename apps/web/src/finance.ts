@@ -111,7 +111,9 @@ function periodFiled(): never {
   throw new ApiError({
     status: 409,
     code: 'period_filed',
-    detail: 'That day is in a VAT period that was filed. An admin can unlock the period.',
+    detail:
+      'That day is in a VAT period that was filed. A bill in it can still be marked paid or unpaid, ' +
+      'get notes and get another file. For anything else, an admin can unlock the period.',
   });
 }
 
@@ -219,7 +221,7 @@ function expense(e: ExpenseRow) {
     status: e.status,
     paid_date: e.paidDate,
     notes: e.notes,
-    carrier_invoice: false,
+    carrier_invoice: e.carrierInvoice,
     attachment_count: e.attachmentCount,
     recurring_id: e.recurringId,
     overdue: e.overdue,
@@ -243,7 +245,7 @@ function recurringExpense(r: RecurringRow) {
     invoice_number: r.invoiceNumber,
     supplier_vat_number: r.supplierVatNumber,
     notes: r.notes,
-    carrier_invoice: false,
+    carrier_invoice: r.carrierInvoice,
     frequency: r.frequency,
     start_date: r.startDate,
     end_date: r.endDate,
@@ -572,6 +574,7 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
           invoiceNumber: body.invoice_number ?? null,
           supplierVatNumber: body.supplier_vat_number ?? null,
           notes: body.notes ?? null,
+          carrierInvoice: body.carrier_invoice ?? false,
           status: body.status,
           paidDate: body.paid_date ?? null,
         })
@@ -594,6 +597,7 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
           invoiceNumber: body.invoice_number,
           supplierVatNumber: body.supplier_vat_number,
           notes: body.notes,
+          carrierInvoice: body.carrier_invoice,
           status: body.status,
           paidDate: body.paid_date,
         }),
@@ -728,6 +732,7 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
           invoiceNumber: body.invoice_number ?? null,
           supplierVatNumber: body.supplier_vat_number ?? null,
           notes: body.notes ?? null,
+          carrierInvoice: body.carrier_invoice ?? false,
           frequency: body.frequency,
           startDate: body.start_date,
           endDate: body.end_date ?? null,
@@ -751,6 +756,7 @@ export function financeHandlers(options?: FinanceOptions): Handlers<typeof finan
             invoiceNumber: body.invoice_number,
             supplierVatNumber: body.supplier_vat_number,
             notes: body.notes,
+            carrierInvoice: body.carrier_invoice,
             frequency: body.frequency,
             endDate: body.end_date,
             dueAfterDays: body.due_after_days,

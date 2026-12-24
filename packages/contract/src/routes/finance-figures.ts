@@ -393,8 +393,8 @@ export const ProfitAndLossSchema = z
     stock_purchases_left_out_pence: SignedPence,
     /**
      * PL-2: on the COGS basis a stock recharge is a stock purchase, so neither side is in the P&L.
-     * Both are 0 on the purchases basis. A recharge between two companies of a combined P&L is in
-     * `transfers_removed_pence` instead. Rows: `stock_recharge_income`, `stock_recharge_expense`.
+     * Both are 0 on the purchases basis. Such a recharge is not in `transfers_removed_pence`, as
+     * neither company's P&L had it. Rows: `stock_recharge_income`, `stock_recharge_expense`.
      */
     stock_recharges_left_out: z.object({
       income_pence: SignedPence,

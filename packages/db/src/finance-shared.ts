@@ -293,6 +293,8 @@ export interface ExpenseValues {
   status: ExpenseStatus;
   paidDate: string | null;
   notes: string | null;
+  /** ADR-115 (2): its cost is in the label prices already; only its VAT counts. */
+  carrierInvoice: boolean;
 }
 
 /**
@@ -312,13 +314,13 @@ export async function insertExpense(
   const { rows } = await sql<{ id: string }>`
     INSERT INTO app.expenses (workspace_id, id, company_id, supplier_id, category_id,
       invoice_date, due_date, basis, net_pence, vat_pence, gross_pence, vat_rate_bp, vat_edited,
-      invoice_number, supplier_vat_number, status, paid_date, notes, recurring_id,
-      occurrence_date, created_at, updated_at)
+      invoice_number, supplier_vat_number, status, paid_date, notes, carrier_invoice,
+      recurring_id, occurrence_date, created_at, updated_at)
     VALUES (${ctx.workspaceId}::uuid, ${id}::uuid, ${e.companyId}::uuid, ${e.supplier.id}::uuid,
       ${e.category.id}::uuid, ${e.invoiceDate}::date, ${e.dueDate}::date, ${e.basis}, ${e.net},
       ${e.vat}, ${e.gross}, ${e.vatRateBp}, ${e.vatEdited}, ${e.invoiceNumber},
       ${e.supplierVatNumber}, ${e.status}, ${e.paidDate}::date, ${e.notes},
-      ${extra.occurrence?.recurringId ?? null}::uuid, ${extra.occurrence?.date ?? null}::date,
+      ${e.carrierInvoice}, ${extra.occurrence?.recurringId ?? null}::uuid, ${extra.occurrence?.date ?? null}::date,
       ${at}, ${at})
     ON CONFLICT ON CONSTRAINT expenses_occurrence DO NOTHING RETURNING id`.execute(trx);
   if (rows.length === 0) return undefined;
@@ -346,6 +348,7 @@ export function expenseAudit(e: ExpenseValues): Record<string, unknown> {
     status: e.status,
     paid_date: e.paidDate,
     notes: auditText(e.notes),
+    carrier_invoice: e.carrierInvoice,
   };
 }
 

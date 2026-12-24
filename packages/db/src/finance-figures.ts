@@ -5,6 +5,7 @@ import {
   journalsOf,
   londonDate,
   monthEnd,
+  isLeftOut,
   PNL_COST_LINES,
   PNL_INCOME_LINES,
   pnlTotals,
@@ -154,6 +155,9 @@ export interface ProfitAndLoss extends DayRange {
   totalsBefore: PnlTotals | null;
   transfersRemoved: bigint;
   stockPurchasesLeftOut: bigint;
+  /** On the COGS basis (PL-2). */
+  stockRechargesLeftOut: { income: bigint; expense: bigint };
+  carrierInvoicesLeftOut: bigint;
   linesWithoutCogs: number;
 }
 
@@ -482,8 +486,8 @@ export class FinanceFigureRepository {
         figures,
         totals: pnlTotals(now.figures),
         totalsBefore: then === undefined ? null : pnlTotals(then.figures),
-        transfersRemoved: filter.companyId === undefined ? await removed(trx, range) : 0n,
-        stockPurchasesLeftOut: now.stockPurchasesLeftOut,
+        transfersRemoved: filter.companyId === undefined ? await removed(trx, range, basis) : 0n,
+        ...now.leftOut,
         linesWithoutCogs: basis === 'cogs' ? await linesWithoutCogs(trx, scope) : 0,
       };
     });
@@ -510,17 +514,20 @@ export class FinanceFigureRepository {
         where.push(sql`r.channel_account_id = ${filter.channelAccountId}::uuid`);
       if (filter.categoryId !== undefined)
         where.push(sql`r.category_id = ${filter.categoryId}::uuid`);
-      const scope: FigureScope = { ctx, companyId: filter.companyId, range: filter };
+      const scope = { ctx, companyId: filter.companyId, range: filter, basis: costBasis };
       return rowsOf(trx, pnlRows(scope, [filter.line]), where, page);
     });
   }
 
-  /** ICT-5: what each other company sold in the month, at cost: the purchasing company's stock. */
+  /**
+   * ICT-5: what each other company sold in the month, at cost: the purchasing company's stock. Less
+   * what was put back in stock in that month.
+   */
   stockSold(ctx: TenantContext, month: DayRange): Promise<{ companyId: string; cogs: bigint }[]> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const { rows } = await sql<{ company_id: string; cogs: string }>`
         SELECT r.company_id, sum(r.amount)::text AS cogs
-          FROM ${pnlRows({ ctx, companyId: undefined, range: month }, ['cogs'])}
+          FROM ${pnlRows({ ctx, companyId: undefined, range: month, basis: 'cogs' }, ['cogs'])}
          GROUP BY r.company_id ORDER BY r.company_id`.execute(trx);
       return rows.map((r) => ({ companyId: r.company_id, cogs: BigInt(r.cogs) }));
     });
@@ -709,7 +716,7 @@ export class FinanceFigureRepository {
       if (!xeroJournals) throw new FinanceRefused('xero_off');
       const { rows } = await sql<{
         month: string;
-        line: PnlLine;
+        line: PnlRowsLine;
         account: string | null;
         category_id: string | null;
         category: string | null;
@@ -720,7 +727,7 @@ export class FinanceFigureRepository {
         SELECT to_char(r.dated_on, 'YYYY-MM') AS month, r.line, a.display_name AS account,
                c.id AS category_id, c.name AS category, sum(r.net)::text AS net,
                sum(r.vat)::text AS vat, sum(r.reverse_charge)::text AS reverse_charge
-          FROM ${pnlRows({ ctx, companyId, range })}
+          FROM ${pnlRows({ ctx, companyId, range, basis: costBasis })}
           LEFT JOIN app.channel_accounts a ON a.workspace_id = ${ctx.workspaceId}::uuid
             AND a.id = r.channel_account_id AND r.line IN ('sales', 'refunds')
           LEFT JOIN app.expense_categories c
@@ -1067,9 +1074,15 @@ async function readPnl(
   trx: Trx,
   scope: FigureScope,
   basis: CostBasis,
-): Promise<{ figures: PnlNow[]; stockPurchasesLeftOut: bigint }> {
+): Promise<{
+  figures: PnlNow[];
+  leftOut: Pick<
+    ProfitAndLoss,
+    'stockPurchasesLeftOut' | 'stockRechargesLeftOut' | 'carrierInvoicesLeftOut'
+  >;
+}> {
   const { rows } = await sql<{
-    line: PnlLine;
+    line: PnlRowsLine;
     account_id: string | null;
     account: string | null;
     category_id: string | null;
@@ -1078,13 +1091,13 @@ async function readPnl(
   }>`
     SELECT r.line, a.id AS account_id, a.display_name AS account, c.id AS category_id,
            c.name AS category, sum(r.amount)::text AS amount
-      FROM ${pnlRows(scope)}
+      FROM ${pnlRows({ ...scope, basis })}
       LEFT JOIN app.channel_accounts a ON a.workspace_id = ${scope.ctx.workspaceId}::uuid
         AND a.id = r.channel_account_id AND r.line IN ('sales', 'refunds')
       LEFT JOIN app.expense_categories c ON c.workspace_id = ${scope.ctx.workspaceId}::uuid
         AND c.id = r.category_id AND r.line = 'expenses'
      GROUP BY r.line, a.id, a.display_name, c.id, c.name`.execute(trx);
-  const leftOut: PnlLine = basis === 'cogs' ? 'stock_purchases' : 'cogs';
+  const otherBasis: PnlLine = basis === 'cogs' ? 'stock_purchases' : 'cogs';
   const found = rows.map((r) => ({
     line: r.line,
     channelAccountId: r.account_id,
@@ -1092,6 +1105,8 @@ async function readPnl(
     amount: BigInt(r.amount),
     name: r.account ?? r.category ?? '',
   }));
+  const sumOf = (line: PnlRowsLine) =>
+    found.reduce((sum, f) => (f.line === line ? sum + f.amount : sum), 0n);
   // One figure each, also at nothing. Ad spend comes with M19: not connected, never 0.
   const single: PnlLine[] = [
     'transfer_income',
@@ -1102,7 +1117,9 @@ async function readPnl(
     'transfer_expense',
   ];
   const figures: PnlNow[] = [
-    ...found.filter((f) => f.line !== leftOut),
+    ...found.flatMap(({ line, ...f }) =>
+      line === otherBasis || isLeftOut(line) ? [] : [{ line, ...f }],
+    ),
     { line: 'ad_spend', channelAccountId: null, category: null, amount: null, name: '' },
     ...single
       .filter((line) => found.every((f) => f.line !== line))
@@ -1110,8 +1127,14 @@ async function readPnl(
   ];
   return {
     figures,
-    stockPurchasesLeftOut:
-      basis === 'cogs' ? (found.find((f) => f.line === 'stock_purchases')?.amount ?? 0n) : 0n,
+    leftOut: {
+      stockPurchasesLeftOut: basis === 'cogs' ? sumOf('stock_purchases') : 0n,
+      stockRechargesLeftOut: {
+        income: sumOf('stock_recharge_income'),
+        expense: sumOf('stock_recharge_expense'),
+      },
+      carrierInvoicesLeftOut: sumOf('carrier_invoices'),
+    },
   };
 }
 
@@ -1145,12 +1168,16 @@ function compared(now: readonly PnlNow[], then: readonly PnlNow[] | undefined): 
     }));
 }
 
-/** PL-3: the transfers whose two companies are both in the combined P&L. */
-async function removed(trx: Trx, range: DayRange): Promise<bigint> {
+/**
+ * PL-3: the transfers whose two companies are both in the combined P&L. On the COGS basis a stock
+ * recharge is in neither P&L to begin with (PL-2), so combining them removes none.
+ */
+async function removed(trx: Trx, range: DayRange, basis: CostBasis): Promise<bigint> {
   const { rows } = await sql<{ amount: string }>`
     SELECT coalesce(sum(t.net_pence), 0)::text AS amount
       FROM (SELECT t.transfer_id, t.net_pence
               FROM app.transfer_figures(${range.from}::date, ${range.to}::date) t
+             WHERE t.type <> 'stock_recharge' OR ${basis === 'purchases'}
              GROUP BY t.transfer_id, t.net_pence HAVING count(*) = 2) t`.execute(trx);
   return BigInt(one(rows).amount);
 }

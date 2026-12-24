@@ -504,9 +504,8 @@ describe('finance figure routes (T-1702)', () => {
     for (const [method, url, payload] of [
       ['POST', '/expenses', expense],
       ['PATCH', `/expenses/${expenseId}`, { invoice_date: '2026-07-01' }],
-      ['POST', `/expenses/${expenseId}/paid`, { paid_date: '2026-07-01' }],
+      ['PATCH', `/expenses/${expenseId}`, { carrier_invoice: true, notes: 'Marked late' }],
       ['DELETE', `/expenses/${expenseId}`, undefined],
-      ['POST', `/expenses/${expenseId}/attachments`, file],
       ['PUT', `/channel-invoices/${W.amazon}/2026-05`, { invoice_vat_pence: 1 }],
       [
         'POST',
@@ -530,9 +529,32 @@ describe('finance figure routes (T-1702)', () => {
       const res = await call(W.admin, method, url, payload);
       expect([url, res.status, res.body.code]).toEqual([url, 409, 'period_filed']);
     }
-    expect((await call(W.finance, 'GET', vat(`settlement?${RANGE}`))).body).toEqual(filed.body);
-    // The refused upload is not left behind on disk.
     expect(stored()).toBe(before);
+    // ADR-115 (1): the bill is paid, unpaid, noted and gets another file, which nobody takes away.
+    const at = `/expenses/${expenseId}`;
+    const paid = await call(W.finance, 'POST', `${at}/paid`, { paid_date: '2026-07-20' });
+    expect(paid.body).toMatchObject({ status: 'paid', paid_date: '2026-07-20' });
+    const back = await call(W.finance, 'PATCH', at, { status: 'unpaid', notes: 'Bank refused it' });
+    expect(back.body).toMatchObject({
+      status: 'unpaid',
+      paid_date: null,
+      notes: 'Bank refused it',
+    });
+    const added = await call(W.finance, 'POST', `${at}/attachments`, file);
+    expect([added.status, stored()]).toEqual([201, before + 1]);
+    const gone = await call(W.finance, 'DELETE', `${at}/attachments/${String(added.body.id)}`);
+    expect([gone.status, gone.body.code]).toEqual([409, 'period_filed']);
+    expect((await call(W.finance, 'GET', vat(`settlement?${RANGE}`))).body).toEqual(filed.body);
+    // IMP-3: the preview names the row, and nothing of the import is saved.
+    const text = [
+      'company,supplier,invoice_date,category,amount,amount_includes_vat,vat_rate,status',
+      'First,Paper Co,2026-06-01,Rent,12.00,Y,20,Unpaid',
+    ].join('\n');
+    const preview = await call(W.finance, 'POST', '/imports/preview', { text, format: 'csv' });
+    expect(preview.body).toMatchObject({
+      can_commit: false,
+      rows: [{ errors: [{ code: 'period_filed', column: 'invoice_date' }] }],
+    });
 
     const reason = 'The accountant found a missing invoice';
     const short = await call(W.admin, 'POST', vat('unlock'), { ...Q, reason: 'too short' });
@@ -571,6 +593,40 @@ describe('finance figure routes (T-1702)', () => {
     );
     expect(income.body).toMatchObject({ total: 1, total_pence: 667 });
     expect(JSON.stringify(income.body)).not.toContain(W.second);
+  });
+
+  it('[PL-2][XP-1][EXP-1] the carrier-invoice mark is saved, and the P&L says what it left out', async () => {
+    const bill = {
+      company_id: W.first,
+      reason: 'The first company buys its own labels',
+      supplier: { name: 'Parcel Carrier' },
+      category: { name: 'Postage & carriage' },
+      invoice_date: '2026-05-31',
+      money: { basis: 'exclusive', amount_pence: 4_200, vat_rate_bp: 2_000 },
+      carrier_invoice: true,
+    };
+    const url = `/profit-and-loss?${RANGE}&company_id=${W.first}`;
+    const was = (await call(W.finance, 'GET', url)).body;
+    const made = await call(W.finance, 'POST', '/expenses', bill);
+    expect(made.body).toMatchObject({ carrier_invoice: true, net_pence: 4_200 });
+    const pnl = await call(W.finance, 'GET', url);
+    expect(pnl.body).toMatchObject({
+      totals: was.totals,
+      carrier_invoices_left_out_pence: 4_200,
+      stock_recharges_left_out: { income_pence: 0, expense_pence: 0 },
+    });
+    const rows = await call(
+      W.finance,
+      'GET',
+      `/profit-and-loss/rows?${RANGE}&line=carrier_invoices&limit=20`,
+    );
+    expect(rows.body).toMatchObject({ total: 1, total_pence: 4_200 });
+    const csv = await send(W.finance, 'GET', `/reports/profit-and-loss?${RANGE}`);
+    expect(csv.payload).toContain('Left out,Carrier invoices for labels,,42.00');
+    const id = String(made.body.id);
+    const off = await call(W.finance, 'PATCH', `/expenses/${id}`, { carrier_invoice: false });
+    expect(off.body.carrier_invoice).toBe(false);
+    expect((await send(W.finance, 'DELETE', `/expenses/${id}`)).statusCode).toBe(204);
   });
 
   it('[PL-4] the P&L belongs to Finance: the Sales & Profit view does not open it', async () => {

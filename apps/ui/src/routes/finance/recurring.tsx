@@ -398,6 +398,7 @@ const empty = (): RecurringForm => ({
   invoiceNumber: '',
   supplierVat: '',
   notes: '',
+  carrierInvoice: false,
   frequency: 'monthly',
   startDate: todayLondon(),
   endDate: null,
