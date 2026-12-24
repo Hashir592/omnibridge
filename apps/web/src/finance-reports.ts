@@ -310,7 +310,7 @@ const PNL_TEXT: Record<PnlLine, string> = {
   transfer_expense: 'Transfers from other companies',
 };
 
-/** XP-1 (6): the P&L as the page shows it. */
+/** XP-1 (6): the P&L as the page shows it, and under it what it leaves out (PL-2), if anything. */
 export function pnlTable(pnl: ProfitAndLoss, names: Names): Table {
   const section = (title: string, lines: readonly string[]) =>
     pnl.figures
@@ -325,6 +325,12 @@ export function pnlTable(pnl: ProfitAndLoss, names: Names): Table {
       ]);
   const total = (title: string, amount: bigint) => ['Total', title, '', money(amount)];
   const t = pnl.totals;
+  const leftOut: [string, bigint][] = [
+    ['Stock purchases', pnl.stockPurchasesLeftOut],
+    ['Stock recharges to other companies', pnl.stockRechargesLeftOut.income],
+    ['Stock recharges from other companies', pnl.stockRechargesLeftOut.expense],
+    ['Carrier invoices for labels', pnl.carrierInvoicesLeftOut],
+  ];
   return {
     header: ['section', 'line', 'detail', 'amount'],
     rows: [
@@ -336,6 +342,9 @@ export function pnlTable(pnl: ProfitAndLoss, names: Names): Table {
       ...section('Overheads', PNL_OVERHEAD_LINES),
       total('Overheads', t.overheads),
       total('Net profit', t.netProfit),
+      ...leftOut.flatMap(([what, amount]) =>
+        amount === 0n ? [] : [['Left out', what, '', money(amount)]],
+      ),
     ],
   };
 }

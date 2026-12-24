@@ -14,6 +14,7 @@ const lookups = (extra: Partial<ImportLookups> = {}): ImportLookups => ({
   systemCategories: new Set(['payroll', 'intercompany']),
   existingInvoices: new Set(),
   existingAmounts: new Set(),
+  filed: [],
   today: '2026-12-15',
   ...extra,
 });
@@ -194,6 +195,27 @@ describe('supplier invoice import (IMP-1 to IMP-3, AT-20)', () => {
     expect(p.errorRows).toBe(0);
     expect(p.canCommit).toBe(true);
     expect(check(csv(row()), lookups(), [2]).canCommit).toBe(false);
+  });
+
+  it('[VQ-3][IMP-3] names every row on a day of a period its company has filed', () => {
+    const filed = [{ companyId: ALPHA, from: '2026-07-01', to: '2026-09-30' }];
+    const rows = ['2026-06-30', '2026-07-01', '2026-09-30', '2026-10-01'].map((day, i) =>
+      row({ invoice_date: day, invoice_number: `F${String(i)}` }),
+    );
+    const p = check(csv(...rows), lookups({ filed }));
+    expect(p.rows.map((r) => codes(r.errors))).toEqual([
+      [],
+      ['period_filed:invoice_date'],
+      ['period_filed:invoice_date'],
+      [],
+    ]);
+    expect([p.errorRows, p.canCommit]).toEqual([2, false]);
+    // Dropped, the rest can be saved. Another company's filing says nothing here.
+    expect(check(csv(...rows), lookups({ filed }), [3, 4]).canCommit).toBe(true);
+    const other = [
+      { companyId: '00000000-0000-4000-8000-0000000000b2', from: '2026-01-01', to: '2026-12-31' },
+    ];
+    expect(check(csv(...rows), lookups({ filed: other })).canCommit).toBe(true);
   });
 
   it('[IMP-1] a pasted tab-separated table reads the same as the CSV', () => {

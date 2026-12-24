@@ -1,5 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, pence, type DayRange, type PnlLine, type TenantContext } from '@omnibridge/core';
+import {
+  addDays,
+  pence,
+  type DayRange,
+  type PnlRowsLine,
+  type TenantContext,
+} from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect, sql, type RawBuilder } from 'kysely';
 import pg from 'pg';
@@ -143,6 +149,22 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     await ledger({ ...r, refundId: id, gross: -r.gross, vat: -r.vat });
     return id;
   };
+  /** A refund whose goods went back in stock on the day `on`, as RefundStock marks it. */
+  const putBack = async (r: { orderId: string; quantity: number; on: string }) => {
+    const refundId = await refund({ orderId: r.orderId, on: '2026-10-05', gross: 100, vat: 0 });
+    await owner.query(
+      `INSERT INTO app.refund_lines (workspace_id, id, company_id, refund_id, order_line_id,
+         quantity, amount_pence)
+       SELECT workspace_id, $2, company_id, $3, id, $4, 100 FROM app.order_lines
+        WHERE workspace_id = $1 AND order_id = $5`,
+      [ctx.workspaceId, randomUUID(), refundId, r.quantity, r.orderId],
+    );
+    await owner.query(
+      `UPDATE app.refunds SET return_to_stock = true, returned_to_stock_on = $2 WHERE id = $1`,
+      [refundId, r.on],
+    );
+    return refundId;
+  };
   const fee = (over: Partial<ChannelEntry> & { on: string }): ChannelEntry => ({
     transactionRef: randomUUID(),
     line: 'fee:Commission',
@@ -162,7 +184,13 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
       entries,
       NOW,
     );
-  const bill = (over: { on: string; net?: number; company?: string; category?: string }) =>
+  const bill = (over: {
+    on: string;
+    net?: number;
+    company?: string;
+    category?: string;
+    carrier?: boolean;
+  }) =>
     costs.createExpense(ctx, by, {
       companyId: over.company ?? first,
       reason: 'Booked where it belongs',
@@ -176,13 +204,19 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
       status: 'unpaid',
       paidDate: null,
       notes: null,
+      carrierInvoice: over.carrier ?? false,
     });
-  const move = (on: string, net = 5_000, fromFirst = true) =>
+  const move = (
+    on: string,
+    net = 5_000,
+    fromFirst = true,
+    type: 'overhead_recharge' | 'stock_recharge' = 'overhead_recharge',
+  ) =>
     transfers.create(ctx, by, {
       clientRef: randomUUID(),
       fromCompanyId: fromFirst ? first : second,
       toCompanyId: fromFirst ? second : first,
-      type: 'overhead_recharge',
+      type,
       date: on,
       description: 'Warehouse',
       lines: [{ description: 'Rent', net: BigInt(net), vat: 'standard' }],
@@ -371,7 +405,7 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     const filed = await file(Q3);
 
     expect(await refusal(bill({ on }))).toBe('OBF01');
-    expect(await refusal(costs.updateExpense(ctx, by, old, { notes: 'x' }))).toBe('OBF01');
+    expect(await refusal(costs.updateExpense(ctx, by, old, { invoiceNumber: 'x' }))).toBe('OBF01');
     expect(await refusal(costs.updateExpense(ctx, by, late, { invoiceDate: on }))).toBe('OBF01');
     expect(await refusal(costs.updateExpense(ctx, by, old, { invoiceDate: '2026-11-01' }))).toBe(
       'OBF01',
@@ -488,6 +522,95 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     await figures.unlock(ctx, by, first, Q4, 'Those fees have VAT after all');
     await decide();
     expect([await claimed(Q3), await claimed(Q4)]).toEqual([600n, -100n]);
+  });
+
+  it('[VQ-3][AT-17] a filed bill can still be paid, noted and get another file, and nothing else', async () => {
+    await everything();
+    const files = new FileRepository(db);
+    const { id } = await bill({ on: '2026-08-20' });
+    const attach = async () => {
+      const fileId = randomUUID();
+      const meta = { contentType: 'application/pdf', sizeBytes: 4, keyVersion: 1 } as const;
+      await files.insert(ctx, { id: fileId, ...meta, deleteAfter: null });
+      return costs.addAttachment(ctx, by, id, { fileId, filename: 'proof.pdf' });
+    };
+    const kept = await attach();
+    const filed = await file(Q3);
+    const { figuresKey: key } = filed;
+
+    const paid = { status: 'paid', paidDate: '2026-11-12', notes: 'Paid late' } as const;
+    expect(await costs.updateExpense(ctx, by, id, paid)).toMatchObject(paid);
+    expect(await costs.updateExpense(ctx, by, id, { status: 'unpaid' })).toMatchObject({
+      status: 'unpaid',
+      paidDate: null,
+    });
+    // Its own values sent again are no change.
+    const same = { invoiceDate: '2026-08-20', supplier: { name: 'Paper Co' }, notes: null };
+    expect(await costs.updateExpense(ctx, by, id, { ...same, ...paid })).toMatchObject(paid);
+    await attach();
+
+    const money = { basis: 'exclusive', amount: pence(1_000n), rateBp: 500 } as const;
+    for (const patch of [
+      { money },
+      { supplier: { name: 'Somebody Else' } },
+      { category: { name: 'Utilities' } },
+      { dueDate: '2026-12-31' },
+      { invoiceNumber: 'N-1' },
+      { supplierVatNumber: 'GB1' },
+      { carrierInvoice: true },
+      { ...paid, paidDate: '2026-11-13', money },
+    ])
+      expect([patch, await refusal(costs.updateExpense(ctx, by, id, patch))]).toEqual([
+        patch,
+        'OBF01',
+      ]);
+    const moved = costs.moveExpense(ctx, by, id, second, 'To the other company');
+    expect(await refusal(moved)).toBe('OBF01');
+    expect(await refusal(costs.deleteExpense(ctx, by, id))).toBe('OBF01');
+    expect(await refusal(costs.deleteAttachment(ctx, by, id, kept.id))).toBe('OBF01');
+    // Below the app: neither with a paid date beside it, nor by giving the file to another bill.
+    const one = sql`WHERE id = ${id}::uuid`;
+    expect(
+      await raw(
+        sql`UPDATE app.expenses SET notes = 'x', vat_pence = 0, net_pence = gross_pence ${one}`,
+      ),
+    ).toBe('OBF01');
+    const open = await bill({ on: '2026-11-20' });
+    expect(
+      await raw(sql`UPDATE app.expense_attachments SET expense_id = ${open.id}::uuid
+                     WHERE id = ${kept.id}::uuid`),
+    ).toBe('OBF01');
+    const seen = await costs.getExpense(ctx, id);
+    expect([seen.status, seen.notes, seen.attachments.length]).toEqual(['paid', 'Paid late', 2]);
+
+    // The filing holds, and an unlock shows the same figures under the same key.
+    expect(await figures.settlement(ctx, first, Q3)).toEqual(filed);
+    const again = await figures.unlock(ctx, by, first, Q3, 'To compare the figures');
+    expect([again.fromFiling, again.figuresKey]).toEqual([false, key]);
+  });
+
+  it('[VQ-3][AT-17] a bill is paid while its period is being filed: neither waits, the figures hold', async () => {
+    const { id } = await bill({ on: '2026-08-20' });
+    const seen = await figures.settlement(ctx, first, Q3);
+    // As a filing does: the company's finance lock, held alone until the figures are in.
+    let done: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (done = r));
+    let held: () => void = () => undefined;
+    const reached = new Promise<void>((r) => (held = r));
+    const filing = withTenantTransaction(db, ctx, async (trx) => {
+      await sql`SELECT app.finance_lock(${first}::uuid)`.execute(trx);
+      held();
+      await gate;
+    });
+    await reached;
+    const paid = await Promise.race([
+      refusal(costs.updateExpense(ctx, by, id, { status: 'paid', paidDate: '2026-12-01' })),
+      new Promise((r) => setTimeout(r, 5_000, 'waited')),
+    ]);
+    done();
+    await filing;
+    expect(paid).toBe('saved');
+    expect((await figures.file(ctx, by, first, Q3, seen.figuresKey)).fromFiling).toBe(true);
   });
 
   it('[VQ-3][EXP-6] a file of a filed quarter stays, but an infected one is still deleted', async () => {
@@ -766,6 +889,124 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     await check(purchases);
   });
 
+  it('[PL-2][SHP-7] a carrier’s invoice for labels is no second cost, and its VAT is claimed', async () => {
+    await bill({ on: '2026-11-05' });
+    const marked = await bill({
+      on: '2026-11-30',
+      net: 3_000,
+      category: 'Postage & carriage',
+      carrier: true,
+    });
+    expect(marked.carrierInvoice).toBe(true);
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    for (const costBasis of ['cogs', 'purchases'] as const) {
+      await figures.updateSettings(ctx, by, { costBasis });
+      for (const scope of [{ companyId: first }, {}]) {
+        const pnl = await figures.profitAndLoss(ctx, { ...range, ...scope });
+        expect(pnl.carrierInvoicesLeftOut).toBe(3_000n);
+        expect(pnl.totals.overheads).toBe(1_000n);
+        expect(pnl.figures.some((f) => f.category?.name === 'Postage & carriage')).toBe(false);
+        const rows = await figures.pnlRows(
+          ctx,
+          { ...range, ...scope, line: 'carrier_invoices' },
+          ALL,
+        );
+        expect([rows.sum, rows.items.map((r) => r.source.id)]).toEqual([3_000n, [marked.id]]);
+      }
+    }
+    expect(line(await figures.settlement(ctx, first, Q4), 'expenses_vat')).toBe(800n);
+    // Taken off again, it is a cost.
+    await costs.updateExpense(ctx, by, marked.id, { carrierInvoice: false });
+    const pnl = await figures.profitAndLoss(ctx, { ...range, companyId: first });
+    expect([pnl.carrierInvoicesLeftOut, pnl.totals.overheads]).toEqual([0n, 4_000n]);
+  });
+
+  it('[PL-2][PL-3][ICT-5] on the COGS basis a stock recharge is in no P&L; on purchases it counts', async () => {
+    await move('2026-11-10', 5_000, true, 'stock_recharge');
+    await move('2026-11-12', 700);
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    const read = async () => {
+      const [a, b, all] = await Promise.all([
+        figures.profitAndLoss(ctx, { ...range, companyId: first }),
+        figures.profitAndLoss(ctx, { ...range, companyId: second }),
+        figures.profitAndLoss(ctx, range),
+      ]);
+      // Whatever the basis, combined is the sum without what was removed on both sides.
+      expect(all.totals.income).toBe(a.totals.income + b.totals.income - all.transfersRemoved);
+      expect(all.totals.netProfit).toBe(a.totals.netProfit + b.totals.netProfit);
+      return [a, b, all] as const;
+    };
+    const [a, b, all] = await read();
+    expect([a.totals.netProfit, b.totals.netProfit]).toEqual([700n, -700n]);
+    expect(a.stockRechargesLeftOut).toEqual({ income: 5_000n, expense: 0n });
+    expect(b.stockRechargesLeftOut).toEqual({ income: 0n, expense: 5_000n });
+    expect(all.stockRechargesLeftOut).toEqual({ income: 5_000n, expense: 5_000n });
+    expect(all.transfersRemoved).toBe(700n);
+    const sum = async (l: PnlRowsLine, companyId?: string) =>
+      (await figures.pnlRows(ctx, { ...range, line: l, ...(companyId ? { companyId } : {}) }, ALL))
+        .sum;
+    expect([
+      await sum('stock_recharge_income', first),
+      await sum('stock_recharge_expense', second),
+      await sum('transfer_income', first),
+      await sum('stock_recharge_income'),
+      await sum('stock_recharge_expense'),
+      await sum('transfer_income'),
+    ]).toEqual([5_000n, 5_000n, 700n, 5_000n, 5_000n, 0n]);
+
+    await figures.updateSettings(ctx, by, { costBasis: 'purchases' });
+    const [pa, pb, pall] = await read();
+    expect([pa.totals.netProfit, pb.totals.netProfit]).toEqual([5_700n, -5_700n]);
+    expect(pall.transfersRemoved).toBe(5_700n);
+    for (const p of [pa, pb, pall])
+      expect(p.stockRechargesLeftOut).toEqual({ income: 0n, expense: 0n });
+    expect([
+      await sum('transfer_income', first),
+      await sum('stock_recharge_income', first),
+    ]).toEqual([5_700n, 0n]);
+    // Its VAT is the same on both.
+    expect(line(await figures.settlement(ctx, first, Q4), 'transfers_output_vat')).toBe(1_140n);
+  });
+
+  it('[PL-2][INV-3] goods put back in stock leave COGS on that day, at the order line’s cost', async () => {
+    const orderId = await sell({
+      on: '2026-07-01',
+      gross: 12_000,
+      vat: 2_000,
+      cogs: 1_500,
+      quantity: 3,
+    });
+    await putBack({ orderId, quantity: 1, on: '2026-08-31' });
+    await putBack({ orderId, quantity: 1, on: '2026-09-01' });
+    const cost = async (from: string, to: string, scope = {}) => {
+      const pnl = await figures.profitAndLoss(ctx, { from, to, ...scope });
+      const rows = await figures.pnlRows(ctx, { from, to, ...scope, line: 'cogs' }, ALL);
+      const amount = pnl.figures.find((f) => f.line === 'cogs')?.amount;
+      expect(rows.sum).toBe(amount ?? 0n);
+      return amount;
+    };
+    expect(await cost('2026-07-01', '2026-07-31')).toBe(4_500n);
+    expect(await cost('2026-08-01', '2026-08-31', { companyId: first })).toBe(-1_500n);
+    expect(await cost('2026-09-01', '2026-09-30')).toBe(-1_500n);
+    expect(await cost('2026-07-01', '2026-09-30', { companyId: second })).toBe(0n);
+    const back = await figures.pnlRows(
+      ctx,
+      { from: '2026-08-01', to: '2026-08-31', line: 'cogs' },
+      ALL,
+    );
+    expect(back.items).toMatchObject([
+      { source: { kind: 'refund' }, label: 'Back in stock: Kettle', datedOn: '2026-08-31' },
+    ]);
+    // The recharge draft asks for the net cost.
+    expect(await figures.stockSold(ctx, Q3)).toEqual([{ companyId: first, cogs: 1_500n }]);
+    await figures.updateSettings(ctx, by, { costBasis: 'purchases' });
+    expect(await cost('2026-07-01', '2026-09-30')).toBeUndefined();
+    // A cancelled order sold nothing, so nothing of it comes back either.
+    await figures.updateSettings(ctx, by, { costBasis: 'cogs' });
+    await owner.query(`UPDATE app.orders SET status = 'cancelled' WHERE id = $1`, [orderId]);
+    expect(await cost('2026-07-01', '2026-09-30')).toBe(0n);
+  });
+
   it('[AT-18][PL-3] combined is the companies’ P&Ls without what they charged each other', async () => {
     await everything();
     const range = { from: '2026-07-01', to: '2026-12-31' };
@@ -780,7 +1021,7 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     expect(all.totals.income).toBe(a.totals.income + b.totals.income - moved);
     expect(all.totals.overheads).toBe(a.totals.overheads + b.totals.overheads - moved);
     expect(all.totals.netProfit).toBe(a.totals.netProfit + b.totals.netProfit);
-    const rows = (line: PnlLine) => figures.pnlRows(ctx, { ...range, line }, ALL);
+    const rows = (line: PnlRowsLine) => figures.pnlRows(ctx, { ...range, line }, ALL);
     expect([(await rows('transfer_income')).sum, (await rows('transfer_expense')).sum]).toEqual([
       0n,
       0n,
@@ -815,6 +1056,11 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
 
   it('[XP-2][AT-21] the journals balance and hold the profit of the P&L', async () => {
     await everything();
+    await bill({ on: '2026-11-15', net: 900, category: 'Postage & carriage', carrier: true });
+    await move('2026-11-16', 2_500, true, 'stock_recharge');
+    await move('2026-11-17', 1_100, false, 'stock_recharge');
+    const orderId = await sell({ on: '2026-08-01', gross: 600, vat: 100, cogs: 90, quantity: 2 });
+    await putBack({ orderId, quantity: 1, on: '2026-11-18' });
     expect(await refusal(figures.journals(ctx, first, Q4))).toBe('xero_off');
     await figures.updateSettings(ctx, by, { xeroJournals: true });
     const range = { from: '2026-07-01', to: '2026-12-31' };

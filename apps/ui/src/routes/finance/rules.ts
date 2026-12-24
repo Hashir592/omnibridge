@@ -212,6 +212,8 @@ export interface CostForm {
   invoiceNumber: string;
   supplierVat: string;
   notes: string;
+  /** ADR-115: the carrier's invoice for labels bought here; the P&L leaves its cost out. */
+  carrierInvoice: boolean;
 }
 
 export interface ExpenseForm extends CostForm {
@@ -256,6 +258,7 @@ function costBody(f: CostForm, names: Names) {
       invoice_number: orNull(f.invoiceNumber),
       supplier_vat_number: orNull(f.supplierVat),
       notes: orNull(f.notes),
+      carrier_invoice: f.carrierInvoice,
     },
   };
 }
@@ -285,6 +288,7 @@ export function expenseForm(e: Expense): ExpenseForm {
     invoiceNumber: e.invoice_number ?? '',
     supplierVat: e.supplier_vat_number ?? '',
     notes: e.notes ?? '',
+    carrierInvoice: e.carrier_invoice,
     invoiceDate: e.invoice_date,
     dueDate: e.due_date,
     status: e.status,
@@ -312,6 +316,7 @@ export function expensePatch(
   if (f.invoiceNumber !== before.invoiceNumber) patch.invoice_number = orNull(f.invoiceNumber);
   if (f.supplierVat !== before.supplierVat) patch.supplier_vat_number = orNull(f.supplierVat);
   if (f.notes !== before.notes) patch.notes = orNull(f.notes);
+  if (f.carrierInvoice !== before.carrierInvoice) patch.carrier_invoice = f.carrierInvoice;
   if (f.status !== before.status || f.paidDate !== before.paidDate) {
     patch.status = f.status;
     patch.paid_date = f.status === 'paid' ? f.paidDate : null;
@@ -366,6 +371,7 @@ export function recurringForm(r: RecurringExpense): RecurringForm {
     invoiceNumber: r.invoice_number ?? '',
     supplierVat: r.supplier_vat_number ?? '',
     notes: r.notes ?? '',
+    carrierInvoice: r.carrier_invoice,
     frequency: r.frequency,
     startDate: r.start_date,
     endDate: r.end_date,
@@ -517,6 +523,7 @@ const IMPORT_TEXT: Record<string, string> = {
   invalid_vat_number: 'Not a VAT number',
   invalid_date: 'Not a date',
   too_old: 'Over 6 years old',
+  period_filed: 'VAT period is filed',
   system_category: 'Choose another category',
   invalid_amount: 'Not an amount',
   invalid_flag: 'Must be Y or N',
@@ -542,6 +549,7 @@ const FIELD_LABEL: Record<string, string> = {
   vat_rate_bp: 'VAT rate',
   vat_edited: 'VAT typed from the invoice',
   supplier_vat_number: 'Supplier VAT number',
+  carrier_invoice: 'Carrier’s invoice for labels',
 };
 
 export const fieldLabel = (field: string): string =>
@@ -561,7 +569,7 @@ export function historyValue(
   if (field.endsWith('_pence') && /^-?\d+$/.test(value)) return formatPence(Number(value));
   if (field.endsWith('_bp') && /^\d+$/.test(value)) return formatRate(Number(value));
   if (field.endsWith('date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatUkDate(value);
-  if (field === 'vat_edited') return value === 'true' ? 'Yes' : 'No';
+  if (field === 'vat_edited' || field === 'carrier_invoice') return value === 'true' ? 'Yes' : 'No';
   return field === 'status' ? value.replace(/^./, (c) => c.toUpperCase()) : value;
 }
 

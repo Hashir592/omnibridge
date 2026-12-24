@@ -1,4 +1,10 @@
-import type { DayRange, PnlRowsLine, TenantContext, SettlementLine } from '@omnibridge/core';
+import type {
+  CostBasis,
+  DayRange,
+  PnlRowsLine,
+  TenantContext,
+  SettlementLine,
+} from '@omnibridge/core';
 import { sql, type RawBuilder } from 'kysely';
 
 /*
@@ -223,10 +229,18 @@ const IS_STOCK = sql`(c.name_key = 'stock purchases')`;
 /**
  * PL-1: the rows of a P&L, counted on the day they belong to, without VAT that is owed or claimed.
  * A transfer whose two companies are both in it is left out (PL-3).
+ *
+ * What a P&L names but never adds has its own lines (PL-2, ADR-115): carrier invoices, and on the
+ * COGS basis both sides of a stock recharge. The basis picks no other row: a caller leaves out COGS
+ * or stock purchases.
  */
-export function pnlRows(scope: FigureScope, lines?: readonly PnlRowsLine[]): RawBuilder<unknown> {
+export function pnlRows(
+  scope: FigureScope & { basis: CostBasis },
+  lines?: readonly PnlRowsLine[],
+): RawBuilder<unknown> {
   const { mine, during } = parts(scope);
   const { from, to } = scope.range;
+  const recharge = sql`(t.type = 'stock_recharge' AND ${scope.basis === 'cogs'})`;
   const refunded = sql`(SELECT coalesce(-sum(v.gross_pence), 0)::bigint FROM app.vat_ledger v
     WHERE v.workspace_id = f.workspace_id AND v.order_id = f.order_id AND v.refund_id = f.id)`;
   return union(
@@ -266,11 +280,28 @@ export function pnlRows(scope: FigureScope, lines?: readonly PnlRowsLine[]): Raw
              AND l.cogs_pence IS NOT NULL`,
       },
       {
-        lines: ['stock_purchases', 'expenses'],
+        // INV-3: goods put back in stock take their cost out again, on the day they were put back.
+        lines: ['cogs'],
+        rows: sql`
+          SELECT 'back:' || b.id::text, f.company_id, o.channel_account_id, 'refund', f.id,
+                 o.external_order_id, 'Back in stock: ' || coalesce(l.title, l.external_sku, 'Item'),
+                 NULL, f.returned_to_stock_on, f.returned_to_stock_on, 'cogs', NULL::bigint,
+                 NULL::uuid, -l.cogs_pence * b.quantity, 0::bigint, 0::bigint,
+                 -l.cogs_pence * b.quantity, false
+            FROM app.refunds f
+            JOIN app.refund_lines b ON b.workspace_id = f.workspace_id AND b.refund_id = f.id
+            JOIN app.order_lines l ON l.workspace_id = b.workspace_id AND l.id = b.order_line_id
+            JOIN app.orders o ON o.workspace_id = l.workspace_id AND o.id = l.order_id
+           WHERE ${mine('f')} AND ${during(sql`f.returned_to_stock_on`)} AND ${SOLD}
+             AND l.cogs_pence IS NOT NULL`,
+      },
+      {
+        lines: ['stock_purchases', 'expenses', 'carrier_invoices'],
         rows: sql`
           SELECT x.id::text, x.company_id, NULL::uuid, 'expense', x.id, x.invoice_number, s.name,
                  NULL, x.invoice_date, x.invoice_date,
-                 CASE WHEN ${IS_STOCK} THEN 'stock_purchases' ELSE 'expenses' END, NULL::bigint,
+                 CASE WHEN x.carrier_invoice THEN 'carrier_invoices'
+                      WHEN ${IS_STOCK} THEN 'stock_purchases' ELSE 'expenses' END, NULL::bigint,
                  x.category_id, x.net_pence, x.vat_pence, 0::bigint, x.net_pence, false
             FROM app.expenses x
             JOIN app.suppliers s ON s.workspace_id = x.workspace_id AND s.id = x.supplier_id
@@ -323,17 +354,23 @@ export function pnlRows(scope: FigureScope, lines?: readonly PnlRowsLine[]): Raw
            WHERE ${mine('p')} AND ${during(sql`p.month`)}`,
       },
       {
-        lines: ['transfer_income', 'transfer_expense'],
+        lines: [
+          'transfer_income',
+          'transfer_expense',
+          'stock_recharge_income',
+          'stock_recharge_expense',
+        ],
         rows: sql`
           SELECT t.transfer_id::text || ':' || t.side, t.company_id, NULL::uuid, 'transfer',
                  t.transfer_id, ${TRANSFER_REFERENCE}, ${TRANSFER_LABEL}, NULL, t.transfer_date,
                  t.transfer_date,
-                 CASE t.side WHEN 'from' THEN 'transfer_income' ELSE 'transfer_expense' END,
+                 CASE WHEN ${recharge} THEN 'stock_recharge_' ELSE 'transfer_' END
+                   || CASE t.side WHEN 'from' THEN 'income' ELSE 'expense' END,
                  NULL::bigint, NULL::uuid, t.net_pence, t.vat_pence, 0::bigint, t.net_pence, false
             FROM (SELECT t.*, count(*) OVER (PARTITION BY t.transfer_id) AS sides
                     FROM app.transfer_figures(${from}::date, ${to}::date) t
                    WHERE ${inCompany(scope.companyId)}) t
-           WHERE t.sides = 1`,
+           WHERE t.sides = 1 OR ${recharge}`,
       },
     ],
     lines,

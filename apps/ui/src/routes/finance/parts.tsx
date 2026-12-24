@@ -498,7 +498,7 @@ export function PartyFields({
   );
 }
 
-/** Invoice number, supplier VAT number and notes. */
+/** Invoice number, supplier VAT number, notes and the carrier-invoice mark (ADR-115). */
 export function ReferenceFields({
   value: f,
   onChange,
@@ -542,6 +542,22 @@ export function ReferenceFields({
         error={errors.notes}
         hint="Do not write customer details here."
       />
+      <label className="flex items-start gap-2 text-13">
+        <input
+          type="checkbox"
+          checked={f.carrierInvoice}
+          onChange={(e) => {
+            onChange({ carrierInvoice: e.target.checked });
+          }}
+          className="mt-0.5 size-4 accent-brand-600"
+        />
+        <span>
+          The carrier’s invoice for labels bought in OmniBridge
+          <span className="block text-xs text-ink-muted">
+            Its VAT is claimed. Its cost is left out of the P&L, which counts each label already.
+          </span>
+        </span>
+      </label>
     </>
   );
 }

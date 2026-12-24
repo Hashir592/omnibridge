@@ -71,7 +71,11 @@ export const PNL_LEFT_OUT_LINES = [
   'stock_recharge_expense',
   'carrier_invoices',
 ] as const;
-export type PnlRowsLine = PnlLine | (typeof PNL_LEFT_OUT_LINES)[number];
+export type PnlLeftOutLine = (typeof PNL_LEFT_OUT_LINES)[number];
+export type PnlRowsLine = PnlLine | PnlLeftOutLine;
+
+export const isLeftOut = (line: PnlRowsLine): line is PnlLeftOutLine =>
+  holds(PNL_LEFT_OUT_LINES, line);
 
 /** PL-2: product cost from the items sold, or from stock purchases. */
 export type CostBasis = 'cogs' | 'purchases';
@@ -123,7 +127,7 @@ export type XeroLine = (typeof XERO_LINES)[number];
 export interface JournalFigure {
   /** YYYY-MM */
   month: string;
-  line: PnlLine;
+  line: PnlRowsLine;
   /** The channel account's name, for sales and refunds. */
   account: string | null;
   category: { id: string; name: string } | null;
@@ -149,7 +153,7 @@ interface Subject {
   vatText: string;
   /** Where the money goes or comes from. */
   against: XeroLine;
-  lines: readonly PnlLine[];
+  lines: readonly PnlRowsLine[];
 }
 
 const SUBJECTS: readonly Subject[] = [
@@ -171,28 +175,37 @@ const SUBJECTS: readonly Subject[] = [
     subject: 'Expenses',
     vatText: 'VAT on expenses',
     against: 'creditors',
-    lines: ['stock_purchases', 'expenses'],
+    lines: ['stock_purchases', 'expenses', 'carrier_invoices'],
   },
   { subject: 'Payroll', vatText: '', against: 'payroll_clearing', lines: ['payroll'] },
   {
     subject: 'Transfers to other companies',
     vatText: 'VAT on transfers',
     against: 'transfer_clearing',
-    lines: ['transfer_income'],
+    lines: ['transfer_income', 'stock_recharge_income'],
   },
   {
     subject: 'Transfers from other companies',
     vatText: 'VAT on transfers',
     against: 'transfer_clearing',
-    lines: ['transfer_expense'],
+    lines: ['transfer_expense', 'stock_recharge_expense'],
   },
 ];
 
-const LINE_TEXT: Partial<Record<PnlLine, string>> = { sales: 'Sales', refunds: 'Refunds' };
+const LINE_TEXT: Partial<Record<PnlRowsLine, string>> = { sales: 'Sales', refunds: 'Refunds' };
 
-/** On the COGS basis a stock purchase goes to the stock account, which COGS takes from (PL-2). */
+const RECHARGE_LINES = ['stock_recharge_income', 'stock_recharge_expense'];
+/** What the company is owed or paid for; the rest is a cost. */
+const isIncome = (line: PnlRowsLine) =>
+  holds(PNL_INCOME_LINES, line) || line === 'stock_recharge_income';
+
+/**
+ * On the COGS basis what is bought for stock goes to the stock account, which COGS takes from; a
+ * stock recharge is such a purchase, and for the other company stock that left (PL-2).
+ */
 function accountOf(f: JournalFigure, basis: CostBasis): JournalAccount {
-  if (f.line === 'stock_purchases' && basis === 'cogs') return { kind: 'line', line: 'stock' };
+  if ((f.line === 'stock_purchases' && basis === 'cogs') || holds(RECHARGE_LINES, f.line))
+    return { kind: 'line', line: 'stock' };
   if (f.category !== null) return { kind: 'category', ...f.category };
   if (!holds(XERO_LINES, f.line)) throw new RangeError(`no account for the line ${f.line}`);
   return { kind: 'line', line: f.line as XeroLine };
@@ -208,7 +221,10 @@ export function journalsOf(
   for (const month of [...new Set(figures.map((f) => f.month))].sort()) {
     const end = monthEnd(`${month}-01`);
     for (const s of SUBJECTS) {
-      const mine = figures.filter((f) => f.month === month && s.lines.includes(f.line));
+      const mine = figures
+        .filter((f) => f.month === month && s.lines.includes(f.line))
+        // PL-2: the labels' own journal holds this cost and owes it to the carrier already.
+        .map((f) => (f.line === 'carrier_invoices' ? { ...f, net: 0n } : f));
       const sums = new Map<string, Journal['lines'][number]>();
       const add = (account: JournalAccount, description: string, amount: bigint) => {
         const key = JSON.stringify([account, description]);
@@ -217,7 +233,7 @@ export function journalsOf(
       };
       const line = (l: XeroLine): JournalAccount => ({ kind: 'line', line: l });
       for (const f of mine) {
-        const income = holds(PNL_INCOME_LINES, f.line);
+        const income = isIncome(f.line);
         const sign = income ? -1n : 1n;
         const what =
           f.account === null
@@ -230,7 +246,7 @@ export function journalsOf(
       }
       // Last: what the money did, per account for sales and in one sum for the rest.
       for (const f of mine) {
-        const income = holds(PNL_INCOME_LINES, f.line);
+        const income = isIncome(f.line);
         const what =
           f.account === null ? s.subject : `${LINE_TEXT[f.line] ?? s.subject}: ${f.account}`;
         add(line(s.against), what, (income ? 1n : -1n) * (f.net + f.vat));

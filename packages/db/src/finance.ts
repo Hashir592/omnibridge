@@ -22,7 +22,6 @@ import {
   insertExpense,
   keep,
   one,
-  openDay,
   requireCompany,
   resolveCategory,
   resolveSupplier,
@@ -81,6 +80,8 @@ export interface ExpenseInput {
   invoiceNumber?: string | null;
   supplierVatNumber?: string | null;
   notes?: string | null;
+  /** False when left out. */
+  carrierInvoice?: boolean;
   status: ExpenseStatus;
   paidDate?: string | null;
 }
@@ -420,6 +421,7 @@ export class FinanceRepository {
           status: input.status,
           paidDate,
           notes: text(input.notes),
+          carrierInvoice: input.carrierInvoice ?? false,
         },
         this.#now(),
         input.reason === undefined ? {} : { reason: input.reason },
@@ -428,7 +430,10 @@ export class FinanceRepository {
     });
   }
 
-  /** The company never changes here: that is `moveExpense` (EXP-4). */
+  /**
+   * The company never changes here: that is `moveExpense` (EXP-4). In a filed VAT period the database
+   * takes a payment and notes only (VQ-3).
+   */
   updateExpense(
     ctx: TenantContext,
     by: FinanceActor,
@@ -482,6 +487,7 @@ export class FinanceRepository {
                invoice_number = ${keep(patch.invoiceNumber, before.invoiceNumber)},
                supplier_vat_number = ${keep(patch.supplierVatNumber, before.supplierVatNumber)},
                notes = ${keep(patch.notes, before.notes)},
+               carrier_invoice = ${patch.carrierInvoice ?? before.carrierInvoice},
                status = ${status}, paid_date = ${paidDate}::date, updated_at = ${this.#now()}
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
       if (invoiceDate !== before.invoiceDate) await keepFilesSixYears(trx, bound, id);
@@ -596,7 +602,10 @@ export class FinanceRepository {
 
   // ---- Attachments (EXP-6) ---------------------------------------------------------------------
 
-  /** Links an uploaded file to the expense and keeps it 6 years from the invoice date. */
+  /**
+   * Links an uploaded file to the expense and keeps it 6 years from the invoice date. A filed VAT
+   * period takes one too, and gives none back (VQ-3).
+   */
   addAttachment(
     ctx: TenantContext,
     by: FinanceActor,
@@ -605,10 +614,6 @@ export class FinanceRepository {
   ): Promise<AttachmentRow> {
     return withBoundTenant(this.#db, ctx, async (trx, bound) => {
       const expense = await this.#read(trx, bound, expenseId, true);
-      // Asked first: after the database's own no, the caller could not delete the upload again.
-      if ((await openDay(trx, expense.companyId, expense.invoiceDate)) !== expense.invoiceDate) {
-        throw new FinanceRefused('period_filed');
-      }
       const id = randomUUID();
       await sql`
         INSERT INTO app.expense_attachments (workspace_id, id, company_id, expense_id, file_id,
@@ -749,6 +754,7 @@ interface ExpenseDbRow {
   status: ExpenseStatus;
   paid_date: string | null;
   notes: string | null;
+  carrier_invoice: boolean;
   attachment_count: string;
   recurring_id: string | null;
   reminded: boolean;
@@ -759,7 +765,8 @@ interface ExpenseDbRow {
 const EXPENSE_COLUMNS = sql`e.id, e.company_id, e.supplier_id, s.name AS supplier, e.category_id,
   c.name AS category, e.invoice_date::text AS invoice_date, e.due_date::text AS due_date, e.basis,
   e.net_pence, e.vat_pence, e.gross_pence, e.vat_rate_bp, e.vat_edited, e.invoice_number,
-  e.supplier_vat_number, e.status, e.paid_date::text AS paid_date, e.notes, e.recurring_id,
+  e.supplier_vat_number, e.status, e.paid_date::text AS paid_date, e.notes, e.carrier_invoice,
+  e.recurring_id,
   e.last_reminder_on IS NOT NULL AS reminded,
   e.created_at, e.updated_at,
   (SELECT count(*) FROM app.expense_attachments a
@@ -788,6 +795,7 @@ function toExpense(r: ExpenseDbRow, today: string): ExpenseRow {
     status: r.status,
     paidDate: r.paid_date,
     notes: r.notes,
+    carrierInvoice: r.carrier_invoice,
     attachmentCount: Number(r.attachment_count),
     recurringId: r.recurring_id,
     overdue: r.status === 'unpaid' && r.due_date !== null && r.due_date < today,

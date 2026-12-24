@@ -148,6 +148,8 @@ function toExpense(row: ImportRow, supplier: NamedRow, category: NamedRow): Expe
     status,
     paidDate: row.paidDate,
     notes: row.description,
+    // The template has no column for it (IMP-2): mark the expense afterwards.
+    carrierInvoice: false,
   };
 }
 
@@ -172,6 +174,7 @@ async function check(
     systemCategories: new Set(['payroll', 'intercompany', ...system.map((r) => r.name_key)]),
     existingInvoices: new Set(),
     existingAmounts: new Set(),
+    filed: await filedPeriods(trx, ctx),
     today,
   };
   // A first pass reads which suppliers the text names, so only their expenses are compared.
@@ -206,6 +209,15 @@ async function companies(trx: Trx, ctx: TenantContext): Promise<Companies> {
     if (only !== undefined && another === undefined) byName.set(key, only);
   }
   return { byName, purchasing: new Set(rows.filter((r) => r.purchasing).map((r) => r.id)) };
+}
+
+/** VQ-3: what the database would refuse. It still has the last word, as a filing can come between. */
+async function filedPeriods(trx: Trx, ctx: TenantContext): Promise<ImportLookups['filed']> {
+  const { rows } = await sql<ImportLookups['filed'][number]>`
+    SELECT company_id AS "companyId", period_from::text AS "from", period_to::text AS "to"
+      FROM app.vat_filings
+     WHERE workspace_id = ${ctx.workspaceId}::uuid AND unlocked_at IS NULL`.execute(trx);
+  return rows;
 }
 
 /** IMP-3: what these suppliers' saved expenses look like, in the companies the user may see. */
