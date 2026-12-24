@@ -3005,6 +3005,48 @@
       "status": "review"
     },
     {
+      "id": "T-1704",
+      "module": "M17",
+      "session": "S3",
+      "title": "Small points of the three reports of 25 Dec (ADR-116)",
+      "goal": "What S4, S5 and S3 noted is closed in one small PR.",
+      "prd_ids": [],
+      "supports": [
+        "AMZ-5",
+        "AMZ-6",
+        "EBAY-3",
+        "EBAY-6",
+        "EBAY-10",
+        "HOME-1",
+        "CS-2",
+        "CS-6",
+        "FIN-4",
+        "SEC-5"
+      ],
+      "scope": [
+        "F-M18-messages-01: AMAZON_APPLICATION_ID and EBAY_RUNAME reach web from the deploy settings and stand in both runbooks; in live mode web names a missing one in its log at the start",
+        "F-M18-messages-02: words that are true after 30 days and after an erasure, in both inboxes",
+        "S5 on T-1701: `Ref` refuses white space and @, so the row is set aside and counted; the five hardening notes (one key when two runs start at once; a 401 right after a fresh token is no sign-in failure for signed reads; reminders before the key ends, as Amazon's secret has; a key that cannot be opened shows as failing; a 403 when the key is made points to the right runbook line)",
+        "S5's V1 in the verify-live lists of amazon.md and ebay.md",
+        "The old eBay data alert, its tile and its list: a listing held by the revision limit, or not read for more than 30 hours; its age is shown wherever the listing is",
+        "gitleaks allows docs/private/specs/ only; a test that git tracks no file under docs/private/"
+      ],
+      "out_of_scope": [
+        "Amazon's code pattern (first look at a real account)"
+      ],
+      "depends_on": [
+        "T-1701",
+        "T-2002"
+      ],
+      "acceptance": [
+        "Tests cite the IDs above: two runs at once make one key; an ID with a space or @ is set aside; a listing read 7 hours ago raises no alert, one held or read 31 hours ago does",
+        "The secret scan still finds a planted key outside the allowed folder",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
       "id": "T-0322",
       "module": "M03",
       "session": "S2",
@@ -3107,7 +3149,7 @@
       "scope": [
         "CRITICAL (ADR-077): Hashir's go, S4 on its PR alone, S5 check. S1 writes the step-by-step plan when the servers are ordered (docs/ops/external-checklist.md part B)",
         "Every item in the M22 entry of docs/plan/MODULES.md, with the devops person: host set-up, edge and TLS, deploy pipeline with GitHub approval, backups to B2, observability, restore drill, S5's edge checks, the verify-live lists",
-        "The first release tag, cut from main after T-2201 and T-0323 have passed S4",
+        "The first release tag, cut on the day the servers are ready, at the newest commit S4 has named (approved so far: 05138ef); it holds T-1808 and T-1704 before eBay goes live (ADR-116)",
         "First operator with T-2203's command and runbook, before the client's workspace is made in the console (ADR-107)"
       ],
       "out_of_scope": [
@@ -3781,6 +3823,74 @@
       "status": "todo"
     },
     {
+      "id": "T-0332",
+      "module": "M03",
+      "session": "S2",
+      "title": "Cluster editor for Sales & Profit (ADR-116)",
+      "goal": "An admin groups channel accounts, so By cluster becomes useful.",
+      "prd_ids": [],
+      "supports": [
+        "PRF-3",
+        "PRF-4",
+        "EBAY-11"
+      ],
+      "scope": [
+        "Make, rename, change and delete a cluster on the By cluster tab, on the live routes, as docs/handoffs/20261225-0105-S3-to-S2.md point 1",
+        "A user who is not an admin sees the clusters and no buttons"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-2001",
+        "T-0330"
+      ],
+      "acceptance": [
+        "Tests cite the IDs above; both 409 answers say what to do and keep what was typed; no share, rank or chart across channels",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-0333",
+      "module": "M03",
+      "session": "S2",
+      "title": "Amazon Ads screens (ADR-116)",
+      "goal": "Everything of M19 has a screen that is easy to read and hard to misuse.",
+      "prd_ids": [],
+      "supports": [
+        "ADS-2",
+        "ADS-5",
+        "AD-1",
+        "AD-2",
+        "AD-3",
+        "AD-4",
+        "AD-5"
+      ],
+      "scope": [
+        "Starts when M19's contract PR is merged; S3 wires the screens to the server in T-1901 to T-1903",
+        "Connect, choose profiles and the Amazon account of each, Re-authorise and Disconnect with its 10-day clock, beside the other connections",
+        "Campaigns with drill-down into ad groups, targets, search terms and products; date range and comparison; edits with their waiting, done and failed states; Provisional and the last read are always seen",
+        "The Sponsored Products wizard; the negative keyword finder; the CSV upload with its preview",
+        "The rule editor in plain sentences, its dry run as a list of old and new values, the switch that needs the dry run, and the run log",
+        "What was read so far while the history is still coming in"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-0332"
+      ],
+      "acceptance": [
+        "Tests cite the IDs above, on the mock server; axe clean; 375 px and desktop",
+        "ACOS and ROAS without sales or spend show a dash, never 0 or infinity",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
       "id": "T-2001",
       "module": "M20",
       "session": "S3",
@@ -3868,6 +3978,152 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-1901",
+      "module": "M19",
+      "session": "S3",
+      "title": "Amazon Ads: connect, reports, warehouse and ad spend in profit (ADR-116)",
+      "goal": "A seller connects Amazon Ads once and sees what adverts cost and earn, and profit includes it exactly once.",
+      "prd_ids": [
+        "ADS-1",
+        "ADS-2",
+        "ADS-3",
+        "ADS-4",
+        "ADS-6",
+        "AD-1",
+        "AD-5",
+        "AD-6"
+      ],
+      "supports": [
+        "PRF-2",
+        "PRF-3",
+        "PRF-5",
+        "PL-1",
+        "PL-2",
+        "INT-1",
+        "RL-1",
+        "RL-3",
+        "DEL-1",
+        "DEL-3",
+        "SAFE-2",
+        "NTF-1",
+        "AUD-3"
+      ],
+      "scope": [
+        "M19's contract PR first and alone, for T-1901, T-1902 and T-1903, then S2's block for T-0333",
+        "Connect and Re-authorise with state as for Amazon (AMZ-5, AMZ-6), behind the advertising module; the admin picks the UK profiles of that company and the Amazon account each belongs to (suggested from the seller ID); one profile belongs to one company in the whole database, with AMZ-7's refusal",
+        "A mock of Ads API v1 (token, profiles, advertiser accounts, exports, reports, campaigns) from the official specs, which stay out of git; one file holds all field names",
+        "The report queue of the whole platform and its limits, as ADR-116 (10): one at a time, counted before the send, a report too large is asked again in two halves, a waiting report blocks nothing else",
+        "Structure and performance in separate company-scoped tables; the four datasets per day; a re-read replaces a day, never adds to it; Provisional and the time of the last read on every figure",
+        "Campaign list and drill-down for AD-1 with date range, comparison and totals",
+        "Ad spend in figure-rows.ts, so in the P&L and in Sales & Profit, as ADR-116 (11) and (12), with the expense mark",
+        "Deletion as ADR-116 (13), on the certificate and after a restore; the 30-day warning; the command that deletes all Ads data",
+        "docs/ops/runbooks/amazon-ads.md with its verify-live list"
+      ],
+      "out_of_scope": [
+        "Edits (T-1902)",
+        "Rules (T-1903)",
+        "The billing API",
+        "Marketing Stream",
+        "New screens (S2, T-0333)"
+      ],
+      "depends_on": [
+        "T-1704"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: property tests that ad spend counts once: with payout charges, with a marked expense, with both, before the first day, and after deletion; the P&L and Sales & Profit agree to the penny; By SKU adds up to the total",
+        "[ADS-4] two workers and 30 sellers never run two reports at once nor pass the cap; the daily refresh goes before the backfill; reading a day twice changes nothing",
+        "[ADS-3] a user without the company sees none of its Ads data; no route joins two workspaces",
+        "[AD-5] after the clock or the command nothing of the Ads account is left, and a restore does not bring it back",
+        "[ADS-6] dev and CI reach only the mock",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-1902",
+      "module": "M19",
+      "session": "S3",
+      "title": "Amazon Ads: edits, campaign wizard, negative keywords and CSV upload (ADR-116)",
+      "goal": "A seller manages campaigns from OmniBridge, and a wrong click or a lost answer costs no money.",
+      "prd_ids": [
+        "ADS-5",
+        "AD-2",
+        "AD-4"
+      ],
+      "supports": [
+        "AD-1",
+        "AD-5",
+        "AUD-3",
+        "SAFE-1",
+        "SAFE-2",
+        "INT-3"
+      ],
+      "scope": [
+        "Edits of state, daily budget, bids, new keywords and negatives (exact, phrase) through the outbound path with both switches, the audit log and a result per item; Amazon answers part of a batch as failed",
+        "Confirmation for bulk edits, and for a budget or bid that more than doubles; Amazon's UK minimum and maximum checked before the send; the text says that a day can spend up to twice the daily budget",
+        "A lost answer is read back before anything is sent again",
+        "The Sponsored Products wizard (automatic or manual): made paused, switched on when all its parts are there; found by its own reference before a retry",
+        "Negative keyword finder with its two settings; applying needs confirmation",
+        "ADS-5: upload of the console's CSV reports into the same warehouse, checked and previewed, for a company without a connection"
+      ],
+      "out_of_scope": [
+        "Rules (T-1903)",
+        "Sponsored Brands and Display beyond state and budget"
+      ],
+      "depends_on": [
+        "T-1901"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: a lost answer never makes a second campaign, keyword or negative; a wizard that stops half way spends nothing; the kill switch stops a waiting edit",
+        "[AD-4] a term with one order, or below the spend, is never suggested",
+        "[ADS-5] the same file twice changes nothing; a file with a wrong row changes nothing and names the row",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-1903",
+      "module": "M19",
+      "session": "S3",
+      "title": "Amazon Ads: the rules engine (ADR-116)",
+      "goal": "Rules save the seller time and can never spend or cut more than the admin allowed.",
+      "prd_ids": [
+        "AD-3"
+      ],
+      "supports": [
+        "AD-2",
+        "AUD-3",
+        "SAFE-1",
+        "SAFE-2",
+        "NTF-1"
+      ],
+      "scope": [
+        "CRITICAL (ADR-077): Hashir's go comes with S1's paste; its own PR; S4 reviews it alone after the merge",
+        "AD-3 whole: scopes, conditions over a lookback, the actions, daily and day-of-week schedules in London time, the caps, dry run, run log",
+        "Every guard of ADR-116 (15). The dry run and the real run use the same code; the run log keeps the figures that led to each change, the old and the new value",
+        "A budget schedule puts the usual budget back, also when a day was missed or the rule is switched off",
+        "Writes go through T-1902's path; money and percentages in whole numbers"
+      ],
+      "out_of_scope": [
+        "Amazon's own target-ROAS and portfolio budgets",
+        "AI suggestions"
+      ],
+      "depends_on": [
+        "T-1902"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: property tests that no run goes past a cap, a minimum or a maximum, whatever the figures; zero clicks, zero sales and no data never match an ACOS condition by accident",
+        "[AD-3] a run started twice, or a worker killed half way, changes each item once; old data, 101 changes, a switch that is off: nothing is changed and the admin is told",
+        "[AD-3] an edited rule is off until its new dry run; two rules on one item follow the order of ADR-116 (15)",
+        "A normal user cannot make or switch on a rule",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "critical",
       "status": "todo"
     },
     {

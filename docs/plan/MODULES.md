@@ -50,8 +50,8 @@ Replaced on 12 Nov 2026 after the architecture audit (ADR-054). Requirement owne
 
 Everything else is high, normal or light. M21 is itself the final review.
 
-**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3: M19 + M20, M14. M21 is the final review.
-**S5 audits:** Release 1 before its deploy, Release 2, then the M21 pen test and final audit.
+**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704 and S2's T-0330 to T-0332; then T-1903 alone; then M19 with T-0333. M21 is the final review.
+**S5 audits:** Release 1 before its deploy, Release 2 (with T-1901's sign-in and deletion), then the M21 pen test and final audit.
 
 ## Modules
 
@@ -345,7 +345,8 @@ Everything else is high, normal or light. M21 is itself the final review.
   - negative keyword finder
   - ad spend per SKU
   - CSV fallback
-- **Carried in (ADR-115):** ad spend in the P&L and in Sales & Profit counts once: only what no payout and no expense holds.
+- **Cut (ADR-116):** T-1901 connect, reports, warehouse and ad spend in profit (high); T-1902 edits, campaign wizard, negative keywords and CSV upload (high); T-1903 the rules engine (critical: Hashir's go, S4 on its PR alone). One contract PR for all three first, for S2's T-0333.
+- **Ad spend counts once (ADR-116 (11)):** from the reports where OmniBridge holds them; the payout's advertising charges and a marked expense are then left out.
 - **Owns:** ADS-1, ADS-2, ADS-3, ADS-4, ADS-5, ADS-6, AD-1, AD-2, AD-3, AD-4, AD-5, AD-6
 - **Depends on:** M18.
 - **External gate:** none for building (mocks). Live checks wait for M22: the Ads app approved. If it is refused, ship ADS-5 only.
@@ -371,14 +372,14 @@ Everything else is high, normal or light. M21 is itself the final review.
   - shared `edge` project live with TLS and WAF; failover-IP egress for carriers and websites
   - CI deploys: staging automatically, production on Hashir's approval, restarted in place (FA-20)
   - backups switched from the local restic repository to B2 EU Central (hide-only keys, off-server prune)
-  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804, T-0326, T-2203, T-1805, T-1505, T-1806 and T-1807 merged; S4's M18, customer service and health, and Amazon messages milestones APPROVED; S5 clear on T-2203 (done), T-1502 (after T-1505) and T-1803's mail intake (after T-1807); the tag is cut at the commit S4 names, whose merged work is all reviewed (ADR-105, ADR-107, ADR-108, ADR-111)
+  - before the first tag: T-2201 and T-0323 passed by S4 with M16 (done, ADR-103); T-1804, T-0326, T-2203, T-1805, T-1505, T-1806 and T-1807 merged; S4's M18, customer service and health, and Amazon messages milestones APPROVED; S5 clear on T-2203 (done), T-1502 (after T-1505) and T-1803's mail intake (after T-1807); the tag is cut at the commit S4 names, whose merged work is all reviewed (ADR-105, ADR-107, ADR-108, ADR-111). All of this holds at `05138ef` (S4, 25 Dec 2026). The tag is cut on the day the servers are ready, at the newest commit S4 has named; it holds T-1808 and T-1704 before eBay goes live (ADR-116)
   - host timer for the 15-minute tombstone-journal restic run, before go-live (ADR-068)
   - restore, before real data (ADR-083): the order re-read after a restore; the drill migrates the restored copies first (tested with a copy one migration behind) and tests an address corrected, and an order stored, after the backup; deleted-buyer journal files of their own, trimmed after 181 days; deleted-buyer key rotation; the drill fails when a deletion entry has no key; master-key rotation re-wraps `vault.vault_keys` (ADR-084)
   - S5's Release 1 checks (ADR-098 4): the edge body limit, no trusted_proxies on the edge Caddy, the console reached over the VPN only, one forged X-Forwarded-For test on the server
   - every same-buyer match key from before T-1002 re-indexed, and a check that none is left, before real data (ADR-081)
   - production `PLATFORM_IP_ALLOWLIST` is the VPN range only; `TRUSTED_PROXIES` is the edge's pinned address; the shared edge sets no Caddy `trusted_proxies` (ADR-076)
   - public site live on HTTPS (AT-23); eBay deletion endpoint subscribed; Amazon, Ads and eBay applications sent
-  - verify-live tasks for every provider, run as each approval arrives (PRD §13.4); for eBay also the four checks at the end of `docs/reviews/M15-T1502-end-report.md`
+  - verify-live tasks for every provider, run as each approval arrives (PRD §13.4); for eBay also the four checks at the end of `docs/reviews/M15-T1502-end-report.md`; for Amazon and eBay money reads, list every distinct code and look at the shape of the IDs, because a name in one would stay after a deletion (S5 V1, ADR-116); for Ads, first on Amazon's test account
   - a higher eBay seller-standards limit asked for with the Growth Check, before about 40 eBay accounts are connected (ADR-108)
   - network diagram and asset inventory
 - **Owns:** OPS-1, OPS-2, OPS-3, SEC-7, SEC-8, SEC-9, SEC-10, SEC-13, CAP-9, AT-23
@@ -397,7 +398,8 @@ Everything else is high, normal or light. M21 is itself the final review.
   - pen test
   - runbooks
   - written policies
-  - incident plan
+  - incident plan, with both Amazon contacts, and the runbook for Amazon's 72-hour deletion of Ads data, backups included (ADR-116)
+  - the load test measures By SKU over a full year and Home against CAP-7; if they fail, a stored daily total per SKU (ADR-116)
   - the platform-audit read route, with refused operator commands (PLAT-2, ADR-111)
   - an admin can clear the text of one feedback by hand, on eBay and on Amazon, for a buyer who points at it (DEL-4, ADR-111)
   - a "new address" action for Amazon messages, if a client asks (ADR-113)

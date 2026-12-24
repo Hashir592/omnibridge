@@ -251,7 +251,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
   - Store Campaign Details (configuration) and Performance Data (metrics) in separate, tagged tables.
   - Use ad data only inside the workspace that owns it. Never share it with other workspaces, never sell it, and never feed it to outside services.
   - A company's ad data is visible only to users permitted for that company.
-- **ADS-4** Reports use the asynchronous reporting API (v3): at most 31 days per request; on connect, backfill as far back as Amazon allows (about 95 days for Sponsored Products, shorter for others **\[Verify in testing\]**); daily refresh that re-pulls the trailing provisional window (setting, default 14 days **\[Verify in testing\]**).
+- **ADS-4** Reports use the asynchronous reporting API v1 (v3 ends after 30 June 2027): at most 120 days of daily rows per request; on connect, backfill as far back as Amazon allows (24 months **\[Verify in testing\]**), newest first; daily refresh that re-pulls the trailing provisional window (setting, default 14 days **\[Verify in testing\]**), and once a week the last 60 days. Amazon allows one report at a time and about 100 a day for the whole app: they are counted before they are sent, and the daily refresh goes before the backfill (ADR-116).
 - **ADS-5** If the Ads app is refused, the module offers a fallback: upload of Amazon Ads console report CSVs into the same warehouse (reporting only, no campaign editing).
 - **ADS-6** Before any dev team member touches live Ads data, written confidentiality and data-use terms at least as strict as the Amazon Advertising Agreement MUST be signed (Agreement 6.B).
 
@@ -392,7 +392,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   - orders today by channel
   - orders awaiting dispatch, with how many are past their ship-by date
   - sales and units for today, 7 days and 30 days
-  - open alerts, by severity (authorisation lost, tracking not confirmed, oversold, health amber/red, low stock, stale eBay listings)
+  - open alerts, by severity (authorisation lost, tracking not confirmed, oversold, health amber/red, low stock, eBay listings held by the revision limit or not read for more than 30 hours)
   - reminders due today
   - pending tasks (access review, address-shortened orders, voided labels to reconcile)
 - **HOME-2** Each tile links to the filtered list behind it. A child only sees tiles for tabs they have.
@@ -560,6 +560,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   - **Safety caps:** maximum % change per run, and minimum and maximum bid.
   - **Dry-run preview** before enabling.
   - **Run log** of every change made.
+  - **Further guards (ADR-116):** only an admin makes or switches on a rule; a rule can be switched on only after a dry run of its current version; no run on old or missing data; no second change to the same item within a number of days (setting, default 7); a maximum number of changes per run (setting, default 100), above which it changes nothing and says so; an item that somebody changed since is left alone.
 
   Amazon-native target-ROAS and portfolio budgets are used only if the API supports them **\[Verify in testing\]**. The rules engine does not depend on them.
 - **AD-4** Negative keyword finder: search terms with spend of at least £X and zero orders over N days (both settings) are listed as suggestions. Applying them needs confirmation.
@@ -567,7 +568,9 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   - Daily aggregates are kept for as long as the Ads account stays connected.
   - On disconnect they are deleted within 30 days **\[Claude default\]**.
   - The last N days (default 14) are flagged **Provisional**.
-- **AD-6** Ad spend per Master SKU comes from the advertised-product report and feeds Sales & Profit. At order level it is labelled **Allocated estimate**.
+  - A lost or ended consent (Amazon ends it after 365 days) counts as a disconnect. Admins are warned 30 days before.
+  - When Amazon asks for it, all Ads data is deleted within 72 hours.
+- **AD-6** Ad spend per Master SKU comes from the advertised-product report and feeds Sales & Profit; spend without a SKU is shown as not linked to one. At order level it is labelled **Allocated estimate**.
 
 ### 4.8 Sales & Profit dashboard
 
@@ -739,7 +742,7 @@ The Finance tab produces VAT and profit figures for each company and for the com
   - **Gross profit.**
   - **Overheads:** expenses by category (net of reclaimable VAT), payroll total cost, intercompany expenses.
   - **Net profit.**
-- **PL-2** P&L basis setting, default **COGS basis** **\[Claude default, pending the accountant\]**: product cost comes from COGS on items sold, and the Stock purchases category is left out of the P&L, so stock cost is never counted twice. Stock purchases appear in their own Purchases report instead. A stock recharge between companies is treated the same way: on the COGS basis it is left out of both companies' P&L. Goods put back in stock after a refund take their cost out of COGS. The alternative "Purchases basis" uses stock purchases and recharges, and ignores COGS. On both bases, an expense marked as the carrier's invoice for labels bought in OmniBridge is left out, because the label costs are counted already (ADR-115).
+- **PL-2** P&L basis setting, default **COGS basis** **\[Claude default, pending the accountant\]**: product cost comes from COGS on items sold, and the Stock purchases category is left out of the P&L, so stock cost is never counted twice. Stock purchases appear in their own Purchases report instead. A stock recharge between companies is treated the same way: on the COGS basis it is left out of both companies' P&L. Goods put back in stock after a refund take their cost out of COGS. The alternative "Purchases basis" uses stock purchases and recharges, and ignores COGS. On both bases, an expense marked as the carrier's invoice for labels bought in OmniBridge is left out, because the label costs are counted already (ADR-115). Ad spend also counts once: where OmniBridge holds the Ads reports, their daily spend counts, and the advertising charges in that account's payouts and an expense marked as Amazon's invoice for these adverts are left out (ADR-116).
 - **PL-3** The combined P&L is the sum of the selected companies' P&Ls with intercompany income and expense removed on both sides.
 - **PL-4** The Finance P&L and the Sales & Profit dashboard (4.8) are separate views.
 
@@ -796,6 +799,7 @@ All alerts land in one notification centre (bell icon). Critical alerts are also
 | Unpaid bill due / overdue | Info / Warning | Derived | EXP-5 |
 | Recurring expense created | Info | Derived | REC-2 |
 | Ads rule run made changes | Info | Derived | AD-3 |
+| Ads rule did not run (old data, too many changes, or refused by Amazon) | Warning | Derived | AD-3 |
 | Report or parser failure | Warning (platform) | Derived | INT-5 |
 | Amazon client secret rotation due (day 150/165/173) | Critical (platform) | Derived | AMZ-10 |
 | Amazon authorisations at 20 of 25 | Warning (platform) | Derived | AMZ-2 |
@@ -950,7 +954,7 @@ Security follows the Amazon SP-API Data Protection Policy (DPP), the strictest r
 - **SEC-17** Incident response plan, reviewed every 6 months:
   - detection
   - containment
-  - notification of Amazon at `security@amazon.com` within 24 hours of a security incident involving Amazon data
+  - notification of Amazon at `security@amazon.com` within 24 hours of a security incident involving Amazon data (for Amazon Ads data: `3p-security@amazon.com`)
   - notification of eBay and affected controllers as their terms require
   - ICO notification within 72 hours when required
   - post-incident review
@@ -1424,3 +1428,5 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 **v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). CS-2 and 7.3 limit message text to 90 days (ADR-110). No scope change.
 
 **v1.4 addendum, 24 Dec 2026:** MAIL-1 has a third mailbox, for Amazon's buyer messages only. Section 7.3 says until when a feedback comment is cleared on a request, for both channels, and lists channel fees and payouts among what stays. PLAT-2 names the platform audit (ADR-111). FEE-2 says what happens with an unknown fee type and with the channel's own VAT invoice (ADR-112). SHP-1 leaves out orders whose channel account's data was deleted (ADR-114). VQ-3 lets a filed bill be paid; PL-2 says how stock recharges, returned goods and carrier invoices count (ADR-115).
+
+**v1.4 addendum, 25 Dec 2026:** ADS-4 follows Ads API v1 and its limits; AD-3 gains guards; AD-5 says when Ads data is deleted; PL-2 counts ad spend once; HOME-1 says which eBay listings raise the alert; section 6 gains a notice for an Ads rule that did not run (ADR-116).
