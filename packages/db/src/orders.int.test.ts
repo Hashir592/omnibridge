@@ -1188,6 +1188,13 @@ describe('order ingest (T-1001)', () => {
     expect(await level(w, w.zero)).toEqual({ on_hand: '10', reserved: '0' });
     expect(await shown()).toBe('10');
     expect(await cost()).toBe(0n);
+    // The day is on the refund itself: the P&L outlives the stock movements (3 years).
+    const [kept] = await q<{ today: boolean }>(
+      w,
+      sql`SELECT returned_to_stock_on = (now() AT TIME ZONE 'Europe/London')::date AS today
+            FROM app.refunds WHERE external_refund_id = 'R1'`,
+    );
+    expect(kept?.today).toBe(true);
     expect(await ticked(w)).toEqual([{ external_refund_id: 'R1', return_to_stock: true }]);
     expect((await returnAudit(w)).map((x) => x.after)).toEqual([
       { order_id: expect.any(String) as string, units: 3 },

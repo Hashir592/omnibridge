@@ -283,21 +283,17 @@ export function pnlRows(
         // INV-3: goods put back in stock take their cost out again, on the day they were put back.
         lines: ['cogs'],
         rows: sql`
-          SELECT 'back:' || b.id::text, b.company_id, o.channel_account_id, 'refund', b.refund_id,
+          SELECT 'back:' || b.id::text, f.company_id, o.channel_account_id, 'refund', f.id,
                  o.external_order_id, 'Back in stock: ' || coalesce(l.title, l.external_sku, 'Item'),
-                 NULL, b.day, b.day, 'cogs', NULL::bigint, NULL::uuid, -l.cogs_pence * b.quantity,
-                 0::bigint, 0::bigint, -l.cogs_pence * b.quantity, false
-            FROM (SELECT rl.*, (m.created_at AT TIME ZONE 'Europe/London')::date AS day
-                    FROM app.refunds f
-                    JOIN app.refund_lines rl
-                      ON rl.workspace_id = f.workspace_id AND rl.refund_id = f.id
-                    JOIN app.stock_movements m
-                      ON m.workspace_id = rl.workspace_id AND m.source_kind = 'refund_line'
-                     AND m.source_id = rl.id::text AND m.kind = 'return'
-                   WHERE ${mine('f')} AND f.return_to_stock) b
+                 NULL, f.returned_to_stock_on, f.returned_to_stock_on, 'cogs', NULL::bigint,
+                 NULL::uuid, -l.cogs_pence * b.quantity, 0::bigint, 0::bigint,
+                 -l.cogs_pence * b.quantity, false
+            FROM app.refunds f
+            JOIN app.refund_lines b ON b.workspace_id = f.workspace_id AND b.refund_id = f.id
             JOIN app.order_lines l ON l.workspace_id = b.workspace_id AND l.id = b.order_line_id
             JOIN app.orders o ON o.workspace_id = l.workspace_id AND o.id = l.order_id
-           WHERE ${during(sql`b.day`)} AND ${SOLD} AND l.cogs_pence IS NOT NULL`,
+           WHERE ${mine('f')} AND ${during(sql`f.returned_to_stock_on`)} AND ${SOLD}
+             AND l.cogs_pence IS NOT NULL`,
       },
       {
         lines: ['stock_purchases', 'expenses', 'carrier_invoices'],

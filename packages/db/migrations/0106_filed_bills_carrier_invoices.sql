@@ -1,6 +1,6 @@
 -- 0106 What a filed bill still allows, and the carrier-invoice mark (T-1703: VQ-3, PL-2, ADR-115).
--- Runs as ob_owner. Expand only: two columns with a constant default, and guards that refuse less
--- than before, but for one: a file can no longer move from a filed bill to another one.
+-- Runs as ob_owner. Expand only: three columns, and guards that refuse less than before, but for
+-- one: a file can no longer move from a filed bill to another one.
 
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '30s';
@@ -9,6 +9,47 @@ SET LOCAL statement_timeout = '30s';
 -- the price of each label is in the P&L already.
 ALTER TABLE app.expenses ADD COLUMN carrier_invoice boolean NOT NULL DEFAULT false;
 ALTER TABLE app.recurring_expenses ADD COLUMN carrier_invoice boolean NOT NULL DEFAULT false;
+
+-- INV-3, PL-2: the London day a refund's goods were put back in stock, when their cost leaves COGS.
+-- Kept here because the stock movements go after 3 years and the P&L stays for 6. The database sets
+-- it, so the app version before this one does too.
+ALTER TABLE app.refunds ADD COLUMN returned_to_stock_on date;
+-- Row-level security is forced, also for ob_owner: one workspace at a time.
+DO $$
+DECLARE
+  w uuid;
+BEGIN
+  PERFORM set_config('app.platform_console', 'on', true);
+  FOR w IN SELECT id FROM app.workspaces LOOP
+    PERFORM set_config('app.workspace_id', w::text, true);
+    UPDATE app.refunds f
+       SET returned_to_stock_on = (
+         SELECT (min(m.created_at) AT TIME ZONE 'Europe/London')::date
+           FROM app.refund_lines rl
+           JOIN app.stock_movements m
+             ON m.workspace_id = rl.workspace_id AND m.source_kind = 'refund_line'
+            AND m.source_id = rl.id::text AND m.kind = 'return'
+          WHERE rl.workspace_id = f.workspace_id AND rl.refund_id = f.id)
+     WHERE f.return_to_stock;
+  END LOOP;
+  PERFORM set_config('app.workspace_id', '', true);
+  PERFORM set_config('app.platform_console', '', true);
+END
+$$;
+CREATE FUNCTION app.refund_returned_on() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, pg_temp
+AS $$
+BEGIN
+  NEW.returned_to_stock_on := coalesce(NEW.returned_to_stock_on,
+                                       (now() AT TIME ZONE 'Europe/London')::date);
+  RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION app.refund_returned_on() FROM PUBLIC;
+CREATE TRIGGER refunds_returned_on BEFORE UPDATE OF return_to_stock ON app.refunds
+  FOR EACH ROW WHEN (NEW.return_to_stock AND NOT OLD.return_to_stock)
+  EXECUTE FUNCTION app.refund_returned_on();
 
 -- VQ-3: being paid, and a note, change no VAT figure. Every other column of a filed bill stays.
 CREATE OR REPLACE TRIGGER expenses_period BEFORE INSERT OR UPDATE OR DELETE ON app.expenses

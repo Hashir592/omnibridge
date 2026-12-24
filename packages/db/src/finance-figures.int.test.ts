@@ -149,29 +149,20 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     await ledger({ ...r, refundId: id, gross: -r.gross, vat: -r.vat });
     return id;
   };
-  /** A refund's goods back in stock at `at`, as RefundStock leaves them. */
-  const putBack = async (r: { orderId: string; quantity: number; at: string }) => {
+  /** A refund whose goods went back in stock on the day `on`, as RefundStock marks it. */
+  const putBack = async (r: { orderId: string; quantity: number; on: string }) => {
     const refundId = await refund({ orderId: r.orderId, on: '2026-10-05', gross: 100, vat: 0 });
-    const [skuId, lineId] = [randomUUID(), randomUUID()];
-    await owner.query(
-      `INSERT INTO app.master_skus (workspace_id, id, sku, title, short_description, created_at,
-         updated_at) VALUES ($1, $2, $3, 'Kettle', 'Kettle', now(), now())`,
-      [ctx.workspaceId, skuId, skuId],
-    );
     await owner.query(
       `INSERT INTO app.refund_lines (workspace_id, id, company_id, refund_id, order_line_id,
          quantity, amount_pence)
        SELECT workspace_id, $2, company_id, $3, id, $4, 100 FROM app.order_lines
         WHERE workspace_id = $1 AND order_id = $5`,
-      [ctx.workspaceId, lineId, refundId, r.quantity, r.orderId],
+      [ctx.workspaceId, randomUUID(), refundId, r.quantity, r.orderId],
     );
     await owner.query(
-      `INSERT INTO app.stock_movements (workspace_id, id, master_sku_id, kind, source_kind,
-         source_id, on_hand_change, reserved_change, on_hand_after, reserved_after, created_at)
-       VALUES ($1, $2, $3, 'return', 'refund_line', $4, $5, 0, $5, 0, $6)`,
-      [ctx.workspaceId, randomUUID(), skuId, lineId, r.quantity, r.at],
+      `UPDATE app.refunds SET return_to_stock = true, returned_to_stock_on = $2 WHERE id = $1`,
+      [refundId, r.on],
     );
-    await owner.query(`UPDATE app.refunds SET return_to_stock = true WHERE id = $1`, [refundId]);
     return refundId;
   };
   const fee = (over: Partial<ChannelEntry> & { on: string }): ChannelEntry => ({
@@ -985,9 +976,8 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
       cogs: 1_500,
       quantity: 3,
     });
-    // In London: 31 August, 23:30, and 1 September, 00:30.
-    await putBack({ orderId, quantity: 1, at: '2026-08-31T22:30:00Z' });
-    await putBack({ orderId, quantity: 1, at: '2026-08-31T23:30:00Z' });
+    await putBack({ orderId, quantity: 1, on: '2026-08-31' });
+    await putBack({ orderId, quantity: 1, on: '2026-09-01' });
     const cost = async (from: string, to: string, scope = {}) => {
       const pnl = await figures.profitAndLoss(ctx, { from, to, ...scope });
       const rows = await figures.pnlRows(ctx, { from, to, ...scope, line: 'cogs' }, ALL);
@@ -1070,7 +1060,7 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     await move('2026-11-16', 2_500, true, 'stock_recharge');
     await move('2026-11-17', 1_100, false, 'stock_recharge');
     const orderId = await sell({ on: '2026-08-01', gross: 600, vat: 100, cogs: 90, quantity: 2 });
-    await putBack({ orderId, quantity: 1, at: '2026-11-18T10:00:00Z' });
+    await putBack({ orderId, quantity: 1, on: '2026-11-18' });
     expect(await refusal(figures.journals(ctx, first, Q4))).toBe('xero_off');
     await figures.updateSettings(ctx, by, { xeroJournals: true });
     const range = { from: '2026-07-01', to: '2026-12-31' };
