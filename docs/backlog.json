@@ -2962,6 +2962,49 @@
       "status": "done"
     },
     {
+      "id": "T-1703",
+      "module": "M17",
+      "session": "S3",
+      "title": "Finance II: S1's rulings on what counts once and what a filed bill still allows (ADR-115)",
+      "goal": "No cost counts twice, returned goods stop being a cost, and a bill can be paid after its VAT period is filed.",
+      "prd_ids": [
+        "VQ-3",
+        "PL-1",
+        "PL-2"
+      ],
+      "supports": [
+        "SHP-7",
+        "INV-3",
+        "ICT-5",
+        "EXP-1",
+        "EXP-6",
+        "AT-17",
+        "AT-18"
+      ],
+      "scope": [
+        "Contract additions first and alone: the carrier-invoice mark on an expense, the two amounts the P&L left out, the filed rows in the import preview",
+        "A filed bill can be marked paid or unpaid with its date, get notes and get another file; the database still refuses everything else and refuses to take a file away",
+        "The carrier-invoice mark on the expense form, kept by recurring entries; the P&L, its rows, report 6 and the Xero journals leave the cost out and keep the VAT",
+        "Stock recharges out of both sides on the COGS basis; returned goods as negative COGS rows on the day they were put back; the recharge draft from the net COGS",
+        "If a rule moves a figure of a journal, the journal still balances"
+      ],
+      "out_of_scope": [
+        "Advertising (M19)",
+        "The Finance II screens (T-0330); only the mark on the expense form"
+      ],
+      "depends_on": [
+        "T-1702",
+        "T-0902"
+      ],
+      "acceptance": [
+        "Tests first and seen red, citing IDs: [VQ-3][AT-17] what a filed bill allows and refuses, at the API and in the database, also during a filing; the filed figures and their key do not change",
+        "[PL-2] a carrier invoice, a stock recharge and a returned unit on both bases, per company and combined; the rows still add up to every total; every journal balances",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-0322",
       "module": "M03",
       "session": "S2",
@@ -3703,6 +3746,125 @@
       ],
       "acceptance": [
         "Tests cite the IDs above",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-0331",
+      "module": "M03",
+      "session": "S2",
+      "title": "Notes with bold and lists, and three small points on Reminders and Notes (ADR-115)",
+      "goal": "Notes are easy to read, and both lists behave like every other list.",
+      "prd_ids": [],
+      "supports": [
+        "TOOL-1",
+        "TOOL-2"
+      ],
+      "scope": [
+        "Bold, bulleted and numbered lists in a note, stored as plain text with marks, shown without HTML, with no new package",
+        "The maker can delete a done reminder",
+        "Page and rows per page of both lists in the address"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-1401"
+      ],
+      "acceptance": [
+        "Tests cite the IDs above; a note that holds HTML shows it as text",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "light",
+      "status": "todo"
+    },
+    {
+      "id": "T-2001",
+      "module": "M20",
+      "session": "S3",
+      "title": "Sales & Profit and the order profit card (ADR-115)",
+      "goal": "A seller sees what is really earned, per company, account, SKU and order, with numbers that agree with the Finance P&L.",
+      "prd_ids": [
+        "PRF-1",
+        "PRF-2",
+        "PRF-3",
+        "PRF-4",
+        "PRF-5",
+        "PRF-6"
+      ],
+      "supports": [
+        "FIN-1",
+        "FIN-2",
+        "FIN-5",
+        "EBAY-11",
+        "SHP-7",
+        "CAT-4"
+      ],
+      "scope": [
+        "M20's contract PR first and alone, for T-2001 and T-2002 together",
+        "Tiles, time chart, the breakdowns, clusters, presets and both comparisons, from the rows of figure-rows.ts as ADR-115 (8)",
+        "The order profit card as client-changes C4, with its margin line and note",
+        "Wire the existing Sales & Profit and order screens; estimates and missing fees carry their marker; ad spend says not connected"
+      ],
+      "out_of_scope": [
+        "Ad spend (M19)",
+        "Overheads (the Finance P&L)",
+        "New screens or components (S2)"
+      ],
+      "depends_on": [
+        "T-1703"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: property tests on pence: each breakdown adds up to its total, the split over lines is exact, profit inc VAT is profit ex VAT plus net VAT; C4's example gives C4's numbers",
+        "[PRF-2] for the same range and companies the shared lines equal the Finance P&L",
+        "[PRF-4][EBAY-11] no route returns a share, a ranking or a ratio other than margin across channels; a user with one company sees one company",
+        "A year of 100,000 orders answers in under 2 seconds on this PC",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-2002",
+      "module": "M20",
+      "session": "S3",
+      "title": "Forecasting, low stock and Home (ADR-115)",
+      "goal": "The seller opens OmniBridge and sees what needs doing today, and what to reorder before it runs out.",
+      "prd_ids": [
+        "FC-1",
+        "FC-2",
+        "FC-3",
+        "HOME-1",
+        "HOME-2",
+        "HOME-3"
+      ],
+      "supports": [
+        "INV-9",
+        "NTF-5",
+        "TOOL-1",
+        "SHP-1",
+        "USR-9",
+        "EBAY-11"
+      ],
+      "scope": [
+        "Forecast per Master SKU as FC-1 and ADR-115 (9), sorted by urgency, with CSV; a daily job raises and closes the low-stock notice",
+        "FC-3's guard in code",
+        "Home's tiles and the quick view per channel as HOME-1 to HOME-3, client-changes C1 and ADR-115 (10)",
+        "Wire the two existing screens"
+      ],
+      "out_of_scope": [
+        "Any model other than FC-1's formulas",
+        "New screens or components (S2)"
+      ],
+      "depends_on": [
+        "T-2001"
+      ],
+      "acceptance": [
+        "Tests first, citing IDs: [FC-1] the formulas with bundles, a new SKU, no sales and FBA; [FC-2] one notice per SKU, closed when the cover is back; [FC-3] the guard refuses a model input",
+        "[HOME-2] every tile equals the count of the list it opens; a user without the tab gets no data for it, at the API too",
+        "[HOME-3] no buyer detail in the quick view, not even masked",
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",

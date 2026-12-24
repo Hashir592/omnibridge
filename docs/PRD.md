@@ -728,7 +728,7 @@ The Finance tab produces VAT and profit figures for each company and for the com
 | **VAT claimable** | sum |
 | **Settlement = payable − claimable** | positive = owed to HMRC, negative = repayment |
 
-- **VQ-3** Locking: an admin marks a period **Filed**, which locks it. Records dated in a locked period cannot be created, edited or deleted. A late item for a locked period (for example a fee that arrives later) is posted to the next open period as an adjustment, labelled with its original date **\[Claude default\]**. Unlocking is admin-only, needs a typed reason and is logged.
+- **VQ-3** Locking: an admin marks a period **Filed**, which locks it. Records dated in a locked period cannot be created, edited or deleted, except that a bill can still be marked paid or unpaid with its date, get notes and get another file, because these change no VAT figure (ADR-115). A late item for a locked period (for example a fee that arrives later) is posted to the next open period as an adjustment, labelled with its original date **\[Claude default\]**. Unlocking is admin-only, needs a typed reason and is logged.
 - **VQ-4** The settlement screen has date and period filters, a breakdown per channel account, and drill-down to the rows behind each figure.
 
 ### 5.9 Profit and loss
@@ -739,7 +739,7 @@ The Finance tab produces VAT and profit figures for each company and for the com
   - **Gross profit.**
   - **Overheads:** expenses by category (net of reclaimable VAT), payroll total cost, intercompany expenses.
   - **Net profit.**
-- **PL-2** P&L basis setting, default **COGS basis** **\[Claude default, pending the accountant\]**: product cost comes from COGS on items sold, and the Stock purchases category is left out of the P&L, so stock cost is never counted twice. Stock purchases appear in their own Purchases report instead. The alternative "Purchases basis" uses stock purchases and ignores COGS.
+- **PL-2** P&L basis setting, default **COGS basis** **\[Claude default, pending the accountant\]**: product cost comes from COGS on items sold, and the Stock purchases category is left out of the P&L, so stock cost is never counted twice. Stock purchases appear in their own Purchases report instead. A stock recharge between companies is treated the same way: on the COGS basis it is left out of both companies' P&L. Goods put back in stock after a refund take their cost out of COGS. The alternative "Purchases basis" uses stock purchases and recharges, and ignores COGS. On both bases, an expense marked as the carrier's invoice for labels bought in OmniBridge is left out, because the label costs are counted already (ADR-115).
 - **PL-3** The combined P&L is the sum of the selected companies' P&Ls with intercompany income and expense removed on both sides.
 - **PL-4** The Finance P&L and the Sales & Profit dashboard (4.8) are separate views.
 
@@ -1423,4 +1423,4 @@ Nothing below blocks coding. Open items are built as settings, or behind adapter
 
 **v1.4 addendum, 23 Dec 2026:** section 7.3 lists the statutory finance subset in full, for Amazon's day 10 and for an eBay termination, and gains eBay feedback; AMZ-13 and EBAY-11 point to it; EBAY-6 notes the signing key of eBay's Finances calls (ADR-108). CS-2 and 7.3 limit message text to 90 days (ADR-110). No scope change.
 
-**v1.4 addendum, 24 Dec 2026:** MAIL-1 has a third mailbox, for Amazon's buyer messages only. Section 7.3 says until when a feedback comment is cleared on a request, for both channels, and lists channel fees and payouts among what stays. PLAT-2 names the platform audit (ADR-111). FEE-2 says what happens with an unknown fee type and with the channel's own VAT invoice (ADR-112). SHP-1 leaves out orders whose channel account's data was deleted (ADR-114).
+**v1.4 addendum, 24 Dec 2026:** MAIL-1 has a third mailbox, for Amazon's buyer messages only. Section 7.3 says until when a feedback comment is cleared on a request, for both channels, and lists channel fees and payouts among what stays. PLAT-2 names the platform audit (ADR-111). FEE-2 says what happens with an unknown fee type and with the channel's own VAT invoice (ADR-112). SHP-1 leaves out orders whose channel account's data was deleted (ADR-114). VQ-3 lets a filed bill be paid; PL-2 says how stock recharges, returned goods and carrier invoices count (ADR-115).

@@ -308,7 +308,7 @@ Everything else is high, normal or light. M21 is itself the final review.
 - **Owns:** FEE-1, FEE-2, FEE-3, FEE-4, ICT-1, ICT-2, ICT-3, ICT-4, ICT-5, VQ-1, VQ-2, VQ-3, VQ-4, PL-1, PL-2, PL-3, PL-4, XP-1, XP-2, XP-3, FIN-2, FIN-5, AT-17, AT-18, AT-21
 - **Depends on:** M16, M10.
 - **External gate:** none for building (ADR-112). The accountant's answers (§13.3) change settings only.
-- **Cut (ADR-112):** T-1701 sources (fees, payouts, transfers), T-1702 figures (periods, settlement, P&L, exports; critical).
+- **Cut (ADR-112, ADR-115):** T-1701 sources (fees, payouts, transfers), T-1702 figures (periods, settlement, P&L, exports; critical), T-1703 (S1's rulings on PS-052).
 - **Before the gate:** fee data comes from mocks.
 
 ### M18 Amazon SP-API
@@ -345,6 +345,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - negative keyword finder
   - ad spend per SKU
   - CSV fallback
+- **Carried in (ADR-115):** ad spend in the P&L and in Sales & Profit counts once: only what no payout and no expense holds.
 - **Owns:** ADS-1, ADS-2, ADS-3, ADS-4, ADS-5, ADS-6, AD-1, AD-2, AD-3, AD-4, AD-5, AD-6
 - **Depends on:** M18.
 - **External gate:** none for building (mocks). Live checks wait for M22: the Ads app approved. If it is refused, ship ADS-5 only.
@@ -357,7 +358,8 @@ Everything else is high, normal or light. M21 is itself the final review.
   - forecasting and low-stock list
   - Home tiles
 - **Owns:** PRF-1, PRF-2, PRF-3, PRF-4, PRF-5, PRF-6, FC-1, FC-2, FC-3, HOME-1, HOME-2, HOME-3
-- **Depends on:** M19 (or M18 if Ads is refused), M17.
+- **Cut (ADR-115):** T-2001 profit, T-2002 forecasting and Home. The screens exist on mock data (S2); S3 wires them.
+- **Depends on:** M17, M18. Built before M19: ad spend says "not connected" until M19 fills it (ADR-115).
 - **External gate:** none.
 - **Before the gate:** n/a.
 
