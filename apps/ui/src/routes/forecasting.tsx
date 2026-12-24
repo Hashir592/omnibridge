@@ -121,7 +121,7 @@ const columns = (canOpenSku: boolean): Array<DataColumn<ForecastRow>> => [
   {
     id: 'blended',
     header: 'Blended sales',
-    width: 120,
+    width: 160,
     align: 'right',
     cell: (f) => (
       <>

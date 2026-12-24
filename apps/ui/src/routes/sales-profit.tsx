@@ -300,13 +300,18 @@ function Figures({ d, compareName }: { d: ProfitSummary; compareName: string }) 
             sub={against(c.refunds_pence, p.refunds_pence)}
           />
           <Figure
-            label={<>Contribution profit {mark}</>}
+            label="Contribution profit"
             value={
               <span className={cn(c.contribution_profit_pence < 0 && 'text-danger')}>
                 {formatPence(c.contribution_profit_pence)}
               </span>
             }
-            sub={against(c.contribution_profit_pence, p.contribution_profit_pence)}
+            sub={
+              <>
+                {against(c.contribution_profit_pence, p.contribution_profit_pence)}
+                <span className="mt-1 flex flex-wrap gap-1">{mark}</span>
+              </>
+            }
           />
           <Figure
             label="Margin"
