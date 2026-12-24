@@ -42,3 +42,18 @@ describe('CSV (CAT-4, CAT-5 imports and exports)', () => {
     ).toBe('sku,title\r\n"A,1","say ""hi"""\r\n"\'=HYPERLINK(""x"")",\'+1\r\n');
   });
 });
+
+describe('CSV numbers (XP-1)', () => {
+  it('[XP-1][AT-21] a negative amount stays a number; anything a spreadsheet could run is quoted', () => {
+    const cells = ['-12.34', '-0.05', '-7', '-1+1', '-', '--1', '=1', '+44', '-12.34\n=1', '@x'];
+    expect(
+      toCsv(
+        ['a'],
+        cells.map((c) => [c]),
+      )
+        .split('\r\n')
+        .slice(1, 9),
+    ).toEqual(['-12.34', '-0.05', '-7', "'-1+1", "'-", "'--1", "'=1", "'+44"]);
+    expect(toCsv(['a'], [['-12.34\n=1']])).toContain(`"'-12.34\n=1"`);
+  });
+});

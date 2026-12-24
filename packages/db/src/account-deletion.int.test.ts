@@ -100,6 +100,7 @@ const NOT_ITS_DATA: Readonly<Record<string, string>> = {
   notification_reads: 'goes with its notification (ON DELETE CASCADE)',
   website_connections: 'a website account only',
   website_idempotency: 'a website account only',
+  channel_vat_settings: 'the company’s own choice (FIN-5); its VAT figures need it',
   carrier_service_costs: 'a carrier account only',
   shipping_rules: 'a carrier account only',
 };

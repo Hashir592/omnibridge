@@ -34,6 +34,7 @@ import {
   EbayStandardsRepository,
   ErasureRequestRepository,
   FileRepository,
+  FinanceFigureRepository,
   FinanceRepository,
   InviteRepository,
   JobRecordRepository,
@@ -217,6 +218,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   const financeKeys = new WorkspaceDataKeys(parseKeyring('secrets', generateKekLine(1)));
   const finance = () => new FinanceRepository(main.db, { dataKeys: financeKeys });
   const channelMoney = () => new ChannelFinanceRepository(main.db);
+  const figures = () => new FinanceFigureRepository(main.db);
   const transfers = () =>
     new TransferRepository(main.db, { render: () => Promise.resolve(Buffer.from('%PDF-1.7')) });
 
@@ -307,6 +309,15 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           invoiceVat: await channelMoney().listInvoiceVat(ctx, {}, { offset: 0, limit: 100 }),
           payouts: await channelMoney().listPayouts(ctx, {}, { offset: 0, limit: 100 }),
           transfer: await transfers().get(ctx, moneyB.transfer),
+          // T-1702: B's VAT cycle, filings, settlement, P&L, account codes and settings.
+          vatPeriods: await figures().periods(ctx, b.company),
+          settlement: await figures().settlement(ctx, b.company, {
+            from: '2026-07-01',
+            to: '2026-09-30',
+          }),
+          pnl: await figures().profitAndLoss(ctx, { from: '2026-12-01', to: '2026-12-31' }),
+          xero: await figures().xeroAccounts(ctx, b.company),
+          financeSettings: await figures().settings(ctx),
           recurring: await new RecurringRepository(main.db).list(
             ctx,
             {},
@@ -963,6 +974,17 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         channels: channelMoney(),
         transfers: transfers(),
         ebayReady: () => Promise.resolve(true),
+      },
+      financeFigures: {
+        figures: figures(),
+        channels: channelMoney(),
+        transfers: transfers(),
+        finance: finance(),
+        payroll: new PayrollRepository(main.db),
+        companies: new CompanyRepository(main.db),
+        accounts: new ChannelAccountRepository(main.db),
+        files: { get: () => Promise.reject(new Error('no file here')) },
+        audit: new AuditLog(main.db),
       },
       ...stubAuth(),
       people: {
@@ -1824,7 +1846,11 @@ ${MARKER}-SKU,99`,
           body: { lines: [{ line: 'sales', code: '200' }] },
         },
         getFinanceSettings: {},
-        updateFinanceSettings: { body: { cost_basis: 'cogs' } },
+        updateFinanceSettings: {
+          body: { cost_basis: 'purchases' },
+          // A's own settings: nothing of B's in the body (the snapshot proves B's are untouched).
+          searchText: true,
+        },
         setChannelVat: {
           params: { accountId: b.amazon },
           body: { accounting: 'marketplace_accounts_for_vat', from: '2026-12-01' },
