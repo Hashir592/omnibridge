@@ -21,3 +21,4 @@ The mark, the stock movements and the audit row commit together or not at all (`
 - **Ticked again:** the same answer, no second movement and no second audit row. It is not an error.
 - **A part shipment (SHP-8)** counts as dispatched for the lines it held.
 - A new setting changes the next grouping. It does not regroup at once.
+- **A label voided after its goods were put back** gives back only what is still out, so no unit comes back twice.

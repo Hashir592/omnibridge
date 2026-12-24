@@ -440,7 +440,8 @@ export class StockEngine {
         // Once per shipment (the movement key): a repeated void moves nothing.
         sourceId: `${line}@${move.shipmentId}`,
         orderLineId: line,
-        onHand: -still.onHand,
+        // Units a refund already put back do not come back twice (T-0902).
+        onHand: Math.min(-still.onHand, await this.#stillOut(trx, ctx, line, still.sku)),
         reserved: -still.reserved,
         listingId: move.listingId,
         companyId: move.companyId ?? null,
@@ -1429,6 +1430,27 @@ export class StockEngine {
     const r = rows[0];
     if (r === undefined) return undefined;
     return { sku: r.master_sku_id, onHand: n(r.on_hand_change), reserved: n(r.reserved_change) };
+  }
+
+  /** Units of a line that left and are not back: dispatched, less voided, less returned. */
+  async #stillOut(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    line: string,
+    sku: string,
+  ): Promise<number> {
+    const { rows } = await sql<{ out: string }>`
+      SELECT coalesce(-sum(on_hand_change), 0) AS out FROM app.stock_movements
+       WHERE workspace_id = ${ctx.workspaceId}::uuid AND master_sku_id = ${sku}::uuid
+         AND ((kind IN ('dispatch', 'dispatch_reversal')
+               AND (order_line_id = ${line}
+                    OR (order_line_id IS NULL AND source_kind = 'order_line'
+                        AND source_id = ${line})))
+              OR (kind = 'return' AND source_kind = 'refund_line'
+                  AND source_id IN (SELECT rl.id::text FROM app.refund_lines rl
+                                     WHERE rl.workspace_id = ${ctx.workspaceId}::uuid
+                                       AND rl.order_line_id::text = ${line})))`.execute(trx);
+    return Math.max(0, n(rows[0]?.out ?? 0));
   }
 
   /**

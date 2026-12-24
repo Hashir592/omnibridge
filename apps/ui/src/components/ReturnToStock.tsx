@@ -4,7 +4,6 @@ import { ordersApi, type ApiProblem } from '../auth/api.ts';
 import { Button } from '../kit/Button.tsx';
 import { ConfirmDialog } from '../kit/Dialog.tsx';
 import { useToast } from '../kit/Toast.tsx';
-import { useWrite } from './SaveForm.tsx';
 
 /**
  * "Return to stock" on a refund (INV-3, ADR-114 8). It asks first and works once. When the server
@@ -23,25 +22,26 @@ export function ReturnToStock({
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { run } = useWrite<unknown>(setBusy);
   const save = async () => {
-    const lost = 'The server did not answer. Look again before you try again.';
-    const outcome: { failed: string | undefined } = { failed: lost };
-    await run(
-      () => ordersApi.returnToStock(orderId, refundId),
-      lost,
-      (r) => {
-        outcome.failed = r.ok
-          ? undefined
-          : ((r.status === 409 ? (r.body as ApiProblem | undefined)?.detail : undefined) ??
-            'It could not be saved. Try again.');
-        return undefined;
-      },
-    );
-    if (outcome.failed === undefined) {
+    setBusy(true);
+    // Told by a notice, so it also reaches someone who went to another page meanwhile.
+    const r = await ordersApi.returnToStock(orderId, refundId).catch(() => undefined);
+    setBusy(false);
+    if (r === undefined) {
+      toast({
+        title: 'No answer from the server',
+        description: 'It may be back in stock or not. Look again before you try again.',
+        tone: 'error',
+      });
+    } else if (r.ok) {
       toast({ title: 'Back in stock', description: `Order ${orderRef}`, tone: 'success' });
     } else {
-      toast({ title: 'Not put back in stock', description: outcome.failed, tone: 'error' });
+      const why = r.status === 409 ? (r.body as ApiProblem | undefined)?.detail : undefined;
+      toast({
+        title: 'Not put back in stock',
+        description: why ?? 'It could not be saved. Try again.',
+        tone: 'error',
+      });
     }
     // Whatever the answer was, show what the server holds now.
     await Promise.all([

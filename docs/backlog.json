@@ -2959,7 +2959,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "critical",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0322",
@@ -3773,7 +3773,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "in_progress"
+      "status": "review"
     },
     {
       "id": "T-1502",

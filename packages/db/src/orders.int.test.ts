@@ -1267,6 +1267,34 @@ describe('order ingest (T-1001)', () => {
     expect(await level(w, w.zero)).toEqual({ on_hand: '10', reserved: '0' });
   });
 
+  it('[INV-3] a label voided after its goods were put back gives back only the rest', async () => {
+    const w = await world();
+    const o = order({ lines: [line('L1', 'STD-1', 2, 1200n)] });
+    await ingest.apply(w.ctx, w.account, [o]);
+    await ingest.apply(w.ctx, w.account, [
+      returned(o, refundOf('R1', [{ lineId: 'L1', quantity: 1, amount: p(100) }])),
+    ]);
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '8' });
+    await tick(w, o);
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '9' });
+    const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+      sql<{ id: string }>`
+        SELECT l.id FROM app.order_lines l JOIN app.orders o ON o.id = l.order_id
+         WHERE o.external_order_id = ${o.externalId}`.execute(trx),
+    );
+    const move = { orderLineId: rows[0]?.id ?? '', listingId: w.listings.std, quantity: 2 };
+    const voided = { ...move, shipmentId: randomUUID() };
+    expect(await stock.reverseDispatch(w.ctx, voided)).toEqual({ applied: true });
+    // Two had left: one is back by the refund, one by the void.
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '10' });
+    expect(await stock.reverseDispatch(w.ctx, voided)).toEqual({ applied: false });
+    // Labelled again: the units leave again, and that label's void gives them all back.
+    await stock.dispatch(w.ctx, move);
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '8' });
+    await stock.reverseDispatch(w.ctx, { ...move, shipmentId: randomUUID() });
+    expect(await level(w, w.std)).toMatchObject({ on_hand: '10' });
+  });
+
   it('[INV-6][CAT-6] an order that has already shipped is never flagged Oversold by the back-fill', async () => {
     const w = await world();
     const sku = await lateItem(w, 'zero', 1);

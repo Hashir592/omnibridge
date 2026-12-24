@@ -185,26 +185,30 @@ test('[INV-3] a refund’s goods go back in stock once, after a question; a refu
   await expect(buttons.first()).toBeVisible();
   await expectNoSeriousA11yIssues(page);
   const notices = page.getByRole('region', { name: 'Notifications' });
+  const names = await buttons.evaluateAll((all) => all.map((b) => b.getAttribute('aria-label')));
   // One of each: a full refund with its goods, and a refund of money only.
   const seen = { done: false, refused: false };
-  for (let i = 0; i < 12 && !(seen.done && seen.refused); i += 1) {
-    const button = buttons.nth(seen.refused ? i : 0);
-    const name = (await button.getAttribute('aria-label')) ?? '';
+  for (const name of names.slice(0, 12)) {
+    const button = table.getByRole('button', { name: name ?? '', exact: true });
     await button.click();
-    const ask = page.getByRole('alertdialog', { name: 'Return these goods to stock?' });
-    await ask.getByRole('button', { name: 'Return to stock' }).click();
-    const good = notices.getByText('Back in stock', { exact: true });
+    await page
+      .getByRole('alertdialog', { name: 'Return these goods to stock?' })
+      .getByRole('button', { name: 'Return to stock' })
+      .click();
     const bad = notices.getByText('Not put back in stock');
-    await expect(good.or(bad).first()).toBeVisible();
+    await expect(notices.getByText('Back in stock', { exact: true }).or(bad)).toBeVisible();
     if (await bad.isVisible()) {
       seen.refused = true;
       await expect(notices.getByText(/names no goods/)).toBeVisible();
-      await expect(table.getByRole('button', { name })).toBeVisible();
+      await expect(button).toBeVisible();
     } else {
       seen.done = true;
-      await expect(table.getByRole('button', { name })).toHaveCount(0);
+      await expect(button).toHaveCount(0);
     }
-    await page.getByRole('button', { name: 'Dismiss' }).first().click();
+    if (seen.done && seen.refused) break;
+    // One notice at a time, so the next answer is read from its own.
+    await notices.getByLabel('Dismiss').click();
+    await expect(notices.getByLabel('Dismiss')).toHaveCount(0);
   }
   expect(seen).toEqual({ done: true, refused: true });
 });
