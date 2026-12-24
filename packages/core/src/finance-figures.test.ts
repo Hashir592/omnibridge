@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   journalsOf,
+  PNL_LEFT_OUT_LINES,
   pnlTotals,
   settlementOf,
   VAT_CLAIMABLE_LINES,
@@ -91,16 +92,18 @@ describe('profit and loss (PL-1)', () => {
 });
 
 describe('Xero journals (XP-2)', () => {
+  const LEFT_OUT: readonly string[] = PNL_LEFT_OUT_LINES;
+  const RECHARGES = ['stock_recharge_income', 'stock_recharge_expense'];
   const figures = (): JournalFigure[] =>
     Array.from({ length: 1 + Math.floor(next() * 25) }, () => {
-      const line = pick(PNL_LINES);
+      const line = pick([...PNL_LINES, ...PNL_LEFT_OUT_LINES]);
       const withVat = !['cogs', 'labels', 'payroll'].includes(line);
       return {
         month: pick(['2026-11', '2026-12']),
         line,
         account: line === 'sales' || line === 'refunds' ? pick(['Amazon', 'eBay']) : null,
         category:
-          line === 'expenses' || line === 'stock_purchases'
+          line === 'expenses' || line === 'stock_purchases' || line === 'carrier_invoices'
             ? pick([
                 { id: 'c1', name: 'Rent' },
                 { id: 'c2', name: 'Stock purchases' },
@@ -123,6 +126,7 @@ describe('Xero journals (XP-2)', () => {
   });
 
   it('[XP-2][AT-21] the journals hold the profit of the P&L, and the VAT behind it', () => {
+    const INCOME: string[] = ['sales', 'refunds', 'transfer_income', 'stock_recharge_income'];
     const BALANCE = [
       'stock',
       'vat_output',
@@ -134,32 +138,67 @@ describe('Xero journals (XP-2)', () => {
     ];
     for (const basis of ['cogs', 'purchases'] as const)
       for (let run = 0; run < 300; run += 1) {
-        // As the P&L leaves them out: stock purchases on one basis, COGS on the other.
-        const all = figures().filter((f) => basis === 'cogs' || f.line !== 'cogs');
+        // As the P&L leaves them out: stock purchases on one basis, COGS on the other. A stock
+        // recharge has its own line on the COGS basis only (ADR-115).
+        const all = figures().filter(
+          (f) => basis === 'cogs' || (f.line !== 'cogs' && !RECHARGES.includes(f.line)),
+        );
         const lines = journalsOf(all, { from: '2026-11-01', to: '2026-12-31' }, basis).flatMap(
           (j) => j.lines,
         );
         const profit = lines
           .filter((l) => !(l.account.kind === 'line' && BALANCE.includes(l.account.line)))
           .reduce((sum, l) => sum - l.amount, 0n);
-        const inPnl = all.filter((f) => basis === 'purchases' || f.line !== 'stock_purchases');
-        expect(profit).toBe(
-          pnlTotals(inPnl.map((f) => ({ line: f.line, amount: f.net }))).netProfit,
+        const inPnl = all.flatMap(({ line, net }) =>
+          (basis === 'cogs' && line === 'stock_purchases') || LEFT_OUT.includes(line)
+            ? []
+            : [{ line, amount: net }],
         );
+        expect(profit).toBe(pnlTotals(inPnl).netProfit);
         const vat = (line: string) =>
           lines
             .filter((l) => l.account.kind === 'line' && l.account.line === line)
             .reduce((sum, l) => sum + l.amount, 0n);
-        const owed = all
-          .filter((f) => ['sales', 'refunds', 'transfer_income'].includes(f.line))
-          .reduce((sum, f) => sum + f.vat, 0n);
+        const owed = all.filter((f) => INCOME.includes(f.line)).reduce((sum, f) => sum + f.vat, 0n);
         const claimed = all
-          .filter((f) => !['sales', 'refunds', 'transfer_income'].includes(f.line))
+          .filter((f) => !INCOME.includes(f.line))
           .reduce((sum, f) => sum + f.vat, 0n);
         const reverse = all.reduce((sum, f) => sum + f.reverseCharge, 0n);
         expect(vat('vat_output')).toBe(-owed - reverse);
         expect(vat('vat_input')).toBe(claimed + reverse);
       }
+  });
+
+  it('[PL-2][XP-2] a carrier invoice brings its VAT only; a stock recharge moves stock, not profit', () => {
+    const figure = (line: JournalFigure['line']): JournalFigure => ({
+      month: '2026-11',
+      line,
+      account: null,
+      category: line === 'carrier_invoices' ? { id: 'c1', name: 'Postage & carriage' } : null,
+      net: 1_000n,
+      vat: 200n,
+      reverseCharge: 0n,
+    });
+    const range = { from: '2026-11-01', to: '2026-11-30' };
+    const of = (line: JournalFigure['line']) =>
+      journalsOf([figure(line)], range, 'cogs').flatMap((j) =>
+        j.lines.map((l) => [l.account.kind === 'line' ? l.account.line : l.account.name, l.amount]),
+      );
+    // The labels' own journal owes the carrier the net already.
+    expect(of('carrier_invoices')).toEqual([
+      ['vat_input', 200n],
+      ['creditors', -200n],
+    ]);
+    expect(of('stock_recharge_income')).toEqual([
+      ['stock', -1_000n],
+      ['vat_output', -200n],
+      ['transfer_clearing', 1_200n],
+    ]);
+    expect(of('stock_recharge_expense')).toEqual([
+      ['stock', 1_000n],
+      ['vat_input', 200n],
+      ['transfer_clearing', -1_200n],
+    ]);
   });
 
   it('[XP-2] one journal per month and subject, dated the last day the range has of the month', () => {

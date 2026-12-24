@@ -129,6 +129,27 @@ describe('finance by the day (T-1601)', () => {
     ...over,
   });
 
+  it('[REC-1][PL-2] every entry of a carrier’s template carries the mark, and an edit the next ones', async () => {
+    day('2026-12-30');
+    const t = await recurring.create(
+      ctx,
+      BY,
+      template({ carrierInvoice: true, frequency: 'daily' }),
+    );
+    expect(t.carrierInvoice).toBe(true);
+    const entry = async () => {
+      const [made] = await recurring.createDue(ctx);
+      return finance.getExpense(ctx, made?.expenseIds.at(-1) ?? '');
+    };
+    day('2026-12-31');
+    expect(await entry()).toMatchObject({ carrierInvoice: true });
+    const edited = await recurring.update(ctx, BY, t.id, { carrierInvoice: false });
+    expect(edited.carrierInvoice).toBe(false);
+    day('2027-01-01');
+    expect(await entry()).toMatchObject({ carrierInvoice: false });
+    await recurring.end(ctx, BY, t.id);
+  });
+
   it('[AT-19][REC-2] a monthly template makes its entry on the due date, once', async () => {
     const t = await recurring.create(ctx, BY, template());
     expect(t).toMatchObject({ state: 'active', nextDate: '2026-12-31', companyId: purchasing });
