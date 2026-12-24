@@ -130,9 +130,12 @@ function fromInput(b: ReminderInput) {
 const reminderHandlers = [
   http.get('*/api/reminders', ({ request }) => {
     if (!allowed('reminders')) return forbidden();
-    const done = new URL(request.url).searchParams.get('state') === 'done';
+    const p = new URL(request.url).searchParams;
+    const done = p.get('state') === 'done';
+    const dueToday = p.get('due') === 'today';
     const items = shownReminders()
       .filter((r) => (r.completed_at !== null) === done)
+      .filter((r) => !dueToday || londonDayKey(new Date(r.due_at)) <= todayLondon())
       .sort((a, b) => a.due_at.localeCompare(b.due_at));
     return HttpResponse.json(pageOf(items, request));
   }),

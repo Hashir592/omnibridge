@@ -17,6 +17,7 @@ import type {
   StockListing,
   StockRow,
 } from '../auth/api.ts';
+import { listingDataAge } from '../lib/format.ts';
 import { accountNameFor, catalogueState, type CatalogueSku } from './catalogue.ts';
 import { channelAccounts, companies, orders } from './data.ts';
 import { uid } from './ids.ts';
@@ -434,6 +435,8 @@ export const stockHandlers = [
           !f ||
           (f === 'oversold' && r.oversold) ||
           (f === 'sync_failed' && r.sync_failed) ||
+          // EBAY-10: read over 6 hours ago.
+          (f === 'ebay_stale' && listingsOf(r.sku_id).some((l) => listingDataAge(l) !== null)) ||
           (f === 'manual' && r.sync_mode !== 'auto') ||
           (f === 'bundles' && r.bundle !== null),
       );

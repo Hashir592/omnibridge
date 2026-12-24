@@ -73,7 +73,7 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
   const sent: { writeId: string; startAfter: Date | undefined }[] = [];
   let outbound: OutboundQueue;
   const writes = () => new OutboundWriteRepository(db.db);
-  const connections = () => new ConnectionRepository(db.db);
+  const connections = () => new ConnectionRepository(db.db, { environment: 'mock' });
   let caps: Record<string, number> = {
     'identity.user_token': 1000,
     'sell.inventory': 1000,

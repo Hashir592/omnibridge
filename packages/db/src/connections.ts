@@ -86,9 +86,9 @@ export class ConnectionRepository {
   readonly #db: Kysely<MainDb>;
   readonly #environment: ProviderMode;
 
-  constructor(db: Kysely<MainDb>, options: { environment?: ProviderMode } = {}) {
+  constructor(db: Kysely<MainDb>, options: { environment: ProviderMode }) {
     this.#db = db;
-    this.#environment = options.environment ?? 'mock';
+    this.#environment = options.environment;
   }
 
   async list(ctx: TenantContext, now: Date): Promise<Connection[]> {

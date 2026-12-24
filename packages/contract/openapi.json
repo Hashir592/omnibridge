@@ -24108,7 +24108,7 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["oversold", "sync_failed", "manual", "bundles"]
+              "enum": ["oversold", "sync_failed", "manual", "bundles", "ebay_stale"]
             },
             "in": "query",
             "name": "filter",
@@ -24916,6 +24916,12 @@
             "required": false
           },
           {
+            "schema": { "$ref": "#/components/schemas/ProviderInput" },
+            "in": "query",
+            "name": "provider",
+            "required": false
+          },
+          {
             "schema": { "$ref": "#/components/schemas/OrderStatusInput" },
             "in": "query",
             "name": "status",
@@ -25076,6 +25082,12 @@
             "required": false
           },
           {
+            "schema": { "$ref": "#/components/schemas/ProviderInput" },
+            "in": "query",
+            "name": "provider",
+            "required": false
+          },
+          {
             "schema": { "$ref": "#/components/schemas/OrderStatusInput" },
             "in": "query",
             "name": "status",
@@ -25197,6 +25209,12 @@
             },
             "in": "query",
             "name": "channel_account_id",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProviderInput" },
+            "in": "query",
+            "name": "provider",
             "required": false
           },
           {
@@ -32213,6 +32231,12 @@
             "schema": { "default": "open", "type": "string", "enum": ["open", "done"] },
             "in": "query",
             "name": "state",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "enum": ["today"] },
+            "in": "query",
+            "name": "due",
             "required": false
           }
         ],

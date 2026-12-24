@@ -300,3 +300,18 @@ export {
   type ProfitPreset,
   type ProfitSums,
 } from './profit.ts';
+export {
+  byUrgency,
+  FORECAST_URGENCIES,
+  FORECAST_VIEWS,
+  forecastSku,
+  guardModelInputs,
+  inForecastView,
+  ModelInputRefused,
+  SOON_MARGIN_DAYS,
+  type ForecastUrgency,
+  type ForecastView,
+  type ModelInput,
+  type SkuDemand,
+  type SkuForecast,
+} from './forecast.ts';

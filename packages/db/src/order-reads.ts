@@ -34,6 +34,8 @@ export type AmountsDiffer = 'channel_total' | 'late_change' | 'refund_above';
 export interface OrderFilter {
   companyId?: string | undefined;
   channelAccountId?: string | undefined;
+  /** Every account of one channel (HOME-2). One that is no sales channel lists nothing. */
+  provider?: string | undefined;
   status?: OrderStatus | undefined;
   /** London calendar days, inclusive, on the placed date. */
   from?: string | undefined;
@@ -75,6 +77,12 @@ export interface OrderListRow {
   /** TRK-3: the least advanced of the order's tracking pushes; null before any. */
   trackingState: 'pending' | 'sent' | 'confirmed' | 'failed' | null;
 }
+
+/** HOME-3: one row of the quick view. It has no buyer, not even a masked one. */
+export type LatestOrder = Pick<
+  OrderListRow,
+  'id' | 'orderRef' | 'placedAt' | 'companyId' | 'grossPence' | 'status'
+>;
 
 export interface OrderGroupView {
   id: string;
@@ -238,6 +246,7 @@ function orderWhere(
   if (f.companyId !== undefined) parts.push(sql`${o}.company_id = ${f.companyId}::uuid`);
   if (f.channelAccountId !== undefined)
     parts.push(sql`${o}.channel_account_id = ${f.channelAccountId}::uuid`);
+  if (f.provider !== undefined) parts.push(sql`${o}.provider = ${f.provider}`);
   if (f.status !== undefined) parts.push(sql`${o}.status = ${f.status}`);
   if (f.from !== undefined)
     parts.push(sql`${o}.placed_at >= (${f.from}::date)::timestamp AT TIME ZONE ${LONDON}`);
@@ -440,6 +449,21 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
            AND w.state <> 'cancelled') tr ON TRUE`;
 }
 
+/** The size of a list, in units as it shows them, stopped at `countUpTo`. */
+async function countUnits(
+  trx: Transaction<MainDb>,
+  ctx: TenantContext,
+  f: OrderFilter,
+  now: Date,
+  countUpTo: number,
+): Promise<number> {
+  const { rows } = await sql<{ n: string }>`
+    WITH ${hits(ctx, f, now)}
+         u AS (SELECT 1 FROM (${heads(ctx, f, now)}) x LIMIT ${countUpTo})
+    SELECT count(*) AS n FROM u`.execute(trx);
+  return Number(rows[0]?.n ?? 0);
+}
+
 const TRACKING_RANKS = ['failed', 'pending', 'sent', 'confirmed'] as const;
 
 export class OrderReads {
@@ -502,11 +526,7 @@ export class OrderReads {
       const items = rows.map(listRow);
       const known = rows[0]?.total ?? null;
       if (known !== null) return { items, total: Number(known) };
-      const { rows: total } = await sql<{ n: string }>`
-        WITH ${hits(ctx, f, now)}
-             u AS (SELECT 1 FROM (${heads(ctx, f, now)}) x LIMIT ${countUpTo})
-        SELECT count(*) AS n FROM u`.execute(trx);
-      return { items, total: Number(total[0]?.n ?? 0) };
+      return { items, total: await countUnits(trx, ctx, f, now, countUpTo) };
     });
   }
 
@@ -524,6 +544,7 @@ export class OrderReads {
     const base: OrderFilter = {
       companyId: f.companyId,
       channelAccountId: f.channelAccountId,
+      provider: f.provider,
       from: f.from,
       to: f.to,
       q: f.q,
@@ -540,14 +561,42 @@ export class OrderReads {
       await sql`SET LOCAL jit = off`.execute(trx);
       const out = { all: 0, awaiting: 0, today: 0, overdue: 0, attention: 0 };
       for (const view of Object.keys(views) as (keyof typeof views)[]) {
-        const v = views[view];
-        const { rows } = await sql<{ n: string }>`
-          WITH ${hits(ctx, v, now)}
-               u AS (SELECT 1 FROM (${heads(ctx, v, now)}) x LIMIT ${countUpTo})
-          SELECT count(*) AS n FROM u`.execute(trx);
-        out[view] = Number(rows[0]?.n ?? 0);
+        out[view] = await countUnits(trx, ctx, views[view], now, countUpTo);
       }
       return out;
+    });
+  }
+
+  /** HOME-2: the `total` of `list` with this filter, without its rows. */
+  count(ctx: TenantContext, f: OrderFilter, countUpTo: number): Promise<number> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await sql`SET LOCAL jit = off`.execute(trx);
+      return countUnits(trx, ctx, f, this.#now(), countUpTo);
+    });
+  }
+
+  /** HOME-3: the newest orders of the filter, each on its own. Nothing of the buyer is read. */
+  latest(ctx: TenantContext, f: Omit<OrderFilter, 'q'>, limit: number): Promise<LatestOrder[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{
+        id: string;
+        external_order_id: string;
+        placed_at: Date;
+        company_id: string;
+        gross_pence: string;
+        status: OrderStatus;
+      }>`
+        SELECT o.id, o.external_order_id, o.placed_at, o.company_id, o.gross_pence, o.status
+          FROM app.orders o WHERE ${orderWhere(ctx, f, this.#now())}
+         ORDER BY o.placed_at DESC, o.id LIMIT ${limit}`.execute(trx);
+      return rows.map((r) => ({
+        id: r.id,
+        orderRef: r.external_order_id,
+        placedAt: r.placed_at,
+        companyId: r.company_id,
+        grossPence: big(r.gross_pence),
+        status: r.status,
+      }));
     });
   }
 

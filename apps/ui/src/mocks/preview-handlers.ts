@@ -9,7 +9,6 @@ import { userHandlers } from './admin.ts';
 import { privacyHandlers } from './privacy.ts';
 import { auditHandlers } from './audit.ts';
 import { pnl, vatFor } from './finance.ts';
-import { forecastPage } from './forecast.ts';
 import { amazonHealthHandlers } from './amazonHealthApi.ts';
 import { amazonMessagesHandlers } from './amazonMessagesApi.ts';
 import { ebayServiceHandlers } from './ebayServiceApi.ts';
@@ -65,9 +64,6 @@ export const previewHandlers = [
     const allowed = gate('advertising');
     return allowed ? HttpResponse.json(adsOverview(allowed, params(request))) : forbidden();
   }),
-  http.get('*/api/mock/forecasting', ({ request }) =>
-    gate('forecasting') ? HttpResponse.json(forecastPage(params(request))) : forbidden(),
-  ),
   // The real T-1401 routes: reminders and notes.
   ...toolHandlers,
   // The real audit routes (AUD-4, T-0323).

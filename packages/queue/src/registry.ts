@@ -77,6 +77,17 @@ export const accessReviewJob = defineJob({
 });
 
 /**
+ * T-2002 (FC-2): raises the low-stock notice of each SKU of one workspace whose cover is below its
+ * lead time and safety days, and closes it when the cover is back. A repeat changes nothing.
+ */
+export const forecastDailyJob = defineJob({
+  type: 'forecast.daily',
+  payload: z.object({}),
+  retry: { limit: 5, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 600,
+});
+
+/**
  * Job record retention for one workspace (F-M01-end-05): deletes finished job records and expired
  * leases older than 30 days. Sent once a day per workspace by the housekeeping sweep.
  */
@@ -596,6 +607,7 @@ export const JOBS: readonly JobDefinition[] = [
   authPasswordResetJob,
   authInviteJob,
   accessReviewJob,
+  forecastDailyJob,
   jobsRetentionJob,
   piiDeleteJob,
   piiExpiryJob,
@@ -654,6 +666,13 @@ export const auditRetentionSweepJob = definePlatformJob({
 export const accessReviewSweepJob = definePlatformJob({
   type: 'users.access-review-sweep',
   cron: '0 3 * * *',
+  heavy: false,
+});
+
+/** T-2002 (FC-2): one forecast.daily job per workspace, before the working day (05:30 London). */
+export const forecastDailySweepJob = definePlatformJob({
+  type: 'forecast.daily-sweep',
+  cron: '30 5 * * *',
   heavy: false,
 });
 
@@ -775,6 +794,7 @@ export const ordersOrphanSweepPlatformJob = definePlatformJob({
 export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   auditRetentionSweepJob,
   accessReviewSweepJob,
+  forecastDailySweepJob,
   housekeepingSweepJob,
   piiExpirySweepJob,
   notifyPlatformEmailSweepJob,

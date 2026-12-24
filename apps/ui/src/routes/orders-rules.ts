@@ -37,6 +37,7 @@ export function orderFilter(s: OrdersSearch, companyId: string): OrderFilter {
   return {
     company_id: companyId === 'all' ? undefined : companyId,
     channel_account_id: s.channel,
+    provider: s.provider,
     status:
       s.view === 'awaiting' || s.view === 'today' || s.view === 'overdue'
         ? 'awaiting_dispatch'
