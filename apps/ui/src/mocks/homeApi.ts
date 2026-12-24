@@ -89,18 +89,17 @@ async function alerts(company: string | null): Promise<HomeAlert[]> {
     add('tracking_not_confirmed', 'critical', await flagged('tracking_not_confirmed'));
   }
   if (has('account-health')) {
-    const amazon = await ask<{ accounts: Array<{ channel_account_id: string; rating: string }> }>(
-      amazonHealthHandlers,
-      '/account-health/amazon',
-      {},
-      company,
-    );
-    const atRisk = (amazon?.accounts ?? []).filter((a) =>
-      ['at_risk', 'critical'].includes(a.rating),
+    const amazon = await ask<{
+      accounts: Array<{ channel_account_id: string; account_status: string; rating: string }>;
+    }>(amazonHealthHandlers, '/account-health/amazon', {}, company);
+    const isRed = (a: { account_status: string; rating: string }) =>
+      a.account_status === 'deactivated' || a.rating === 'critical';
+    const atRisk = (amazon?.accounts ?? []).filter(
+      (a) => isRed(a) || a.account_status === 'at_risk' || a.rating === 'at_risk',
     );
     add(
       'amazon_health',
-      atRisk.some((a) => a.rating === 'critical') ? 'critical' : 'warning',
+      atRisk.some(isRed) ? 'critical' : 'warning',
       atRisk.length,
       named(atRisk.map((a) => a.channel_account_id)),
     );

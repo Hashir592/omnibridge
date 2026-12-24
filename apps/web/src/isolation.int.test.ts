@@ -1038,7 +1038,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         shipping: new ShippingRepository(main.db),
         profit: profit(),
         accounts: new ChannelAccountRepository(main.db),
-        connections: new ConnectionRepository(main.db),
+        connections: new ConnectionRepository(main.db, { environment: 'mock' }),
         amazonHealth: new AmazonHealthRepository(main.db),
         ebayStandards: new EbayStandardsRepository(main.db),
         forecast: new ForecastRepository(main.db),
@@ -1093,7 +1093,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       notifications: { notifications: new NotificationRepository(main.db) },
       // T-0701: Connections and the OAuth return, with a stand-in for the provider exchange.
       connections: {
-        connections: new ConnectionRepository(main.db),
+        connections: new ConnectionRepository(main.db, { environment: 'mock' }),
         oauth: {
           flows: {
             consent: () => Promise.resolve('http://provider-mocks:8080/ebay/oauth2/authorize'),
@@ -1169,7 +1169,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           readMessageFile: () => Promise.reject(new Error('a file read in the isolation walk')),
           ingest: () => Promise.reject(new Error('a reply stored in the isolation walk')),
         },
-        connections: new ConnectionRepository(main.db),
+        connections: new ConnectionRepository(main.db, { environment: 'mock' }),
         accounts: new AmazonAccountRepository(main.db),
         outbound: {
           enqueue: () => Promise.reject(new Error('an Amazon reply in the isolation walk')),
@@ -1207,7 +1207,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             logger,
           }),
         ),
-        connections: new ConnectionRepository(main.db),
+        connections: new ConnectionRepository(main.db, { environment: 'mock' }),
         notifier: new Notifier({ store: new NotificationRepository(main.db) }),
       },
       // T-1101: the website connector and Disconnect. Storing an order or a product in the walk
@@ -1215,7 +1215,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       website: {
         connections: new WebsiteConnectionRepository(main.db),
         accounts: new ChannelAccountRepository(main.db),
-        view: new ConnectionRepository(main.db),
+        view: new ConnectionRepository(main.db, { environment: 'mock' }),
         credentials: new AccountCredentials(
           main.db,
           new CredentialRepository({

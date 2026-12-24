@@ -63,7 +63,7 @@ const SEVERITIES = ['critical', 'warning', 'info'] as const;
 const REMINDERS_SHOWN = 5;
 const UP_TO = TOTAL_COUNT_CAP + 1;
 
-/** HLT-1: the worst of the card's own rating and its metrics. */
+/** HLT-1, HLT-4: the worst of the account's own status, its rating and its metrics. */
 function amazonSeverity(
   { health }: AmazonHealthCardRow,
   thresholds: AmazonHealthThresholds,
@@ -72,7 +72,7 @@ function amazonSeverity(
   const bands: (string | null)[] = AMAZON_HEALTH_METRICS.map((m) =>
     amazonBand(m, health.metrics[m].value, thresholds),
   );
-  bands.push(health.rating);
+  bands.push(health.rating, health.status === 'deactivated' ? 'critical' : health.status);
   if (bands.includes('critical')) return 'critical';
   return bands.includes('at_risk') ? 'warning' : undefined;
 }

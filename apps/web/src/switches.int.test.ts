@@ -86,7 +86,7 @@ describe('kill switch, bulk confirmation, maintenance and live usage (T-0702)', 
       tenancy,
       ...stubAuth(),
       connections: {
-        connections: new ConnectionRepository(db.db),
+        connections: new ConnectionRepository(db.db, { environment: 'mock' }),
         outbound: queue,
         audit: new AuditLog(db.db),
         bulk: {

@@ -394,7 +394,7 @@ describe('Home and Forecasting routes (T-2002)', () => {
     const profit = new ProfitRepository(db.db, { now });
     const amazonHealth = new AmazonHealthRepository(db.db);
     const ebayStandards = new EbayStandardsRepository(db.db);
-    const connections = new ConnectionRepository(db.db);
+    const connections = new ConnectionRepository(db.db, { environment: 'mock' });
     const mask = () => Promise.resolve({ records: [] });
     server = buildWebApp({
       logger: createLogger({ service: 'test', version: '0', level: 'silent' }),
@@ -550,6 +550,40 @@ describe('Home and Forecasting routes (T-2002)', () => {
     });
     expect(await total(W.admin, '/reminders?due=today')).toBe(2);
     expect(await total(W.admin, '/reminders')).toBe(3);
+  });
+
+  it("[HOME-1][HLT-4] Amazon's own account status counts, whatever the figures say", async () => {
+    const repo = new AmazonHealthRepository(db.db);
+    const at = { day: TODAY, now: NOW, parserVersion: 1 };
+    const account = { channelAccountId: W.amazon, companyId: W.first };
+    const card = (await inW((c) => repo.cards(c, {}, TODAY))).find(
+      (c) => c.channelAccountId === W.amazon,
+    );
+    const before = card?.health;
+    if (before === undefined) throw new Error('no health');
+    const none = { value: null, from: null, to: null };
+    const metrics = Object.fromEntries(
+      AMAZON_HEALTH_METRICS.map((m) => [m, none]),
+    ) as typeof before.metrics;
+    const shown = async (status: 'normal' | 'at_risk' | 'deactivated') => {
+      await inW((c) => repo.storeHealth(c, account, { status, rating: null, metrics }, at));
+      const { alerts } = await get<HomeBody>(W.admin, '/home');
+      return alerts.find((a) => a.kind === 'amazon_health')?.severity;
+    };
+    try {
+      expect(await shown('deactivated')).toBe('critical');
+      expect(await shown('at_risk')).toBe('warning');
+      expect(await shown('normal')).toBeUndefined();
+    } finally {
+      await inW((c) =>
+        repo.storeHealth(
+          c,
+          account,
+          { status: before.status, rating: before.rating, metrics: before.metrics },
+          at,
+        ),
+      );
+    }
   });
 
   it('[HOME-2][HOME-1] the company switcher narrows the tile and its list alike', async () => {

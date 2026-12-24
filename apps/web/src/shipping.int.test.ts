@@ -128,7 +128,7 @@ describe('shipping routes (T-1201)', () => {
             logger,
           }),
         ),
-        connections: new ConnectionRepository(db.db),
+        connections: new ConnectionRepository(db.db, { environment: 'mock' }),
         notifier: new Notifier({ store: new NotificationRepository(db.db) }),
       },
     });

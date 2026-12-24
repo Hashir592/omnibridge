@@ -151,7 +151,7 @@ describe('stock pushes through the outbound path to the mocks (AT-4, INV-4, INV-
       writes,
     });
     const notifier = new Notifier({ store: new NotificationRepository(db.db) });
-    const connections = new ConnectionRepository(db.db);
+    const connections = new ConnectionRepository(db.db, { environment: 'mock' });
     ports = {
       tenancy,
       writes,

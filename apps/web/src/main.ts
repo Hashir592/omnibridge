@@ -510,7 +510,9 @@ const app = buildWebApp({
     shipping: new ShippingRepository(main.db),
     profit: new ProfitRepository(main.db),
     accounts: new ChannelAccountRepository(main.db),
-    connections: new ConnectionRepository(main.db),
+    connections: new ConnectionRepository(main.db, {
+      environment: providerModeFrom(process.env.PROVIDER_MODE),
+    }),
     amazonHealth: new AmazonHealthRepository(main.db),
     ebayStandards: new EbayStandardsRepository(main.db),
     forecast: new ForecastRepository(main.db),

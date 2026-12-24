@@ -96,7 +96,7 @@ describe('website calls, signed and idempotent (T-1101)', () => {
       website: {
         connections: new WebsiteConnectionRepository(db.db),
         accounts: new ChannelAccountRepository(db.db),
-        view: new ConnectionRepository(db.db),
+        view: new ConnectionRepository(db.db, { environment: 'mock' }),
         credentials: new AccountCredentials(db.db, new CredentialRepository({ keyring, logger })),
         audit: new AuditLog(db.db),
         tenancy,

@@ -88,7 +88,7 @@ describe('outbound writes, switches and rate limits (T-0702)', () => {
     const paused = await newAccount(ctx);
     const other = await newAccount(ctx);
     const writes = new OutboundWriteRepository(db);
-    const connections = new ConnectionRepository(db);
+    const connections = new ConnectionRepository(db, { environment: 'mock' });
     const now = at('2026-11-21T12:00:00.000Z');
     expect(await asTenant(ctx, () => connections.setPaused(ctx, paused, true, now))).toBe(true);
     // Setting it again changes nothing.
