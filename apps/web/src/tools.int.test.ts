@@ -434,7 +434,7 @@ describe('reminders and notes (T-1401)', () => {
       expected_version: 1,
     });
     const { rows } = await owner.query<{ action: string; row: string }>(
-      `SELECT action, e::text AS row FROM app.audit_events e WHERE entity_id = $1 ORDER BY id`,
+      `SELECT action, e::text AS row FROM app.audit_events e WHERE entity_id = $1 ORDER BY occurred_at`,
       [id],
     );
     expect(rows.map((r) => r.action)).toEqual(['note.shared', 'note.unshared']);

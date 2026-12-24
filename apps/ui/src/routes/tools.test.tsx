@@ -69,7 +69,10 @@ const render = async (ui: ReactNode) => {
   await act(() => Promise.resolve());
 };
 const type = (label: string, value: string) => {
-  fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } });
+  fireEvent.change(
+    screen.getByLabelText((text) => text.startsWith(label)),
+    { target: { value } },
+  );
 };
 const press = async (name: string) => {
   await act(async () => {
