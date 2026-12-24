@@ -20,6 +20,7 @@ import { orderDetail } from './detail.ts';
 import { computeGroups, dismissGroup, removeFromGroup } from './groups.ts';
 import { homeSummary } from './home.ts';
 import { orderPage } from './orderList.ts';
+import { profitHandlers } from './profitApi.ts';
 import { platformHandlers } from './platform.ts';
 import { previewHandlers } from './preview-handlers.ts';
 import { channelOn, currentSession } from './session.ts';
@@ -88,6 +89,7 @@ export const handlers = [
   ...catalogueHandlers,
   ...stockHandlers,
   ...ordersHandlers,
+  ...profitHandlers,
   ...shippingHandlers,
   ...websiteHandlers,
   ...financeHandlers,

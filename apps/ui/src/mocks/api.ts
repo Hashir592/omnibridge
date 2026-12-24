@@ -7,7 +7,6 @@ import type { AdsOverview } from './ads.ts';
 import type { ForecastPage } from './forecast.ts';
 import type { Pnl, VatCompany } from './finance.ts';
 import type { HomeSummary } from './home.ts';
-import type { ProfitSummary } from './profit.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
 import type { Channel, OrderDetail, OrderStatus } from './types.ts';
 
@@ -25,7 +24,6 @@ export const mockApi = {
   // T-0305 client preview (PROPOSED SHAPES).
   skus: (params: Params) => getJson<SkuPage | UnmappedPage>(`/api/mock/stock/skus?${qs(params)}`),
   sku: (id: string) => getJson<SkuDetail>(`/api/mock/stock/skus/${encodeURIComponent(id)}`),
-  salesProfit: (params: Params) => getJson<ProfitSummary>(`/api/mock/sales-profit?${qs(params)}`),
   vat: (companyId: string) =>
     getJson<VatCompany>(`/api/mock/finance/vat/${encodeURIComponent(companyId)}`),
   pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),

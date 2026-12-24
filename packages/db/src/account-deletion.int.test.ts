@@ -41,6 +41,7 @@ const GOES: Readonly<Record<string, string>> = {
   stock_reconciliations: direct,
   channel_stock_settings: direct,
   sync_cursors: direct,
+  profit_cluster_accounts: direct,
   api_usage_daily: direct,
   channel_finance_reads: direct,
   order_groups: direct,
@@ -622,6 +623,16 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     }
     await insert('channel_stock_settings', { ...own, buffer: 2, updated_at: T0 });
     await insert('sync_cursors', { ...own, stream: 'orders.changes', updated_at: T0 });
+    // T-2001: its place in a cluster of Sales & Profit.
+    const cluster = randomUUID();
+    await insert('profit_clusters', {
+      workspace_id: own.workspace_id,
+      id: cluster,
+      name: `Cluster ${cluster}`,
+      created_at: T0,
+      updated_at: T0,
+    });
+    await insert('profit_cluster_accounts', { ...own, company_id: company, cluster_id: cluster });
     // T-1701: how far its money is read, one row, one payout and an invoice total.
     await insert('channel_finance_reads', {
       ...own,
@@ -789,6 +800,7 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     listings: 2,
     channel_stock_settings: 1,
     sync_cursors: 1,
+    profit_cluster_accounts: 1,
     api_usage_daily: 1,
     channel_finance_reads: 1,
     order_groups: 1,

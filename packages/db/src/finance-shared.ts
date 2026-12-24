@@ -55,7 +55,9 @@ export type FinanceRefusal =
   | 'period_already_filed'
   | 'period_not_filed'
   | 'figures_changed'
-  | 'xero_off';
+  | 'xero_off'
+  | 'cluster_name_taken'
+  | 'in_another_cluster';
 
 /** A finance change that breaks a rule; nothing is saved. */
 export class FinanceRefused extends Error {

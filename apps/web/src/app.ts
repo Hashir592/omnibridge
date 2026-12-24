@@ -57,7 +57,7 @@ import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figu
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
 import { forecastHandlers } from './forecast.ts';
 import { homeHandlers } from './home.ts';
-import { profitHandlers } from './profit.ts';
+import { profitHandlers, type ProfitOptions } from './profit.ts';
 import { toolHandlers, type ToolOptions } from './tools.ts';
 import type { AuthService } from './auth/service.ts';
 import { contractRoutesPlugin, installContract, type Handlers } from './contract.ts';
@@ -177,6 +177,8 @@ export interface WebAppOptions {
   financeSources?: FinanceSourceOptions;
   /** Finance II, the figures (T-1702). Off without it. */
   financeFigures?: FinanceFigureOptions;
+  /** Sales & Profit (T-2001). Off without it. */
+  profit?: ProfitOptions;
   /** Reminders and Notes (T-1401). Off without it. */
   tools?: ToolOptions;
   /** ADR-059: reads a workspace's module toggles; without it every route behind one answers 404. */
@@ -284,6 +286,7 @@ export function buildWebApp({
   finance,
   financeSources,
   financeFigures,
+  profit,
   tools,
   modules,
 }: WebAppOptions) {
@@ -366,7 +369,7 @@ export function buildWebApp({
     ...financeSourceHandlers(financeSources),
     ...financeFigureHandlers(financeFigures),
     ...toolHandlers(tools),
-    ...profitHandlers(),
+    ...profitHandlers(profit),
     ...forecastHandlers(),
     ...homeHandlers(),
     getHealth: async () => {

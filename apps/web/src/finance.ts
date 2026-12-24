@@ -100,6 +100,8 @@ const CONFLICTS: Partial<Record<FinanceRefusal, string>> = {
   period_not_over: 'Only a whole VAT period that is over can be filed.',
   period_already_filed: 'This VAT period is filed already.',
   period_not_filed: 'This VAT period is not filed.',
+  cluster_name_taken: 'A cluster with that name already exists.',
+  in_another_cluster: 'One of these channel accounts is in another cluster already.',
   xero_off: 'Xero journals are off in the finance settings.',
   not_posted: 'This transfer was deleted or dismissed, so it cannot change.',
   employee_has_payroll:

@@ -8,6 +8,7 @@ import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   ExpenseImporter,
   PayrollRepository,
+  ProfitRepository,
   RecurringRepository,
   AccessReviewRepository,
   AccountCredentials,
@@ -184,6 +185,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     /** T-1401: a reminder and a shared note of B's admin. */
     reminder: '',
     note: '',
+    /** T-2001: a cluster with that Amazon account. */
+    cluster: '',
   };
   const a = { company: '', job: '', sku: randomUUID() };
   // M08: B's Master SKU and listing, seeded in beforeAll (T-0801).
@@ -225,6 +228,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   const finance = () => new FinanceRepository(main.db, { dataKeys: financeKeys });
   const channelMoney = () => new ChannelFinanceRepository(main.db);
   const figures = () => new FinanceFigureRepository(main.db);
+  const profit = () => new ProfitRepository(main.db);
   const transfers = () =>
     new TransferRepository(main.db, { render: () => Promise.resolve(Buffer.from('%PDF-1.7')) });
 
@@ -323,6 +327,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           invoiceVat: await channelMoney().listInvoiceVat(ctx, {}, { offset: 0, limit: 100 }),
           payouts: await channelMoney().listPayouts(ctx, {}, { offset: 0, limit: 100 }),
           transfer: await transfers().get(ctx, moneyB.transfer),
+          // T-2001: B's clusters.
+          clusters: await profit().clusters(ctx),
           // T-1702: B's VAT cycle, filings, settlement, P&L, account codes and settings.
           vatPeriods: await figures().periods(ctx, b.company),
           settlement: await figures().settlement(ctx, b.company, {
@@ -606,6 +612,11 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         at,
       );
       return id;
+    });
+    b.cluster = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const by = { actor: { kind: 'user' as const, userId: userB } };
+      const input = { name: `${MARKER} cluster`, accountIds: [b.amazon] };
+      return (await profit().createCluster(ctx, by, input)).id;
     });
     // T-1803: its message address, and a conversation with one message and one file.
     b.amazonConversation = randomUUID();
@@ -1019,6 +1030,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         files: { get: () => Promise.reject(new Error('no file here')) },
         audit: new AuditLog(main.db),
       },
+      profit: { repo: profit(), audit: new AuditLog(main.db) },
       tools: { reminders: new ReminderRepository(main.db), notes: new NoteRepository(main.db) },
       ...stubAuth(),
       people: {
@@ -1935,15 +1947,15 @@ ${MARKER}-SKU,99`,
         deleteNote: { params: { noteId: b.note } },
         // T-2001, T-2002: B's figures, clusters and orders do not exist for A.
         getProfitSummary: {},
-        listProfitBreakdown: { query: { by: 'channel_account' } },
-        exportProfitBreakdown: { query: { by: 'sku' } },
+        listProfitBreakdown: { query: { by: 'channel_account', company_id: b.company } },
+        exportProfitBreakdown: { query: { by: 'sku', company_id: b.company } },
         listProfitClusters: {},
         createProfitCluster: { body: { name: 'Walker', channel_account_ids: [b.amazon] } },
         updateProfitCluster: {
-          params: { clusterId: b.amazon },
-          body: { name: 'Walker', channel_account_ids: [b.amazon], expected_version: 0 },
+          params: { clusterId: b.cluster },
+          body: { name: 'Walker', channel_account_ids: [b.amazon], expected_version: 1 },
         },
-        deleteProfitCluster: { params: { clusterId: b.amazon } },
+        deleteProfitCluster: { params: { clusterId: b.cluster } },
         getOrderProfit: { params: { orderId: ordersB.first } },
         listForecast: { query: { view: 'all' } },
         exportForecast: { query: { view: 'all' } },
