@@ -388,6 +388,8 @@ export function financeFigureHandlers(
           totals_before: pnl.totalsBefore === null ? null : pnlTotals(pnl.totalsBefore),
           transfers_removed_pence: Number(pnl.transfersRemoved),
           stock_purchases_left_out_pence: Number(pnl.stockPurchasesLeftOut),
+          stock_recharges_left_out: { income_pence: 0, expense_pence: 0 },
+          carrier_invoices_left_out_pence: 0,
           lines_without_cogs: pnl.linesWithoutCogs,
         },
       };

@@ -67,6 +67,13 @@ const ATTACHMENT_MAX_BASE64 = Math.ceil(ATTACHMENT_MAX_BYTES / 3) * 4;
 /** The upload body: the base64 text plus a small JSON wrapper. */
 export const ATTACHMENT_BODY_LIMIT = ATTACHMENT_MAX_BASE64 + 64 * 1024;
 
+/**
+ * ADR-115 (2): the carrier's own invoice for labels bought in OmniBridge. Its VAT is claimed like any
+ * other; the P&L leaves its cost out, as the price of each label is in it already. Label it "The
+ * carrier's invoice for labels bought in OmniBridge".
+ */
+const CarrierInvoice = z.boolean();
+
 const ExpenseParams = z.object({ expenseId: z.uuid() });
 const AttachmentParams = z.object({ expenseId: z.uuid(), attachmentId: z.uuid() });
 const SupplierParams = z.object({ supplierId: z.uuid() });
@@ -280,6 +287,7 @@ export const ExpenseSchema = z
     status: ExpenseStatusSchema,
     paid_date: Day.nullable(),
     notes: z.string().nullable(),
+    carrier_invoice: CarrierInvoice,
     attachment_count: z.number().int().min(0),
     /** The recurring template that created it (REC-2), if any. */
     recurring_id: z.uuid().nullable(),
@@ -342,6 +350,8 @@ const expenseFields = {
   invoice_number: OptionalText(100),
   supplier_vat_number: VatNumber.nullable().optional(),
   notes: OptionalText(2_000),
+  /** Left out: false for a new expense, unchanged for an edited one. */
+  carrier_invoice: CarrierInvoice.optional(),
 };
 
 export const createExpense = defineRoute({
@@ -365,7 +375,11 @@ export const createExpense = defineRoute({
   ...financeTab,
 });
 
-/** The company never changes here: moving an expense is `moveExpenseCompany` (EXP-4). */
+/**
+ * The company never changes here: moving an expense is `moveExpenseCompany` (EXP-4). In a filed VAT
+ * period only `status`, `paid_date` and `notes` may change; any other change is 409 `period_filed`
+ * (VQ-3). Fields sent with the value they have are no change.
+ */
 export const updateExpense = defineRoute({
   id: 'updateExpense',
   method: 'PATCH',
@@ -382,6 +396,7 @@ export const updateExpense = defineRoute({
       invoice_number: expenseFields.invoice_number,
       supplier_vat_number: expenseFields.supplier_vat_number,
       notes: expenseFields.notes,
+      carrier_invoice: expenseFields.carrier_invoice,
       status: ExpenseStatusSchema.optional(),
       paid_date: Day.nullable().optional(),
     })
@@ -428,7 +443,8 @@ export const deleteExpense = defineRoute({
 
 /**
  * EXP-6: the file as base64. Its type is read from its content, never from the name; it is
- * scanned before anyone can read it and deleted 6 years after the invoice date.
+ * scanned before anyone can read it and deleted 6 years after the invoice date. A filed VAT period
+ * takes another file, but gives none back: `deleteExpenseAttachment` is then 409 `period_filed`.
  */
 export const uploadExpenseAttachment = defineRoute({
   id: 'uploadExpenseAttachment',
@@ -514,7 +530,10 @@ export const ExpenseImportRowSchema = z
     gross_pence: Pence.nullable(),
     status: ExpenseStatusSchema.nullable(),
     paid_date: Day.nullable(),
-    /** A row with errors cannot be saved until it is fixed or dropped (IMP-3). */
+    /**
+     * A row with errors cannot be saved until it is fixed or dropped (IMP-3). `period_filed` on
+     * `invoice_date`: that day is in a VAT period the company has filed (VQ-3).
+     */
     errors: z.array(ImportIssue),
     /** A possible duplicate (same supplier, date and amount): saved if kept. */
     warnings: z.array(ImportIssue),
@@ -601,6 +620,8 @@ export const RecurringExpenseSchema = z
     invoice_number: z.string().nullable(),
     supplier_vat_number: z.string().nullable(),
     notes: z.string().nullable(),
+    /** Every entry it makes gets the same mark. */
+    carrier_invoice: CarrierInvoice,
     frequency: RecurringFrequencySchema,
     start_date: Day,
     end_date: Day.nullable(),
@@ -636,6 +657,7 @@ const recurringFields = {
   invoice_number: OptionalText(100),
   supplier_vat_number: VatNumber.nullable().optional(),
   notes: OptionalText(2_000),
+  carrier_invoice: CarrierInvoice.optional(),
   frequency: RecurringFrequencySchema,
   end_date: Day.nullable().optional(),
   due_after_days: z.number().int().min(0).max(365).nullable().optional(),
@@ -675,6 +697,7 @@ export const updateRecurringExpense = defineRoute({
       invoice_number: recurringFields.invoice_number,
       supplier_vat_number: recurringFields.supplier_vat_number,
       notes: recurringFields.notes,
+      carrier_invoice: recurringFields.carrier_invoice,
       frequency: RecurringFrequencySchema.optional(),
       end_date: recurringFields.end_date,
       due_after_days: recurringFields.due_after_days,

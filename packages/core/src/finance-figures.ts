@@ -65,6 +65,14 @@ export type PnlLine =
   | (typeof PNL_COST_LINES)[number]
   | (typeof PNL_OVERHEAD_LINES)[number];
 
+/** ADR-115: costs and income a P&L names but never adds. */
+export const PNL_LEFT_OUT_LINES = [
+  'stock_recharge_income',
+  'stock_recharge_expense',
+  'carrier_invoices',
+] as const;
+export type PnlRowsLine = PnlLine | (typeof PNL_LEFT_OUT_LINES)[number];
+
 /** PL-2: product cost from the items sold, or from stock purchases. */
 export type CostBasis = 'cogs' | 'purchases';
 

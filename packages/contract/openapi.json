@@ -905,6 +905,7 @@
             ]
           },
           "notes": { "type": ["string", "null"] },
+          "carrier_invoice": { "type": "boolean" },
           "attachment_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "recurring_id": {
             "anyOf": [
@@ -946,6 +947,7 @@
           "status",
           "paid_date",
           "notes",
+          "carrier_invoice",
           "attachment_count",
           "recurring_id",
           "overdue",
@@ -1003,6 +1005,7 @@
             ]
           },
           "notes": { "type": ["string", "null"] },
+          "carrier_invoice": { "type": "boolean" },
           "attachment_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "recurring_id": {
             "anyOf": [
@@ -1052,6 +1055,7 @@
           "status",
           "paid_date",
           "notes",
+          "carrier_invoice",
           "attachment_count",
           "recurring_id",
           "overdue",
@@ -1104,6 +1108,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "status": { "default": "unpaid", "$ref": "#/components/schemas/ExpenseStatusInput" },
           "paid_date": {
             "anyOf": [
@@ -1147,6 +1152,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "status": { "$ref": "#/components/schemas/ExpenseStatusInput" },
           "paid_date": {
             "anyOf": [
@@ -1417,6 +1423,7 @@
           "invoice_number": { "type": ["string", "null"] },
           "supplier_vat_number": { "type": ["string", "null"] },
           "notes": { "type": ["string", "null"] },
+          "carrier_invoice": { "type": "boolean" },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequencyInput" },
           "start_date": {
             "type": "string",
@@ -1473,6 +1480,7 @@
           "invoice_number",
           "supplier_vat_number",
           "notes",
+          "carrier_invoice",
           "frequency",
           "start_date",
           "end_date",
@@ -1503,6 +1511,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequencyInput" },
           "end_date": {
             "anyOf": [
@@ -1540,6 +1549,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequencyInput" },
           "end_date": {
             "anyOf": [
@@ -4581,6 +4591,25 @@
           "transfer_expense"
         ]
       },
+      "PnlRowsLineInput": {
+        "type": "string",
+        "enum": [
+          "sales",
+          "refunds",
+          "transfer_income",
+          "cogs",
+          "stock_purchases",
+          "channel_fees",
+          "ad_spend",
+          "labels",
+          "expenses",
+          "payroll",
+          "transfer_expense",
+          "stock_recharge_income",
+          "stock_recharge_expense",
+          "carrier_invoices"
+        ]
+      },
       "PnlFigureInput": {
         "type": "object",
         "properties": {
@@ -4731,6 +4760,27 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "stock_recharges_left_out": {
+            "type": "object",
+            "properties": {
+              "income_pence": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "expense_pence": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["income_pence", "expense_pence"]
+          },
+          "carrier_invoices_left_out_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
         },
         "required": [
@@ -4746,6 +4796,8 @@
           "totals_before",
           "transfers_removed_pence",
           "stock_purchases_left_out_pence",
+          "stock_recharges_left_out",
+          "carrier_invoices_left_out_pence",
           "lines_without_cogs"
         ]
       },
@@ -9319,6 +9371,7 @@
             ]
           },
           "notes": { "type": ["string", "null"] },
+          "carrier_invoice": { "type": "boolean" },
           "attachment_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "recurring_id": {
             "anyOf": [
@@ -9360,6 +9413,7 @@
           "status",
           "paid_date",
           "notes",
+          "carrier_invoice",
           "attachment_count",
           "recurring_id",
           "overdue",
@@ -9418,6 +9472,7 @@
             ]
           },
           "notes": { "type": ["string", "null"] },
+          "carrier_invoice": { "type": "boolean" },
           "attachment_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "recurring_id": {
             "anyOf": [
@@ -9467,6 +9522,7 @@
           "status",
           "paid_date",
           "notes",
+          "carrier_invoice",
           "attachment_count",
           "recurring_id",
           "overdue",
@@ -9521,6 +9577,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "status": { "default": "unpaid", "$ref": "#/components/schemas/ExpenseStatus" },
           "paid_date": {
             "anyOf": [
@@ -9564,6 +9621,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "status": { "$ref": "#/components/schemas/ExpenseStatus" },
           "paid_date": {
             "anyOf": [
@@ -9834,6 +9892,7 @@
           "invoice_number": { "type": ["string", "null"] },
           "supplier_vat_number": { "type": ["string", "null"] },
           "notes": { "type": ["string", "null"] },
+          "carrier_invoice": { "type": "boolean" },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequency" },
           "start_date": {
             "type": "string",
@@ -9890,6 +9949,7 @@
           "invoice_number",
           "supplier_vat_number",
           "notes",
+          "carrier_invoice",
           "frequency",
           "start_date",
           "end_date",
@@ -9921,6 +9981,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequency" },
           "end_date": {
             "anyOf": [
@@ -9958,6 +10019,7 @@
             "anyOf": [{ "type": "string", "minLength": 2, "maxLength": 20 }, { "type": "null" }]
           },
           "notes": { "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }] },
+          "carrier_invoice": { "type": "boolean" },
           "frequency": { "$ref": "#/components/schemas/RecurringFrequency" },
           "end_date": {
             "anyOf": [
@@ -13087,6 +13149,25 @@
           "transfer_expense"
         ]
       },
+      "PnlRowsLine": {
+        "type": "string",
+        "enum": [
+          "sales",
+          "refunds",
+          "transfer_income",
+          "cogs",
+          "stock_purchases",
+          "channel_fees",
+          "ad_spend",
+          "labels",
+          "expenses",
+          "payroll",
+          "transfer_expense",
+          "stock_recharge_income",
+          "stock_recharge_expense",
+          "carrier_invoices"
+        ]
+      },
       "PnlFigure": {
         "type": "object",
         "properties": {
@@ -13238,6 +13319,28 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
+          "stock_recharges_left_out": {
+            "type": "object",
+            "properties": {
+              "income_pence": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "expense_pence": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": ["income_pence", "expense_pence"],
+            "additionalProperties": false
+          },
+          "carrier_invoices_left_out_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
           "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
         },
         "required": [
@@ -13253,6 +13356,8 @@
           "totals_before",
           "transfers_removed_pence",
           "stock_purchases_left_out_pence",
+          "stock_recharges_left_out",
+          "carrier_invoices_left_out_pence",
           "lines_without_cogs"
         ],
         "additionalProperties": false
@@ -29361,7 +29466,7 @@
             "required": true
           },
           {
-            "schema": { "$ref": "#/components/schemas/PnlLineInput" },
+            "schema": { "$ref": "#/components/schemas/PnlRowsLineInput" },
             "in": "query",
             "name": "line",
             "required": true

@@ -23,6 +23,7 @@ import {
   type Journal,
   type JournalFigure,
   type PnlLine,
+  type PnlRowsLine,
   type PnlTotals,
   type TenantContext,
   type VatCycle,
@@ -492,7 +493,7 @@ export class FinanceFigureRepository {
     ctx: TenantContext,
     filter: DayRange & {
       companyId?: string;
-      line: PnlLine;
+      line: PnlRowsLine;
       channelAccountId?: string;
       categoryId?: string;
     },

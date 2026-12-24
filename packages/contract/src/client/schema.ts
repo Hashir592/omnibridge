@@ -5759,6 +5759,7 @@ export interface components {
     Expense: {
       attachment_count: number;
       basis: components['schemas']['VatBasis'];
+      carrier_invoice: boolean;
       category: components['schemas']['NamedRef'];
       /** Format: uuid */
       company_id: string;
@@ -5836,6 +5837,7 @@ export interface components {
       items: components['schemas']['ExpenseCategoryInput'][];
     };
     ExpenseCreate: {
+      carrier_invoice?: boolean;
       category: components['schemas']['NamedRefChoice'];
       /** Format: uuid */
       company_id?: string;
@@ -5853,6 +5855,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     ExpenseCreateInput: {
+      carrier_invoice?: boolean;
       category: components['schemas']['NamedRefChoiceInput'];
       /** Format: uuid */
       company_id?: string;
@@ -5873,6 +5876,7 @@ export interface components {
       attachment_count: number;
       attachments: components['schemas']['ExpenseAttachment'][];
       basis: components['schemas']['VatBasis'];
+      carrier_invoice: boolean;
       category: components['schemas']['NamedRef'];
       /** Format: uuid */
       company_id: string;
@@ -5904,6 +5908,7 @@ export interface components {
       attachment_count: number;
       attachments: components['schemas']['ExpenseAttachmentInput'][];
       basis: components['schemas']['VatBasisInput'];
+      carrier_invoice: boolean;
       category: components['schemas']['NamedRefInput'];
       /** Format: uuid */
       company_id: string;
@@ -6040,6 +6045,7 @@ export interface components {
     ExpenseInput: {
       attachment_count: number;
       basis: components['schemas']['VatBasisInput'];
+      carrier_invoice: boolean;
       category: components['schemas']['NamedRefInput'];
       /** Format: uuid */
       company_id: string;
@@ -6103,6 +6109,7 @@ export interface components {
       vat_pence: number;
     };
     ExpenseUpdate: {
+      carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoice'];
       due_date?: string | null;
       /** Format: date */
@@ -6116,6 +6123,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     ExpenseUpdateInput: {
+      carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoiceInput'];
       due_date?: string | null;
       /** Format: date */
@@ -7675,6 +7683,38 @@ export interface components {
       | 'expenses'
       | 'payroll'
       | 'transfer_expense';
+    /** @enum {string} */
+    PnlRowsLine:
+      | 'sales'
+      | 'refunds'
+      | 'transfer_income'
+      | 'cogs'
+      | 'stock_purchases'
+      | 'channel_fees'
+      | 'ad_spend'
+      | 'labels'
+      | 'expenses'
+      | 'payroll'
+      | 'transfer_expense'
+      | 'stock_recharge_income'
+      | 'stock_recharge_expense'
+      | 'carrier_invoices';
+    /** @enum {string} */
+    PnlRowsLineInput:
+      | 'sales'
+      | 'refunds'
+      | 'transfer_income'
+      | 'cogs'
+      | 'stock_purchases'
+      | 'channel_fees'
+      | 'ad_spend'
+      | 'labels'
+      | 'expenses'
+      | 'payroll'
+      | 'transfer_expense'
+      | 'stock_recharge_income'
+      | 'stock_recharge_expense'
+      | 'carrier_invoices';
     PnlTotals: {
       cost_of_sales_pence: number;
       gross_profit_pence: number;
@@ -7781,6 +7821,7 @@ export interface components {
         /** Format: date */
         to: string;
       } | null;
+      carrier_invoices_left_out_pence: number;
       company_ids: string[];
       cost_of_sales: components['schemas']['PnlFigure'][];
       /** Format: date */
@@ -7789,6 +7830,10 @@ export interface components {
       lines_without_cogs: number;
       overheads: components['schemas']['PnlFigure'][];
       stock_purchases_left_out_pence: number;
+      stock_recharges_left_out: {
+        expense_pence: number;
+        income_pence: number;
+      };
       /** Format: date */
       to: string;
       totals: components['schemas']['PnlTotals'];
@@ -7803,6 +7848,7 @@ export interface components {
         /** Format: date */
         to: string;
       } | null;
+      carrier_invoices_left_out_pence: number;
       company_ids: string[];
       cost_of_sales: components['schemas']['PnlFigureInput'][];
       /** Format: date */
@@ -7811,6 +7857,10 @@ export interface components {
       lines_without_cogs: number;
       overheads: components['schemas']['PnlFigureInput'][];
       stock_purchases_left_out_pence: number;
+      stock_recharges_left_out: {
+        expense_pence: number;
+        income_pence: number;
+      };
       /** Format: date */
       to: string;
       totals: components['schemas']['PnlTotalsInput'];
@@ -7872,6 +7922,7 @@ export interface components {
     RecurringExpense: {
       auto_paid: boolean;
       basis: components['schemas']['VatBasis'];
+      carrier_invoice: boolean;
       category: components['schemas']['NamedRef'];
       /** Format: uuid */
       company_id: string;
@@ -7901,6 +7952,7 @@ export interface components {
     RecurringExpenseCreate: {
       /** @default false */
       auto_paid: boolean;
+      carrier_invoice?: boolean;
       category: components['schemas']['NamedRefChoice'];
       /** Format: uuid */
       company_id?: string;
@@ -7919,6 +7971,7 @@ export interface components {
     RecurringExpenseCreateInput: {
       /** @default false */
       auto_paid: boolean;
+      carrier_invoice?: boolean;
       category: components['schemas']['NamedRefChoiceInput'];
       /** Format: uuid */
       company_id?: string;
@@ -7937,6 +7990,7 @@ export interface components {
     RecurringExpenseInput: {
       auto_paid: boolean;
       basis: components['schemas']['VatBasisInput'];
+      carrier_invoice: boolean;
       category: components['schemas']['NamedRefInput'];
       /** Format: uuid */
       company_id: string;
@@ -7965,6 +8019,7 @@ export interface components {
     };
     RecurringExpenseUpdate: {
       auto_paid?: boolean;
+      carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoice'];
       due_after_days?: number | null;
       end_date?: string | null;
@@ -7977,6 +8032,7 @@ export interface components {
     };
     RecurringExpenseUpdateInput: {
       auto_paid?: boolean;
+      carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoiceInput'];
       due_after_days?: number | null;
       end_date?: string | null;
@@ -15492,7 +15548,7 @@ export interface operations {
         from: string;
         /** @description Rows per page: 20, 50, 100 (default 50) */
         limit?: number;
-        line: components['schemas']['PnlLineInput'];
+        line: components['schemas']['PnlRowsLineInput'];
         /** @description Page number, from 1 to 500 */
         page?: number;
         to: string;
