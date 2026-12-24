@@ -1,5 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { AlarmClock, Check, ChevronDown, Pencil, Plus, Repeat } from 'lucide-react';
 import { useId, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
@@ -22,6 +23,7 @@ import { Field, Input, TextArea } from '../kit/Field.tsx';
 import { Select } from '../kit/Select.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
+import { FilterChips } from '../kit/table/Toolbar.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { cn } from '../lib/cn.ts';
 import { daysFromToday, formatDate, formatTime, overdueText } from '../lib/format.ts';
@@ -30,6 +32,13 @@ import { findPersonalDetails } from '../lib/piiCheck.ts';
 import { useNow } from '../lib/useNow.ts';
 import { InlineError } from './catalogue/parts.tsx';
 import { DETAILS_MAX, TITLE_MAX, personName, refusal, tooLong } from './tool-rules.ts';
+
+export interface RemindersSearch {
+  /** Home's link: only the open ones due today or before (HOME-2). */
+  due?: 'today' | undefined;
+}
+
+const route = getRouteApi('/reminders');
 
 const REPEAT: Record<ReminderRecurrence, string> = {
   none: 'Does not repeat',
@@ -68,23 +77,29 @@ export function RemindersPage() {
 
 function Reminders() {
   const { session, persona } = useAppState();
+  const { due } = route.useSearch();
+  const navigate = useNavigate({ from: '/reminders' });
   const [form, setForm] = useState<Reminder | 'new' | null>(null);
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<PageSize>(50);
   const now = useNow();
   const q = useQuery({
-    queryKey: ['reminders', persona, 'open', page, size],
-    queryFn: () => toolsApi.reminders({ state: 'open', page, limit: size }),
+    queryKey: ['reminders', persona, 'open', due, page, size],
+    queryFn: () => toolsApi.reminders({ state: 'open', due, page, limit: size }),
     enabled: !!session,
   });
   const doneQ = useQuery({
     queryKey: ['reminders', persona, 'done'],
     queryFn: () => toolsApi.reminders({ state: 'done', limit: 20 }),
-    enabled: !!session,
+    enabled: !!session && !due,
   });
   const open = q.data?.items ?? [];
   if (q.data && open.length === 0 && page > 1) setPage(pageBefore(page, size, q.data.total));
-  const done = doneQ.data?.items ?? [];
+  const done = due ? [] : (doneQ.data?.items ?? []);
+  const showAll = () => {
+    setPage(1);
+    void navigate({ search: {}, replace: true });
+  };
   const late = (r: Reminder) => Date.parse(r.due_at) < now;
   const today = (r: Reminder) => daysFromToday(r.due_at) === 0;
   const groups: Array<[string, Reminder[]]> = [
@@ -111,6 +126,14 @@ function Reminders() {
         <div className="mt-3">
           <NoCustomerDetails />
         </div>
+        {due && (
+          <div className="mt-3">
+            <FilterChips
+              chips={[{ key: 'due', label: 'Due: Today or before', onRemove: showAll }]}
+              onClearAll={showAll}
+            />
+          </div>
+        )}
         {q.isPending && (
           <Card className="mt-5">
             <LoadingRows rows={4} />
@@ -125,7 +148,16 @@ function Reminders() {
             />
           </Card>
         )}
-        {q.data?.total === 0 && doneQ.data?.total === 0 && (
+        {due && q.data?.total === 0 && (
+          <Card className="mt-5">
+            <EmptyState
+              title="No reminders due today"
+              body="Clear the filter to see the ones coming up."
+              action={{ label: 'Clear filter', onClick: showAll }}
+            />
+          </Card>
+        )}
+        {!due && q.data?.total === 0 && doneQ.data?.total === 0 && (
           <Card className="mt-5">
             <EmptyState
               title="No reminders yet"

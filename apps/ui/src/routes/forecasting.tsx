@@ -1,24 +1,28 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, getRouteApi, useNavigate } from '@tanstack/react-router';
-import { CircleCheck, CircleSlash, Clock, Download, OctagonAlert } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { CircleCheck, CircleHelp, CircleSlash, Clock, Download, OctagonAlert } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
+import { saveFile } from '../auth/api.ts';
 import { PageHeader } from '../components/Card.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { SignalLabel, StatusLabel } from '../kit/Badge.tsx';
 import { Button } from '../kit/Button.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
-import { Sub } from '../kit/table/cells.tsx';
+import { useToast } from '../kit/Toast.tsx';
+import { EmptyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
 import { ColumnPicker, ListToolbar, SearchBox, ViewTabs } from '../kit/table/Toolbar.tsx';
-import { formatInt } from '../lib/format.ts';
+import { cn } from '../lib/cn.ts';
+import { formatInt, londonDayKey } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
-import { mockApi } from '../mocks/api.ts';
-import type { ForecastRow } from '../mocks/forecast.ts';
+import { useFirstPageWhenEmpty, useSearchDraft } from './finance/parts.tsx';
+import { forecastApi, type ForecastRow, type ForecastView } from './forecasting-api.ts';
 
 export interface ForecastSearch {
-  view?: 'now' | 'all' | undefined;
+  /** Left out for the first view, what to reorder now or soon. */
+  view?: Exclude<ForecastView, 'reorder'> | undefined;
   q?: string | undefined;
   page?: number | undefined;
   size?: PageSize | undefined;
@@ -26,53 +30,63 @@ export interface ForecastSearch {
 
 const route = getRouteApi('/forecasting');
 
-const v = (n: number) => `${n.toFixed(1)}/day`;
+const perDay = (n: number) => `${n.toFixed(1)}/day`;
+/** Below zero is red with a minus sign, as money is (NFR-9). */
+const units = (n: number) => (n < 0 ? `−${formatInt(-n)}` : formatInt(n));
 
-function Urgency({ f }: { f: ForecastRow }) {
-  if (f.urgency === 'now')
-    return (
-      <StatusLabel tone="danger" icon={OctagonAlert}>
-        Reorder now
-      </StatusLabel>
-    );
-  if (f.urgency === 'soon')
-    return (
-      <StatusLabel tone="warning" icon={Clock}>
-        Reorder soon
-      </StatusLabel>
-    );
-  if (f.urgency === 'no_sales')
-    return (
-      <StatusLabel tone="neutral" icon={CircleSlash}>
-        No recent sales
-      </StatusLabel>
-    );
-  return (
-    <StatusLabel tone="success" icon={CircleCheck}>
-      Enough cover
-    </StatusLabel>
-  );
-}
+const URGENCY = {
+  now: { tone: 'danger', icon: OctagonAlert, label: 'Reorder now' },
+  soon: { tone: 'warning', icon: Clock, label: 'Reorder soon' },
+  needs_settings: { tone: 'neutral', icon: CircleHelp, label: 'Not set up' },
+  ok: { tone: 'success', icon: CircleCheck, label: 'Enough cover' },
+  no_sales: { tone: 'neutral', icon: CircleSlash, label: 'No recent sales' },
+} as const;
 
-const columns: Array<DataColumn<ForecastRow>> = [
+/** FC-1: neither lead time nor safety days: no reorder point, so nothing to suggest either. */
+const isUnset = (f: ForecastRow) => f.lead_time_days === null || f.safety_days === null;
+
+const velocity = (id: string, header: string, of: (f: ForecastRow) => number) => ({
+  id,
+  header,
+  width: 80,
+  align: 'right' as const,
+  optional: true,
+  cell: (f: ForecastRow) => <span className="num text-13">{perDay(of(f))}</span>,
+});
+
+/** The SKU's page is in Stock & Catalogue: `canOpenSku` is false for a user without that tab. */
+const columns = (canOpenSku: boolean): Array<DataColumn<ForecastRow>> => [
   {
     id: 'sku',
     header: 'SKU',
     width: 240,
     cell: (f) => (
       <>
-        <Link
-          to="/stock/$skuId"
-          params={{ skuId: f.id }}
-          className="ref truncate text-13 leading-[18px] font-medium text-ink hover:text-brand-600 hover:underline"
-        >
-          {f.sku}
-        </Link>
+        {canOpenSku ? (
+          <Link
+            to="/stock/skus/$skuId"
+            params={{ skuId: f.sku_id }}
+            className="ref truncate text-13 leading-[18px] font-medium text-ink hover:text-brand-600 hover:underline"
+          >
+            {f.sku}
+          </Link>
+        ) : (
+          <span className="ref truncate text-13 leading-[18px] font-medium text-ink">{f.sku}</span>
+        )}
         <Sub>{f.title}</Sub>
       </>
     ),
   },
-  { id: 'urgency', header: 'Status', width: 140, cell: (f) => <Urgency f={f} /> },
+  {
+    id: 'urgency',
+    header: 'Status',
+    width: 140,
+    cell: ({ urgency }) => (
+      <StatusLabel tone={URGENCY[urgency].tone} icon={URGENCY[urgency].icon}>
+        {URGENCY[urgency].label}
+      </StatusLabel>
+    ),
+  },
   {
     id: 'cover',
     header: 'Days of cover',
@@ -80,10 +94,16 @@ const columns: Array<DataColumn<ForecastRow>> = [
     align: 'right',
     cell: (f) => (
       <>
-        <span className="num text-13 leading-[18px] font-medium">
-          {f.coverDays === null ? '-' : formatInt(f.coverDays)}
-        </span>
-        <Sub className="num">needs {f.leadDays + f.safetyDays}</Sub>
+        {f.days_of_cover === null ? (
+          <EmptyCell label="No sales to work it out from" />
+        ) : (
+          <span className="num text-13 leading-[18px] font-medium">
+            {formatInt(f.days_of_cover)}
+          </span>
+        )}
+        {f.lead_time_days !== null && f.safety_days !== null && (
+          <Sub className="num">needs {formatInt(f.lead_time_days + f.safety_days)}</Sub>
+        )}
       </>
     ),
   },
@@ -92,7 +112,11 @@ const columns: Array<DataColumn<ForecastRow>> = [
     header: 'Available',
     width: 92,
     align: 'right',
-    cell: (f) => <span className="num text-13">{formatInt(f.available)}</span>,
+    cell: (f) => (
+      <span className={cn('num text-13', f.available < 0 && 'text-danger')}>
+        {units(f.available)}
+      </span>
+    ),
   },
   {
     id: 'blended',
@@ -101,57 +125,76 @@ const columns: Array<DataColumn<ForecastRow>> = [
     align: 'right',
     cell: (f) => (
       <>
-        <span className="num text-13 leading-[18px]">{v(f.blended)}</span>
+        <span className="num text-13 leading-[18px]">{perDay(f.blended_velocity)}</span>
         <Sub className="num">weighted 7, 30, 90 days</Sub>
       </>
     ),
   },
-  {
-    id: 'v7',
-    header: '7 days',
-    width: 80,
-    align: 'right',
-    optional: true,
-    cell: (f) => <span className="num text-13">{v(f.v7)}</span>,
-  },
-  {
-    id: 'v30',
-    header: '30 days',
-    width: 80,
-    align: 'right',
-    optional: true,
-    cell: (f) => <span className="num text-13">{v(f.v30)}</span>,
-  },
-  {
-    id: 'v90',
-    header: '90 days',
-    width: 80,
-    align: 'right',
-    optional: true,
-    cell: (f) => <span className="num text-13">{v(f.v90)}</span>,
-  },
+  velocity('v7', '7 days', (f) => f.velocity_7),
+  velocity('v30', '30 days', (f) => f.velocity_30),
+  velocity('v90', '90 days', (f) => f.velocity_90),
   {
     id: 'point',
     header: 'Reorder point',
     width: 112,
     align: 'right',
-    cell: (f) => <span className="num text-13">{formatInt(f.reorderPoint)}</span>,
+    cell: (f) =>
+      f.reorder_point === null ? (
+        <EmptyCell label="No reorder point" />
+      ) : (
+        <span className="num text-13">{formatInt(f.reorder_point)}</span>
+      ),
   },
   {
     id: 'suggest',
     header: 'Suggested order',
-    width: 'minmax(128px,1fr)',
+    width: 'minmax(208px,1fr)',
     align: 'right',
-    cell: (f) => (
-      <>
-        <span className="num text-13 leading-[18px] font-semibold">
-          {formatInt(f.suggestQty)} units
-        </span>
-        <Sub className="num">for {f.targetCoverDays} days of cover</Sub>
-      </>
-    ),
+    cell: (f) => {
+      if (isUnset(f))
+        return canOpenSku ? (
+          <Link
+            to="/stock/skus/$skuId"
+            params={{ skuId: f.sku_id }}
+            className="text-13 font-medium text-brand-600 hover:underline"
+          >
+            Set lead time and safety days
+          </Link>
+        ) : (
+          <Sub>Lead time and safety days are not set</Sub>
+        );
+      if (f.suggested_quantity === null || f.target_cover_days === null)
+        return <EmptyCell label="No target cover days" />;
+      return (
+        <>
+          <span className="num text-13 leading-[18px] font-semibold">
+            {formatInt(f.suggested_quantity)} units
+          </span>
+          <Sub className="num">for {formatInt(f.target_cover_days)} days of cover</Sub>
+        </>
+      );
+    },
   },
 ];
+
+const EMPTY: Record<ForecastView, { title: string; body: string }> = {
+  now: {
+    title: 'Nothing needs reordering now',
+    body: 'Look at Now or soon for what comes next.',
+  },
+  reorder: {
+    title: 'Nothing needs reordering',
+    body: 'Every SKU with a lead time has enough cover. Check All SKUs for the full list.',
+  },
+  needs_settings: {
+    title: 'Every SKU that sells is set up',
+    body: 'A SKU that sells but has no lead time and safety days appears here.',
+  },
+  all: {
+    title: 'No SKUs yet',
+    body: 'Add your Master SKUs in Stock & Catalogue, and their forecast appears here.',
+  },
+};
 
 export function ForecastingPage() {
   return (
@@ -165,7 +208,7 @@ function Forecasting() {
   const search = route.useSearch();
   const navigate = useNavigate({ from: '/forecasting' });
   const { session, persona } = useAppState();
-  const [qDraft, setQDraft] = useState(search.q ?? '');
+  const toast = useToast();
   const [hidden, setHidden] = useState<Set<string>>(() => new Set(['v7', 'v30', 'v90']));
   const view = search.view ?? 'reorder';
   const size: PageSize = search.size ?? 50;
@@ -175,21 +218,40 @@ function Forecasting() {
       search: (prev: ForecastSearch) => ({ ...prev, page: undefined, ...patch }),
       replace: !('page' in patch),
     });
-  useEffect(() => {
-    const t = setTimeout(() => {
-      if ((search.q ?? '') !== qDraft) setSearch({ q: qDraft || undefined });
-    }, 200);
-    return () => {
-      clearTimeout(t);
-    };
-  }, [qDraft]);
+  const [qDraft, setQDraft] = useSearchDraft(search.q, (text) => {
+    setSearch({ q: text });
+  });
   const q = useQuery({
     queryKey: ['forecast', persona, view, search.q, page, size],
-    queryFn: () => mockApi.forecast({ view, q: search.q, cursor: (page - 1) * size, limit: size }),
+    queryFn: () => forecastApi.list({ view, q: search.q, page, limit: size }),
     placeholderData: keepPreviousData,
     enabled: !!session,
   });
-  const cols = useMemo(() => columns, []);
+  useFirstPageWhenEmpty(page, q.data, () => {
+    setSearch({});
+  });
+  const canOpenSku = session?.tabs.includes('stock-catalogue') ?? false;
+  const cols = useMemo(() => columns(canOpenSku), [canOpenSku]);
+  const counts = q.data?.counts;
+
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = async () => {
+    setExporting(true);
+    try {
+      saveFile(
+        await forecastApi.exportCsv({ view, q: search.q }),
+        `forecast-${londonDayKey()}.csv`,
+      );
+    } catch {
+      toast({
+        title: 'The export could not be downloaded',
+        description: 'Try again in a moment.',
+        tone: 'error',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
 
   return (
     <div className="flex h-full flex-col px-4 py-2 lg:px-6">
@@ -197,23 +259,29 @@ function Forecasting() {
         title="Forecasting"
         sub={
           <span className="flex items-center gap-1.5">
-            Statistical formulas only, from your own sales <SignalLabel signal="Estimate" />
+            Statistical formulas only, from your own sales, without FBA orders and stock{' '}
+            <SignalLabel signal="Estimate" />
           </span>
         }
-        actions={<Button icon={<Download />}>Export CSV</Button>}
+        actions={
+          <Button icon={<Download />} busy={exporting} onClick={() => void exportCsv()}>
+            Export CSV
+          </Button>
+        }
       />
       <ListToolbar
         views={
-          <ViewTabs<'now' | 'reorder' | 'all'>
+          <ViewTabs<ForecastView>
             label="Forecast views"
             value={view}
             onChange={(x) => {
               setSearch({ view: x === 'reorder' ? undefined : x });
             }}
             tabs={[
-              { id: 'now', label: 'Reorder now', alarm: true, count: q.data?.counts.now },
-              { id: 'reorder', label: 'Now or soon', count: q.data?.counts.reorder },
-              { id: 'all', label: 'All SKUs', count: q.data?.counts.all },
+              { id: 'now', label: 'Reorder now', alarm: true, count: counts?.now },
+              { id: 'reorder', label: 'Now or soon', count: counts?.reorder },
+              { id: 'needs_settings', label: 'Needs lead time', count: counts?.needs_settings },
+              { id: 'all', label: 'All SKUs', count: counts?.all },
             ]}
           />
         }
@@ -223,6 +291,7 @@ function Forecasting() {
           placeholder="SKU or title"
           value={qDraft}
           onChange={setQDraft}
+          maxLength={100}
         />
         <span className="hidden text-xs text-ink-muted 2xl:inline">
           Reorder when days of cover fall below lead time plus safety days.
@@ -234,7 +303,7 @@ function Forecasting() {
       <DataTable
         label="Forecast"
         rows={q.data?.items ?? []}
-        rowId={(f) => f.id}
+        rowId={(f) => f.sku_id}
         columns={cols}
         hidden={hidden}
         rowOffset={(page - 1) * size}
@@ -243,8 +312,9 @@ function Forecasting() {
         status={q.isError ? 'error' : q.isPending ? 'loading' : 'ready'}
         empty={
           <EmptyState
-            title="Nothing needs reordering"
-            body="Every SKU has more cover than its lead time and safety days. Check All SKUs for the full list."
+            {...(search.q
+              ? { title: 'No SKUs match', body: 'Clear the search or pick another view.' }
+              : EMPTY[view])}
           />
         }
         error={
@@ -259,6 +329,7 @@ function Forecasting() {
         page={page}
         size={size}
         total={q.data?.total ?? 0}
+        totalCapped={q.data?.totalCapped ?? false}
         noun="SKUs"
         onPage={(p) => {
           setSearch({ page: p === 1 ? undefined : p });

@@ -839,6 +839,8 @@ const notePath = (noteId: string) => ({ params: { path: { noteId } } });
 export const toolsApi = {
   reminders: (q: {
     state: 'open' | 'done';
+    /** Due today or before (HOME-2). */
+    due?: 'today' | undefined;
     page?: number | undefined;
     limit?: 20 | 50 | 100 | undefined;
   }) => read<Paged<Reminder>>(api.GET('/reminders', { params: { query: defined(q) } })),
@@ -1153,7 +1155,7 @@ export type AdjustReason = components['schemas']['AdjustReason'];
 export type StockBuffer = components['schemas']['StockBuffer'];
 export type AllocationResult = components['schemas']['AllocationResult'];
 export type AllocationPush = components['schemas']['AllocationPush'];
-export type StockFilter = 'oversold' | 'sync_failed' | 'manual' | 'bundles';
+export type StockFilter = 'oversold' | 'sync_failed' | 'manual' | 'bundles' | 'ebay_stale';
 
 export interface StockQuery {
   page?: number;
@@ -1275,6 +1277,8 @@ export type CappedCount = components['schemas']['CappedCount'];
 export interface OrderFilter {
   company_id?: string | undefined;
   channel_account_id?: string | undefined;
+  /** Every account of one channel (HOME-2). */
+  provider?: 'amazon' | 'ebay' | 'website' | undefined;
   status?: OrderStatus | undefined;
   from?: string | undefined;
   to?: string | undefined;

@@ -18518,6 +18518,7 @@ export interface operations {
         limit?: number;
         /** @description Page number, from 1 to 500 */
         page?: number;
+        provider?: components['schemas']['ProviderInput'];
         q?: string;
         ship_by?: 'today' | 'overdue';
         status?: components['schemas']['OrderStatusInput'];
@@ -18871,6 +18872,7 @@ export interface operations {
         company_id?: string;
         flag?: components['schemas']['OrderFlagInput'];
         from?: string;
+        provider?: components['schemas']['ProviderInput'];
         q?: string;
         ship_by?: 'today' | 'overdue';
         status?: components['schemas']['OrderStatusInput'];
@@ -18923,6 +18925,7 @@ export interface operations {
         limit?: number;
         /** @description Page number, from 1 to 500 */
         page?: number;
+        provider?: components['schemas']['ProviderInput'];
         q?: string;
         ship_by?: 'today' | 'overdue';
         status?: components['schemas']['OrderStatusInput'];
@@ -20721,6 +20724,7 @@ export interface operations {
   listReminders: {
     parameters: {
       query?: {
+        due?: 'today';
         /** @description Rows per page: 20, 50, 100 (default 50) */
         limit?: number;
         /** @description Page number, from 1 to 500 */
@@ -22021,7 +22025,7 @@ export interface operations {
   listStock: {
     parameters: {
       query?: {
-        filter?: 'oversold' | 'sync_failed' | 'manual' | 'bundles';
+        filter?: 'oversold' | 'sync_failed' | 'manual' | 'bundles' | 'ebay_stale';
         /** @description Rows per page: 20, 50, 100 (default 50) */
         limit?: number;
         /** @description Page number, from 1 to 500 */

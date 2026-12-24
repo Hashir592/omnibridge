@@ -15,12 +15,14 @@ import {
 
 /** Every menu item a user of the demo workspace should have, with its page's heading. */
 const ADMIN_MENU = [
+  ['Home', 'Home'],
   ['Orders', 'Orders'],
   ['Shipping', 'Shipping'],
   ['Stock & Catalogue', 'Stock & Catalogue'],
   ['Customer Service', 'Customer Service'],
   ['Account Health', 'Account Health'],
   ['Sales & Profit', 'Sales & Profit'],
+  ['Forecasting', 'Forecasting'],
   ['Finance', 'Finance'],
   ['Reminders', 'Reminders'],
   ['Notes', 'Notes'],
@@ -29,9 +31,8 @@ const ADMIN_MENU = [
   ['Settings', 'Settings'],
   ['Audit Log', 'Audit Log'],
 ] as const;
-// The child is ticked for Home too, which is not built: it must not show.
 const CHILD_MENU = ADMIN_MENU.filter(([label]) =>
-  ['Orders', 'Stock & Catalogue', 'Finance'].includes(label),
+  ['Home', 'Orders', 'Stock & Catalogue', 'Finance'].includes(label),
 );
 
 /** What went wrong on the page: a failed or mock request, a console error, an uncaught error. */

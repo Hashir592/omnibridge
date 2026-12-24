@@ -43,6 +43,7 @@ import {
   EbaySigningKeyStore,
   TransferRepository,
   PayrollRepository,
+  ForecastRepository,
   ProfitRepository,
   PlatformConsole,
   RecurringRepository,
@@ -502,6 +503,21 @@ const app = buildWebApp({
     audit: new AuditLog(main.db),
   },
   profit: { repo: new ProfitRepository(main.db), audit: new AuditLog(main.db) },
+  forecast: { repo: new ForecastRepository(main.db), audit: new AuditLog(main.db) },
+  // Home (T-2002) counts with the repositories of the lists it opens (HOME-2).
+  home: {
+    orders: new OrderReads(main.db),
+    shipping: new ShippingRepository(main.db),
+    profit: new ProfitRepository(main.db),
+    accounts: new ChannelAccountRepository(main.db),
+    connections: new ConnectionRepository(main.db),
+    amazonHealth: new AmazonHealthRepository(main.db),
+    ebayStandards: new EbayStandardsRepository(main.db),
+    forecast: new ForecastRepository(main.db),
+    stock: stockEngine,
+    reminders: new ReminderRepository(main.db),
+    reviews: new AccessReviewRepository(main.db),
+  },
   tools: { reminders: new ReminderRepository(main.db), notes: new NoteRepository(main.db) },
   // The eBay account deletion endpoint (EBAY-2), when its secrets are mounted.
   ...(() => {

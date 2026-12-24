@@ -423,6 +423,7 @@ export {
   type ProfitSignals,
   type ProfitSummary,
 } from './profit.ts';
+export { ForecastRepository, type ForecastRow } from './forecast.ts';
 export {
   NoteRepository,
   ReminderRepository,

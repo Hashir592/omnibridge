@@ -41,6 +41,7 @@ const VIEWS: Array<{ id: StockView; label: string; alarm?: boolean }> = [
   { id: 'all', label: 'All SKUs' },
   { id: 'oversold', label: 'Oversold', alarm: true },
   { id: 'sync', label: 'Sync failed' },
+  { id: 'ebay_stale', label: 'Old eBay data' },
   { id: 'manual', label: 'Manual allocation' },
   { id: 'bundles', label: 'Bundles' },
 ];

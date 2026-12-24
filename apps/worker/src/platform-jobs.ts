@@ -14,6 +14,7 @@ import { sweepPiiExpiry } from './deletion.ts';
 import { sweepHousekeeping } from './housekeeping.ts';
 import { sweepOrderOrphans, sweepOrdersSync } from './orders.ts';
 import { sweepSecurityScan } from './security.ts';
+import { sweepForecasts } from './forecast.ts';
 import { sweepAccessReviews } from './users-jobs.ts';
 
 /**
@@ -126,6 +127,10 @@ export async function startPlatformJobs({
       'users.access-review-sweep': async () => {
         const workspaces = await sweepAccessReviews({ directory, queue });
         logger.info({ event: 'users.access_review_sweep', count: workspaces }, 'reviews sent');
+      },
+      'forecast.daily-sweep': async () => {
+        const workspaces = await sweepForecasts({ directory, queue });
+        logger.info({ event: 'forecast.daily_sweep', count: workspaces }, 'forecasts sent');
       },
       'pii.expiry-sweep': async () => {
         const workspaces = await sweepPiiExpiry({ directory, queue });

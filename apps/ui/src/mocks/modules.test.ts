@@ -49,7 +49,7 @@ describe('website_connector off (WEB-1)', () => {
   });
 
   it('[WEB-1] Home: no Website row in orders today', async () => {
-    expect(await onThenOff('/api/mock/home')).toEqual({ on: true, off: false });
+    expect(await onThenOff('/api/home')).toEqual({ on: true, off: false });
   });
 
   it('[WEB-1] Connections: no Website card', async () => {

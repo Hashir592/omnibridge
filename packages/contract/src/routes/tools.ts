@@ -84,7 +84,11 @@ export const listReminders = defineRoute({
   method: 'GET',
   path: '/reminders',
   summary: 'My reminders, and those I made for somebody else',
-  query: pageQuery.extend({ state: z.enum(['open', 'done']).default('open') }),
+  query: pageQuery.extend({
+    state: z.enum(['open', 'done']).default('open'),
+    /** Due today or before, on the London clock (HOME-2: the tile's list). */
+    due: z.enum(['today']).optional(),
+  }),
   responses: { 200: pagedOf(ReminderSchema) },
   ...remindersTab,
 });

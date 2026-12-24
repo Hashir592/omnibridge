@@ -18,12 +18,14 @@ const keys = (u: Parameters<typeof visibleNav>[0], mockups: boolean) => {
 describe('the list of built screens (ADR-103)', () => {
   it('[PERM-2] in production an admin sees every built screen and no mock-up', () => {
     expect(keys(admin, false)).toEqual([
+      'home',
       'orders',
       'shipping',
       'stock-catalogue',
       'customer-service',
       'account-health',
       'sales-profit',
+      'forecasting',
       'finance',
       'reminders',
       'notes',
@@ -37,19 +39,20 @@ describe('the list of built screens (ADR-103)', () => {
   });
 
   it('[PERM-3] a child sees only their ticked tabs, and no admin page', () => {
-    expect(keys(child('home', 'shipping', 'orders'), false)).toEqual(['orders', 'shipping']);
+    const packer = child('home', 'shipping', 'orders');
+    expect(keys(packer, false)).toEqual(['home', 'orders', 'shipping']);
     expect(keys(child('notes'), false)).toEqual(['notes']);
     expect(keys(child('advertising'), false)).toEqual([]);
     expect(keys(undefined, false)).toEqual([]);
   });
 
-  it('[PERM-3] sign-in opens the first screen the user may see', () => {
-    expect(startItem(admin, false)?.path).toBe('/orders');
+  it('[PERM-3] a refused page leads to the first screen the user may see', () => {
+    expect(startItem(admin, false)?.path).toBe('/');
     expect(startItem(admin, true)?.path).toBe('/');
-    expect(startItem(child('home', 'finance'), false)?.path).toBe('/finance');
+    expect(startItem(child('advertising', 'finance'), false)?.path).toBe('/finance');
     // A new child has no tabs (PERM-6), and one with only unbuilt tabs has nothing to open yet.
     expect(startItem(child(), false)).toBeUndefined();
-    expect(startItem(child('home', 'advertising'), false)).toBeUndefined();
+    expect(startItem(child('advertising'), false)).toBeUndefined();
   });
 
   it('[NFR-8] VAT and P&L stay out of Finance until they are built', () => {
@@ -77,6 +80,14 @@ describe('the list of built screens (ADR-103)', () => {
     expect(targetOf(notice('platform.queue_depth', null, 'queue'), undefined, false).to).toBe(
       '/platform',
     );
+  });
+
+  it('[NTF-1] [FC-2] a low stock notice opens what to reorder now', () => {
+    const low = notice('forecast.low_stock', 'forecasting', 'sku');
+    expect(targetOf(low, undefined, false)).toEqual({
+      to: '/forecasting',
+      search: { view: 'now' },
+    });
   });
 
   it('[NTF-1] [HLT-3] a feedback notice opens the screen of its own channel', () => {

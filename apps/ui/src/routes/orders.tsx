@@ -14,6 +14,7 @@ import {
   type OrderStatus,
 } from '../auth/api.ts';
 import {
+  CHANNEL,
   ChannelMark,
   CompanyBadge,
   FLAG,
@@ -68,6 +69,8 @@ export interface OrdersSearch {
   q?: string | undefined;
   /** One channel account id. */
   channel?: string | undefined;
+  /** Every account of one channel: Home's "View all" (HOME-3). */
+  provider?: Channel | undefined;
   status?: OrderStatus | undefined;
   flag?: OrderFlag | undefined;
   /** Placed between these London days, inclusive (DD/MM/YYYY on screen, YYYY-MM-DD here). */
@@ -303,6 +306,7 @@ function Orders() {
   const shared = {
     company_id: filter.company_id,
     channel_account_id: filter.channel_account_id,
+    provider: filter.provider,
     from: filter.from,
     to: filter.to,
     q: filter.q,
@@ -343,6 +347,8 @@ function Orders() {
   };
   if (search.channel)
     chip('channel', `Channel: ${accountName(search.channel)}`, { channel: undefined });
+  if (search.provider)
+    chip('provider', `Channel: ${CHANNEL[search.provider].label}`, { provider: undefined });
   if (search.status && view === 'all')
     chip('status', `Status: ${STATUS[search.status].label}`, { status: undefined });
   if (search.flag) chip('flag', `Flag: ${FLAG[search.flag].label}`, { flag: undefined });
@@ -477,7 +483,8 @@ function Orders() {
           options={(session?.channelAccounts ?? []).map((a) => ({ value: a.id, label: a.name }))}
           value={search.channel ? [search.channel] : []}
           onChange={(v) => {
-            setSearch({ channel: v.find((x) => x !== search.channel) });
+            // One account is narrower than its whole channel, so it takes that filter's place.
+            setSearch({ channel: v.find((x) => x !== search.channel), provider: undefined });
           }}
         />
         {view === 'all' && (

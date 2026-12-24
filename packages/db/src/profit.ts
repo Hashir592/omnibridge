@@ -93,6 +93,14 @@ export interface ProfitCluster {
   version: number;
 }
 
+/** One day's sales, for Home. */
+export interface SalesDay {
+  day: string;
+  orders: number;
+  units: number;
+  grossSales: bigint;
+}
+
 interface Asked {
   companyId?: string;
   range: DayRange;
@@ -185,6 +193,24 @@ export class ProfitRepository {
         beforeSeries: then.series,
         signals: { ...now.signals, ...(await readMissing(trx, scope)) },
       };
+    });
+  }
+
+  /** HOME-1: the sales of the summary's series alone, a row for every day. */
+  salesByDay(
+    ctx: TenantContext,
+    asked: { companyId: string | undefined; range: DayRange },
+  ): Promise<SalesDay[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await forManyRows(trx);
+      await requireCompany(trx, ctx, asked.companyId);
+      const { series } = await readDays(trx, { ctx, ...asked }, ['sales']);
+      return series.map(({ day, figures }) => ({
+        day,
+        orders: figures.orders,
+        units: figures.units,
+        grossSales: figures.grossSales,
+      }));
     });
   }
 
@@ -314,6 +340,7 @@ const placedIn = (scope: FigureScope) => sql`o.workspace_id = ${scope.ctx.worksp
 async function readDays(
   trx: Trx,
   scope: FigureScope,
+  lines?: readonly ProfitLine[],
 ): Promise<{
   total: ProfitFigures;
   series: ProfitPoint[];
@@ -328,7 +355,7 @@ async function readDays(
   }>`
     SELECT r.dated_on::text AS day, r.line, sum(r.net)::text AS net, sum(r.vat)::text AS vat,
            bool_or(r.derived) AS derived
-      FROM ${profitRows(scope)} GROUP BY r.dated_on, r.line`.execute(trx);
+      FROM ${profitRows(scope, lines)} GROUP BY r.dated_on, r.line`.execute(trx);
   // Two counts, not one `count(DISTINCT)`: PostgreSQL reads each in parallel.
   const { rows: sold } = await sql<
     Record<'day' | 'orders' | 'units' | 'uncosted' | 'unrated', string>

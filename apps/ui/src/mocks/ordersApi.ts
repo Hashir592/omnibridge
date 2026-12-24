@@ -147,7 +147,9 @@ type Query = URLSearchParams;
 function filtered(p: Query): OrderRow[] {
   const from = p.get('from');
   const to = p.get('to');
+  const provider = p.get('provider');
   return permitted(p.get('company_id')).filter((o) => {
+    if (provider && o.channel !== provider) return false;
     const day = dayOf(o.placedAt);
     if (from && day < from) return false;
     if (to && day > to) return false;
