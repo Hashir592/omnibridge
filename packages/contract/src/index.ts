@@ -123,6 +123,7 @@ export * from './routes/shipping.ts';
 export * from './routes/finance.ts';
 export * from './routes/finance-sources.ts';
 export * from './routes/finance-figures.ts';
+export * from './routes/tools.ts';
 export * from './routes/amazon.ts';
 export * from './routes/amazon-health.ts';
 export * from './routes/ebay-service.ts';

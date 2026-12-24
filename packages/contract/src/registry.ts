@@ -13,6 +13,7 @@ import { financeRoutes } from './routes/finance.ts';
 import { financeFigureRoutes } from './routes/finance-figures.ts';
 import { financeSourceRoutes } from './routes/finance-sources.ts';
 import { getJob } from './routes/jobs.ts';
+import { noteRoutes, reminderRoutes } from './routes/tools.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { ordersRoutes } from './routes/orders.ts';
 import { platformRoutes } from './routes/platform.ts';
@@ -61,6 +62,8 @@ export const contractRoutes = [
   ...financeRoutes,
   ...financeSourceRoutes,
   ...financeFigureRoutes,
+  ...reminderRoutes,
+  ...noteRoutes,
   ...amazonRoutes,
   ...amazonHealthRoutes,
   ...ebayServiceRoutes,
