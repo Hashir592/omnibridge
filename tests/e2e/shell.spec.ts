@@ -21,6 +21,8 @@ const ADMIN_MENU = [
   ['Customer Service', 'Customer Service'],
   ['Account Health', 'Account Health'],
   ['Finance', 'Finance'],
+  ['Reminders', 'Reminders'],
+  ['Notes', 'Notes'],
   ['Connections', 'Connections'],
   ['Users', 'Users'],
   ['Settings', 'Settings'],

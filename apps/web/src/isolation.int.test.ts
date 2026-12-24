@@ -41,7 +41,9 @@ import {
   MemberAccessRepository,
   MembershipRepository,
   migrateMain,
+  NoteRepository,
   NotificationRepository,
+  ReminderRepository,
   OAuthStateRepository,
   OrderIngest,
   OrderReads,
@@ -178,6 +180,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     amazonFile: '',
     erasure: '',
     notification: '',
+    /** T-1401: a reminder and a shared note of B's admin. */
+    reminder: '',
+    note: '',
   };
   const a = { company: '', job: '', sku: randomUUID() };
   // M08: B's Master SKU and listing, seeded in beforeAll (T-0801).
@@ -223,11 +228,18 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     new TransferRepository(main.db, { render: () => Promise.resolve(Buffer.from('%PDF-1.7')) });
 
   /** Everything workspace B holds, read inside B's own tenant transaction. */
-  const snapshotB = () =>
-    tenancy.runWorkspace({ workspaceId: B }, async (ctx: TenantContext) => {
+  const snapshotB = async () => {
+    // T-1401: only the users they are for can read them.
+    const tools = await tenancy.runWorkspace({ workspaceId: B, userId: userB }, async (ctx) => ({
+      reminders: await new ReminderRepository(main.db).list(ctx, 'open', { offset: 0, limit: 100 }),
+      note: await new NoteRepository(main.db).get(ctx, b.note),
+    }));
+    expect([tools.reminders.total, tools.note?.id]).toEqual([1, b.note]);
+    return tenancy.runWorkspace({ workspaceId: B }, async (ctx: TenantContext) => {
       const r = repos();
       return JSON.stringify(
         {
+          tools,
           workspace: await r.workspaces.get(ctx),
           companies: await r.companies.list(ctx),
           job: await r.jobs.get(ctx, b.job),
@@ -338,6 +350,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         (_key, value: unknown) => (typeof value === 'bigint' ? value.toString() : value),
       );
     });
+  };
 
   beforeAll(async () => {
     cluster = await startRoleCluster('db-main', 'omnibridge', [
@@ -419,6 +432,23 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           )
         ).items[0]?.id ?? ''
       );
+    });
+    await tenancy.runWorkspace({ workspaceId: B, userId: userB }, async (ctx) => {
+      const reminder = await new ReminderRepository(main.db).create(ctx, {
+        title: `${MARKER} reminder`,
+        details: MARKER,
+        day: '2099-01-01',
+        time: '09:00',
+        recurrence: 'daily',
+        assigneeId: userB,
+      });
+      const note = await new NoteRepository(main.db).create(
+        ctx,
+        { actor: { kind: 'user', userId: userB } },
+        { title: `${MARKER} note`, body: MARKER, shared: true },
+      );
+      b.reminder = reminder.id;
+      b.note = note.id;
     });
     a.company = await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
       r.companies.create(ctx, { legalName: 'A Ltd', tradingName: 'A', registeredAddress: address }),
@@ -986,6 +1016,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         files: { get: () => Promise.reject(new Error('no file here')) },
         audit: new AuditLog(main.db),
       },
+      tools: { reminders: new ReminderRepository(main.db), notes: new NoteRepository(main.db) },
       ...stubAuth(),
       people: {
         members: new MemberAccessRepository(main.db),
@@ -1858,7 +1889,7 @@ ${MARKER}-SKU,99`,
         // T-1401: B's reminders and notes do not exist for A.
         listReminders: {},
         listReminderAssignees: {},
-        getReminder: { params: { reminderId: b.amazon } },
+        getReminder: { params: { reminderId: b.reminder } },
         createReminder: {
           body: {
             title: 'Walker',
@@ -1869,7 +1900,7 @@ ${MARKER}-SKU,99`,
           },
         },
         updateReminder: {
-          params: { reminderId: b.amazon },
+          params: { reminderId: b.reminder },
           body: {
             title: 'Walker',
             due_date: '2027-01-31',
@@ -1879,20 +1910,21 @@ ${MARKER}-SKU,99`,
             expected_version: 1,
           },
         },
-        completeReminder: { params: { reminderId: b.amazon }, body: { expected_version: 1 } },
+        completeReminder: { params: { reminderId: b.reminder }, body: { expected_version: 1 } },
         snoozeReminder: {
-          params: { reminderId: b.amazon },
+          params: { reminderId: b.reminder },
           body: { expected_version: 1, until: 'hour' },
         },
-        deleteReminder: { params: { reminderId: b.amazon } },
+        deleteReminder: { params: { reminderId: b.reminder } },
         listNotes: {},
-        getNote: { params: { noteId: b.amazon } },
-        createNote: { body: { title: 'Walker', body: 'Walker' } },
+        getNote: { params: { noteId: b.note } },
+        // A note of A's own: nothing of B's in the body (the snapshot proves B's are untouched).
+        createNote: { body: { title: 'Walker', body: 'Walker' }, searchText: true },
         updateNote: {
-          params: { noteId: b.amazon },
+          params: { noteId: b.note },
           body: { title: 'Walker', body: 'Walker', shared: true, expected_version: 1 },
         },
-        deleteNote: { params: { noteId: b.amazon } },
+        deleteNote: { params: { noteId: b.note } },
         // eBay webhook (T-0602): unconfigured here, so it answers 503 or 401 and leaks nothing.
         ebayAccountDeletionChallenge: { query: { challenge_code: MARKER } },
         ebayAccountDeletion: {
