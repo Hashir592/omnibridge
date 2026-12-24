@@ -953,23 +953,31 @@ describe('Amazon buyer messages come in (CS-6, AT-28)', () => {
     expect(now.map((c) => c.messages)).toEqual([0, 1]);
   });
 
-  it('[CS-6][DEL-1] in a conversation that goes on, a message goes within 90 days, and the thread says so', async () => {
-    const s = await seller();
-    const { id, to } = await s.account();
-    const from = buyer();
-    const start = clock;
-    for (const day of [0, 25, 50, 75, 89]) {
-      clock = new Date(start.getTime() + day * DAY);
-      arrives({ to, from });
-      await run();
+  // The 90 days end two hours early, at the start of a day (UTC): a message of the night goes a
+  // day sooner. The hour is fixed, so that the test asks the same at whatever time it runs.
+  it.each([
+    { time: '12:00', hour: 12, last: 89, gone: 90 },
+    { time: '00:30', hour: 0.5, last: 88, gone: 89 },
+  ])(
+    '[CS-6][DEL-1] in a conversation that goes on, a message of $time UTC goes within 90 days, and the thread says so',
+    async ({ hour, last, gone }) => {
+      const s = await seller();
+      const { id, to } = await s.account();
+      const from = buyer();
+      const start = new Date(Math.floor(clock.getTime() / DAY) * DAY + hour * HOUR);
+      for (const day of [0, 25, 50, 75, last]) {
+        clock = new Date(start.getTime() + day * DAY);
+        arrives({ to, from });
+        await run();
+        await expire(s);
+      }
+      expect(await conversations(id)).toMatchObject([{ messages: 5, older_deleted: false }]);
+      clock = new Date(start.getTime() + gone * DAY);
       await expire(s);
-    }
-    expect(await conversations(id)).toMatchObject([{ messages: 5, older_deleted: false }]);
-    clock = new Date(start.getTime() + 90 * DAY);
-    await expire(s);
-    expect(await conversations(id)).toMatchObject([{ messages: 4, older_deleted: true }]);
-    expect((await messages(id))[0]?.written_at).toEqual(new Date(start.getTime() + 25 * DAY));
-  });
+      expect(await conversations(id)).toMatchObject([{ messages: 4, older_deleted: true }]);
+      expect((await messages(id))[0]?.written_at).toEqual(new Date(start.getTime() + 25 * DAY));
+    },
+  );
 
   it('[AT-28][AT-9][CS-6] a reply goes to the buyer’s relay address only, once, and its words stay in the vault', async () => {
     const c = await conversation();
