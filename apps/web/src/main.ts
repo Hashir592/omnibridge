@@ -27,6 +27,7 @@ import {
   createMainDb,
   ExpenseImporter,
   FileRepository,
+  FinanceFigureRepository,
   FinanceRepository,
   InviteRepository,
   JobLeaseRepository,
@@ -478,6 +479,18 @@ const app = buildWebApp({
       new EbaySigningKeyStore(main.db, new PlatformKeys(authStore, secretsKeyring)).ready(
         new Date(),
       ),
+  },
+  // Finance II, the figures (T-1702): sums of what M06, M16 and T-1701 stored.
+  financeFigures: {
+    figures: new FinanceFigureRepository(main.db),
+    channels: new ChannelFinanceRepository(main.db),
+    transfers: new TransferRepository(main.db, { render: renderTransferRecord }),
+    finance: new FinanceRepository(main.db, { dataKeys: new WorkspaceDataKeys(secretsKeyring) }),
+    payroll: new PayrollRepository(main.db),
+    companies: new CompanyRepository(main.db),
+    accounts: new ChannelAccountRepository(main.db),
+    files: fileStore,
+    audit: new AuditLog(main.db),
   },
   // The eBay account deletion endpoint (EBAY-2), when its secrets are mounted.
   ...(() => {

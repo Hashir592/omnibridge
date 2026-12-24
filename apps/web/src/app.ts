@@ -53,7 +53,7 @@ import { connectionHandlers, type ConnectionOptions } from './connections.ts';
 import { platformHandlers, type PlatformOptions } from './platform.ts';
 import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
 import { financeHandlers, type FinanceOptions } from './finance.ts';
-import { financeFigureHandlers } from './finance-figures.ts';
+import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
 import { toolHandlers } from './tools.ts';
 import type { AuthService } from './auth/service.ts';
@@ -169,6 +169,8 @@ export interface WebAppOptions {
   /** Finance I (T-1601); without it those routes answer 404. */
   finance?: FinanceOptions;
   financeSources?: FinanceSourceOptions;
+  /** Finance II, the figures (T-1702). Off without it. */
+  financeFigures?: FinanceFigureOptions;
   /** ADR-059: reads a workspace's module toggles; without it every route behind one answers 404. */
   modules?: Pick<WorkspaceRepository, 'moduleOn'>;
   /** Collect the OpenAPI document; set by the contract generator and tests only. */
@@ -273,6 +275,7 @@ export function buildWebApp({
   shipping,
   finance,
   financeSources,
+  financeFigures,
   modules,
 }: WebAppOptions) {
   const app = Fastify({ loggerInstance: logger, trustProxy: trustedProxies ?? false });
@@ -352,7 +355,7 @@ export function buildWebApp({
     ...shippingHandlers(shipping),
     ...financeHandlers(finance),
     ...financeSourceHandlers(financeSources),
-    ...financeFigureHandlers(),
+    ...financeFigureHandlers(financeFigures),
     ...toolHandlers(),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);

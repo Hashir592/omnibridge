@@ -23,6 +23,7 @@ import {
   EbayStandardsRepository,
   EbayRateLimitRepository,
   ChannelAccountRepository,
+  CompanyRepository,
   ChannelFinanceRepository,
   EbayRevisionGuard,
   EbayTerminationWatch,
@@ -38,6 +39,7 @@ import {
   createMainDb,
   ErasureRequestRepository,
   FileRepository,
+  FinanceFigureRepository,
   FinanceRepository,
   InviteRepository,
   JobLeaseRepository,
@@ -49,6 +51,7 @@ import {
   PlatformHousekeeping,
   PlatformSecuritySignals,
   RecurringRepository,
+  TransferRepository,
   SecuritySignals,
   Tenancy,
   UserRepository,
@@ -664,6 +667,14 @@ await registerHandlers(queue, {
     finance: financeRepo,
     recurring: new RecurringRepository(handlerDb.db),
     notifier,
+    recharges: {
+      figures: new FinanceFigureRepository(handlerDb.db),
+      companies: new CompanyRepository(handlerDb.db),
+      // A suggestion has no record yet: that is made when an admin confirms it, by the web app.
+      transfers: new TransferRepository(handlerDb.db, {
+        render: () => Promise.reject(new Error('The worker makes no transfer record')),
+      }),
+    },
   }),
   'finance.retention': financeRetentionHandler({
     finance: financeRepo,

@@ -22,6 +22,7 @@ import {
   insertExpense,
   keep,
   one,
+  openDay,
   requireCompany,
   resolveCategory,
   resolveSupplier,
@@ -125,6 +126,12 @@ export interface AttachmentRow {
   sizeBytes: number;
   state: 'scanning' | 'clean' | 'infected' | 'scan_failed';
   uploadedAt: Date;
+}
+
+export interface ExpenseFileRow extends AttachmentRow {
+  expenseId: string;
+  supplier: string;
+  invoiceDate: string;
 }
 
 export interface HistoryEntry {
@@ -325,6 +332,33 @@ export class FinanceRepository {
         total: Number(sum.n),
         totals: { net: BigInt(sum.net), vat: BigInt(sum.vat), gross: BigInt(sum.gross) },
       };
+    });
+  }
+
+  /** XP-1 (3): the files of a range of expenses, oldest upload first. */
+  listAttachments(
+    ctx: TenantContext,
+    filter: ExpenseFilter,
+    limit: number,
+  ): Promise<ExpenseFileRow[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await requireCompany(trx, ctx, filter.companyId);
+      const { rows } = await sql<
+        AttachmentDbRow & { expense_id: string; supplier: string; invoice_date: string }
+      >`
+        SELECT ${ATTACHMENT_COLUMNS}, a.expense_id, s.name AS supplier,
+               e.invoice_date::text AS invoice_date
+          FROM ${ATTACHMENT_FROM}
+          JOIN app.expenses e ON e.workspace_id = a.workspace_id AND e.id = a.expense_id
+          JOIN app.suppliers s ON s.workspace_id = e.workspace_id AND s.id = e.supplier_id
+         WHERE ${expenseWhere(ctx, filter, londonDate(this.#now()))}
+         ORDER BY e.invoice_date, a.uploaded_at, a.id LIMIT ${limit}`.execute(trx);
+      return rows.map((r) => ({
+        ...toAttachment(r),
+        expenseId: r.expense_id,
+        supplier: r.supplier,
+        invoiceDate: r.invoice_date,
+      }));
     });
   }
 
@@ -571,6 +605,10 @@ export class FinanceRepository {
   ): Promise<AttachmentRow> {
     return withBoundTenant(this.#db, ctx, async (trx, bound) => {
       const expense = await this.#read(trx, bound, expenseId, true);
+      // Asked first: after the database's own no, the caller could not delete the upload again.
+      if ((await openDay(trx, expense.companyId, expense.invoiceDate)) !== expense.invoiceDate) {
+        throw new FinanceRefused('period_filed');
+      }
       const id = randomUUID();
       await sql`
         INSERT INTO app.expense_attachments (workspace_id, id, company_id, expense_id, file_id,

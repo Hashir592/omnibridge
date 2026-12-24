@@ -257,11 +257,23 @@ export const AUDIT_EVENTS = {
     finance: true,
   }),
   // VAT quarters (VQ-3): unlocking needs a reason.
-  'vat_quarter.locked': spec('vat_quarter', ['company_id', 'period'], { finance: true }),
+  'vat_quarter.locked': spec('vat_quarter', ['company_id', 'period', 'settlement_pence'], {
+    finance: true,
+  }),
   'vat_quarter.unlocked': spec('vat_quarter', ['company_id', 'period'], {
     finance: true,
     reasonRequired: true,
   }),
+  // T-1702: the VAT cycle (VQ-1), the finance settings (PL-2, ICT-5, XP-2), who accounts for the VAT
+  // on an account's sales (FIN-5) and the Xero codes, each as "line: code".
+  'vat_cycle.confirmed': spec('company', ['cycle', 'confirmed'], { finance: true }),
+  'finance_settings.changed': spec(
+    'workspace',
+    ['cost_basis', 'stock_recharge_suggestions', 'xero_journals'],
+    { finance: true },
+  ),
+  'channel_vat.set': spec('channel_account', ['accounting', 'since', 'next'], { finance: true }),
+  'xero_accounts.changed': spec('company', ['codes'], { finance: true }),
   // Exports, including the audit log's own (AUD-4).
   'export.created': spec('export', ['kind', 'row_count']),
   'audit_log.exported': spec('audit_log', [
