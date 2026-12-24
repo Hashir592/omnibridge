@@ -92,7 +92,7 @@ export {
   type EbayStandardsCardRow,
   type EbayStandardsReading,
 } from './ebay-standards.ts';
-export { ChannelAccountCompanyLocked, LastAdmin, WorkspaceLimitReached } from './errors.ts';
+export { ChannelAccountCompanyLocked, LastAdmin, pgCode, WorkspaceLimitReached } from './errors.ts';
 export {
   setWorkspaceModule,
   WorkspaceRepository,
@@ -291,7 +291,6 @@ export {
   effectiveDispatch,
   OrderIngest,
   piiSubject,
-  vatPeriodDate,
   type IncomingOrder,
   type IncomingPii,
   type IncomingState,
@@ -351,6 +350,7 @@ export {
   type BillReminder,
   type CategoryRow,
   type ExpenseDetail,
+  type ExpenseFileRow,
   type ExpenseFilter,
   type ExpenseInput,
   type ExpensePatch,
@@ -381,6 +381,7 @@ export {
 } from './channel-finance.ts';
 export {
   TransferRepository,
+  type RegisterRow,
   type TransferAction,
   type TransferDetail,
   type TransferFilter,
@@ -393,6 +394,23 @@ export {
   type TransferType,
   type TransferValues,
 } from './transfers.ts';
+export {
+  FinanceFigureRepository,
+  monthBefore,
+  type ChannelVatRow,
+  type FigureRow,
+  type FigureRows,
+  type FinanceSettings,
+  type PnlFigure,
+  type ProfitAndLoss,
+  type VatAccounting,
+  type VatFigures,
+  type VatPeriodFigures,
+  type VatPeriodRow,
+  type VatSettlement,
+  type XeroAccountRows,
+  type XeroJournals,
+} from './finance-figures.ts';
 export {
   FinanceRefused,
   type FinanceActor,

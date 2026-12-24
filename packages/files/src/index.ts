@@ -27,3 +27,4 @@ export {
   type UploadRejection,
   type UploadType,
 } from './uploads.ts';
+export { zipSize, zipStream, ZIP_MAX_FILES, type ZipEntry } from './zip.ts';

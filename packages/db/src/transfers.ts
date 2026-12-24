@@ -68,6 +68,20 @@ export interface TransferRow {
   updatedAt: Date;
 }
 
+/** One transfer of the register. Null where the user may see only their own side. */
+export interface RegisterRow {
+  reference: string;
+  date: string;
+  type: TransferType;
+  fromCompanyId: string | null;
+  toCompanyId: string | null;
+  description: string | null;
+  lines: TransferLine[] | null;
+  net: bigint;
+  vat: bigint;
+  edits: number | null;
+}
+
 export interface TransferHistory {
   at: Date;
   action: TransferAction;
@@ -155,6 +169,62 @@ export class TransferRepository {
                  WHERE ${mine} AND t.state = 'draft')::text AS drafts`.execute(trx);
       const count = one(counts);
       return { items: rows.map(toTransfer), total: Number(count.n), drafts: Number(count.drafts) };
+    });
+  }
+
+  /**
+   * XP-1 (5): the posted transfers of a range with their lines. Somebody with one of the two
+   * companies gets their own side: its date, type and sums, and nothing of the other company.
+   */
+  register(
+    ctx: TenantContext,
+    filter: { companyId?: string; from: string; to: string },
+    limit: number,
+  ): Promise<RegisterRow[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await requireCompany(trx, ctx, filter.companyId);
+      const { rows } = await sql<{
+        reference: string;
+        date: string;
+        type: TransferType;
+        from_company_id: string | null;
+        to_company_id: string | null;
+        description: string | null;
+        lines: StoredLine[] | null;
+        net: string;
+        vat: string;
+        edits: string | null;
+      }>`
+        SELECT 'ICT-' || lpad(f.number::text, greatest(5, length(f.number::text)), '0') AS reference,
+               f.transfer_date::text AS date, f.type,
+               max(f.company_id::text) FILTER (WHERE f.side = 'from') AS from_company_id,
+               max(f.company_id::text) FILTER (WHERE f.side = 'to') AS to_company_id,
+               t.description, v.lines, f.net_pence::text AS net, f.vat_pence::text AS vat,
+               CASE WHEN t.id IS NOT NULL THEN
+                 (SELECT count(*) FROM app.intercompany_transfer_versions e
+                   WHERE e.workspace_id = t.workspace_id AND e.transfer_id = t.id
+                     AND e.action = 'edited')::text END AS edits
+          FROM app.transfer_figures(${filter.from}::date, ${filter.to}::date) f
+          LEFT JOIN app.intercompany_transfers t
+            ON t.workspace_id = ${ctx.workspaceId}::uuid AND t.id = f.transfer_id
+          LEFT JOIN app.intercompany_transfer_versions v
+            ON v.workspace_id = t.workspace_id AND v.transfer_id = t.id AND v.version = t.version
+         GROUP BY f.transfer_id, f.number, f.transfer_date, f.type, f.net_pence, f.vat_pence,
+                  t.workspace_id, t.id, t.description, v.lines
+        HAVING ${filter.companyId === undefined ? sql`true` : sql`bool_or(f.company_id = ${filter.companyId}::uuid)`}
+         ORDER BY f.transfer_date, f.number LIMIT ${limit}`.execute(trx);
+      return rows.map((r) => ({
+        reference: r.reference,
+        date: r.date,
+        type: r.type,
+        fromCompanyId: r.from_company_id,
+        toCompanyId: r.to_company_id,
+        description: r.description,
+        lines: r.lines === null ? null : r.lines.map(toLine),
+        net: BigInt(r.net),
+        vat: BigInt(r.vat),
+        edits: r.edits === null ? null : Number(r.edits),
+      }));
     });
   }
 
@@ -275,6 +345,33 @@ export class TransferRepository {
     });
   }
 
+  /**
+   * ICT-5: OmniBridge's own suggestion, a draft for an admin. Its `clientRef` stands for what it
+   * suggests, so it is made once, also when the admin said no. True when it is new.
+   */
+  suggest(ctx: TenantContext, input: TransferInput): Promise<boolean> {
+    return withBoundTenant(this.#db, ctx, async (trx, bound) => {
+      const sums = totals(input.lines);
+      const now = this.#now();
+      const id = randomUUID();
+      const { rows } = await sql`
+        INSERT INTO app.intercompany_transfers (workspace_id, id, client_ref, state,
+          from_company_id, to_company_id, type, transfer_date, description, net_pence, vat_pence,
+          gross_pence, version, created_at, updated_at)
+        VALUES (${bound.workspaceId}::uuid, ${id}::uuid, ${input.clientRef}::uuid, 'draft',
+          ${input.fromCompanyId}::uuid, ${input.toCompanyId}::uuid, ${input.type},
+          ${input.date}::date, ${input.description}, ${sums.net}, ${sums.vat}, ${sums.gross}, 1,
+          ${now}, ${now})
+        ON CONFLICT ON CONSTRAINT intercompany_transfers_client DO NOTHING RETURNING id`.execute(
+        trx,
+      );
+      if (rows.length === 0) return false;
+      const by: FinanceActor = { actor: { kind: 'system' } };
+      await this.#version(trx, bound, by, id, 'suggested', input, null);
+      return true;
+    });
+  }
+
   /** ICT-5: an admin says yes to a suggested transfer, which posts it, or no. */
   decide(
     ctx: TenantContext,
@@ -363,6 +460,18 @@ export class TransferRepository {
 
 const userId = (actor: AuditActor): string | null =>
   actor.kind === 'system' ? null : actor.userId;
+
+interface StoredLine {
+  description: string;
+  net_pence: number;
+  vat_treatment: TransferVat;
+}
+
+const toLine = (l: StoredLine): TransferLine => ({
+  description: l.description,
+  net: BigInt(l.net_pence),
+  vat: l.vat_treatment,
+});
 
 const totals = (lines: readonly TransferLine[]) =>
   transferTotals(lines.map((l) => ({ net: pence(l.net), vat: l.vat })));
@@ -482,7 +591,7 @@ async function versions(trx: Trx, ctx: TenantContext, id: string): Promise<Versi
     type: TransferType;
     transfer_date: string;
     description: string;
-    lines: { description: string; net_pence: number; vat_treatment: TransferVat }[];
+    lines: StoredLine[];
     has_pdf: boolean;
     created_at: Date;
   }>`
@@ -500,11 +609,7 @@ async function versions(trx: Trx, ctx: TenantContext, id: string): Promise<Versi
     type: r.type,
     date: r.transfer_date,
     description: r.description,
-    lines: r.lines.map((l) => ({
-      description: l.description,
-      net: BigInt(l.net_pence),
-      vat: l.vat_treatment,
-    })),
+    lines: r.lines.map(toLine),
     hasPdf: r.has_pdf,
     createdAt: r.created_at,
   }));

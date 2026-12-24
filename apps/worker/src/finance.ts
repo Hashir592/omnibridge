@@ -1,9 +1,14 @@
-import { londonDate, type Notifier } from '@omnibridge/core';
-import type {
-  AuditLog,
-  FinanceRepository,
-  PayrollRepository,
-  RecurringRepository,
+import { createHash } from 'node:crypto';
+import { londonDate, type Notifier, type TenantContext } from '@omnibridge/core';
+import {
+  monthBefore,
+  type AuditLog,
+  type CompanyRepository,
+  type FinanceFigureRepository,
+  type FinanceRepository,
+  type PayrollRepository,
+  type RecurringRepository,
+  type TransferRepository,
 } from '@omnibridge/db';
 import type { FileStore } from '@omnibridge/files';
 import {
@@ -15,8 +20,8 @@ import {
 
 /**
  * finance.daily (T-1601): one workspace's recurring entries due up to today (REC-2), then its
- * unpaid-bill reminders (EXP-5). Both are claimed in the job's own transaction, so a repeat finds
- * nothing to do.
+ * unpaid-bill reminders (EXP-5), then last month's stock recharges (ICT-5). All are claimed in the
+ * job's own transaction, so a repeat finds nothing to do.
  *
  * Each notice is closed and raised again: the one notice per record (NTF-5) is unread and emailed
  * again, where an update of an open one would be silent.
@@ -25,8 +30,9 @@ export function financeDailyHandler(deps: {
   finance: Pick<FinanceRepository, 'takeBillReminders'>;
   recurring: Pick<RecurringRepository, 'createDue'>;
   notifier: Pick<Notifier, 'raise' | 'resolve'>;
+  recharges: StockRechargeOptions;
 }): JobHandler<Record<string, never>> {
-  const { finance, recurring, notifier } = deps;
+  const { finance, recurring, notifier, recharges } = deps;
   return async ({ ctx }) => {
     let entries = 0;
     for (const made of await recurring.createDue(ctx)) {
@@ -51,8 +57,69 @@ export function financeDailyHandler(deps: {
         companyId: bill.companyId,
       });
     }
-    return { entries, reminders: bills.length };
+    const drafts = await suggestStockRecharges(recharges, ctx);
+    return { entries, reminders: bills.length, drafts };
   };
+}
+
+export interface StockRechargeOptions {
+  figures: Pick<FinanceFigureRepository, 'settings' | 'stockSold'>;
+  transfers: Pick<TransferRepository, 'suggest'>;
+  companies: Pick<CompanyRepository, 'list'>;
+  now?: () => Date;
+}
+
+/** The orders of a month's last days have come in by then. */
+const RECHARGE_FROM_DAY = 3;
+
+/**
+ * ICT-5: what each other company sold last month, at the cost the purchasing company paid, as a
+ * draft transfer for an admin. Each company and month has one draft ever, also when an admin said
+ * no, so any day of the month catches up. Internal: whether VAT is due is the admin's choice.
+ */
+async function suggestStockRecharges(
+  { figures, transfers, companies, now = () => new Date() }: StockRechargeOptions,
+  ctx: TenantContext,
+): Promise<number> {
+  const today = londonDate(now());
+  if (Number(today.slice(8)) < RECHARGE_FROM_DAY) return 0;
+  if (!(await figures.settings(ctx)).stockRecharge) return 0;
+  const buyer = (await companies.list(ctx)).find((c) => c.isPurchasingCompany);
+  if (buyer === undefined) return 0;
+  const month = monthBefore(today);
+  const label = `${month.from.slice(5, 7)}/${month.from.slice(0, 4)}`;
+  let drafts = 0;
+  for (const { companyId, cogs } of await figures.stockSold(ctx, month)) {
+    if (companyId === buyer.id || cogs <= 0n) continue;
+    const made = await transfers.suggest(ctx, {
+      clientRef: rechargeRef(ctx.workspaceId, companyId, month.from),
+      fromCompanyId: buyer.id,
+      toCompanyId: companyId,
+      type: 'stock_recharge',
+      date: month.to,
+      description: `Stock sold in ${label}, at cost`,
+      lines: [{ description: `Cost of goods sold in ${label}`, net: cogs, vat: 'internal' }],
+    });
+    if (made) drafts += 1;
+  }
+  return drafts;
+}
+
+/** The same UUID for the same company and month, whoever runs the job and whenever. */
+function rechargeRef(...of: string[]): string {
+  const hash = createHash('sha256')
+    .update(['stock-recharge', ...of].join(':'))
+    .digest();
+  hash.writeUInt8((hash.readUInt8(6) & 0x0f) | 0x80, 6);
+  hash.writeUInt8((hash.readUInt8(8) & 0x3f) | 0x80, 8);
+  const hex = hash.toString('hex');
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    hex.slice(12, 16),
+    hex.slice(16, 20),
+    hex.slice(20, 32),
+  ].join('-');
 }
 
 /**

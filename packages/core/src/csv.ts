@@ -60,9 +60,12 @@ export function parseCsv(
   return { header: (first?.cells ?? []).map((h) => h.trim().toLowerCase()), rows };
 }
 
+/** `-12.34`: only digits, so a spreadsheet reads it as the number it is. */
+const NEGATIVE = /^-\d+(?:\.\d+)?$/;
+
 /** A cell a spreadsheet could run as a formula gets a leading quote (CSV injection). */
 function safe(value: string): string {
-  const v = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const v = /^[=+\-@\t\r]/.test(value) && !NEGATIVE.test(value) ? `'${value}` : value;
   return /[",\r\n]/.test(v) ? `"${v.replaceAll('"', '""')}"` : v;
 }
 
