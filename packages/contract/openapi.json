@@ -7236,22 +7236,9 @@
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
-          "figures": { "$ref": "#/components/schemas/ProfitFiguresInput" },
-          "before_day": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              },
-              { "type": "null" }
-            ]
-          },
-          "before": {
-            "anyOf": [{ "$ref": "#/components/schemas/ProfitFiguresInput" }, { "type": "null" }]
-          }
+          "figures": { "$ref": "#/components/schemas/ProfitFiguresInput" }
         },
-        "required": ["day", "figures", "before_day", "before"]
+        "required": ["day", "figures"]
       },
       "ProfitSummaryInput": {
         "type": "object",
@@ -7302,6 +7289,10 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/ProfitPointInput" }
           },
+          "before_series": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProfitPointInput" }
+          },
           "signals": { "$ref": "#/components/schemas/ProfitSignalsInput" }
         },
         "required": [
@@ -7311,6 +7302,7 @@
           "current",
           "before",
           "series",
+          "before_series",
           "signals"
         ]
       },
@@ -16584,22 +16576,9 @@
             "format": "date",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
-          "figures": { "$ref": "#/components/schemas/ProfitFigures" },
-          "before_day": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date",
-                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-              },
-              { "type": "null" }
-            ]
-          },
-          "before": {
-            "anyOf": [{ "$ref": "#/components/schemas/ProfitFigures" }, { "type": "null" }]
-          }
+          "figures": { "$ref": "#/components/schemas/ProfitFigures" }
         },
-        "required": ["day", "figures", "before_day", "before"],
+        "required": ["day", "figures"],
         "additionalProperties": false
       },
       "ProfitSummary": {
@@ -16650,6 +16629,10 @@
           "current": { "$ref": "#/components/schemas/ProfitFigures" },
           "before": { "$ref": "#/components/schemas/ProfitFigures" },
           "series": { "type": "array", "items": { "$ref": "#/components/schemas/ProfitPoint" } },
+          "before_series": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProfitPoint" }
+          },
           "signals": { "$ref": "#/components/schemas/ProfitSignals" }
         },
         "required": [
@@ -16659,6 +16642,7 @@
           "current",
           "before",
           "series",
+          "before_series",
           "signals"
         ],
         "additionalProperties": false

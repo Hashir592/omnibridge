@@ -8410,15 +8410,11 @@ export interface components {
       | 'this_quarter'
       | 'custom';
     ProfitPoint: {
-      before: components['schemas']['ProfitFigures'] | null;
-      before_day: string | null;
       /** Format: date */
       day: string;
       figures: components['schemas']['ProfitFigures'];
     };
     ProfitPointInput: {
-      before: components['schemas']['ProfitFiguresInput'] | null;
-      before_day: string | null;
       /** Format: date */
       day: string;
       figures: components['schemas']['ProfitFiguresInput'];
@@ -8445,6 +8441,7 @@ export interface components {
         /** Format: date */
         to: string;
       };
+      before_series: components['schemas']['ProfitPoint'][];
       company_ids: string[];
       current: components['schemas']['ProfitFigures'];
       range: {
@@ -8464,6 +8461,7 @@ export interface components {
         /** Format: date */
         to: string;
       };
+      before_series: components['schemas']['ProfitPointInput'][];
       company_ids: string[];
       current: components['schemas']['ProfitFiguresInput'];
       range: {

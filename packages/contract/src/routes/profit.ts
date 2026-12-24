@@ -154,13 +154,7 @@ export const ProfitSignalsSchema = z
   .meta({ id: 'ProfitSignals' });
 
 export const ProfitPointSchema = z
-  .object({
-    day: Day,
-    figures: ProfitFiguresSchema,
-    /** The day it is compared with; null when that range is a day shorter. */
-    before_day: Day.nullable(),
-    before: ProfitFiguresSchema.nullable(),
-  })
+  .object({ day: Day, figures: ProfitFiguresSchema })
   .meta({ id: 'ProfitPoint' });
 
 export const ProfitSummarySchema = z
@@ -171,8 +165,12 @@ export const ProfitSummarySchema = z
     before_range: RangeSchema,
     current: ProfitFiguresSchema,
     before: ProfitFiguresSchema,
-    /** One point per day of the range, oldest first. They add up to `current` and `before`. */
+    /**
+     * One point per day of each range, oldest first, so they add up to `current` and `before`. Draw
+     * them side by side by position: one of two months can be longer than the other.
+     */
     series: z.array(ProfitPointSchema),
+    before_series: z.array(ProfitPointSchema),
     signals: ProfitSignalsSchema,
   })
   .meta({ id: 'ProfitSummary' });
