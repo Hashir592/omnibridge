@@ -43,6 +43,7 @@ import {
   migrateMain,
   NoteRepository,
   NotificationRepository,
+  RefundStock,
   ReminderRepository,
   OAuthStateRepository,
   OrderIngest,
@@ -203,7 +204,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   /** T-1701: B's fee type, payout and transfer, seeded in beforeAll. */
   const moneyB = { feeType: '', payout: '', transfer: '', second: '' };
   // M10: B's two orders of one buyer, in one same-buyer group (T-1002).
-  const ordersB = { first: '', second: '', group: '' };
+  const ordersB = { first: '', second: '', group: '', refund: '' };
   const TODAY = '2026-11-21';
 
   /** A stock write in the walk would be a write to B: the queue refuses it. */
@@ -295,7 +296,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           stockDetail: await stockEngine().getStock(ctx, catalogueB.sku),
           movements: await stockEngine().listMovements(ctx, { offset: 0, limit: 100 }, 1000),
           buffers: await stockEngine().buffers(ctx),
-          // M10: B's orders (notes, status), returns and group.
+          // M10: B's orders (notes, status), returns and group, and its hours for groups.
+          graceHours: await new WorkspaceRepository(main.db).groupGraceHours(ctx),
           orders: await new OrderReads(main.db).list(ctx, {}, { offset: 0, limit: 100 }, 1000),
           order: await new OrderReads(main.db).detail(ctx, ordersB.first),
           group: await new OrderReads(main.db).group(ctx, ordersB.group),
@@ -719,6 +721,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       const grouped = await reads.list(ctx, {}, { offset: 0, limit: 10 }, 10);
       ordersB.first = grouped.items[0]?.id ?? '';
       ordersB.second = grouped.items[1]?.id ?? '';
+      ordersB.refund = (await reads.detail(ctx, ordersB.first))?.refunds[0]?.id ?? '';
       ordersB.group = grouped.items[0]?.group?.id ?? '';
     });
     // M12 (T-1201): B's Evri account, a label cost and a bought label for its first order, with
@@ -1235,6 +1238,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           search: () => Promise.resolve({ matches: [], truncated: false }),
         },
         audit: new AuditLog(main.db),
+        refunds: new RefundStock(main.db, stockEngine()),
       },
       // T-0504: the console, with a stand-in queue that holds one dead job of B's.
       platform: {
@@ -1308,6 +1312,9 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // T-1804 (TEN-2): B's company is neither read with its address nor edited from A.
         getCompany: { params: { companyId: b.company } },
         updateCompany: { params: { companyId: b.company }, body: companyEdit },
+        getWorkspaceSettings: {},
+        // A's own settings: nothing of B's in the body (the snapshot proves B's are untouched).
+        putWorkspaceSettings: { body: { group_midnight_grace_hours: 1 }, searchText: true },
         createWorkspace: { body: { name: `${MARKER} new` } },
         createCompany: {
           params: { workspaceId: B },
@@ -1589,6 +1596,7 @@ ${MARKER}-SKU,99`,
         viewOrderCustomer: { params: { orderId: ordersB.first } },
         setOrderNotes: { params: { orderId: ordersB.first }, body: { notes: MARKER } },
         listReturns: { query: { channel_account_id: b.account } },
+        returnRefundToStock: { params: { orderId: ordersB.first, refundId: ordersB.refund } },
         dismissOrderGroup: { params: { groupId: ordersB.group }, body: { reason: MARKER } },
         removeOrderGroupMember: {
           params: { groupId: ordersB.group, orderId: ordersB.second },

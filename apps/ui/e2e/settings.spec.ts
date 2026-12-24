@@ -34,3 +34,22 @@ test('[TEN-2] [NFR-8] an admin edits a company, and the new name shows in the li
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(table).toBeVisible();
 });
+
+test('[ORD-9] [NFR-8] an admin sets the hours across midnight, from 0 to 12', async ({ page }) => {
+  await page.goto('/settings');
+  const hours = page.getByRole('textbox', { name: /^Hours across midnight/ });
+  await expect(hours).toHaveValue('3');
+  await hours.fill('13');
+  await page.getByRole('button', { name: 'Save setting' }).click();
+  await expect(page.getByText('From 0 to 12')).toBeVisible();
+  await expect(hours).toBeFocused();
+  await hours.fill('0');
+  await page.getByRole('button', { name: 'Save setting' }).click();
+  await expect(page.getByText('Setting saved')).toBeVisible();
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
+    .analyze();
+  expect(
+    violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id),
+  ).toEqual([]);
+});

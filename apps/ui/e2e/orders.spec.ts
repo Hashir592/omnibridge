@@ -176,6 +176,39 @@ test('[ORD-7] returns and refunds list every channel’s refunds', async ({ page
   await expectNoSeriousA11yIssues(page);
 });
 
+test('[INV-3] a refund’s goods go back in stock once, after a question; a refund of money only says why not', async ({
+  page,
+}) => {
+  await page.goto('/orders/returns?size=100');
+  const table = page.getByRole('table', { name: 'Returns and refunds' });
+  const buttons = table.getByRole('button', { name: /^Return to stock, order/ });
+  await expect(buttons.first()).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+  const notices = page.getByRole('region', { name: 'Notifications' });
+  // One of each: a full refund with its goods, and a refund of money only.
+  const seen = { done: false, refused: false };
+  for (let i = 0; i < 12 && !(seen.done && seen.refused); i += 1) {
+    const button = buttons.nth(seen.refused ? i : 0);
+    const name = (await button.getAttribute('aria-label')) ?? '';
+    await button.click();
+    const ask = page.getByRole('alertdialog', { name: 'Return these goods to stock?' });
+    await ask.getByRole('button', { name: 'Return to stock' }).click();
+    const good = notices.getByText('Back in stock', { exact: true });
+    const bad = notices.getByText('Not put back in stock');
+    await expect(good.or(bad).first()).toBeVisible();
+    if (await bad.isVisible()) {
+      seen.refused = true;
+      await expect(notices.getByText(/names no goods/)).toBeVisible();
+      await expect(table.getByRole('button', { name })).toBeVisible();
+    } else {
+      seen.done = true;
+      await expect(table.getByRole('button', { name })).toHaveCount(0);
+    }
+    await page.getByRole('button', { name: 'Dismiss' }).first().click();
+  }
+  expect(seen).toEqual({ done: true, refused: true });
+});
+
 test('[ORD-8] the CSV export holds no customer details', async ({ page }) => {
   await page.goto('/orders');
   await expect(page.getByText('of 500 orders')).toBeVisible();

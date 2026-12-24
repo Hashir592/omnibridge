@@ -15,6 +15,9 @@ import {
   migrateMain,
   OrderIngest,
   OrderReads,
+  OutboundWriteRepository,
+  RefundStock,
+  StockEngine,
   Tenancy,
   UserRepository,
   WorkspaceRepository,
@@ -51,6 +54,7 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
   let mainRoot: pg.Pool;
   let reads: OrderReads;
   let ingest: OrderIngest;
+  let stock: StockEngine;
   const clients = {} as Record<'web' | 'worker' | 'deletion', VaultClient>;
   const logs: string[] = [];
   const logger = createLogger({
@@ -150,7 +154,16 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
       tenancy,
       audit: new AuditLog(db.db),
       ...stubAuth({ OB_ENV: 'test' }),
-      orders: { reads, vault: clients.web, audit: new AuditLog(db.db) },
+      orders: {
+        reads,
+        vault: clients.web,
+        audit: new AuditLog(db.db),
+        refunds: new RefundStock(db.db, stock),
+      },
+      directory: {
+        workspaces: new WorkspaceRepository(db.db),
+        companies: new CompanyRepository(db.db),
+      },
       privacy: {
         vault: clients.web,
         erasures: new ErasureRequestRepository(db.db),
@@ -203,6 +216,15 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
       clients[caller] = new VaultClient({ baseUrl: vault.baseUrl, token: vault.tokens[caller] });
     }
     reads = new OrderReads(db.db);
+    stock = new StockEngine(db.db, {
+      pushes: {
+        enqueue: (ctx, input) => new OutboundWriteRepository(db.db).insert(ctx, input, new Date()),
+      },
+      notifier: {
+        raise: () => Promise.reject(new Error('no notice here')),
+        resolve: () => Promise.resolve(true),
+      },
+    });
     ingest = new OrderIngest(db.db, {
       catalogue: new CatalogueRepository(db.db),
       ports: {
@@ -579,6 +601,135 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
     expect(returns).toContainEqual(
       expect.objectContaining({ order_ref: 'RF-1', amount_pence: 600, kind: 'refund' }),
     );
+  });
+
+  it('[INV-3][TEN-5] "Return to stock" on a refund: once, audited, for the user’s own companies only', async () => {
+    const catalogue = new CatalogueRepository(db.db);
+    const sku = await catalogue.createSku(
+      all(),
+      {
+        sku: 'BACK-1',
+        title: 'Back',
+        shortDescription: 'b',
+        weightG: 1,
+        vatType: 'standard',
+        firstCogs: { cogsPence: pence(100n), effectiveFrom: '2026-01-01' },
+      },
+      null,
+      new Date(),
+    );
+    const refunded = async (account: string, provider: 'ebay' | 'website', ref: string) => {
+      await catalogue.upsertDiscovered(
+        all(),
+        account,
+        provider,
+        [
+          {
+            externalSku: 'BACK-1',
+            externalId: `${ref}-listing`,
+            title: null,
+            fulfilment: null,
+            inventoryApi: null,
+            quantity: null,
+          },
+        ],
+        new Date(),
+      );
+      const goods = { lineId: 'L1', quantity: 1, amount: pence(600n) };
+      const refundedAt = new Date('2026-11-16T10:00:00Z');
+      const orderId = await place(account, ref, '2026-11-15T09:00:00Z', null, {
+        state: 'dispatched',
+        dispatchedAt: new Date('2026-11-16T09:00:00Z'),
+        lines: [
+          { lineId: 'L1', sku: 'BACK-1', quantity: 1, title: 'Item', linePrice: pence(1200n) },
+        ],
+        refunds: [
+          { refundId: 'R1', refundedAt, amount: pence(600n), lines: [goods] },
+          { refundId: 'R2', refundedAt, amount: pence(100n), lines: null },
+        ],
+      });
+      const { refunds } = (await get(admin, `/api/orders/${orderId}`)).json() as {
+        refunds: { id: string; external_refund_id: string; return_to_stock: boolean }[];
+      };
+      const id = (r: string) => refunds.find((x) => x.external_refund_id === r)?.id ?? '';
+      return { orderId, goods: id('R1'), money: id('R2') };
+    };
+    const tick = (userId: string, orderId: string, refundId: string) =>
+      app().inject({
+        method: 'POST',
+        url: `/api/orders/${orderId}/refunds/${refundId}/return-to-stock`,
+        headers: headers(userId),
+      });
+    const onHand = async () =>
+      Number(
+        (
+          await mainRoot.query<{ on_hand: string }>(
+            'SELECT on_hand FROM app.stock_levels WHERE master_sku_id = $1',
+            [sku],
+          )
+        ).rows[0]?.on_hand ?? 0,
+      );
+    const x = await refunded(accX, 'ebay', 'BACK-X');
+    const y = await refunded(accY, 'website', 'BACK-Y');
+
+    for (let i = 0; i < 2; i += 1) {
+      const res = await tick(child, x.orderId, x.goods);
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toEqual({ return_to_stock: true });
+    }
+    expect(await onHand()).toBe(1);
+    expect(
+      (await auditRows('refund.returned_to_stock', x.goods)).map((a) => a.actor_user_id),
+    ).toEqual([child]);
+    const listed = (await get(child, '/api/returns?limit=100')).json().items as {
+      id: string;
+      return_to_stock: boolean;
+      fba: boolean;
+    }[];
+    expect(listed.find((r) => r.id === x.goods)).toMatchObject({
+      return_to_stock: true,
+      fba: false,
+    });
+    expect(listed.find((r) => r.id === x.money)).toMatchObject({ return_to_stock: false });
+
+    const money = await tick(child, x.orderId, x.money);
+    expect(money.statusCode).toBe(409);
+    expect(money.json<{ detail: string }>().detail).toContain('names no goods');
+    // Company Y's refund, and a refund of another order.
+    expect((await tick(child, y.orderId, y.goods)).statusCode).toBe(404);
+    expect((await tick(admin, x.orderId, y.goods)).statusCode).toBe(404);
+    expect(await onHand()).toBe(1);
+  });
+
+  it('[ORD-9][AUD-1] an admin sets the hours for same-buyer groups, 0 to 12, audited when they change', async () => {
+    const put = async (userId: string, hours: number) => {
+      const res = await app().inject({
+        method: 'PUT',
+        url: '/api/workspace/settings',
+        headers: headers(userId),
+        payload: { group_midnight_grace_hours: hours },
+      });
+      return res.statusCode;
+    };
+    const read = async () => (await get(admin, '/api/workspace/settings')).json();
+    expect(await read()).toEqual({ group_midnight_grace_hours: 3 });
+    expect(await put(admin, 13)).toBe(400);
+    expect(await put(child, 5)).toBe(403);
+    expect((await get(child, '/api/workspace/settings')).status).toBe(403);
+    expect(await read()).toEqual({ group_midnight_grace_hours: 3 });
+    expect(await put(admin, 5)).toBe(200);
+    expect(await put(admin, 5)).toBe(200);
+    expect(await read()).toEqual({ group_midnight_grace_hours: 5 });
+    const { rows: events } = await mainRoot.query<{ before: object; after: object }>(
+      "SELECT before, after FROM app.audit_events WHERE action = 'workspace.settings_changed'",
+    );
+    expect(events).toEqual([
+      {
+        before: { group_midnight_grace_hours: 3 },
+        after: { group_midnight_grace_hours: 5 },
+      },
+    ]);
+    expect(await put(admin, 3)).toBe(200);
   });
 
   it("[DEL-5] the access export lists the buyer's orders by vault subject (linkedOrders)", async () => {

@@ -125,6 +125,7 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
           get: () => () => Promise.reject(new Error('a vault read')),
         }),
         audit: new AuditLog(db.db),
+        refunds: { returnToStock: () => Promise.reject(new Error('no refund here')) },
       },
       amazonHealth: {
         health,
