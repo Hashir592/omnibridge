@@ -12,6 +12,7 @@ import {
 } from '@omnibridge/core';
 import {
   FinanceRefused,
+  pgCode,
   type AttachmentRow,
   type BankDetails,
   type EmployeeRow,
@@ -96,13 +97,27 @@ const CONFLICTS: Partial<Record<FinanceRefusal, string>> = {
   duplicate_reference: 'That company already has an employee with this reference.',
   duplicate_month: 'This employee already has a payroll record for that month.',
   not_a_draft: 'This transfer is no longer a suggestion. Load it again.',
+  period_not_over: 'Only a whole VAT period that is over can be filed.',
+  period_already_filed: 'This VAT period is filed already.',
+  period_not_filed: 'This VAT period is not filed.',
+  xero_off: 'Xero journals are off in the finance settings.',
   not_posted: 'This transfer was deleted or dismissed, so it cannot change.',
   employee_has_payroll:
     'This employee has payroll records, which stay with the company that paid them. End them ' +
     'here and add them to the other company.',
 };
 
+function periodFiled(): never {
+  throw new ApiError({
+    status: 409,
+    code: 'period_filed',
+    detail: 'That day is in a VAT period that was filed. An admin can unlock the period.',
+  });
+}
+
 export function refused(err: unknown): never {
+  // VQ-3: the database's own no, which holds for every write.
+  if (pgCode(err) === 'OBF01') return periodFiled();
   if (!(err instanceof FinanceRefused)) throw err;
   const field = FIELD_ERRORS[err.code];
   if (field !== undefined) {
@@ -116,6 +131,14 @@ export function refused(err: unknown): never {
   const conflict = CONFLICTS[err.code];
   if (conflict !== undefined) {
     throw new ApiError({ status: 409, code: 'conflict', detail: conflict });
+  }
+  if (err.code === 'period_filed') return periodFiled();
+  if (err.code === 'figures_changed') {
+    throw new ApiError({
+      status: 409,
+      code: 'figures_changed',
+      detail: 'The figures changed since you looked. Check the new ones first.',
+    });
   }
   if (err.code === 'version_conflict') {
     throw new ApiError({

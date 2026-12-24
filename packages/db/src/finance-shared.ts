@@ -49,7 +49,13 @@ export type FinanceRefusal =
   | 'net_above_total'
   | 'version_conflict'
   | 'not_a_draft'
-  | 'not_posted';
+  | 'not_posted'
+  | 'period_filed'
+  | 'period_not_over'
+  | 'period_already_filed'
+  | 'period_not_filed'
+  | 'figures_changed'
+  | 'xero_off';
 
 /** A finance change that breaks a rule; nothing is saved. */
 export class FinanceRefused extends Error {
@@ -138,6 +144,13 @@ export async function requireCompany(
   if (id !== undefined && (await visibleCompany(trx, ctx, id)) === undefined) {
     throw new FinanceRefused('not_found');
   }
+}
+
+/** VQ-3: the day, or the first one after the filed periods it is in. Holds until the end. */
+export async function openDay(trx: Trx, companyId: string, day: string): Promise<string> {
+  const { rows } = await sql<{ day: string }>`
+    SELECT app.vat_open_day(${companyId}::uuid, ${day}::date)::text AS day`.execute(trx);
+  return one(rows).day;
 }
 
 /** The workspace's purchasing company, when the caller may see it. */

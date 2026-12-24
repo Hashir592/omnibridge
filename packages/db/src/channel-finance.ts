@@ -5,6 +5,7 @@ import {
   feeLabel,
   londonDate,
   pence,
+  type FeeAmounts,
   type FeeChannel,
   type FeeRule,
   type FeeTreatment,
@@ -551,9 +552,8 @@ export class ChannelFinanceRepository {
         amount_includes_vat: boolean | null;
       }>`
         SELECT code, treatment, amount_includes_vat FROM app.fee_types
-         WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid FOR UPDATE`.execute(
-        trx,
-      );
+         WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid
+         FOR NO KEY UPDATE`.execute(trx);
       const old = rows[0];
       if (old === undefined) throw new FinanceRefused('not_found');
       const includes = rule.treatment === 'uk_vat' ? rule.includesVat : null;
@@ -561,9 +561,8 @@ export class ChannelFinanceRepository {
         UPDATE app.fee_types SET treatment = ${rule.treatment}, amount_includes_vat = ${includes},
                decided_by = 'admin', decided_at = ${this.#now()}
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
-      if (old.treatment !== rule.treatment || old.amount_includes_vat !== includes) {
-        await recalculate(trx, bound, id, rule);
-      }
+      // Also for the same answer: a period unlocked since then still has its fees as they were filed.
+      await recalculate(trx, bound, id, rule);
       await this.#audit.record(bound, {
         action: 'fee_type.decided',
         ...by,
@@ -604,7 +603,7 @@ export class ChannelFinanceRepository {
       const { rows: accounts } = await sql<{ company_id: string }>`
         SELECT company_id FROM app.channel_accounts
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${input.channelAccountId}::uuid
-           AND provider IN ('amazon', 'ebay') FOR UPDATE`.execute(trx);
+           AND provider IN ('amazon', 'ebay') FOR NO KEY UPDATE`.execute(trx);
       const companyId = accounts[0]?.company_id;
       if (companyId === undefined) throw new FinanceRefused('not_found');
       const month = `${input.month}-01`;
@@ -757,12 +756,17 @@ export class ChannelFinanceRepository {
 
 // ---- Storing rows --------------------------------------------------------------------------------
 
-type NewEntry = ChannelEntry & { revision: number };
+type NewEntry = ChannelEntry & {
+  revision: number;
+  /** What the row it undoes says, which may be frozen in a filed period (VQ-3). */
+  undoes?: FeeAmounts;
+};
 
 interface StoredEntry extends ChannelEntry {
   revision: number;
   /** False when the last row of this line undoes the one before it. */
   live: boolean;
+  fee: FeeAmounts | undefined;
 }
 
 /** The last row of each line: an odd revision is what counts, an even one undid it. */
@@ -783,9 +787,16 @@ async function liveEntries(
     posted_at: Date;
     amount_pence: string;
     channel_vat_pence: string | null;
+    treatment: FeeTreatment | null;
+    vat_source: FeeVatSource | null;
+    net_pence: string | null;
+    vat_pence: string | null;
+    gross_pence: string | null;
+    reverse_charge_vat_pence: string | null;
   }>`
     SELECT DISTINCT ON (transaction_ref, line) transaction_ref, line, revision, kind, code,
-           order_ref, payout_ref, posted_at, amount_pence, channel_vat_pence
+           order_ref, payout_ref, posted_at, amount_pence, channel_vat_pence, treatment, vat_source,
+           net_pence, vat_pence, gross_pence, reverse_charge_vat_pence
       FROM app.channel_entries
      WHERE workspace_id = ${ctx.workspaceId}::uuid
        AND channel_account_id = ${channelAccountId}::uuid
@@ -807,6 +818,17 @@ async function liveEntries(
       orderRef: r.order_ref,
       payoutRef: r.payout_ref,
       postedAt: r.posted_at,
+      fee:
+        r.vat_source === null
+          ? undefined
+          : {
+              treatment: r.treatment,
+              source: r.vat_source,
+              net: pence(BigInt(r.net_pence ?? 0)),
+              vat: pence(BigInt(r.vat_pence ?? 0)),
+              gross: pence(BigInt(r.gross_pence ?? 0)),
+              reverseChargeVat: pence(BigInt(r.reverse_charge_vat_pence ?? 0)),
+            },
     });
     out.set(r.transaction_ref, lines);
   }
@@ -821,6 +843,17 @@ function undo(old: StoredEntry, now: ChannelEntry | undefined): NewEntry {
     amount: -old.amount,
     vat: old.vat === null ? null : -old.vat,
     payoutRef: now?.payoutRef ?? old.payoutRef,
+    ...(old.fee === undefined
+      ? {}
+      : {
+          undoes: {
+            ...old.fee,
+            net: pence(0n - old.fee.net),
+            vat: pence(0n - old.fee.vat),
+            gross: pence(0n - old.fee.gross),
+            reverseChargeVat: pence(0n - old.fee.reverseChargeVat),
+          },
+        }),
   };
 }
 
@@ -839,14 +872,16 @@ async function insertEntries(
     const fee =
       type === undefined
         ? undefined
-        : feeAmounts(
+        : (e.undoes ??
+          feeAmounts(
             pence(BigInt(-e.amount)),
             e.vat === null ? null : pence(BigInt(-e.vat)),
             type.rule,
-          );
+          ));
     return sql`(${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${account.companyId}::uuid,
       ${account.channelAccountId}::uuid, ${e.transactionRef}, ${e.line}, ${e.revision}, ${e.kind},
-      ${e.code}, ${e.orderRef}, ${e.payoutRef}, ${e.postedAt}, ${day}::date, ${day}::date,
+      ${e.code}, ${e.orderRef}, ${e.payoutRef}, ${e.postedAt}, ${day}::date,
+      app.vat_open_day(${account.companyId}::uuid, ${day}::date),
       ${e.amount}, ${e.vat}::bigint, ${type?.id ?? null}::uuid, ${fee?.treatment ?? null},
       ${fee?.source ?? null}, ${fee?.net ?? null}::bigint, ${fee?.vat ?? null}::bigint,
       ${fee?.gross ?? null}::bigint, ${fee?.reverseChargeVat ?? null}::bigint, ${now})`;
@@ -859,7 +894,11 @@ async function insertEntries(
     VALUES ${sql.join(values)}`.execute(trx);
 }
 
-/** `feeAmounts` for every fee of one type the channel gave no VAT for (half up on the size). */
+/**
+ * `feeAmounts` for every fee of one type the channel gave no VAT for (half up on the size). A fee
+ * of a filed period stays as it was filed, and so does the row that undoes it or that it undoes
+ * (VQ-3): the two always cancel out.
+ */
 async function recalculate(
   trx: Trx,
   ctx: TenantContext,
@@ -874,6 +913,23 @@ async function recalculate(
   const reverse = rule.treatment === 'reverse_charge' ? share(10_000) : sql`0::bigint`;
   // A type is reverse charged although the channel says 0: its 0 only confirms that.
   const givenZero = rule.treatment === 'reverse_charge';
+  // No period can be filed from here to the end of the transaction.
+  await sql`
+    SELECT app.vat_open_day(c.company_id, current_date)
+      FROM (SELECT DISTINCT company_id FROM app.channel_entries
+             WHERE workspace_id = ${ctx.workspaceId}::uuid AND fee_type_id = ${feeTypeId}::uuid) c`.execute(
+    trx,
+  );
+  const filed = (row: string) => sql`EXISTS (
+    SELECT 1 FROM app.vat_filings f
+     WHERE f.workspace_id = e.workspace_id AND f.company_id = e.company_id AND f.unlocked_at IS NULL
+       AND ${sql.ref(`${row}.period_date`)} BETWEEN f.period_from AND f.period_to)`;
+  const open = sql`NOT ${filed('e')} AND NOT EXISTS (
+    SELECT 1 FROM app.channel_entries w
+     WHERE w.workspace_id = e.workspace_id AND w.channel_account_id = e.channel_account_id
+       AND w.transaction_ref = e.transaction_ref AND w.line = e.line
+       AND w.revision = e.revision + CASE WHEN e.revision % 2 = 0 THEN -1 ELSE 1 END
+       AND ${filed('w')})`;
   await sql`
     UPDATE app.channel_entries e
        SET treatment = ${rule.treatment}, vat_source = 'derived', vat_pence = ${vat},
@@ -883,7 +939,8 @@ async function recalculate(
      WHERE e.workspace_id = ${ctx.workspaceId}::uuid AND e.fee_type_id = ${feeTypeId}::uuid
        AND e.kind = 'fee'
        AND (e.channel_vat_pence IS NULL
-            ${givenZero ? sql`OR e.channel_vat_pence = 0` : sql``})`.execute(trx);
+            ${givenZero ? sql`OR e.channel_vat_pence = 0` : sql``})
+       AND ${open}`.execute(trx);
   if (givenZero) return;
   // One that was reverse charged on a channel's 0 goes back to what the channel said.
   await sql`
@@ -891,7 +948,8 @@ async function recalculate(
        SET treatment = 'no_vat', vat_source = 'channel', vat_pence = 0, net_pence = ${cost},
            gross_pence = ${cost}, reverse_charge_vat_pence = 0
      WHERE e.workspace_id = ${ctx.workspaceId}::uuid AND e.fee_type_id = ${feeTypeId}::uuid
-       AND e.kind = 'fee' AND e.channel_vat_pence = 0 AND e.vat_source <> 'channel'`.execute(trx);
+       AND e.kind = 'fee' AND e.channel_vat_pence = 0 AND e.vat_source <> 'channel'
+       AND ${open}`.execute(trx);
 }
 
 // ---- Reading ---------------------------------------------------------------------------------------
@@ -1028,15 +1086,23 @@ async function readInvoiceVat(
                   WHERE v.workspace_id = ${ctx.workspaceId}::uuid) i
         ON i.channel_account_id = f.channel_account_id AND i.company_id = f.company_id
        AND i.month = f.month) m`;
+  // VQ-3: the total counts on the month's last day.
+  const filed = sql`EXISTS (
+    SELECT 1 FROM app.vat_filings p
+     WHERE p.workspace_id = ${ctx.workspaceId}::uuid AND p.company_id = m.company_id
+       AND p.unlocked_at IS NULL
+       AND (m.month + interval '1 month' - interval '1 day')::date
+           BETWEEN p.period_from AND p.period_to)`;
   const { rows } = await sql<{
     channel_account_id: string;
     company_id: string;
     month: string;
     counted: string;
     invoice: string | null;
+    filed: boolean;
   }>`
     SELECT m.channel_account_id, m.company_id, to_char(m.month, 'YYYY-MM') AS month,
-           m.counted::text AS counted, m.invoice::text AS invoice
+           m.counted::text AS counted, m.invoice::text AS invoice, ${filed} AS filed
       FROM ${from} WHERE ${where}
      ORDER BY m.month DESC, m.channel_account_id, m.company_id
      LIMIT ${page.limit} OFFSET ${page.offset}`.execute(trx);
@@ -1049,7 +1115,7 @@ async function readInvoiceVat(
       month: r.month,
       counted: BigInt(r.counted),
       invoice: r.invoice === null ? null : BigInt(r.invoice),
-      filed: false,
+      filed: r.filed,
     })),
     total: Number(one(count).n),
   };

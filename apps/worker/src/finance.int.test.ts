@@ -9,19 +9,21 @@ import {
   CompanyRepository,
   createMainDb,
   FileRepository,
+  FinanceFigureRepository,
   FinanceRepository,
   migrateMain,
   NotificationRepository,
   PayrollRepository,
   RecurringRepository,
   Tenancy,
+  TransferRepository,
   WorkspaceDataKeys,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
 import { acceptUpload, EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from './finance.ts';
 
 const BY = { actor: { kind: 'system' as const } };
@@ -36,6 +38,8 @@ describe('finance jobs (T-1601)', () => {
   let finance: FinanceRepository;
   let recurring: RecurringRepository;
   let payroll: PayrollRepository;
+  let figures: FinanceFigureRepository;
+  let transfers: TransferRepository;
   let store: EncryptedLocalFileStore;
   let daily: ReturnType<typeof financeDailyHandler>;
   let retention: ReturnType<typeof financeRetentionHandler>;
@@ -91,7 +95,18 @@ describe('finance jobs (T-1601)', () => {
         return Promise.resolve();
       },
     });
-    daily = financeDailyHandler({ finance, recurring, notifier });
+    figures = new FinanceFigureRepository(db.db, { now });
+    transfers = new TransferRepository(db.db, {
+      now,
+      render: () => Promise.reject(new Error('The worker makes no transfer record')),
+    });
+    const companies = new CompanyRepository(db.db);
+    daily = financeDailyHandler({
+      finance,
+      recurring,
+      notifier,
+      recharges: { figures, transfers, companies, now },
+    });
     retention = financeRetentionHandler({
       finance,
       payroll,
@@ -138,6 +153,62 @@ describe('finance jobs (T-1601)', () => {
         ...over,
       }),
     );
+
+  it('[ICT-5] from the 3rd, last month’s stock of the other companies is one draft each, once', async () => {
+    const seller = await inWs((c) =>
+      new CompanyRepository(db.db).create(c, {
+        legalName: 'Second Ltd',
+        tradingName: 'Second',
+        registeredAddress: address,
+      }),
+    );
+    const sold = (stock: { companyId: string; cogs: bigint }[]) =>
+      vi.spyOn(figures, 'stockSold').mockResolvedValue(stock);
+    const spy = sold([
+      { companyId: company, cogs: 900n },
+      { companyId: seller, cogs: 4_250n },
+    ]);
+    const drafts = async () =>
+      (await inWs((c) => transfers.list(c, {}, PAGE))).items.map((t) => [
+        t.state,
+        t.fromCompanyId,
+        t.toCompanyId,
+        t.type,
+        t.date,
+        t.net,
+        t.vat,
+      ]);
+    day('2026-12-02');
+    await run(daily);
+    expect(await drafts()).toEqual([]);
+    await inWs((c) => figures.updateSettings(c, BY, { stockRecharge: false }));
+    day('2026-12-03');
+    await run(daily);
+    expect(await drafts()).toEqual([]);
+    await inWs((c) => figures.updateSettings(c, BY, { stockRecharge: true }));
+    await run(daily);
+    day('2026-12-04');
+    await run(daily);
+    const november = ['draft', company, seller, 'stock_recharge', '2026-11-30', 4_250n, 0n];
+    expect(await drafts()).toEqual([november]);
+    expect(spy).toHaveBeenLastCalledWith(expect.anything(), {
+      from: '2026-11-01',
+      to: '2026-11-30',
+    });
+    // An admin says no: not asked again for that month, but for the next one.
+    const { items } = await inWs((c) => transfers.list(c, {}, PAGE));
+    await inWs((c) => transfers.decide(c, BY, items[0]?.id ?? '', 1, 'dismiss'));
+    await run(daily);
+    expect(await drafts()).toEqual([]);
+    sold([{ companyId: seller, cogs: 0n }]);
+    day('2027-01-10');
+    await run(daily);
+    expect(await drafts()).toEqual([]);
+    sold([{ companyId: seller, cogs: 100n }]);
+    await run(daily);
+    expect((await drafts()).map((d) => d[4])).toEqual(['2026-12-31']);
+    vi.restoreAllMocks();
+  });
 
   it('[AT-19][REC-2] a monthly template makes its entry once on the due date and notifies, each month', async () => {
     const t = await inWs((c) =>

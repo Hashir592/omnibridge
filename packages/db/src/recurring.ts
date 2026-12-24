@@ -15,6 +15,7 @@ import {
   auditText,
   bookedCompany,
   FinanceRefused,
+  openDay,
   insertExpense,
   keep,
   moneyAudit,
@@ -264,6 +265,8 @@ export class RecurringRepository {
         let n = firstOccurrenceOnOrAfter(t.frequency, t.startDate, t.nextDate ?? today);
         let day = occurrenceDate(t.frequency, t.startDate, n);
         while (day <= today && (t.endDate === null || day <= t.endDate)) {
+          // VQ-3: an entry of a period that is filed by now is dated the first open day after it.
+          const invoiceDate = await openDay(trx, t.companyId, day);
           const id = await insertExpense(
             trx,
             bound,
@@ -271,10 +274,10 @@ export class RecurringRepository {
             SYSTEM,
             {
               ...t,
-              invoiceDate: day,
-              dueDate: t.dueAfterDays === null ? null : addDays(day, t.dueAfterDays),
+              invoiceDate,
+              dueDate: t.dueAfterDays === null ? null : addDays(invoiceDate, t.dueAfterDays),
               status: t.autoPaid ? 'paid' : 'unpaid',
-              paidDate: t.autoPaid ? day : null,
+              paidDate: t.autoPaid ? invoiceDate : null,
             },
             this.#now(),
             { occurrence: { recurringId: t.id, date: day } },

@@ -12,14 +12,14 @@ const A4: [number, number] = [595.28, 841.89];
 const MARGIN = 48;
 const RIGHT = A4[0] - MARGIN;
 
-const TYPE_LABEL: Record<TransferType, string> = {
+export const TYPE_LABEL: Record<TransferType, string> = {
   fulfilment_service: 'Fulfilment service',
   overhead_recharge: 'Overhead recharge',
   stock_recharge: 'Stock recharge',
   other: 'Other',
 };
 
-const VAT_LABEL: Record<TransferVat, string> = {
+export const VAT_LABEL: Record<TransferVat, string> = {
   standard: 'Standard rate 20%',
   zero: 'Zero rate 0%',
   internal: 'Internal, no VAT effect',
@@ -33,7 +33,7 @@ export function pounds(value: bigint): string {
 }
 
 /** YYYY-MM-DD as DD/MM/YYYY. */
-const day = (d: string) => d.split('-').reverse().join('/');
+export const day = (d: string) => d.split('-').reverse().join('/');
 
 /** Whole words per line; a word that is too long on its own is cut into pieces. */
 function wrap(font: PDFFont, text: string, size: number, width: number): string[] {

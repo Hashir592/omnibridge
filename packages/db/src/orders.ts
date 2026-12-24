@@ -146,14 +146,6 @@ export function piiSubject(channelAccountId: string, externalOrderId: string): s
 }
 
 /**
- * FA-11 / VQ-3: the date a VAT row counts on. A correction to a filed period goes to the next
- * open period; no period can be filed until the VAT quarters module, so today it is the tax point.
- */
-export function vatPeriodDate(taxPoint: string): string {
-  return taxPoint;
-}
-
-/**
  * DEL-1: when a shipped order left, as far as the channel says: its dispatch time, else delivery.
  * With neither, an order seen waiting before (`storedUnshipped`) left with the update that shows it
  * shipped. One first seen shipped may have been edited long after it left, so its stand-in is the
@@ -1304,6 +1296,7 @@ export class OrderIngest implements UnmappedDemand {
     ];
   }
 
+  /** VQ-3: what comes for a filed period counts from the first open day after it. */
   async #ledger(
     trx: Transaction<MainDb>,
     ctx: TenantContext,
@@ -1329,7 +1322,8 @@ export class OrderIngest implements UnmappedDemand {
       VALUES (${ctx.workspaceId}::uuid, ${randomUUID()}::uuid, ${order.company_id}::uuid,
               ${order.id}::uuid, ${row.refundId}::uuid, ${row.entryKey}, ${row.kind}, ${row.groupKey},
               ${row.vatType}, ${row.rateBp}, ${row.provisional}, ${row.gross}, ${row.vat},
-              ${row.gross - row.vat}, ${row.taxPoint}::date, ${vatPeriodDate(row.taxPoint)}::date,
+              ${row.gross - row.vat}, ${row.taxPoint}::date,
+              app.vat_open_day(${order.company_id}::uuid, ${row.taxPoint}::date),
               ${this.#now()})
       ON CONFLICT (workspace_id, entry_key) DO NOTHING`.execute(trx);
     if (numAffectedRows !== 0n) return;

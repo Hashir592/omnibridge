@@ -238,3 +238,36 @@ export {
   isAmazonRelayAddress,
 } from './amazon-mail.ts';
 export { hasOtherLink } from './links.ts';
+export {
+  monthEnd,
+  monthStart,
+  rangeBefore,
+  VAT_CYCLES,
+  vatDueOn,
+  vatPeriodOf,
+  vatPeriods,
+  type DayRange,
+  type VatCycle,
+  type VatCycleHistory,
+} from './vat-periods.ts';
+export {
+  journalsOf,
+  PNL_COST_LINES,
+  PNL_INCOME_LINES,
+  PNL_OVERHEAD_LINES,
+  pnlTotals,
+  settlementOf,
+  VAT_CLAIMABLE_LINES,
+  VAT_NET_LINES,
+  VAT_PAYABLE_LINES,
+  XERO_LINES,
+  type CostBasis,
+  type Journal,
+  type JournalAccount,
+  type JournalFigure,
+  type PnlLine,
+  type PnlTotals,
+  type SettlementLine,
+  type VatTotals,
+  type XeroLine,
+} from './finance-figures.ts';

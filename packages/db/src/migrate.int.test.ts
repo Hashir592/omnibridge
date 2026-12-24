@@ -159,6 +159,7 @@ describe('db-main roles and migrations', () => {
       '0099_validate_amazon_feedback_text',
       '0100_finance_sources',
       '0101_late_ebay_account',
+      '0102_finance_figures',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

@@ -136,6 +136,8 @@ export interface CompaniesTable {
   address_postcode: string;
   address_country: Generated<string>;
   vat_period: Generated<VatPeriod>;
+  /** VQ-1: when an admin confirmed it from the HMRC account (db-main 0102). */
+  vat_cycle_confirmed_at: NullableTime;
   /** Left out on insert: filled by the companies_first_defaults trigger (TEN-2). */
   is_fulfilment_provider: Generated<boolean>;
   is_purchasing_company: Generated<boolean>;
