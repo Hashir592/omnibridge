@@ -260,6 +260,7 @@ export {
   type VatCycleHistory,
 } from './vat-periods.ts';
 export {
+  isLeftOut,
   journalsOf,
   PNL_COST_LINES,
   PNL_INCOME_LINES,
@@ -275,6 +276,7 @@ export {
   type Journal,
   type JournalAccount,
   type JournalFigure,
+  type PnlLeftOutLine,
   type PnlLine,
   type PnlRowsLine,
   type PnlTotals,

@@ -53,6 +53,7 @@ const form = (over: Partial<ExpenseForm> = {}): ExpenseForm => ({
   invoiceNumber: '',
   supplierVat: '',
   notes: '',
+  carrierInvoice: false,
   invoiceDate: '2026-12-01',
   dueDate: null,
   status: 'unpaid',
@@ -125,6 +126,7 @@ describe('the expense form', () => {
         invoice_number: null,
         supplier_vat_number: null,
         notes: null,
+        carrier_invoice: false,
         invoice_date: '2026-12-01',
         due_date: null,
         status: 'unpaid',
@@ -170,6 +172,8 @@ describe('the expense form', () => {
     const r = expensePatch(before, form({ companyId: 'other', notes: 'Corrected' }), names);
     expect(r).toEqual({ ok: true, body: { notes: 'Corrected' } });
     expect(expensePatch(before, form(), names)).toEqual({ ok: true, body: {} });
+    const marked = expensePatch(before, form({ carrierInvoice: true }), names);
+    expect(marked).toEqual({ ok: true, body: { carrier_invoice: true } });
     const unpaid = expensePatch(form({ status: 'paid', paidDate: '2026-12-02' }), before, names);
     expect(unpaid).toEqual({ ok: true, body: { status: 'unpaid', paid_date: null } });
   });
@@ -336,6 +340,7 @@ describe('import', () => {
       'VAT number: Not a VAT number',
     );
     expect(issueText({ code: 'too_old', column: 'invoice_date' })).toBe('Over 6 years old');
+    expect(issueText({ code: 'period_filed', column: 'invoice_date' })).toBe('VAT period is filed');
     expect(issueText({ code: 'some_new_check', column: null })).toBe('Refused (some new check)');
   });
 

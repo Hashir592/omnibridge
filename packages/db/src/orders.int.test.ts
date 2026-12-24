@@ -5,6 +5,7 @@ import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CatalogueRepository } from './catalogue.ts';
+import { FinanceFigureRepository } from './finance-figures.ts';
 import { migrateMain } from './migrate.ts';
 import { OrderReads, type OrderFilter } from './order-reads.ts';
 import { OrderIngest, type IncomingOrder, type OrderIngestPorts } from './orders.ts';
@@ -1171,6 +1172,14 @@ describe('order ingest (T-1001)', () => {
     await ingest.apply(w.ctx, w.account, [returned(o, refundOf('R1', both))]);
     expect(await level(w, w.std)).toEqual({ on_hand: '8', reserved: '0' });
     expect(await shown()).toBe('8');
+    // PL-2: what the order cost, less what comes back, in the same rows as the P&L.
+    const days = { from: '2026-01-01', to: '2027-12-31' };
+    const cost = async () => {
+      const page = { offset: 0, limit: 20 };
+      const figures = new FinanceFigureRepository(db);
+      return (await figures.pnlRows(w.ctx, { ...days, line: 'cogs' }, page)).sum;
+    };
+    expect(await cost()).toBeGreaterThan(0n);
 
     const atOnce = await Promise.all([tick(w, o), tick(w, o)]);
     expect(atOnce.map((x) => x.moved).sort()).toEqual([false, true]);
@@ -1178,6 +1187,7 @@ describe('order ingest (T-1001)', () => {
     expect(await level(w, w.std)).toEqual({ on_hand: '10', reserved: '0' });
     expect(await level(w, w.zero)).toEqual({ on_hand: '10', reserved: '0' });
     expect(await shown()).toBe('10');
+    expect(await cost()).toBe(0n);
     expect(await ticked(w)).toEqual([{ external_refund_id: 'R1', return_to_stock: true }]);
     expect((await returnAudit(w)).map((x) => x.after)).toEqual([
       { order_id: expect.any(String) as string, units: 3 },

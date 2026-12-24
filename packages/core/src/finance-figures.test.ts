@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isLeftOut,
   journalsOf,
   PNL_LEFT_OUT_LINES,
   pnlTotals,
@@ -92,7 +93,6 @@ describe('profit and loss (PL-1)', () => {
 });
 
 describe('Xero journals (XP-2)', () => {
-  const LEFT_OUT: readonly string[] = PNL_LEFT_OUT_LINES;
   const RECHARGES = ['stock_recharge_income', 'stock_recharge_expense'];
   const figures = (): JournalFigure[] =>
     Array.from({ length: 1 + Math.floor(next() * 25) }, () => {
@@ -150,7 +150,7 @@ describe('Xero journals (XP-2)', () => {
           .filter((l) => !(l.account.kind === 'line' && BALANCE.includes(l.account.line)))
           .reduce((sum, l) => sum - l.amount, 0n);
         const inPnl = all.flatMap(({ line, net }) =>
-          (basis === 'cogs' && line === 'stock_purchases') || LEFT_OUT.includes(line)
+          (basis === 'cogs' && line === 'stock_purchases') || isLeftOut(line)
             ? []
             : [{ line, amount: net }],
         );

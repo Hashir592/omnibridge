@@ -50,6 +50,8 @@ export interface RecurringInput {
   invoiceNumber?: string | null;
   supplierVatNumber?: string | null;
   notes?: string | null;
+  /** For every entry it makes; false when left out. */
+  carrierInvoice?: boolean;
   frequency: RecurringFrequency;
   startDate: string;
   endDate?: string | null;
@@ -145,12 +147,12 @@ export class RecurringRepository {
       await sql`
         INSERT INTO app.recurring_expenses (workspace_id, id, company_id, supplier_id, category_id,
           basis, net_pence, vat_pence, gross_pence, vat_rate_bp, vat_edited, invoice_number,
-          supplier_vat_number, notes, frequency, start_date, end_date, due_after_days, auto_paid,
-          next_date, created_at, updated_at)
+          supplier_vat_number, notes, carrier_invoice, frequency, start_date, end_date,
+          due_after_days, auto_paid, next_date, created_at, updated_at)
         VALUES (${bound.workspaceId}::uuid, ${id}::uuid, ${companyId}::uuid, ${supplier.id}::uuid,
           ${category.id}::uuid, ${input.money.basis}, ${money.net}, ${money.vat}, ${money.gross},
           ${money.rateBp}, ${money.vatEdited}, ${text(input.invoiceNumber)}, ${vatNumber},
-          ${text(input.notes)}, ${input.frequency}, ${input.startDate}::date, ${endDate}::date,
+          ${text(input.notes)}, ${input.carrierInvoice ?? false}, ${input.frequency}, ${input.startDate}::date, ${endDate}::date,
           ${input.dueAfterDays ?? null}, ${input.autoPaid}, ${next}::date, ${at}, ${at})`.execute(
         trx,
       );
@@ -206,7 +208,8 @@ export class RecurringRepository {
                vat_edited = ${money.vatEdited},
                invoice_number = ${keep(patch.invoiceNumber, before.invoiceNumber)},
                supplier_vat_number = ${keep(patch.supplierVatNumber, before.supplierVatNumber)},
-               notes = ${keep(patch.notes, before.notes)}, frequency = ${frequency},
+               notes = ${keep(patch.notes, before.notes)},
+               carrier_invoice = ${patch.carrierInvoice ?? before.carrierInvoice}, frequency = ${frequency},
                end_date = ${endDate}::date,
                due_after_days = ${
                  patch.dueAfterDays === undefined ? before.dueAfterDays : patch.dueAfterDays
@@ -380,6 +383,7 @@ interface RecurringDbRow {
   invoice_number: string | null;
   supplier_vat_number: string | null;
   notes: string | null;
+  carrier_invoice: boolean;
   frequency: RecurringFrequency;
   start_date: string;
   end_date: string | null;
@@ -396,7 +400,7 @@ const STATE = sql`(CASE WHEN r.ended_at IS NOT NULL THEN 'ended'
 
 const COLUMNS = sql`r.id, r.company_id, r.supplier_id, s.name AS supplier, r.category_id,
   c.name AS category, r.basis, r.net_pence, r.vat_pence, r.gross_pence, r.vat_rate_bp,
-  r.vat_edited, r.invoice_number, r.supplier_vat_number, r.notes, r.frequency,
+  r.vat_edited, r.invoice_number, r.supplier_vat_number, r.notes, r.carrier_invoice, r.frequency,
   r.start_date::text AS start_date, r.end_date::text AS end_date, r.due_after_days, r.auto_paid,
   ${STATE} AS state, r.next_date::text AS next_date, r.created_at, r.updated_at`;
 
@@ -429,6 +433,7 @@ function toRecurring(r: RecurringDbRow): RecurringRow {
     invoiceNumber: r.invoice_number,
     supplierVatNumber: r.supplier_vat_number,
     notes: r.notes,
+    carrierInvoice: r.carrier_invoice,
     frequency: r.frequency,
     startDate: r.start_date,
     endDate: r.end_date,
@@ -450,6 +455,7 @@ function auditValues(r: RecurringRow): Record<string, unknown> {
     invoice_number: r.invoiceNumber,
     supplier_vat_number: r.supplierVatNumber,
     notes: auditText(r.notes),
+    carrier_invoice: r.carrierInvoice,
     frequency: r.frequency,
     start_date: r.startDate,
     end_date: r.endDate,

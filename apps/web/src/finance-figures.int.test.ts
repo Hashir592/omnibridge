@@ -626,7 +626,7 @@ describe('finance figure routes (T-1702)', () => {
     const id = String(made.body.id);
     const off = await call(W.finance, 'PATCH', `/expenses/${id}`, { carrier_invoice: false });
     expect(off.body.carrier_invoice).toBe(false);
-    expect((await call(W.finance, 'DELETE', `/expenses/${id}`)).status).toBe(204);
+    expect((await send(W.finance, 'DELETE', `/expenses/${id}`)).statusCode).toBe(204);
   });
 
   it('[PL-4] the P&L belongs to Finance: the Sales & Profit view does not open it', async () => {

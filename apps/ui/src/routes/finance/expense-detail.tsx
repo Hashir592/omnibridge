@@ -221,6 +221,11 @@ function Detail({ expense: e }: { expense: ExpenseDetail }) {
                   </Link>
                 </DetailRow>
               )}
+              {e.carrier_invoice && (
+                <DetailRow label="Carrier’s invoice for labels">
+                  Yes. The P&L leaves its cost out.
+                </DetailRow>
+              )}
               <DetailRow label="Notes">
                 {e.notes ? (
                   <span className="break-words whitespace-pre-wrap">{e.notes}</span>

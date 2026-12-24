@@ -45,6 +45,7 @@ const FINANCE_FIELDS = [
   'status',
   'paid_date',
   'notes',
+  'carrier_invoice',
   'attachment',
 ] as const;
 
@@ -70,6 +71,7 @@ const RECURRING_FIELDS = [
   'invoice_number',
   'supplier_vat_number',
   'notes',
+  'carrier_invoice',
   'frequency',
   'start_date',
   'end_date',

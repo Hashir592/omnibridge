@@ -46,6 +46,8 @@ export interface ImportLookups {
   existingInvoices: ReadonlySet<string>;
   /** `importAmountKey` of saved expenses. */
   existingAmounts: ReadonlySet<string>;
+  /** The VAT periods those companies have filed: nothing new is dated in one (VQ-3). */
+  filed: readonly { companyId: string; from: string; to: string }[];
   /** The London day: an invoice past its 6 years is not taken (EXP-6). */
   today: string;
 }
@@ -183,6 +185,13 @@ function checkRow(
   const invoiceDate = read('invoice_date', 'invalid_date', parseDay);
   if (invoiceDate !== null && pastRetention(invoiceDate, lookups.today)) {
     fail('too_old', 'invoice_date');
+  } else if (
+    invoiceDate !== null &&
+    lookups.filed.some(
+      (p) => p.companyId === companyId && p.from <= invoiceDate && invoiceDate <= p.to,
+    )
+  ) {
+    fail('period_filed', 'invoice_date');
   }
   const dueDate = read('due_date', 'invalid_date', parseDay);
   const category = text('category');
