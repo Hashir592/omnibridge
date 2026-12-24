@@ -91,7 +91,7 @@ interface ReminderDbRow {
 const REMINDER = sql`
   r.id, r.title, r.details, r.due_at, r.start_day::text AS start_day, r.due_day::text AS due_day,
   r.due_time, r.snoozed, r.recurrence, r.assignee_id, a.name AS assignee_name, r.created_by,
-  c.name AS created_by_name, r.completed_at, r.version`;
+  c.name AS created_by_name, r.completed_at, r.version::int AS version`;
 const PEOPLE = sql`
   LEFT JOIN app.users a ON a.id = r.assignee_id LEFT JOIN app.users c ON c.id = r.created_by`;
 
@@ -404,7 +404,7 @@ interface NoteDbRow {
   version: number;
 }
 
-const NOTE = sql`n.id, n.title, n.shared, n.author_id, u.name AS author_name, n.updated_at, n.version`;
+const NOTE = sql`n.id, n.title, n.shared, n.author_id, u.name AS author_name, n.updated_at, n.version::int AS version`;
 
 const toNote = (n: NoteDbRow): NoteSummary => ({
   id: n.id,

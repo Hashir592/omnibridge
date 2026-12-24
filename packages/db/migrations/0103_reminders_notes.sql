@@ -30,7 +30,7 @@ CREATE TABLE app.reminders (
   updated_at timestamptz NOT NULL,
   notified_at timestamptz,
   completed_at timestamptz,
-  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  version bigint NOT NULL DEFAULT 1 CHECK (version >= 1),
   PRIMARY KEY (workspace_id, id)
 );
 CREATE INDEX reminders_open ON app.reminders (workspace_id, due_at, id) WHERE completed_at IS NULL;
@@ -46,7 +46,7 @@ CREATE TABLE app.notes (
   author_id uuid NOT NULL REFERENCES app.users (id),
   created_at timestamptz NOT NULL,
   updated_at timestamptz NOT NULL,
-  version integer NOT NULL DEFAULT 1 CHECK (version >= 1),
+  version bigint NOT NULL DEFAULT 1 CHECK (version >= 1),
   PRIMARY KEY (workspace_id, id)
 );
 CREATE INDEX notes_recent ON app.notes (workspace_id, updated_at DESC, id);
