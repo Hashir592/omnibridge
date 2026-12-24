@@ -55,7 +55,7 @@ import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
 import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
-import { toolHandlers } from './tools.ts';
+import { toolHandlers, type ToolOptions } from './tools.ts';
 import type { AuthService } from './auth/service.ts';
 import { contractRoutesPlugin, installContract, type Handlers } from './contract.ts';
 import type { SpaFiles } from './spa.ts';
@@ -171,6 +171,8 @@ export interface WebAppOptions {
   financeSources?: FinanceSourceOptions;
   /** Finance II, the figures (T-1702). Off without it. */
   financeFigures?: FinanceFigureOptions;
+  /** Reminders and Notes (T-1401). Off without it. */
+  tools?: ToolOptions;
   /** ADR-059: reads a workspace's module toggles; without it every route behind one answers 404. */
   modules?: Pick<WorkspaceRepository, 'moduleOn'>;
   /** Collect the OpenAPI document; set by the contract generator and tests only. */
@@ -276,6 +278,7 @@ export function buildWebApp({
   finance,
   financeSources,
   financeFigures,
+  tools,
   modules,
 }: WebAppOptions) {
   const app = Fastify({ loggerInstance: logger, trustProxy: trustedProxies ?? false });
@@ -356,7 +359,7 @@ export function buildWebApp({
     ...financeHandlers(finance),
     ...financeSourceHandlers(financeSources),
     ...financeFigureHandlers(financeFigures),
-    ...toolHandlers(),
+    ...toolHandlers(tools),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

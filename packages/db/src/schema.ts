@@ -340,6 +340,8 @@ export interface NotificationsTable {
   tab: string;
   company_id: string | null;
   channel_account_id: string | null;
+  /** For this member only; null: everybody with the tab and the company (T-1401). */
+  user_id: ColumnType<string | null, string | null | undefined, string | null>;
   record_kind: string;
   record_id: string;
   params: ColumnType<unknown, string, string>;

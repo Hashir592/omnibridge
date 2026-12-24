@@ -5,7 +5,6 @@
  */
 import type { AdsOverview } from './ads.ts';
 import type { ForecastPage } from './forecast.ts';
-import type { Note, Reminder } from './tools.ts';
 import type { Pnl, VatCompany } from './finance.ts';
 import type { HomeSummary } from './home.ts';
 import type { ProfitSummary } from './profit.ts';
@@ -32,8 +31,6 @@ export const mockApi = {
   pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),
   ads: (params: Params) => getJson<AdsOverview>(`/api/mock/advertising?${qs(params)}`),
   forecast: (params: Params) => getJson<ForecastPage>(`/api/mock/forecasting?${qs(params)}`),
-  reminders: () => getJson<Reminder[]>('/api/mock/reminders'),
-  notes: () => getJson<Note[]>('/api/mock/notes'),
 
   // T-0306 client changes (PROPOSED SHAPES).
   todayOrders: (channel: Channel, company: string) =>

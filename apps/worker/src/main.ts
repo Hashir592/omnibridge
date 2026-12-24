@@ -49,6 +49,7 @@ import {
   NotificationRepository,
   PayrollRepository,
   PlatformHousekeeping,
+  ReminderRepository,
   PlatformSecuritySignals,
   RecurringRepository,
   TransferRepository,
@@ -128,6 +129,7 @@ import {
 import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from './finance.ts';
 import { createProviderGovernor } from './governor.ts';
 import { labelsCreateHandler, labelsDiscardHandler, labelsFetchHandler } from './labels.ts';
+import { remindersDueHandler, sweepReminders } from './reminders.ts';
 import { shippingWatchHandler, sweepShippingWatch } from './shipping.ts';
 import { watchAmazonApp } from './amazon-app.ts';
 import { readAmazonMailbox } from './amazon-mail.ts';
@@ -235,6 +237,7 @@ const notifier = new Notifier({
   store: notifications,
   onRaised: emailOnRaise({ queue, recipients: notifications }),
 });
+const reminders = new ReminderRepository(handlerDb.db);
 const financeRepo = new FinanceRepository(handlerDb.db, {
   dataKeys: new WorkspaceDataKeys(secretsKeyring),
 });
@@ -705,6 +708,7 @@ await registerHandlers(queue, {
   }),
   'labels.fetch': labelsFetchHandler(labelDeps),
   'labels.discard': labelsDiscardHandler(labelDeps),
+  'reminders.due': remindersDueHandler({ reminders, notifier }),
   'notify.email': notifyEmailHandler({
     tenancy: new Tenancy(handlerDb.db),
     notifications,
@@ -737,6 +741,9 @@ const closePlatformJobs = await startPlatformJobs({
   watchTokens: (directory) => sweepTokenWatch({ directory, queue }),
   // T-1601: recurring entries, bill reminders and the 6-year purges, daily.
   runFinance: (directory) => sweepFinanceDaily({ directory, queue }),
+  // T-1401: reminders that are due, every minute (TOOL-1).
+  tellReminders: (directory) =>
+    sweepReminders({ directory, tenancy: new Tenancy(bookkeepingDb.db), reminders, queue }),
   // T-1501: eBay's own limits, hourly (EBAY-8); a revoked token shows within the hour (EBAY-5).
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).

@@ -65,6 +65,7 @@ export async function startPlatformJobs({
   watchShipping,
   watchTokens,
   runFinance,
+  tellReminders,
   runEbayHourly,
   watchEbayTermination,
   watchAmazon,
@@ -96,6 +97,8 @@ export async function startPlatformJobs({
   watchTokens: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1601: one finance.daily and one finance.retention job per workspace, daily. */
   runFinance: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1401: one reminders.due job per workspace with something due (TOOL-1), every minute. */
+  tellReminders: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one ebay.hourly job per workspace (EBAY-8), hourly. */
   runEbayHourly: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1801: one amazon.watch job per workspace (AMZ-12, AMZ-13), hourly. */
@@ -157,6 +160,9 @@ export async function startPlatformJobs({
       'finance.daily-sweep': async () => {
         const workspaces = await runFinance(directory);
         logger.info({ event: 'finance.daily_sweep', count: workspaces }, 'finance jobs sent');
+      },
+      'reminders.due-sweep': async () => {
+        await tellReminders(directory);
       },
       'ebay.hourly-sweep': async () => {
         await runEbayHourly(directory);

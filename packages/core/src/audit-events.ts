@@ -207,6 +207,10 @@ export const AUDIT_EVENTS = {
   'order_group.member_removed': spec('order_group', ['order_id', 'member_count'], {
     reasonRequired: true,
   }),
+  // Shared notes (T-1401, TOOL-2): by ID, never the title or the text. A private note has no event.
+  'note.shared': spec('note', []),
+  'note.unshared': spec('note', []),
+  'note.deleted': spec('note', ['author_id']),
   // Finance (M16, M17): every create, edit and delete; moving a cost to another company needs a
   // reason (EXP-4).
   'finance.created': spec('finance_record', FINANCE_FIELDS, { finance: true }),

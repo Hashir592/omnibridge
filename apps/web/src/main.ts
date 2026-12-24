@@ -20,7 +20,9 @@ import {
   EbayInboxRepository,
   EbayStandardsRepository,
   ErasureRequestRepository,
+  NoteRepository,
   NotificationRepository,
+  ReminderRepository,
   AuditLog,
   AuthStore,
   CompanyRepository,
@@ -492,6 +494,7 @@ const app = buildWebApp({
     files: fileStore,
     audit: new AuditLog(main.db),
   },
+  tools: { reminders: new ReminderRepository(main.db), notes: new NoteRepository(main.db) },
   // The eBay account deletion endpoint (EBAY-2), when its secrets are mounted.
   ...(() => {
     // AT-10: a verified notice is matched in the vault and queued by ref (FA-14).

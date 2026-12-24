@@ -326,7 +326,8 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'users',
     'USR-9',
   ),
-  t('reminders.due', 'Reminder due', ['info'], [], 'reminders', 'TOOL-1'),
+  // For the member it is for, in the app and by email (ADR-114 7).
+  { ...t('reminders.due', 'Reminder due', ['info'], [], 'reminders', 'TOOL-1'), emailed: true },
   // Security alerts (SEC-12, T-0503; severities agreed by Hashir and S1, 19 Nov 2026). Workspace
   // ones are on the Users tab, so they reach admins only; vault-wide ones are platform-level.
   t(
@@ -471,6 +472,8 @@ export interface RaiseInput {
   readonly signal?: NotificationSignal;
   readonly companyId?: string;
   readonly channelAccountId?: string;
+  /** For this member only (TOOL-1). Without it: everybody with the type's tab and the company. */
+  readonly userId?: string;
   /** Values must be UUIDs, finite numbers or booleans. */
   readonly params?: NotificationParams;
 }
@@ -483,6 +486,7 @@ export interface CheckedRaise {
   readonly record: NotificationRecord;
   readonly companyId: string | null;
   readonly channelAccountId: string | null;
+  readonly userId: string | null;
   readonly params: NotificationParams;
 }
 
@@ -541,11 +545,15 @@ export function checkRaise(input: RaiseInput, scope: 'workspace' | 'platform'): 
   for (const [name, value] of [
     ['companyId', input.companyId],
     ['channelAccountId', input.channelAccountId],
+    ['userId', input.userId],
   ] as const) {
     if (value !== undefined && !isUuid(value)) throw new InvalidNotification(`Bad ${name}`);
   }
-  if (scope === 'platform' && (input.companyId ?? input.channelAccountId) !== undefined) {
-    throw new InvalidNotification('A platform notice has no company or channel account');
+  if (
+    scope === 'platform' &&
+    (input.companyId ?? input.channelAccountId ?? input.userId) !== undefined
+  ) {
+    throw new InvalidNotification('A platform notice has no company, channel account or member');
   }
   const params = input.params ?? {};
   const entries = Object.entries(params);
@@ -565,6 +573,7 @@ export function checkRaise(input: RaiseInput, scope: 'workspace' | 'platform'): 
     record: { kind, id },
     companyId: input.companyId ?? null,
     channelAccountId: input.channelAccountId ?? null,
+    userId: input.userId ?? null,
     params: { ...params },
   };
 }

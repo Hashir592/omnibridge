@@ -530,6 +530,17 @@ export const financeDailyJob = defineJob({
 });
 
 /**
+ * T-1401 (TOOL-1): tells whom each reminder of one workspace that is now due is for. A repeat finds
+ * nothing left to tell.
+ */
+export const remindersDueJob = defineJob({
+  type: 'reminders.due',
+  payload: z.object({}).strict(),
+  retry: { limit: 5, delaySeconds: 30, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 300,
+});
+
+/**
  * T-1601 (EXP-6, PAY-6, PRD 7.3): one workspace's expenses, payroll records and files past their
  * retention are deleted. A repeat deletes nothing more.
  */
@@ -626,6 +637,7 @@ export const JOBS: readonly JobDefinition[] = [
   ebayAccountPurgeJob,
   financeDailyJob,
   financeRetentionJob,
+  remindersDueJob,
 ];
 
 /**
@@ -720,6 +732,16 @@ export const queueReleaseFailedJob = definePlatformJob({
 });
 
 /**
+ * T-1401 (TOOL-1): every minute, one reminders.due job per workspace with a reminder to tell of.
+ * Light: one indexed read per workspace.
+ */
+export const remindersDueSweepJob = definePlatformJob({
+  type: 'reminders.due-sweep',
+  cron: '* * * * *',
+  heavy: false,
+});
+
+/**
  * T-1803 (CS-6): Amazon's emails with buyer messages, every 2 minutes. One mailbox serves every
  * workspace, so the job has none: whose an email is, its address says. Light: one connection.
  */
@@ -772,4 +794,5 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   amazonAppWatchJob,
   amazonMailPollJob,
   ebaySigningKeyJob,
+  remindersDueSweepJob,
 ];
