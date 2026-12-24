@@ -55,6 +55,7 @@ import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
 import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
+import { toolHandlers } from './tools.ts';
 import type { AuthService } from './auth/service.ts';
 import { contractRoutesPlugin, installContract, type Handlers } from './contract.ts';
 import type { SpaFiles } from './spa.ts';
@@ -352,6 +353,7 @@ export function buildWebApp({
     ...financeHandlers(finance),
     ...financeSourceHandlers(financeSources),
     ...financeFigureHandlers(),
+    ...toolHandlers(),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';
