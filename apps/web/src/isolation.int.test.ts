@@ -1829,6 +1829,44 @@ ${MARKER}-SKU,99`,
           params: { accountId: b.amazon },
           body: { accounting: 'marketplace_accounts_for_vat', from: '2026-12-01' },
         },
+        // T-1401: B's reminders and notes do not exist for A.
+        listReminders: {},
+        listReminderAssignees: {},
+        getReminder: { params: { reminderId: b.amazon } },
+        createReminder: {
+          body: {
+            title: 'Walker',
+            due_date: '2027-01-31',
+            due_time: '09:00',
+            recurrence: 'none',
+            assignee_id: userB,
+          },
+        },
+        updateReminder: {
+          params: { reminderId: b.amazon },
+          body: {
+            title: 'Walker',
+            due_date: '2027-01-31',
+            due_time: '09:00',
+            recurrence: 'none',
+            assignee_id: userB,
+            expected_version: 1,
+          },
+        },
+        completeReminder: { params: { reminderId: b.amazon }, body: { expected_version: 1 } },
+        snoozeReminder: {
+          params: { reminderId: b.amazon },
+          body: { expected_version: 1, until: 'hour' },
+        },
+        deleteReminder: { params: { reminderId: b.amazon } },
+        listNotes: {},
+        getNote: { params: { noteId: b.amazon } },
+        createNote: { body: { title: 'Walker', body: 'Walker' } },
+        updateNote: {
+          params: { noteId: b.amazon },
+          body: { title: 'Walker', body: 'Walker', shared: true, expected_version: 1 },
+        },
+        deleteNote: { params: { noteId: b.amazon } },
         // eBay webhook (T-0602): unconfigured here, so it answers 503 or 401 and leaks nothing.
         ebayAccountDeletionChallenge: { query: { challenge_code: MARKER } },
         ebayAccountDeletion: {

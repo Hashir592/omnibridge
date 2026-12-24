@@ -2339,6 +2339,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/notes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** My notes and the shared ones, last edited first */
+    get: operations['listNotes'];
+    put?: never;
+    /** Add a note */
+    post: operations['createNote'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/notes/{noteId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One note */
+    get: operations['getNote'];
+    /** Change or share a note */
+    put: operations['updateNote'];
+    post?: never;
+    /** Delete a note */
+    delete: operations['deleteNote'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/notifications': {
     parameters: {
       query?: never;
@@ -3088,6 +3125,94 @@ export interface paths {
     put?: never;
     /** Suspend a workspace */
     post: operations['suspendWorkspace'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reminder-assignees': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Who a reminder can be for */
+    get: operations['listReminderAssignees'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reminders': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** My reminders, and those I made for somebody else */
+    get: operations['listReminders'];
+    put?: never;
+    /** Add a reminder */
+    post: operations['createReminder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reminders/{reminderId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One reminder */
+    get: operations['getReminder'];
+    /** Change an open reminder */
+    put: operations['updateReminder'];
+    post?: never;
+    /** Delete a reminder */
+    delete: operations['deleteReminder'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reminders/{reminderId}/complete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Complete a reminder */
+    post: operations['completeReminder'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/reminders/{reminderId}/snooze': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Snooze a reminder */
+    post: operations['snoozeReminder'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6763,6 +6888,56 @@ export interface components {
       /** @enum {string} */
       vat_period?: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
     };
+    Note: {
+      author: components['schemas']['ToolPerson'];
+      body: string;
+      can_delete: boolean;
+      can_edit: boolean;
+      /** Format: uuid */
+      id: string;
+      shared: boolean;
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+      version: number;
+    };
+    NoteInput: {
+      author: components['schemas']['ToolPersonInput'];
+      body: string;
+      can_delete: boolean;
+      can_edit: boolean;
+      /** Format: uuid */
+      id: string;
+      shared: boolean;
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+      version: number;
+    };
+    NoteSummary: {
+      author: components['schemas']['ToolPerson'];
+      can_delete: boolean;
+      can_edit: boolean;
+      /** Format: uuid */
+      id: string;
+      shared: boolean;
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+      version: number;
+    };
+    NoteSummaryInput: {
+      author: components['schemas']['ToolPersonInput'];
+      can_delete: boolean;
+      can_edit: boolean;
+      /** Format: uuid */
+      id: string;
+      shared: boolean;
+      title: string;
+      /** Format: date-time */
+      updated_at: string;
+      version: number;
+    };
     Notification: {
       channelAccountId: string | null;
       companyId: string | null;
@@ -7819,6 +7994,52 @@ export interface components {
       return_to_stock: boolean;
       vat_pence: number;
     };
+    Reminder: {
+      assignee: components['schemas']['ToolPerson'];
+      can_edit: boolean;
+      completed_at: string | null;
+      created_by: components['schemas']['ToolPerson'];
+      details: string;
+      /** Format: date-time */
+      due_at: string;
+      /** Format: date */
+      due_date: string;
+      due_time: string;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      recurrence: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+      snoozed: boolean;
+      title: string;
+      version: number;
+    };
+    ReminderCompleted: {
+      completed: components['schemas']['Reminder'];
+      next: components['schemas']['Reminder'] | null;
+    };
+    ReminderCompletedInput: {
+      completed: components['schemas']['ReminderInput'];
+      next: components['schemas']['ReminderInput'] | null;
+    };
+    ReminderInput: {
+      assignee: components['schemas']['ToolPersonInput'];
+      can_edit: boolean;
+      completed_at: string | null;
+      created_by: components['schemas']['ToolPersonInput'];
+      details: string;
+      /** Format: date-time */
+      due_at: string;
+      /** Format: date */
+      due_date: string;
+      due_time: string;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      recurrence: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+      snoozed: boolean;
+      title: string;
+      version: number;
+    };
     ReorderSettings: {
       lead_time_days: number;
       safety_days: number;
@@ -8534,6 +8755,16 @@ export interface components {
       /** Format: uri */
       termsUrl: string;
       version: string;
+    };
+    ToolPerson: {
+      /** Format: uuid */
+      id: string;
+      name: string | null;
+    };
+    ToolPersonInput: {
+      /** Format: uuid */
+      id: string;
+      name: string | null;
     };
     TrackingPush: {
       attempts: number;
@@ -16835,6 +17066,229 @@ export interface operations {
       };
     };
   };
+  listNotes: {
+    parameters: {
+      query?: {
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['NoteSummary'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  createNote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          body: string;
+          /** @default false */
+          shared?: boolean;
+          title: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Note'];
+        };
+      };
+    };
+  };
+  getNote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        noteId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Note'];
+        };
+      };
+    };
+  };
+  updateNote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        noteId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          body: string;
+          expected_version: number;
+          shared: boolean;
+          title: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Note'];
+        };
+      };
+    };
+  };
+  deleteNote: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        noteId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listNotifications: {
     parameters: {
       query?: {
@@ -19048,6 +19502,377 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WorkspaceStatusChange'];
+        };
+      };
+    };
+  };
+  listReminderAssignees: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['ToolPerson'][];
+          };
+        };
+      };
+    };
+  };
+  listReminders: {
+    parameters: {
+      query?: {
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        state?: 'open' | 'done';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['Reminder'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  createReminder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          assignee_id: string;
+          /** @default  */
+          details?: string;
+          /** Format: date */
+          due_date: string;
+          due_time: string;
+          /** @enum {string} */
+          recurrence: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+          title: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Reminder'];
+        };
+      };
+    };
+  };
+  getReminder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        reminderId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Reminder'];
+        };
+      };
+    };
+  };
+  updateReminder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        reminderId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          assignee_id: string;
+          /** @default  */
+          details?: string;
+          /** Format: date */
+          due_date: string;
+          due_time: string;
+          expected_version: number;
+          /** @enum {string} */
+          recurrence: 'none' | 'daily' | 'weekly' | 'monthly' | 'yearly';
+          title: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Reminder'];
+        };
+      };
+    };
+  };
+  deleteReminder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        reminderId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  completeReminder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        reminderId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          expected_version: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReminderCompleted'];
+        };
+      };
+    };
+  };
+  snoozeReminder: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        reminderId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          expected_version: number;
+          /** @enum {string} */
+          until: 'hour' | 'tomorrow' | 'next_week';
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Reminder'];
         };
       };
     };
