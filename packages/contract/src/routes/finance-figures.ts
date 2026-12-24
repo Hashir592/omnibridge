@@ -332,6 +332,16 @@ export const PnlLineSchema = z
   ])
   .meta({ id: 'PnlLine' });
 
+/** ADR-115: what a P&L leaves out has rows too, so the amount left out can be opened (FIN-2). */
+export const PNL_LEFT_OUT_LINES = [
+  'stock_recharge_income',
+  'stock_recharge_expense',
+  'carrier_invoices',
+] as const;
+export const PnlRowsLineSchema = z
+  .enum([...PnlLineSchema.options, ...PNL_LEFT_OUT_LINES])
+  .meta({ id: 'PnlRowsLine' });
+
 export const PnlFigureSchema = z
   .object({
     line: PnlLineSchema,
@@ -381,6 +391,20 @@ export const ProfitAndLossSchema = z
     transfers_removed_pence: SignedPence,
     /** PL-2: on the COGS basis these are not in the P&L. Their rows are the Purchases report. */
     stock_purchases_left_out_pence: SignedPence,
+    /**
+     * PL-2: on the COGS basis a stock recharge is a stock purchase, so neither side is in the P&L.
+     * Both are 0 on the purchases basis. A recharge between two companies of a combined P&L is in
+     * `transfers_removed_pence` instead. Rows: `stock_recharge_income`, `stock_recharge_expense`.
+     */
+    stock_recharges_left_out: z.object({
+      income_pence: SignedPence,
+      expense_pence: SignedPence,
+    }),
+    /**
+     * On both bases: the net of expenses marked as the carrier's invoice (`carrier_invoice`), as the
+     * price of each label is in `labels`. Rows: `carrier_invoices`.
+     */
+    carrier_invoices_left_out_pence: SignedPence,
     /** Order lines sold without a COGS on that day: their cost counts as 0. */
     lines_without_cogs: z.number().int().min(0),
   })
@@ -407,7 +431,7 @@ export const listProfitAndLossRows = defineRoute({
     pageQuery.extend({
       company_id: z.uuid().optional(),
       ...range,
-      line: PnlLineSchema,
+      line: PnlRowsLineSchema,
       channel_account_id: z.uuid().optional(),
       category_id: z.uuid().optional(),
     }),

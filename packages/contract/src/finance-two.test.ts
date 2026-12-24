@@ -9,10 +9,13 @@ import {
   financeSourceRoutes,
   getProfitAndLoss,
   getVatSettlement,
+  listProfitAndLossRows,
   listVatRows,
   PayoutRowSchema,
   PayoutSchema,
+  PNL_LEFT_OUT_LINES,
   PnlFigureSchema,
+  PnlLineSchema,
   setChannelInvoiceVat,
   setFeeType,
   TransferSchema,
@@ -133,6 +136,16 @@ describe('the Finance II contract (M17: T-1701, T-1702)', () => {
     const unlock = (reason: string) =>
       unlockVatPeriod.body.safeParse({ ...quarter, reason }).success;
     expect([unlock(REASON), unlock('  oops    ')]).toEqual([true, false]);
+  });
+
+  it('[PL-2] what the P&L leaves out has rows, and is never a line that adds up', () => {
+    const line = (l: string) =>
+      listProfitAndLossRows.query.safeParse({ from: '2026-10-01', to: '2026-10-31', line: l })
+        .success;
+    for (const l of PNL_LEFT_OUT_LINES) {
+      expect([l, line(l), PnlLineSchema.safeParse(l).success]).toEqual([l, true, false]);
+    }
+    expect([line('cogs'), line('nothing')]).toEqual([true, false]);
   });
 
   it('[VQ-4][PL-1][XP-1] a range runs forward, over at most two years', () => {

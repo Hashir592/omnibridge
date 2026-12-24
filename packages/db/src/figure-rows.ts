@@ -1,4 +1,4 @@
-import type { DayRange, PnlLine, TenantContext, SettlementLine } from '@omnibridge/core';
+import type { DayRange, PnlRowsLine, TenantContext, SettlementLine } from '@omnibridge/core';
 import { sql, type RawBuilder } from 'kysely';
 
 /*
@@ -224,7 +224,7 @@ const IS_STOCK = sql`(c.name_key = 'stock purchases')`;
  * PL-1: the rows of a P&L, counted on the day they belong to, without VAT that is owed or claimed.
  * A transfer whose two companies are both in it is left out (PL-3).
  */
-export function pnlRows(scope: FigureScope, lines?: readonly PnlLine[]): RawBuilder<unknown> {
+export function pnlRows(scope: FigureScope, lines?: readonly PnlRowsLine[]): RawBuilder<unknown> {
   const { mine, during } = parts(scope);
   const { from, to } = scope.range;
   const refunded = sql`(SELECT coalesce(-sum(v.gross_pence), 0)::bigint FROM app.vat_ledger v
