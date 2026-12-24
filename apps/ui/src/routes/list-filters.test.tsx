@@ -9,7 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { getResponse } from 'msw';
-import type { ComponentType } from 'react';
+import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlers } from '../mocks/handlers.ts';
 import { router as appRouter } from '../router.tsx';
@@ -54,7 +54,7 @@ const readerOf = (path: string) => {
 let asked: URL[] = [];
 const last = (path: string) => asked.filter((u) => u.pathname === `/api${path}`).at(-1);
 
-function show(path: string, search: string, component: ComponentType) {
+function show(path: string, search: string, component: () => ReactNode) {
   const root = createRootRoute();
   const router = createRouter({
     routeTree: root.addChildren([
