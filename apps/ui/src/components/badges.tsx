@@ -46,7 +46,7 @@ export function CompanySwatch({ company }: { company: Company }) {
   );
 }
 
-const CHANNEL: Record<Channel, { label: string }> = {
+export const CHANNEL: Record<Channel, { label: string }> = {
   amazon: { label: 'Amazon' },
   ebay: { label: 'eBay' },
   website: { label: 'Website' },

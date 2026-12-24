@@ -15,12 +15,13 @@ import type {
   StockRow,
 } from '../../auth/api.ts';
 
-/** The list views, as the URL names them (notification links use oversold and sync). */
-export type StockView = 'all' | 'oversold' | 'sync' | 'manual' | 'bundles';
+/** The list views, as the URL names them (notification links use oversold and sync, Home ebay_stale). */
+export type StockView = 'all' | 'oversold' | 'sync' | 'ebay_stale' | 'manual' | 'bundles';
 
 export function filterOf(view: StockView): StockFilter | undefined {
   if (view === 'oversold') return 'oversold';
   if (view === 'sync') return 'sync_failed';
+  if (view === 'ebay_stale') return 'ebay_stale';
   if (view === 'manual') return 'manual';
   if (view === 'bundles') return 'bundles';
   return undefined;

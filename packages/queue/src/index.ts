@@ -69,6 +69,8 @@ export {
   authLockNoticeJob,
   accessReviewJob,
   accessReviewSweepJob,
+  forecastDailyJob,
+  forecastDailySweepJob,
   housekeepingSweepJob,
   jobsRetentionJob,
   authInviteJob,

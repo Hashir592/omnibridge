@@ -1,6 +1,6 @@
 import type { noteRoutes, reminderRoutes } from '@omnibridge/contract';
 import { pageOffset, pageResult } from '@omnibridge/contract';
-import { ApiError, type MemberAccess } from '@omnibridge/core';
+import { ApiError, londonDate, type MemberAccess } from '@omnibridge/core';
 import {
   ToolRefused,
   type Note,
@@ -21,6 +21,7 @@ import type { Handlers } from './contract.ts';
 export interface ToolOptions {
   reminders: ReminderRepository;
   notes: NoteRepository;
+  now?: () => Date;
 }
 
 const notFound = (detail?: string) =>
@@ -126,17 +127,19 @@ export function toolHandlers(
       deleteNote: off,
     };
   }
-  const { reminders, notes } = options;
+  const { reminders, notes, now = () => new Date() } = options;
   const by = (session: { userId: string }, request: { ip: string }): ToolActor => ({
     actor: { kind: 'user', userId: session.userId },
     ip: request.ip,
   });
   return {
     listReminders: async ({ query, tenant, session }) => {
-      const { items, total } = await reminders.list(tenant, query.state, {
-        limit: query.limit,
-        offset: pageOffset(query),
-      });
+      const { items, total } = await reminders.list(
+        tenant,
+        query.state,
+        { limit: query.limit, offset: pageOffset(query) },
+        query.due === 'today' ? londonDate(now()) : undefined,
+      );
       return {
         status: 200,
         body: await counted(

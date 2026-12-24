@@ -7,7 +7,7 @@ import { BUILT, NAV, type NavKey, type Screen } from './nav.ts';
 // production build has. They are two lists, so this reads the production router and compares them.
 
 /** Pages of the app shell that are no menu item: every signed-in user has them. */
-const EVERYONE = ['/', '/notifications', '/notifications/$notificationId'];
+const EVERYONE = ['/notifications', '/notifications/$notificationId'];
 
 let routes: AnyRoute[] = [];
 
@@ -25,7 +25,7 @@ afterAll(() => {
 
 /** The menu item a route belongs to: /orders/$orderId is part of Orders. */
 const keyOf = (path: string): NavKey | undefined =>
-  NAV.find((n) => n.path !== '/' && (path === n.path || path.startsWith(`${n.path}/`)))?.key;
+  NAV.find((n) => path === n.path || (n.path !== '/' && path.startsWith(`${n.path}/`)))?.key;
 
 const pathOf = (r: AnyRoute) => (r.fullPath as string).replace(/(.)\/$/, '$1');
 /** Sign-in, invites and the console have their own frame: they are not screens of the menu. */
@@ -34,9 +34,7 @@ const inShell = () => routes.filter((r) => r.options.staticData?.bare !== true).
 describe('the production routes and the list of built screens (F-T0323-01)', () => {
   it('[PERM-3] [NFR-8] every built screen has its route', () => {
     const paths = inShell();
-    const missing = NAV.filter((n) => BUILT.has(n.key) && n.key !== 'home').filter(
-      (n) => !paths.includes(n.path),
-    );
+    const missing = NAV.filter((n) => BUILT.has(n.key) && !paths.includes(n.path));
     expect(missing.map((n) => n.key)).toEqual([]);
     expect(BUILT.size).toBeGreaterThan(0);
   });

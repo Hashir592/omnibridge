@@ -124,15 +124,20 @@ export class ReminderRepository {
     this.#now = options.now ?? (() => new Date());
   }
 
-  /** Open: the longest overdue first. Done: the last completed first. */
+  /**
+   * Open: the longest overdue first. Done: the last completed first. With `dueBy`, a London day,
+   * those due on it or before (HOME-2).
+   */
   list(
     ctx: TenantContext,
     state: 'open' | 'done',
     page: PageSlice,
+    dueBy?: string,
   ): Promise<{ items: Reminder[]; total: number }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const where = sql`r.workspace_id = ${ctx.workspaceId}::uuid
-        AND r.completed_at IS ${state === 'open' ? sql`NULL` : sql`NOT NULL`}`;
+        AND r.completed_at IS ${state === 'open' ? sql`NULL` : sql`NOT NULL`}
+        AND ${dueBy === undefined ? sql`TRUE` : sql`(r.due_at AT TIME ZONE 'Europe/London')::date <= ${dueBy}::date`}`;
       const order = state === 'open' ? sql`r.due_at, r.id` : sql`r.completed_at DESC, r.id`;
       const { rows } = await sql<ReminderDbRow>`
         SELECT ${REMINDER} FROM app.reminders r ${PEOPLE} WHERE ${where}

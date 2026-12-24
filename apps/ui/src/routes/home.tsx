@@ -1,9 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, Navigate } from '@tanstack/react-router';
 import {
   ArrowRight,
   BellRing,
-  ChevronDown,
   ChevronRight,
   Info,
   OctagonAlert,
@@ -11,94 +10,154 @@ import {
   Truck,
   type LucideIcon,
 } from 'lucide-react';
-import { useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
+import { startItem } from '../app/nav.ts';
 import { useAppState } from '../app/session.tsx';
-import { ChannelMark, CompanySwatch, STATUS } from '../components/badges.tsx';
+import { Card, PageHeader } from '../components/Card.tsx';
+import { LoadingRows } from '../components/LoadingRows.tsx';
+import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { cn } from '../lib/cn.ts';
-import { formatDate, formatInt, formatPence, formatTime } from '../lib/format.ts';
-import { mockApi } from '../mocks/api.ts';
-import type { HomeSummary, Severity } from '../mocks/home.ts';
-import type { Channel } from '../app/types.ts';
+import { formatUkDate } from '../lib/dates.ts';
+import {
+  formatCount,
+  formatDate,
+  formatInt,
+  formatPence,
+  formatTime,
+  overdueText,
+} from '../lib/format.ts';
+import { homeApi, type Home, type HomeAlert } from './home-api.ts';
+import { OrdersToday } from './home-orders.tsx';
+import { TASK, alertText, type Target } from './home-rules.ts';
 
-// Placeholder tabs are registered from NAV at runtime, so their paths are plain strings.
-const SALES_PATH: string = '/sales-profit';
-const REMINDERS_PATH: string = '/reminders';
+const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long' });
 
-const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'long' });
+const cardLink = 'flex items-center gap-1 text-brand-600 hover:underline';
+const rowLink = 'flex min-h-10 items-center gap-2 rounded-ctl px-2 py-1.5 text-13 hover:bg-hover';
 
-/** Home (HOME-1): what needs action first, then today's numbers. Tiles follow the user's tabs (HOME-2). */
+/** The search is checked by the page it opens, so the targets of home-rules.ts are plain strings. */
+function To({
+  target,
+  className,
+  children,
+}: {
+  target: Target;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link to={target.to} search={(target.search ?? {}) as never} className={className}>
+      {children}
+    </Link>
+  );
+}
+
+/**
+ * `/`, where sign-in leads: Home, or the first screen of a user without the Home tab (PERM-3). A new
+ * child has no tabs yet (PERM-6), so they are told what to do.
+ */
 export function HomePage() {
+  const { session } = useAppState();
+  if (!session) return <div aria-busy className="h-40" />;
+  const start = startItem(session);
+  if (start?.path === '/') return <Dashboard />;
+  if (start) return <Navigate to={start.path} replace />;
+  return (
+    <div className="px-4 pt-6 lg:px-6">
+      <EmptyState
+        title="You have no pages yet"
+        body="Your admin chooses which tabs and companies you can see. Ask them to add what you need."
+      />
+    </div>
+  );
+}
+
+/**
+ * Home (HOME-1): what needs action first, then the figures of today. The server sends only the
+ * tiles of the user's tabs (HOME-2); one it did not send is simply not here.
+ */
+function Dashboard() {
   const { session, persona, companyId, company } = useAppState();
-  const { data } = useQuery({
-    queryKey: ['home', persona, companyId],
-    queryFn: () => mockApi.home(companyId),
+  const chosen = companyId === 'all' ? undefined : companyId;
+  const q = useQuery({
+    queryKey: ['home', persona, chosen],
+    queryFn: () => homeApi.home(chosen),
     enabled: !!session,
   });
+  const { data } = q;
   const scope =
-    companyId === 'all'
+    chosen === undefined
       ? `Combined, ${String(session?.companies.length ?? 0)} companies`
-      : company(companyId)?.tradingName;
-  const now = new Date().toISOString();
+      : company(chosen)?.tradingName;
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto max-w-[1280px] px-4 pt-3 pb-12 lg:px-6">
-        <h1 className="text-[22px] leading-7 font-semibold tracking-[-0.015em]">Home</h1>
-        <p className="num mt-0.5 text-13 text-ink-muted">
-          {weekday.format(new Date())} {formatDate(now)}, {scope}
-          {data && <span>. Updated {formatTime(data.asOf)}</span>}
-        </p>
-
-        {data && (
-          <div className="mt-5 grid gap-5 lg:grid-cols-3">
-            <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
-              <NeedsAction alerts={data.alerts} />
-              {(data.todayByChannel || data.sales) && (
-                <div className="grid gap-5 md:grid-cols-2">
-                  {data.todayByChannel && <OrdersToday rows={data.todayByChannel} />}
-                  {data.sales && <Sales rows={data.sales} />}
-                </div>
-              )}
-            </div>
-            <div className="flex min-w-0 flex-col gap-5">
-              {data.dispatch && <Dispatch d={data.dispatch} />}
-              {data.tasks.length > 0 && <Tasks tasks={data.tasks} />}
-              {data.reminders && <Reminders items={data.reminders} />}
-            </div>
-          </div>
+        <PageHeader
+          title="Home"
+          sub={
+            data &&
+            `${weekday.format(new Date(data.today))} ${formatUkDate(data.today)}, ${scope ?? ''}. Updated ${formatTime(data.as_of)}`
+          }
+        />
+        {data ? (
+          <Tiles home={data} />
+        ) : q.isError ? (
+          <ErrorState
+            title="Home could not load"
+            body="The server did not answer. Try again; if it keeps failing, check Status."
+            action={{ label: 'Try again', onClick: () => void q.refetch() }}
+          />
+        ) : (
+          <Card className="mt-5">
+            <LoadingRows rows={4} />
+          </Card>
         )}
       </div>
     </div>
   );
 }
 
-function Card({ title, link, children }: { title: string; link?: ReactNode; children: ReactNode }) {
+function Tiles({ home }: { home: Home }) {
   return (
-    <section className="rounded-card border border-border bg-card shadow-card">
-      <header className="flex items-center gap-3 border-b border-divider px-5 py-3.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {link && <div className="ml-auto text-13">{link}</div>}
-      </header>
-      {children}
-    </section>
+    <div className="mt-5 grid gap-5 lg:grid-cols-3">
+      <div className="flex min-w-0 flex-col gap-5 lg:col-span-2">
+        <NeedsAction alerts={home.alerts} />
+        {(home.orders_today ?? home.sales) && (
+          <div className="grid items-start gap-5 md:grid-cols-2">
+            {home.orders_today && <OrdersToday rows={home.orders_today} />}
+            {home.sales && <Sales rows={home.sales} />}
+          </div>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-5">
+        {home.dispatch && <Dispatch d={home.dispatch} />}
+        {home.tasks.length > 0 && <Tasks tasks={home.tasks} />}
+        {home.reminders && <Reminders reminders={home.reminders} />}
+      </div>
+    </div>
   );
 }
 
-const SEV: Record<Severity, { icon: LucideIcon; tone: string; label: string }> = {
-  critical: { icon: OctagonAlert, tone: 'text-danger', label: 'Critical' },
-  warning: { icon: TriangleAlert, tone: 'text-warning', label: 'Warning' },
-  info: { icon: Info, tone: 'text-ink-muted', label: 'Info' },
+const SEVERITY: Record<
+  HomeAlert['severity'],
+  { icon: LucideIcon; className: string; label: string }
+> = {
+  critical: { icon: OctagonAlert, className: 'text-danger', label: 'Critical' },
+  warning: { icon: TriangleAlert, className: 'text-warning', label: 'Warning' },
+  info: { icon: Info, className: 'text-ink-muted', label: 'Info' },
 };
 
-function NeedsAction({ alerts }: { alerts: HomeSummary['alerts'] }) {
+/** The most severe first, as the server sends them. */
+function NeedsAction({ alerts }: { alerts: HomeAlert[] }) {
   const critical = alerts.filter((a) => a.severity === 'critical').length;
   return (
     <Card
       title="Needs action"
-      link={
+      aside={
         alerts.length > 0 && (
           <span className="num text-ink-muted">
-            {critical > 0 && <span className="font-medium text-danger">{critical} critical, </span>}
+            {critical > 0 && <span className="font-medium text-danger">{critical} critical,</span>}{' '}
             {alerts.length} open
           </span>
         )
@@ -106,34 +165,33 @@ function NeedsAction({ alerts }: { alerts: HomeSummary['alerts'] }) {
     >
       {alerts.length === 0 ? (
         <p className="px-5 py-8 text-center text-13 text-ink-muted">
-          Nothing needs action. New alerts appear here as soon as they happen.
+          Nothing needs action right now.
         </p>
       ) : (
         <ul>
           {alerts.map((a) => {
-            const s = SEV[a.severity];
-            const Icon = s.icon;
+            const { icon: Icon, className, label } = SEVERITY[a.severity];
+            const t = alertText(a);
             return (
               <li
-                key={a.id}
+                key={a.kind}
                 className="flex items-start gap-3 border-b border-divider px-5 py-3.5 last:border-0"
               >
-                <Icon className={cn('mt-0.5 size-4 shrink-0', s.tone)} aria-hidden />
+                <Icon className={cn('mt-0.5 size-4 shrink-0', className)} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <p className="text-13 font-medium text-ink">
-                    <span className="sr-only">{s.label}: </span>
-                    {a.title}
+                    <span className="sr-only">{label}: </span>
+                    {t.title}
                   </p>
-                  <p className="mt-0.5 text-13 text-ink-muted">{a.detail}</p>
+                  <p className="mt-0.5 text-13 text-ink-muted">{t.detail}</p>
                 </div>
-                <Link
-                  to={a.to}
-                  search={a.search as never}
+                <To
+                  target={t.target}
                   className="flex h-8 shrink-0 items-center gap-1 rounded-ctl border border-border px-3 text-13 font-medium whitespace-nowrap hover:bg-hover"
                 >
-                  {a.action}
+                  {t.action}
                   <ChevronRight className="size-4 text-ink-muted" aria-hidden />
-                </Link>
+                </To>
               </li>
             );
           })}
@@ -143,35 +201,27 @@ function NeedsAction({ alerts }: { alerts: HomeSummary['alerts'] }) {
   );
 }
 
-function Dispatch({ d }: { d: NonNullable<HomeSummary['dispatch']> }) {
-  const row = (label: ReactNode, n: number, due: string, alarm?: boolean) => (
-    <Link
-      to="/shipping"
-      search={{ due } as never}
-      className="flex h-10 items-center gap-2 rounded-ctl px-2 text-13 hover:bg-hover"
-    >
-      <span className={cn('flex-1', alarm && n > 0 && 'font-medium text-danger')}>{label}</span>
-      <span className={cn('num font-medium', alarm && n > 0 ? 'text-danger' : 'text-ink')}>
-        {formatInt(n)}
-      </span>
+/** The counts of the shipping desk; each row opens it with the same filter. */
+function Dispatch({ d }: { d: NonNullable<Home['dispatch']> }) {
+  const late = d.overdue.total > 0;
+  const row = (label: string, count: typeof d.today, due: string, alarm = false) => (
+    <To target={{ to: '/shipping', search: { due } }} className={rowLink}>
+      <span className={cn('flex flex-1 items-center gap-1.5', alarm && 'font-medium text-danger')}>
+        {alarm && <OctagonAlert className="size-3.5" aria-hidden />}
+        {label}
+      </span>{' '}
+      <span className={cn('num font-medium', alarm && 'text-danger')}>{formatCount(count)}</span>
       <ChevronRight className="size-4 text-ink-muted" aria-hidden />
-    </Link>
+    </To>
   );
   return (
     <Card title="Dispatch">
       <div className="px-5 pt-4">
-        <p className="num text-2xl leading-8 font-semibold">{formatInt(d.awaiting)}</p>
+        <p className="num text-2xl leading-8 font-semibold">{formatCount(d.awaiting)}</p>
         <p className="text-13 text-ink-muted">orders awaiting dispatch</p>
       </div>
       <div className="mt-3 px-3">
-        {row(
-          <span className="flex items-center gap-1.5">
-            {d.overdue > 0 && <OctagonAlert className="size-3.5" aria-hidden />}Past ship-by
-          </span>,
-          d.overdue,
-          'late',
-          true,
-        )}
+        {row('Past ship-by', d.overdue, 'overdue', late)}
         {row('Due today', d.today, 'today')}
         {row('Due tomorrow', d.tomorrow, 'tomorrow')}
       </div>
@@ -187,170 +237,20 @@ function Dispatch({ d }: { d: NonNullable<HomeSummary['dispatch']> }) {
   );
 }
 
-function OrdersToday({ rows }: { rows: NonNullable<HomeSummary['todayByChannel']> }) {
-  const total = rows.reduce((a, r) => a + r.orders, 0);
-  const max = Math.max(1, ...rows.map((r) => r.orders));
-  // C1 (HOME-3): one quick view open at a time; Esc closes it and returns focus to its chevron.
-  const [open, setOpen] = useState<Channel | null>(null);
-  const toggles = useRef(new Map<Channel, HTMLButtonElement>());
-  const close = () => {
-    if (!open) return;
-    toggles.current.get(open)?.focus();
-    setOpen(null);
-  };
-  return (
-    <Card
-      title="Orders today"
-      link={
-        <Link to="/orders" className="flex items-center gap-1 text-brand-600 hover:underline">
-          View all <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
-      }
-    >
-      <div
-        className="px-5 py-4"
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') close();
-        }}
-      >
-        <p className="num text-2xl leading-8 font-semibold">{formatInt(total)}</p>
-        <ul className="mt-3 flex flex-col gap-1.5">
-          {rows.map((r) => {
-            const expanded = open === r.channel;
-            const panelId = `today-${r.channel}`;
-            return (
-              <li key={r.channel}>
-                <div className="grid grid-cols-[18px_72px_minmax(0,1fr)_32px_28px] items-center gap-x-2 text-13">
-                  <ChannelMark channel={r.channel} />
-                  <span aria-hidden className="h-1.5 rounded-full bg-[#e2e5ea]">
-                    <span
-                      className="block h-full rounded-full bg-side"
-                      style={{ width: `${String((r.orders / max) * 100)}%` }}
-                    />
-                  </span>
-                  <span className="num text-right font-medium">{formatInt(r.orders)}</span>
-                  <button
-                    ref={(el) => {
-                      if (el) toggles.current.set(r.channel, el);
-                    }}
-                    aria-expanded={expanded}
-                    aria-controls={panelId}
-                    aria-label={`${expanded ? 'Hide' : 'Show'} today's ${CHANNEL_NAME[r.channel]} orders`}
-                    onClick={() => {
-                      setOpen(expanded ? null : r.channel);
-                    }}
-                    className="grid size-7 place-items-center rounded-ctl text-ink-muted hover:bg-hover hover:text-ink"
-                  >
-                    <ChevronDown
-                      className={cn(
-                        'size-4 transition-transform duration-150',
-                        expanded && 'rotate-180',
-                      )}
-                      aria-hidden
-                    />
-                  </button>
-                </div>
-                {expanded && <TodayPanel id={panelId} channel={r.channel} />}
-              </li>
-            );
-          })}
-        </ul>
-      </div>
-    </Card>
-  );
-}
+const PERIOD = {
+  today: 'Today',
+  last_7_days: 'Last 7 days',
+  last_30_days: 'Last 30 days',
+} as const;
 
-const CHANNEL_NAME: Record<Channel, string> = {
-  amazon: 'Amazon',
-  ebay: 'eBay',
-  website: 'Website',
-};
-
-/** The latest 10 orders placed today on one channel: ref, time, company, total and status. */
-function TodayPanel({ id, channel }: { id: string; channel: Channel }) {
-  const { session, persona, companyId, company } = useAppState();
-  const q = useQuery({
-    queryKey: ['today-orders', persona, companyId, channel],
-    queryFn: () => mockApi.todayOrders(channel, companyId),
-    enabled: !!session,
-  });
-  return (
-    <div
-      id={id}
-      role="region"
-      aria-label={`Today's ${CHANNEL_NAME[channel]} orders`}
-      className="mt-2 mb-1 rounded-ctl border border-border"
-    >
-      {!q.data ? (
-        <div aria-busy className="h-24" />
-      ) : q.data.items.length === 0 ? (
-        <p className="px-3 py-4 text-13 text-ink-muted">
-          No {CHANNEL_NAME[channel]} orders yet today. New orders appear here as they arrive.
-        </p>
-      ) : (
-        <>
-          <ul>
-            {q.data.items.map((o) => {
-              const c = company(o.companyId);
-              const st = STATUS[o.status];
-              const Icon = st.icon;
-              return (
-                <li key={o.id} className="border-b border-divider last:border-0">
-                  <Link
-                    to="/orders/$orderId"
-                    params={{ orderId: o.id }}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-3 py-1.5 text-13 hover:bg-hover"
-                  >
-                    <span className="min-w-0">
-                      <span className="ref block truncate font-medium text-ink">{o.ref}</span>
-                      <span className="num flex items-center gap-1.5 text-xs text-ink-muted">
-                        {formatTime(o.placedAt)}
-                        {c && (
-                          <>
-                            <CompanySwatch company={c} />
-                            <span className="truncate">{c.tradingName}</span>
-                          </>
-                        )}
-                      </span>
-                    </span>
-                    <span className="text-right">
-                      <span className="num block font-medium">{formatPence(o.totalPence)}</span>
-                      <span className="flex items-center justify-end gap-1 text-xs text-ink-muted">
-                        <Icon className="size-3.5" aria-hidden />
-                        {st.label}
-                      </span>
-                    </span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-          <Link
-            to="/orders"
-            search={{
-              placed: 'today',
-              // The list filters by one account; with several, "Today" alone is the closest view.
-              channel:
-                q.data.channelAccountIds.length === 1 ? q.data.channelAccountIds[0] : undefined,
-            }}
-            className="flex items-center gap-1 border-t border-divider px-3 py-2 text-13 font-medium text-brand-600 hover:underline"
-          >
-            View all {formatInt(q.data.total)} <ArrowRight className="size-3.5" aria-hidden />
-          </Link>
-        </>
-      )}
-    </div>
-  );
-}
-
-function Sales({ rows }: { rows: NonNullable<HomeSummary['sales']> }) {
+function Sales({ rows }: { rows: NonNullable<Home['sales']> }) {
   return (
     <Card
       title="Sales"
-      link={
-        <Link to={SALES_PATH} className="flex items-center gap-1 text-brand-600 hover:underline">
+      aside={
+        <To target={{ to: '/sales-profit' }} className={cardLink}>
           Sales & Profit <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
+        </To>
       }
     >
       <table className="w-full text-13">
@@ -365,40 +265,43 @@ function Sales({ rows }: { rows: NonNullable<HomeSummary['sales']> }) {
         <tbody>
           {rows.map((r) => (
             <tr key={r.period} className="border-t border-divider">
-              <td className="px-5 py-2.5">{r.period}</td>
+              <td className="px-5 py-2.5">
+                <To
+                  target={{ to: '/sales-profit', search: { period: r.period } }}
+                  className="hover:text-brand-600 hover:underline"
+                >
+                  {PERIOD[r.period]}
+                </To>
+              </td>
               <td className="num px-2 py-2.5 text-right">{formatInt(r.orders)}</td>
               <td className="num px-2 py-2.5 text-right">{formatInt(r.units)}</td>
               <td className="num px-5 py-2.5 text-right font-medium">
-                {formatPence(r.grossPence)}
+                {formatPence(r.gross_sales_pence)}
               </td>
             </tr>
           ))}
         </tbody>
       </table>
       <p className="px-5 pt-1 pb-3 text-xs text-ink-muted">
-        Gross, including VAT and shipping. Cancelled orders excluded.
+        Gross, including VAT and shipping. Cancelled orders are left out.
       </p>
     </Card>
   );
 }
 
-function Tasks({ tasks }: { tasks: HomeSummary['tasks'] }) {
+function Tasks({ tasks }: { tasks: Home['tasks'] }) {
   return (
     <Card title="Pending tasks">
       <ul className="px-3 py-2">
         {tasks.map((t) => (
-          <li key={t.id}>
-            <Link
-              to={t.to}
-              search={t.search as never}
-              className="flex min-h-10 items-center gap-2 rounded-ctl px-2 py-1.5 text-13 hover:bg-hover"
-            >
-              <span className="flex-1">{t.label}</span>
+          <li key={t.kind}>
+            <To target={TASK[t.kind].target} className={rowLink}>
+              <span className="flex-1">{TASK[t.kind].label}</span>{' '}
               <span className="num rounded-full bg-[#e2e5ea] px-2 text-xs leading-[18px] font-medium">
-                {formatInt(t.count)}
+                {formatCount(t.count)}
               </span>
               <ChevronRight className="size-4 text-ink-muted" aria-hidden />
-            </Link>
+            </To>
           </li>
         ))}
       </ul>
@@ -406,17 +309,15 @@ function Tasks({ tasks }: { tasks: HomeSummary['tasks'] }) {
   );
 }
 
-function Reminders({ items }: { items: NonNullable<HomeSummary['reminders']> }) {
+/** The open ones due today or before; the first 5, the longest overdue first (TOOL-1). */
+function Reminders({ reminders: { count, items } }: { reminders: NonNullable<Home['reminders']> }) {
   return (
     <Card
-      title="Reminders today"
-      link={
-        <Link
-          to={REMINDERS_PATH}
-          className="flex items-center gap-1 text-brand-600 hover:underline"
-        >
-          All <ArrowRight className="size-3.5" aria-hidden />
-        </Link>
+      title="Reminders due"
+      aside={
+        <To target={{ to: '/reminders', search: { due: 'today' } }} className={cardLink}>
+          View all {formatCount(count)} <ArrowRight className="size-3.5" aria-hidden />
+        </To>
       }
     >
       {items.length === 0 ? (
@@ -428,9 +329,20 @@ function Reminders({ items }: { items: NonNullable<HomeSummary['reminders']> }) 
               key={r.id}
               className="flex items-start gap-3 border-b border-divider py-2.5 text-13 last:border-0"
             >
-              <BellRing className="mt-0.5 size-4 shrink-0 text-ink-muted" aria-hidden />
-              <span className="num w-11 shrink-0 font-medium">{r.time}</span>
-              <span className="min-w-0">{r.text}</span>
+              <BellRing
+                className={cn(
+                  'mt-0.5 size-4 shrink-0',
+                  r.overdue ? 'text-danger' : 'text-ink-muted',
+                )}
+                aria-hidden
+              />
+              <span className="min-w-0 flex-1">{r.title}</span>
+              <span
+                className={cn('num shrink-0 font-medium', r.overdue && 'text-danger')}
+                title={`${formatDate(r.due_at)} ${formatTime(r.due_at)}`}
+              >
+                {r.overdue ? overdueText(r.due_at) : formatTime(r.due_at)}
+              </span>
             </li>
           ))}
         </ul>

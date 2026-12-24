@@ -1043,33 +1043,35 @@ export class StockEngine {
 
   async listStock(
     ctx: TenantContext,
-    filter: {
-      q?: string;
-      filter?: 'oversold' | 'sync_failed' | 'manual' | 'bundles';
-      offset: number;
-      limit: number;
-    },
+    filter: StockListFilter & { offset: number; limit: number },
     countUpTo: number,
   ): Promise<{ items: StockRowView[]; total: number }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const conditions = [sql`TRUE`];
-      if (filter.q !== undefined) {
-        const like = `%${filter.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
-        conditions.push(sql`(r.sku ILIKE ${like} OR r.title ILIKE ${like})`);
-      }
-      if (filter.filter === 'oversold') conditions.push(sql`r.oversold`);
-      if (filter.filter === 'sync_failed') conditions.push(sql`r.sync_failed`);
-      if (filter.filter === 'manual') conditions.push(sql`r.manual_count > 0`);
-      if (filter.filter === 'bundles') conditions.push(sql`r.bundle_component_id IS NOT NULL`);
-      const where = sql.join(conditions, sql` AND `);
       const { rows } = await sql<StockRowSql>`
-        SELECT * FROM (${stockRows(ctx)}) r WHERE ${where}
+        SELECT * FROM (${stockRows(ctx)}) r WHERE ${stockWhere(ctx, filter, this.#now())}
          ORDER BY r.sku LIMIT ${filter.limit} OFFSET ${filter.offset}`.execute(trx);
-      const count = await sql<{ n: string }>`
-        SELECT count(*) AS n FROM (SELECT 1 FROM (${stockRows(ctx)}) r WHERE ${where}
-                                   LIMIT ${countUpTo}) t`.execute(trx);
-      return { items: rows.map(toRow), total: n(count.rows[0]?.n) };
+      return { items: rows.map(toRow), total: await this.#countStock(trx, ctx, filter, countUpTo) };
     });
+  }
+
+  /** HOME-2: the `total` of `listStock` with this filter, without its rows. */
+  countStock(ctx: TenantContext, filter: StockListFilter, countUpTo: number): Promise<number> {
+    return withTenantTransaction(this.#db, ctx, (trx) =>
+      this.#countStock(trx, ctx, filter, countUpTo),
+    );
+  }
+
+  async #countStock(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    filter: StockListFilter,
+    countUpTo: number,
+  ): Promise<number> {
+    const { rows } = await sql<{ n: string }>`
+      SELECT count(*) AS n FROM (
+        SELECT 1 FROM (${stockRows(ctx)}) r WHERE ${stockWhere(ctx, filter, this.#now())}
+         LIMIT ${countUpTo}) t`.execute(trx);
+    return n(rows[0]?.n);
   }
 
   async getStock(ctx: TenantContext, skuId: string): Promise<StockDetailView | undefined> {
@@ -2205,6 +2207,34 @@ interface StockRowSql {
 }
 
 /** One row per Master SKU with its (or its component's) numbers and listing counts. */
+/** EBAY-10: listing data older than this shows its age. */
+const EBAY_FRESH_MS = 6 * 60 * 60 * 1000;
+
+export interface StockListFilter {
+  q?: string;
+  filter?: 'oversold' | 'sync_failed' | 'manual' | 'bundles' | 'ebay_stale';
+}
+
+function stockWhere(ctx: TenantContext, { q, filter }: StockListFilter, now: Date) {
+  const conditions = [sql`TRUE`];
+  if (q !== undefined) {
+    const like = `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    conditions.push(sql`(r.sku ILIKE ${like} OR r.title ILIKE ${like})`);
+  }
+  if (filter === 'oversold') conditions.push(sql`r.oversold`);
+  if (filter === 'sync_failed') conditions.push(sql`r.sync_failed`);
+  if (filter === 'manual') conditions.push(sql`r.manual_count > 0`);
+  if (filter === 'bundles') conditions.push(sql`r.bundle_component_id IS NOT NULL`);
+  if (filter === 'ebay_stale') {
+    conditions.push(sql`EXISTS (
+      SELECT 1 FROM app.listings x
+       WHERE x.workspace_id = ${ctx.workspaceId}::uuid AND x.master_sku_id = r.sku_id
+         AND x.provider = 'ebay' AND x.ended_at IS NULL
+         AND x.last_seen_at < ${new Date(now.getTime() - EBAY_FRESH_MS)})`);
+  }
+  return sql.join(conditions, sql` AND `);
+}
+
 function stockRows(ctx: TenantContext) {
   return sql`
     SELECT s.id AS sku_id, s.sku, s.title, s.active, s.bundle_component_id, c.sku AS component_sku,

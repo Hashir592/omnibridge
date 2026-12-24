@@ -39,6 +39,7 @@ import {
   createMainDb,
   ErasureRequestRepository,
   FileRepository,
+  ForecastRepository,
   FinanceFigureRepository,
   FinanceRepository,
   InviteRepository,
@@ -109,6 +110,7 @@ import {
   securityScanHandler,
   securityThresholdsFromEnv,
 } from './security.ts';
+import { forecastDailyHandler } from './forecast.ts';
 import { accessReviewHandler, inviteHandler } from './users-jobs.ts';
 import { workerHandlerDbConfig } from './db.ts';
 import { registerHandlers } from './handlers.ts';
@@ -424,6 +426,11 @@ await registerHandlers(queue, {
   'users.access_review': accessReviewHandler({
     reviews: new AccessReviewRepository(handlerDb.db),
     logger: log,
+  }),
+  'forecast.daily': forecastDailyHandler({
+    forecast: new ForecastRepository(handlerDb.db),
+    notifications,
+    notifier,
   }),
   'jobs.retention': jobsRetentionHandler({
     records: new JobRecordRepository(handlerDb.db),

@@ -4,11 +4,9 @@
  * an `api.GET(...)` call from @omnibridge/contract/client once S3 builds the real route.
  */
 import type { AdsOverview } from './ads.ts';
-import type { ForecastPage } from './forecast.ts';
 import type { Pnl, VatCompany } from './finance.ts';
-import type { HomeSummary } from './home.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
-import type { Channel, OrderDetail, OrderStatus } from './types.ts';
+import type { OrderDetail } from './types.ts';
 
 async function getJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { accept: 'application/json' } });
@@ -17,8 +15,6 @@ async function getJson<T>(path: string): Promise<T> {
 }
 
 export const mockApi = {
-  home: (company: string) =>
-    getJson<HomeSummary>(`/api/mock/home?company=${encodeURIComponent(company)}`),
   order: (id: string) => getJson<OrderDetail>(`/api/mock/orders/${encodeURIComponent(id)}`),
 
   // T-0305 client preview (PROPOSED SHAPES).
@@ -28,11 +24,8 @@ export const mockApi = {
     getJson<VatCompany>(`/api/mock/finance/vat/${encodeURIComponent(companyId)}`),
   pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),
   ads: (params: Params) => getJson<AdsOverview>(`/api/mock/advertising?${qs(params)}`),
-  forecast: (params: Params) => getJson<ForecastPage>(`/api/mock/forecasting?${qs(params)}`),
 
   // T-0306 client changes (PROPOSED SHAPES).
-  todayOrders: (channel: Channel, company: string) =>
-    getJson<TodayOrders>(`/api/mock/home/today-orders?${qs({ channel, company })}`),
   removeFromGroup: (groupId: string, orderId: string, reason: string) =>
     send<undefined>(
       'POST',
@@ -44,20 +37,6 @@ export const mockApi = {
       reason,
     }),
 };
-
-/** C1 (HOME-3): the latest orders placed today on one channel. No buyer details. */
-export interface TodayOrders {
-  total: number;
-  channelAccountIds: string[];
-  items: Array<{
-    id: string;
-    ref: string;
-    placedAt: string;
-    companyId: string;
-    totalPence: number;
-    status: OrderStatus;
-  }>;
-}
 
 type Params = Record<string, string | number | undefined>;
 

@@ -30,6 +30,7 @@ import type { SuppliersSearch } from './routes/finance/suppliers.tsx';
 import type { ForecastSearch } from './routes/forecasting.tsx';
 import type { NotesSearch } from './routes/notes.tsx';
 import type { NotificationsSearch } from './routes/notifications.tsx';
+import type { RemindersSearch } from './routes/reminders.tsx';
 import type { PlatformSearch } from './routes/platform/console.tsx';
 import { isLaterStep, isSection, isSetup } from './routes/platform/rules.ts';
 import type { SettingsSearch } from './routes/settings.tsx';
@@ -77,14 +78,10 @@ function Root() {
 
 const root = createRootRoute({ component: Root });
 
-// Home is a mock-up until its module is built (ADR-103): in production `/` opens the user's first
-// screen instead.
 const home = createRoute({
   getParentRoute: () => root,
   path: '/',
-  component: import.meta.env.DEV
-    ? lazyRouteComponent(() => import('./routes/home.tsx'), 'HomePage')
-    : lazyRouteComponent(() => import('./routes/start.tsx'), 'StartPage'),
+  component: lazyRouteComponent(() => import('./routes/home.tsx'), 'HomePage'),
 });
 
 const orders = createRoute({
@@ -99,6 +96,8 @@ const orders = createRoute({
     if (q) out.q = q;
     const channel = str(s.channel);
     if (channel) out.channel = channel;
+    const provider = oneOf(s.provider, ['amazon', 'ebay', 'website'] as const);
+    if (provider) out.provider = provider;
     const status = oneOf(s.status, ORDER_STATUSES);
     if (status) out.status = status;
     const flag = oneOf(s.flag, ORDER_FLAGS);
@@ -197,7 +196,7 @@ const oneOf = <T extends string>(v: unknown, xs: readonly T[]): T | undefined =>
   typeof v === 'string' && (xs as readonly string[]).includes(v) ? (v as T) : undefined;
 
 // T-0317 stock screens on the M09 routes. 'unmapped' is an old link: the page sends it to Listings.
-const STOCK_VIEWS = ['oversold', 'sync', 'manual', 'bundles', 'unmapped'] as const;
+const STOCK_VIEWS = ['oversold', 'sync', 'ebay_stale', 'manual', 'bundles', 'unmapped'] as const;
 const stock = createRoute({
   getParentRoute: () => root,
   path: '/stock',
@@ -587,6 +586,8 @@ const notificationLink = createRoute({
 const reminders = createRoute({
   getParentRoute: () => root,
   path: '/reminders',
+  validateSearch: (s: Record<string, unknown>): RemindersSearch =>
+    s.due === 'today' ? { due: 'today' } : {},
   component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
 });
 const notes = createRoute({
@@ -604,6 +605,19 @@ const salesProfit = createRoute({
   path: '/sales-profit',
   validateSearch: salesProfitSearch,
   component: lazyRouteComponent(() => import('./routes/sales-profit.tsx'), 'SalesProfitPage'),
+});
+const forecasting = createRoute({
+  getParentRoute: () => root,
+  path: '/forecasting',
+  validateSearch: (s: Record<string, unknown>): ForecastSearch => {
+    const out: ForecastSearch = { ...pageParams(s) };
+    const view = oneOf(s.view, ['now', 'needs_settings', 'all'] as const);
+    if (view) out.view = view;
+    const q = str(s.q);
+    if (q) out.q = q.slice(0, 100);
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
 });
 
 /**
@@ -625,20 +639,7 @@ function mockupRoutes() {
     },
     component: lazyRouteComponent(() => import('./routes/advertising.tsx'), 'AdvertisingPage'),
   });
-  const forecasting = createRoute({
-    getParentRoute: () => root,
-    path: '/forecasting',
-    validateSearch: (s: Record<string, unknown>): ForecastSearch => {
-      const out: ForecastSearch = { ...pageParams(s) };
-      const view = oneOf(s.view, ['now', 'all'] as const);
-      if (view) out.view = view;
-      const q = str(s.q);
-      if (q) out.q = q;
-      return out;
-    },
-    component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
-  });
-  return [advertising, forecasting] as const;
+  return [advertising] as const;
 }
 // The empty list keeps the routes' types, so links between mock-up screens still type-check.
 const mockups = import.meta.env.DEV
@@ -647,6 +648,7 @@ const mockups = import.meta.env.DEV
 
 const preview = [
   salesProfit,
+  forecasting,
   stock,
   stockMovements,
   stockBuffers,

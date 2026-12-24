@@ -112,7 +112,7 @@ describe('connecting an Amazon seller (T-1801)', () => {
       tenancy,
       ...stubAuth(),
       connections: {
-        connections: new ConnectionRepository(db.db),
+        connections: new ConnectionRepository(db.db, { environment: 'mock' }),
         oauth: {
           flows: {
             consent: (...args) => flows.consent(...args),

@@ -10,7 +10,7 @@ import {
   type ShippingRuleInput,
   type TenantContext,
 } from '@omnibridge/core';
-import { sql, type Kysely, type Transaction } from 'kysely';
+import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
 import type { OrderFlag } from './order-reads.ts';
 import type { NewOutboundWrite } from './outbound.ts';
 import type { MainDb } from './schema.ts';
@@ -464,6 +464,76 @@ function pushView(r: PushRow): TrackingPushView {
   };
 }
 
+type DeskPills = Record<'overdue' | 'today' | 'tomorrow', RawBuilder<unknown>>;
+
+/** The desk's orders with every filter but the ship-by pill, and the pills. */
+function deskWhere(
+  ctx: TenantContext,
+  filter: DeskFilter,
+  now: Date,
+): { where: RawBuilder<unknown>[]; pills: DeskPills } {
+  const where = [
+    sql`o.workspace_id = ${ctx.workspaceId}::uuid`,
+    sql`o.status = 'awaiting_dispatch'`,
+    sql`NOT o.fba`,
+    // AMZ-13, EBAY-11: the address and the account are gone, so no label is possible.
+    sql`NOT EXISTS (SELECT 1 FROM app.account_deletions d
+                     WHERE d.workspace_id = o.workspace_id
+                       AND d.channel_account_id = o.channel_account_id)`,
+  ];
+  if (filter.companyId !== undefined) where.push(sql`o.company_id = ${filter.companyId}::uuid`);
+  if (filter.channelAccountId !== undefined) {
+    where.push(sql`o.channel_account_id = ${filter.channelAccountId}::uuid`);
+  }
+  if (filter.provider !== undefined) where.push(sql`o.provider = ${filter.provider}`);
+  const day = (offset: number) =>
+    sql`((${now}::timestamptz AT TIME ZONE 'Europe/London')::date + ${offset}::int)`;
+  const shipDay = sql`(o.ship_by AT TIME ZONE 'Europe/London')::date`;
+  const pills = {
+    overdue: sql`o.ship_by < ${now}`,
+    today: sql`${shipDay} = ${day(0)}`,
+    tomorrow: sql`${shipDay} = ${day(1)}`,
+  };
+  return { where, pills };
+}
+
+/** ADR-096 (3): every pill counted with the other filters, before the pill's own. */
+async function countDesk(
+  trx: Transaction<MainDb>,
+  where: readonly RawBuilder<unknown>[],
+  pills: DeskPills,
+): Promise<DeskCounts> {
+  const { rows: counted } = await sql<{
+    all: string;
+    overdue: string;
+    today: string;
+    tomorrow: string;
+  }>`
+    SELECT count(*) AS all,
+           count(*) FILTER (WHERE ${pills.overdue}) AS overdue,
+           count(*) FILTER (WHERE ${pills.today}) AS today,
+           count(*) FILTER (WHERE ${pills.tomorrow}) AS tomorrow
+      FROM app.orders o
+     WHERE ${sql.join(where, sql` AND `)}
+       AND EXISTS (SELECT 1 FROM app.order_lines l
+                    WHERE l.workspace_id = o.workspace_id AND l.order_id = o.id
+                      AND l.removed_at IS NULL
+                      AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
+                                       WHERE so.workspace_id = o.workspace_id
+                                         AND so.order_id = o.id AND so.live
+                                         AND l.id = ANY (so.line_ids)))
+       AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
+                        WHERE so.workspace_id = o.workspace_id AND so.order_id = o.id
+                          AND so.live AND so.line_ids IS NULL)`.execute(trx);
+  const c = counted[0];
+  return {
+    all: Number(c?.all ?? 0),
+    overdue: Number(c?.overdue ?? 0),
+    today: Number(c?.today ?? 0),
+    tomorrow: Number(c?.tomorrow ?? 0),
+  };
+}
+
 export class ShippingRepository {
   readonly #db: Kysely<MainDb>;
   readonly #now: () => Date;
@@ -479,6 +549,14 @@ export class ShippingRepository {
 
   // ---- The desk (SHP-1, SHP-2, SHP-8) ---------------------------------------------------------
 
+  /** HOME-1: the desk's counts alone. */
+  deskCounts(ctx: TenantContext, filter: DeskFilter): Promise<DeskCounts> {
+    return withTenantTransaction(this.#db, ctx, (trx) => {
+      const { where, pills } = deskWhere(ctx, filter, this.#now());
+      return countDesk(trx, where, pills);
+    });
+  }
+
   /**
    * SHP-1: orders awaiting dispatch with lines still to label, by ship-by (earliest first, none
    * last), then placed. An order with a live whole-order label is not on the desk; one with some
@@ -492,58 +570,8 @@ export class ShippingRepository {
     const now = this.#now();
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const settings = await this.#settingsIn(trx, ctx);
-      const where = [
-        sql`o.workspace_id = ${ctx.workspaceId}::uuid`,
-        sql`o.status = 'awaiting_dispatch'`,
-        sql`NOT o.fba`,
-        // AMZ-13, EBAY-11: the address and the account are gone, so no label is possible.
-        sql`NOT EXISTS (SELECT 1 FROM app.account_deletions d
-                         WHERE d.workspace_id = o.workspace_id
-                           AND d.channel_account_id = o.channel_account_id)`,
-      ];
-      if (filter.companyId !== undefined) where.push(sql`o.company_id = ${filter.companyId}::uuid`);
-      if (filter.channelAccountId !== undefined) {
-        where.push(sql`o.channel_account_id = ${filter.channelAccountId}::uuid`);
-      }
-      if (filter.provider !== undefined) where.push(sql`o.provider = ${filter.provider}`);
-      const day = (offset: number) =>
-        sql`((${now}::timestamptz AT TIME ZONE 'Europe/London')::date + ${offset}::int)`;
-      const shipDay = sql`(o.ship_by AT TIME ZONE 'Europe/London')::date`;
-      const pills = {
-        overdue: sql`o.ship_by < ${now}`,
-        today: sql`${shipDay} = ${day(0)}`,
-        tomorrow: sql`${shipDay} = ${day(1)}`,
-      };
-      // ADR-096 (3): every pill counted with the other filters, before the pill's own.
-      const { rows: counted } = await sql<{
-        all: string;
-        overdue: string;
-        today: string;
-        tomorrow: string;
-      }>`
-        SELECT count(*) AS all,
-               count(*) FILTER (WHERE ${pills.overdue}) AS overdue,
-               count(*) FILTER (WHERE ${pills.today}) AS today,
-               count(*) FILTER (WHERE ${pills.tomorrow}) AS tomorrow
-          FROM app.orders o
-         WHERE ${sql.join(where, sql` AND `)}
-           AND EXISTS (SELECT 1 FROM app.order_lines l
-                        WHERE l.workspace_id = o.workspace_id AND l.order_id = o.id
-                          AND l.removed_at IS NULL
-                          AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
-                                           WHERE so.workspace_id = o.workspace_id
-                                             AND so.order_id = o.id AND so.live
-                                             AND l.id = ANY (so.line_ids)))
-           AND NOT EXISTS (SELECT 1 FROM app.shipment_orders so
-                            WHERE so.workspace_id = o.workspace_id AND so.order_id = o.id
-                              AND so.live AND so.line_ids IS NULL)`.execute(trx);
-      const c = counted[0];
-      const counts: DeskCounts = {
-        all: Number(c?.all ?? 0),
-        overdue: Number(c?.overdue ?? 0),
-        today: Number(c?.today ?? 0),
-        tomorrow: Number(c?.tomorrow ?? 0),
-      };
+      const { where, pills } = deskWhere(ctx, filter, now);
+      const counts = await countDesk(trx, where, pills);
       if (filter.shipBy !== undefined) where.push(pills[filter.shipBy]);
       const { rows } = await sql<{
         id: string;

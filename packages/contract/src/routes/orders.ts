@@ -125,6 +125,8 @@ export const OrderRowSchema = z
 const orderFilter = {
   company_id: z.uuid().optional(),
   channel_account_id: z.uuid().optional(),
+  /** Every account of one channel (HOME-2: a tile's list). */
+  provider: ProviderSchema.optional(),
   status: OrderStatusSchema.optional(),
   from: Day.optional(),
   to: Day.optional(),

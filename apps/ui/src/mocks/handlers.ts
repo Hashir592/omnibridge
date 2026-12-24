@@ -6,7 +6,6 @@ import type { Health } from '@omnibridge/contract/client';
 import type { CompanyEdit } from '../auth/api.ts';
 import { passthrough } from 'msw';
 import { HttpResponse, http } from 'msw/http';
-import { daysFromToday } from '../lib/format.ts';
 import { authHandlers } from './auth.ts';
 import { catalogueHandlers } from './catalogue.ts';
 import { stockHandlers } from './stockApi.ts';
@@ -18,13 +17,14 @@ import { financeHandlers } from './financeApi.ts';
 import { orders } from './data.ts';
 import { orderDetail } from './detail.ts';
 import { computeGroups, dismissGroup, removeFromGroup } from './groups.ts';
-import { homeSummary } from './home.ts';
+import { forecastHandlers } from './forecastApi.ts';
+import { homeHandlers } from './homeApi.ts';
 import { orderPage } from './orderList.ts';
 import { profitHandlers } from './profitApi.ts';
 import { platformHandlers } from './platform.ts';
 import { previewHandlers } from './preview-handlers.ts';
 import { channelOn, currentSession } from './session.ts';
-import type { Channel, OrderRow } from './types.ts';
+import type { OrderRow } from './types.ts';
 
 /** Mock of the ORD-5 audit: every full PII view is recorded (user, order, time). */
 export const piiViewLog: Array<{ user: string; orderId: string; at: string }> = [];
@@ -90,6 +90,8 @@ export const handlers = [
   ...stockHandlers,
   ...ordersHandlers,
   ...profitHandlers,
+  ...forecastHandlers,
+  ...homeHandlers,
   ...shippingHandlers,
   ...websiteHandlers,
   ...financeHandlers,
@@ -135,35 +137,6 @@ export const handlers = [
   http.get('*/healthz', () =>
     HttpResponse.json<Health>({ status: 'ok', db_main: 'ok', db_pii: 'ok', version: 'mock' }),
   ),
-
-  http.get('*/api/mock/home', ({ request }) =>
-    HttpResponse.json(
-      homeSummary(permitted(new URL(request.url).searchParams.get('company')), currentSession()),
-    ),
-  ),
-
-  // C1 (HOME-3): the latest 10 orders placed today (London day) on one channel. No buyer details.
-  http.get('*/api/mock/home/today-orders', ({ request }) => {
-    if (!currentSession().tabs.includes('orders'))
-      return HttpResponse.json({ code: 'forbidden' }, { status: 403 });
-    const p = new URL(request.url).searchParams;
-    const channel = p.get('channel') as Channel | null;
-    const today = permitted(p.get('company')).filter(
-      (o) => o.channel === channel && daysFromToday(o.placedAt) === 0,
-    );
-    return HttpResponse.json({
-      total: today.length,
-      channelAccountIds: [...new Set(today.map((o) => o.channelAccountId))],
-      items: today.slice(0, 10).map((o) => ({
-        id: o.id,
-        ref: o.ref,
-        placedAt: o.placedAt,
-        companyId: o.companyId,
-        totalPence: o.totalPence,
-        status: o.status,
-      })),
-    });
-  }),
 
   http.get('*/api/mock/orders', ({ request }) => {
     const p = new URL(request.url).searchParams;

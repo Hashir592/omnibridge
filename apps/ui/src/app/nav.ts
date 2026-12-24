@@ -67,13 +67,15 @@ export type Screen =
 
 /**
  * THE list of built screens (ADR-103): the ones that work on the real server. The menu, the
- * routes, the start page and every link follow it. The others are mock-ups: they show in
+ * routes and every link follow it. The others are mock-ups: they show in
  * development only, and a production build leaves their code out. Add a screen here when its module
  * lands, and move its route out of `mockupRoutes` in router.tsx.
  */
 export const BUILT: ReadonlySet<Screen> = new Set<Screen>([
+  'home',
   'orders',
   'sales-profit',
+  'forecasting',
   'shipping',
   'stock-catalogue',
   'customer-service', // Amazon feedback and review requests, and:

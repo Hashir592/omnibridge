@@ -55,8 +55,8 @@ import { privacyHandlers, type PrivacyOptions } from './privacy.ts';
 import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
-import { forecastHandlers } from './forecast.ts';
-import { homeHandlers } from './home.ts';
+import { forecastHandlers, type ForecastOptions } from './forecast.ts';
+import { homeHandlers, type HomeOptions } from './home.ts';
 import { profitHandlers, type ProfitOptions } from './profit.ts';
 import { toolHandlers, type ToolOptions } from './tools.ts';
 import type { AuthService } from './auth/service.ts';
@@ -179,6 +179,9 @@ export interface WebAppOptions {
   financeFigures?: FinanceFigureOptions;
   /** Sales & Profit (T-2001). Off without it. */
   profit?: ProfitOptions;
+  /** M20 Forecasting and Home (T-2002); without them those routes answer 404. */
+  forecast?: ForecastOptions;
+  home?: HomeOptions;
   /** Reminders and Notes (T-1401). Off without it. */
   tools?: ToolOptions;
   /** ADR-059: reads a workspace's module toggles; without it every route behind one answers 404. */
@@ -287,6 +290,8 @@ export function buildWebApp({
   financeSources,
   financeFigures,
   profit,
+  forecast,
+  home,
   tools,
   modules,
 }: WebAppOptions) {
@@ -370,8 +375,8 @@ export function buildWebApp({
     ...financeFigureHandlers(financeFigures),
     ...toolHandlers(tools),
     ...profitHandlers(profit),
-    ...forecastHandlers(),
-    ...homeHandlers(),
+    ...forecastHandlers(forecast),
+    ...homeHandlers(home),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

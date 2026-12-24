@@ -87,6 +87,7 @@ const iso = (d: Date | null) => (d === null ? null : d.toISOString());
 type ListQuery = {
   company_id?: string | undefined;
   channel_account_id?: string | undefined;
+  provider?: string | undefined;
   status?: OrderFilter['status'];
   from?: string | undefined;
   to?: string | undefined;
@@ -99,6 +100,7 @@ type ListQuery = {
 const filterOf = (q: ListQuery): OrderFilter => ({
   companyId: q.company_id,
   channelAccountId: q.channel_account_id,
+  provider: q.provider,
   status: q.status,
   from: q.from,
   to: q.to,

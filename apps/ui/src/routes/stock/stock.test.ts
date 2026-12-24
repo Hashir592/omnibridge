@@ -160,6 +160,7 @@ describe('list and change log', () => {
     expect(stateOf({ ...base, available: 0 })).toBe('out');
     expect(stateOf({ ...base, active: false, oversold: true })).toBe('inactive');
     expect(filterOf('sync')).toBe('sync_failed');
+    expect(filterOf('ebay_stale')).toBe('ebay_stale');
     expect(filterOf('all')).toBeUndefined();
   });
 

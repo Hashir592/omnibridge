@@ -34,6 +34,7 @@ const BY_TYPE: Record<string, NotificationTarget> = {
   'tracking.unconfirmed': { to: '/orders', search: { flag: 'tracking_not_confirmed' } },
   'cs.negative_feedback': { to: '/customer-service/amazon-feedback' },
   'cs.amazon_message_refused': { to: '/customer-service/amazon-messages' },
+  'forecast.low_stock': { to: '/forecasting', search: { view: 'now' } },
   'orders.atoz_return': { to: '/orders/returns' },
   // Sent before the due date as well as after it, so Unpaid: it holds the overdue ones too.
   'finance.bill_due': { to: '/finance/expenses', search: { view: 'unpaid' } },

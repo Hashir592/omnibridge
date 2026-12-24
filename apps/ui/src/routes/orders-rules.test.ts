@@ -76,6 +76,13 @@ describe('orderFilter', () => {
     expect(f.from).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 
+  it('[ORD-2] [HOME-3] a channel asks for all its accounts, with the other filters', () => {
+    const f = orderFilter({ provider: 'ebay', placed: 'today' }, CO);
+    expect(f).toMatchObject({ provider: 'ebay', company_id: CO, channel_account_id: undefined });
+    expect(f.from).toBe(f.to);
+    expect(orderFilter({}, 'all').provider).toBeUndefined();
+  });
+
   it('[ORD-2] [ORD-5] the URL filters never carry buyer details', () => {
     const f = orderFilter({ q: 'REF-1', channel: 'acc', flag: 'oversold' }, 'all');
     expect(Object.keys(f)).not.toContain('buyer_name');
