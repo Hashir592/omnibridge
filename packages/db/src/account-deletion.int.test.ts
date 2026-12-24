@@ -882,6 +882,14 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     expect(await stores(w)).toEqual(LEFT);
     // Every other column to the byte, tracking numbers and label costs included.
     expect(await records(w)).toEqual(before);
+    // Its cluster held no other account: nobody could see it, and its name would stay taken.
+    expect(
+      await one(
+        `SELECT count(*)::int AS n FROM app.profit_clusters c WHERE workspace_id = $1 AND NOT EXISTS (
+           SELECT 1 FROM app.profit_cluster_accounts a WHERE a.cluster_id = c.id)`,
+        w.ws,
+      ),
+    ).toEqual({ n: 0 });
     expect(
       await one(
         `SELECT count(*)::int AS n FROM app.orders

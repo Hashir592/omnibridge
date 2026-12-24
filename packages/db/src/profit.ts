@@ -12,6 +12,7 @@ import {
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import { AuditLog } from './audit.ts';
+import { pgCode } from './errors.ts';
 import { marketplaceSetting, pnlRows, SOLD, type FigureScope } from './figure-rows.ts';
 import {
   FinanceRefused,
@@ -252,15 +253,16 @@ export class ProfitRepository {
     return withBoundTenant(this.#db, ctx, async (trx, bound) => {
       const before = await lockCluster(trx, bound, id);
       if (before.version !== input.version) throw new FinanceRefused('version_conflict');
-      const { rows: taken } = await sql`
-        SELECT 1 FROM app.profit_clusters
-         WHERE workspace_id = ${bound.workspaceId}::uuid AND name_key = lower(${input.name})
-           AND id <> ${id}::uuid`.execute(trx);
-      if (taken.length > 0) throw new FinanceRefused('cluster_name_taken');
       await sql`
         UPDATE app.profit_clusters
            SET name = ${input.name}, version = version + 1, updated_at = ${this.#now()}
-         WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
+         WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`
+        .execute(trx)
+        .catch((err: unknown) => {
+          // The name is the only thing here that is unique.
+          if (pgCode(err) === '23505') throw new FinanceRefused('cluster_name_taken');
+          throw err;
+        });
       await sql`
         DELETE FROM app.profit_cluster_accounts
          WHERE workspace_id = ${bound.workspaceId}::uuid AND cluster_id = ${id}::uuid`.execute(trx);

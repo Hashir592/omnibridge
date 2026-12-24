@@ -3,7 +3,7 @@ import type { DayRange, TenantContext } from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FinanceFigureRepository } from './finance-figures.ts';
 import { FinanceRefused } from './finance-shared.ts';
 import { migrateMain } from './migrate.ts';
@@ -756,6 +756,33 @@ describe('Sales & Profit (T-2001)', () => {
       'profit_cluster.created',
       'profit_cluster.deleted',
     ]);
+  });
+
+  it('[PRF-3] a name that somebody else saves at the same moment is taken, not an error', async () => {
+    const own = await profit.createCluster(ctx, by, { name: 'Own', accountIds: [shop] });
+    const other = await owner.connect();
+    try {
+      await other.query('BEGIN');
+      await other.query(
+        `INSERT INTO app.profit_clusters (workspace_id, id, name, created_at, updated_at)
+         VALUES ($1, $2, 'Main', now(), now())`,
+        [ctx.workspaceId, randomUUID()],
+      );
+      const change = refusal(
+        profit.updateCluster(ctx, by, own.id, { name: 'main', accountIds: [shop], version: 1 }),
+      );
+      await vi.waitFor(async () => {
+        const { rows } = await other.query(
+          `SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'`,
+        );
+        expect(rows).toHaveLength(1);
+      });
+      await other.query('COMMIT');
+      expect(await change).toBe('cluster_name_taken');
+    } finally {
+      other.release();
+    }
+    expect((await profit.clusters(ctx)).map((c) => [c.name, c.version])).toEqual([['Own', 1]]);
   });
 
   it('[PRF-1][PRF-3][CAP-7] a year of 100,000 orders answers in under 2 seconds', async () => {

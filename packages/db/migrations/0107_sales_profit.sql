@@ -58,7 +58,7 @@ CREATE INDEX vat_ledger_tax_point ON app.vat_ledger (workspace_id, tax_point_dat
 CREATE INDEX orders_tax_point ON app.orders (workspace_id, tax_point_date);
 
 -- ---- What a deletion keeps (PRD 7.3) -----------------------------------------------------------
--- 0100's function with one change: the account leaves its cluster.
+-- 0100's function with one change: the account leaves its cluster, and an empty cluster goes.
 CREATE OR REPLACE FUNCTION app.account_data_purge(p_account uuid, p_at timestamptz) RETURNS jsonb
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
@@ -254,6 +254,11 @@ BEGIN
    WHERE c.workspace_id = workspace AND c.channel_account_id = p_account;
   GET DIAGNOSTICS n = ROW_COUNT;
   gone := gone || jsonb_build_object('profit_cluster_accounts', n);
+  -- A cluster without an account is on no list, and would keep its name for good.
+  DELETE FROM app.profit_clusters c
+   WHERE c.workspace_id = workspace AND NOT EXISTS (
+           SELECT 1 FROM app.profit_cluster_accounts a
+            WHERE a.workspace_id = workspace AND a.cluster_id = c.id);
   DELETE FROM app.sync_cursors c
    WHERE c.workspace_id = workspace AND c.channel_account_id = p_account;
   GET DIAGNOSTICS n = ROW_COUNT;
