@@ -5767,6 +5767,283 @@
         "required": ["expected_version", "reason"],
         "additionalProperties": false
       },
+      "ForecastUrgencyInput": {
+        "type": "string",
+        "enum": ["now", "soon", "needs_settings", "ok", "no_sales"]
+      },
+      "ForecastRowInput": {
+        "type": "object",
+        "properties": {
+          "sku_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sku": { "type": "string" },
+          "title": { "type": "string" },
+          "available": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "velocity_7": { "type": "number", "minimum": 0 },
+          "velocity_30": { "type": "number", "minimum": 0 },
+          "velocity_90": { "type": "number", "minimum": 0 },
+          "blended_velocity": { "type": "number", "minimum": 0 },
+          "days_of_cover": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "lead_time_days": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "safety_days": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "target_cover_days": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "reorder_point": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "suggested_quantity": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "urgency": { "$ref": "#/components/schemas/ForecastUrgencyInput" }
+        },
+        "required": [
+          "sku_id",
+          "sku",
+          "title",
+          "available",
+          "velocity_7",
+          "velocity_30",
+          "velocity_90",
+          "blended_velocity",
+          "days_of_cover",
+          "lead_time_days",
+          "safety_days",
+          "target_cover_days",
+          "reorder_point",
+          "suggested_quantity",
+          "urgency"
+        ]
+      },
+      "ForecastViewInput": {
+        "type": "string",
+        "enum": ["now", "reorder", "needs_settings", "all"]
+      },
+      "HomeAlertKindInput": {
+        "type": "string",
+        "enum": [
+          "authorisation_lost",
+          "oversold",
+          "tracking_not_confirmed",
+          "amazon_health",
+          "ebay_health",
+          "low_stock",
+          "ebay_stale"
+        ]
+      },
+      "HomeAlertInput": {
+        "type": "object",
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/HomeAlertKindInput" },
+          "severity": { "type": "string", "enum": ["critical", "warning", "info"] },
+          "count": { "$ref": "#/components/schemas/CappedCountInput" },
+          "channel_accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": { "type": "string" }
+              },
+              "required": ["id", "name"]
+            }
+          }
+        },
+        "required": ["kind", "severity", "count", "channel_accounts"]
+      },
+      "HomeTaskKindInput": {
+        "type": "string",
+        "enum": ["access_review", "address_shortened", "labels_to_reconcile"]
+      },
+      "HomeInput": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "orders_today": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "provider": { "$ref": "#/components/schemas/ProviderInput" },
+                    "count": { "$ref": "#/components/schemas/CappedCountInput" }
+                  },
+                  "required": ["provider", "count"]
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "dispatch": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "awaiting": { "$ref": "#/components/schemas/CappedCountInput" },
+                  "overdue": { "$ref": "#/components/schemas/CappedCountInput" },
+                  "today": { "$ref": "#/components/schemas/CappedCountInput" },
+                  "tomorrow": { "$ref": "#/components/schemas/CappedCountInput" }
+                },
+                "required": ["awaiting", "overdue", "today", "tomorrow"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "sales": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string",
+                      "enum": ["today", "last_7_days", "last_30_days"]
+                    },
+                    "orders": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "units": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "gross_sales_pence": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["period", "orders", "units", "gross_sales_pence"]
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "alerts": { "type": "array", "items": { "$ref": "#/components/schemas/HomeAlertInput" } },
+          "reminders": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "count": { "$ref": "#/components/schemas/CappedCountInput" },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "title": { "type": "string" },
+                        "due_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "overdue": { "type": "boolean" }
+                      },
+                      "required": ["id", "title", "due_at", "overdue"]
+                    }
+                  }
+                },
+                "required": ["count", "items"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "$ref": "#/components/schemas/HomeTaskKindInput" },
+                "count": { "$ref": "#/components/schemas/CappedCountInput" }
+              },
+              "required": ["kind", "count"]
+            }
+          }
+        },
+        "required": [
+          "as_of",
+          "today",
+          "orders_today",
+          "dispatch",
+          "sales",
+          "alerts",
+          "reminders",
+          "tasks"
+        ]
+      },
+      "HomeOrderInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "order_ref": { "type": "string" },
+          "placed_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "total_gross_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": { "$ref": "#/components/schemas/OrderStatusInput" }
+        },
+        "required": ["id", "order_ref", "placed_at", "company_id", "total_gross_pence", "status"]
+      },
       "JobProgressInput": {
         "type": "object",
         "properties": {
@@ -6784,6 +7061,433 @@
           "jobId",
           "matches",
           "truncated"
+        ]
+      },
+      "ProfitPeriodInput": {
+        "type": "string",
+        "enum": [
+          "today",
+          "yesterday",
+          "last_7_days",
+          "last_30_days",
+          "this_month",
+          "last_month",
+          "this_quarter",
+          "custom"
+        ]
+      },
+      "ProfitCompareInput": { "type": "string", "enum": ["previous", "last_year"] },
+      "ProfitMoneyInput": {
+        "type": "object",
+        "properties": {
+          "gross_sales_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "refunds_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "output_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "channel_fees_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "ad_spend_pence": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "cogs_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "label_cost_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "contribution_profit_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "margin_bp": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "gross_sales_pence",
+          "refunds_pence",
+          "output_vat_pence",
+          "channel_fees_pence",
+          "ad_spend_pence",
+          "cogs_pence",
+          "label_cost_pence",
+          "contribution_profit_pence",
+          "margin_bp"
+        ]
+      },
+      "ProfitFiguresInput": {
+        "type": "object",
+        "properties": {
+          "orders": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "units": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "gross_sales_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "refunds_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "output_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "channel_fees_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "ad_spend_pence": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "cogs_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "label_cost_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "contribution_profit_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "margin_bp": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "orders",
+          "units",
+          "gross_sales_pence",
+          "refunds_pence",
+          "output_vat_pence",
+          "channel_fees_pence",
+          "ad_spend_pence",
+          "cogs_pence",
+          "label_cost_pence",
+          "contribution_profit_pence",
+          "margin_bp"
+        ]
+      },
+      "ProfitSignalsInput": {
+        "type": "object",
+        "properties": {
+          "fees_estimated": { "type": "boolean" },
+          "orders_without_fees": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "labels_without_cost": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "lines_with_provisional_vat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "fees_estimated",
+          "orders_without_fees",
+          "lines_without_cogs",
+          "labels_without_cost",
+          "lines_with_provisional_vat"
+        ]
+      },
+      "ProfitPointInput": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "figures": { "$ref": "#/components/schemas/ProfitFiguresInput" }
+        },
+        "required": ["day", "figures"]
+      },
+      "ProfitSummaryInput": {
+        "type": "object",
+        "properties": {
+          "company_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": ["from", "to"]
+          },
+          "before_range": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": ["from", "to"]
+          },
+          "current": { "$ref": "#/components/schemas/ProfitFiguresInput" },
+          "before": { "$ref": "#/components/schemas/ProfitFiguresInput" },
+          "series": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProfitPointInput" }
+          },
+          "before_series": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProfitPointInput" }
+          },
+          "signals": { "$ref": "#/components/schemas/ProfitSignalsInput" }
+        },
+        "required": [
+          "company_ids",
+          "range",
+          "before_range",
+          "current",
+          "before",
+          "series",
+          "before_series",
+          "signals"
+        ]
+      },
+      "ProfitBreakdownByInput": {
+        "type": "string",
+        "enum": ["company", "channel_account", "sku", "cluster"]
+      },
+      "ProfitBreakdownRowInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": ["string", "null"] },
+          "title": { "type": ["string", "null"] },
+          "provider": {
+            "anyOf": [{ "$ref": "#/components/schemas/ProviderInput" }, { "type": "null" }]
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "channel_accounts": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "units": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "figures": { "$ref": "#/components/schemas/ProfitMoneyInput" },
+          "before_contribution_profit_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "allocated": { "type": "boolean" }
+        },
+        "required": [
+          "id",
+          "name",
+          "title",
+          "provider",
+          "company_id",
+          "channel_accounts",
+          "units",
+          "figures",
+          "before_contribution_profit_pence",
+          "allocated"
+        ]
+      },
+      "ProfitClusterInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string" },
+          "channel_accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": { "type": "string" },
+                "provider": { "$ref": "#/components/schemas/ProviderInput" },
+                "company_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["id", "name", "provider", "company_id"]
+            }
+          },
+          "version": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+        },
+        "required": ["id", "name", "channel_accounts", "version"]
+      },
+      "OrderProfitLineInput": {
+        "type": "object",
+        "properties": {
+          "ex_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "inc_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["ex_vat_pence", "vat_pence", "inc_vat_pence"]
+      },
+      "OrderProfitInput": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sales": { "$ref": "#/components/schemas/OrderProfitLineInput" },
+          "channel_fees": {
+            "anyOf": [{ "$ref": "#/components/schemas/OrderProfitLineInput" }, { "type": "null" }]
+          },
+          "label_cost": {
+            "anyOf": [{ "$ref": "#/components/schemas/OrderProfitLineInput" }, { "type": "null" }]
+          },
+          "cogs": {
+            "anyOf": [{ "$ref": "#/components/schemas/OrderProfitLineInput" }, { "type": "null" }]
+          },
+          "profit": { "$ref": "#/components/schemas/OrderProfitLineInput" },
+          "margin_bp": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "signals": {
+            "type": "object",
+            "properties": {
+              "fees_estimated": { "type": "boolean" },
+              "fees_missing": { "type": "boolean" },
+              "lines_without_cogs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "labels_without_cost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "vat_provisional": { "type": "boolean" },
+              "marketplace_vat": { "type": "boolean" }
+            },
+            "required": [
+              "fees_estimated",
+              "fees_missing",
+              "lines_without_cogs",
+              "labels_without_cost",
+              "vat_provisional",
+              "marketplace_vat"
+            ]
+          }
+        },
+        "required": [
+          "order_id",
+          "sales",
+          "channel_fees",
+          "label_cost",
+          "cogs",
+          "profit",
+          "margin_bp",
+          "signals"
         ]
       },
       "CarrierInput": { "type": "string", "enum": ["evri", "dpd"] },
@@ -14342,6 +15046,291 @@
         "required": ["expected_version", "reason"],
         "additionalProperties": false
       },
+      "ForecastUrgency": {
+        "type": "string",
+        "enum": ["now", "soon", "needs_settings", "ok", "no_sales"]
+      },
+      "ForecastRow": {
+        "type": "object",
+        "properties": {
+          "sku_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sku": { "type": "string" },
+          "title": { "type": "string" },
+          "available": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "velocity_7": { "type": "number", "minimum": 0 },
+          "velocity_30": { "type": "number", "minimum": 0 },
+          "velocity_90": { "type": "number", "minimum": 0 },
+          "blended_velocity": { "type": "number", "minimum": 0 },
+          "days_of_cover": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "lead_time_days": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "safety_days": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "target_cover_days": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "reorder_point": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "suggested_quantity": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "urgency": { "$ref": "#/components/schemas/ForecastUrgency" }
+        },
+        "required": [
+          "sku_id",
+          "sku",
+          "title",
+          "available",
+          "velocity_7",
+          "velocity_30",
+          "velocity_90",
+          "blended_velocity",
+          "days_of_cover",
+          "lead_time_days",
+          "safety_days",
+          "target_cover_days",
+          "reorder_point",
+          "suggested_quantity",
+          "urgency"
+        ],
+        "additionalProperties": false
+      },
+      "ForecastView": { "type": "string", "enum": ["now", "reorder", "needs_settings", "all"] },
+      "HomeAlertKind": {
+        "type": "string",
+        "enum": [
+          "authorisation_lost",
+          "oversold",
+          "tracking_not_confirmed",
+          "amazon_health",
+          "ebay_health",
+          "low_stock",
+          "ebay_stale"
+        ]
+      },
+      "HomeAlert": {
+        "type": "object",
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/HomeAlertKind" },
+          "severity": { "type": "string", "enum": ["critical", "warning", "info"] },
+          "count": { "$ref": "#/components/schemas/CappedCount" },
+          "channel_accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": { "type": "string" }
+              },
+              "required": ["id", "name"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["kind", "severity", "count", "channel_accounts"],
+        "additionalProperties": false
+      },
+      "HomeTaskKind": {
+        "type": "string",
+        "enum": ["access_review", "address_shortened", "labels_to_reconcile"]
+      },
+      "Home": {
+        "type": "object",
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "today": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "orders_today": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "provider": { "$ref": "#/components/schemas/Provider" },
+                    "count": { "$ref": "#/components/schemas/CappedCount" }
+                  },
+                  "required": ["provider", "count"],
+                  "additionalProperties": false
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "dispatch": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "awaiting": { "$ref": "#/components/schemas/CappedCount" },
+                  "overdue": { "$ref": "#/components/schemas/CappedCount" },
+                  "today": { "$ref": "#/components/schemas/CappedCount" },
+                  "tomorrow": { "$ref": "#/components/schemas/CappedCount" }
+                },
+                "required": ["awaiting", "overdue", "today", "tomorrow"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "sales": {
+            "anyOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "period": {
+                      "type": "string",
+                      "enum": ["today", "last_7_days", "last_30_days"]
+                    },
+                    "orders": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "units": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "gross_sales_pence": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": ["period", "orders", "units", "gross_sales_pence"],
+                  "additionalProperties": false
+                }
+              },
+              { "type": "null" }
+            ]
+          },
+          "alerts": { "type": "array", "items": { "$ref": "#/components/schemas/HomeAlert" } },
+          "reminders": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "count": { "$ref": "#/components/schemas/CappedCount" },
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid",
+                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                        },
+                        "title": { "type": "string" },
+                        "due_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "overdue": { "type": "boolean" }
+                      },
+                      "required": ["id", "title", "due_at", "overdue"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["count", "items"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": { "$ref": "#/components/schemas/HomeTaskKind" },
+                "count": { "$ref": "#/components/schemas/CappedCount" }
+              },
+              "required": ["kind", "count"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "as_of",
+          "today",
+          "orders_today",
+          "dispatch",
+          "sales",
+          "alerts",
+          "reminders",
+          "tasks"
+        ],
+        "additionalProperties": false
+      },
+      "HomeOrder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "order_ref": { "type": "string" },
+          "placed_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "total_gross_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "status": { "$ref": "#/components/schemas/OrderStatus" }
+        },
+        "required": ["id", "order_ref", "placed_at", "company_id", "total_gross_pence", "status"],
+        "additionalProperties": false
+      },
       "JobProgress": {
         "type": "object",
         "properties": {
@@ -15408,6 +16397,443 @@
           "jobId",
           "matches",
           "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "ProfitPeriod": {
+        "type": "string",
+        "enum": [
+          "today",
+          "yesterday",
+          "last_7_days",
+          "last_30_days",
+          "this_month",
+          "last_month",
+          "this_quarter",
+          "custom"
+        ]
+      },
+      "ProfitCompare": { "type": "string", "enum": ["previous", "last_year"] },
+      "ProfitMoney": {
+        "type": "object",
+        "properties": {
+          "gross_sales_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "refunds_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "output_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "channel_fees_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "ad_spend_pence": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "cogs_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "label_cost_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "contribution_profit_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "margin_bp": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "gross_sales_pence",
+          "refunds_pence",
+          "output_vat_pence",
+          "channel_fees_pence",
+          "ad_spend_pence",
+          "cogs_pence",
+          "label_cost_pence",
+          "contribution_profit_pence",
+          "margin_bp"
+        ],
+        "additionalProperties": false
+      },
+      "ProfitFigures": {
+        "type": "object",
+        "properties": {
+          "orders": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "units": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "gross_sales_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "refunds_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "output_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "channel_fees_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "ad_spend_pence": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "cogs_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "label_cost_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "contribution_profit_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "margin_bp": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "orders",
+          "units",
+          "gross_sales_pence",
+          "refunds_pence",
+          "output_vat_pence",
+          "channel_fees_pence",
+          "ad_spend_pence",
+          "cogs_pence",
+          "label_cost_pence",
+          "contribution_profit_pence",
+          "margin_bp"
+        ],
+        "additionalProperties": false
+      },
+      "ProfitSignals": {
+        "type": "object",
+        "properties": {
+          "fees_estimated": { "type": "boolean" },
+          "orders_without_fees": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "labels_without_cost": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "lines_with_provisional_vat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "fees_estimated",
+          "orders_without_fees",
+          "lines_without_cogs",
+          "labels_without_cost",
+          "lines_with_provisional_vat"
+        ],
+        "additionalProperties": false
+      },
+      "ProfitPoint": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "figures": { "$ref": "#/components/schemas/ProfitFigures" }
+        },
+        "required": ["day", "figures"],
+        "additionalProperties": false
+      },
+      "ProfitSummary": {
+        "type": "object",
+        "properties": {
+          "company_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          },
+          "before_range": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "to": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": ["from", "to"],
+            "additionalProperties": false
+          },
+          "current": { "$ref": "#/components/schemas/ProfitFigures" },
+          "before": { "$ref": "#/components/schemas/ProfitFigures" },
+          "series": { "type": "array", "items": { "$ref": "#/components/schemas/ProfitPoint" } },
+          "before_series": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/ProfitPoint" }
+          },
+          "signals": { "$ref": "#/components/schemas/ProfitSignals" }
+        },
+        "required": [
+          "company_ids",
+          "range",
+          "before_range",
+          "current",
+          "before",
+          "series",
+          "before_series",
+          "signals"
+        ],
+        "additionalProperties": false
+      },
+      "ProfitBreakdownBy": {
+        "type": "string",
+        "enum": ["company", "channel_account", "sku", "cluster"]
+      },
+      "ProfitBreakdownRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "name": { "type": ["string", "null"] },
+          "title": { "type": ["string", "null"] },
+          "provider": {
+            "anyOf": [{ "$ref": "#/components/schemas/Provider" }, { "type": "null" }]
+          },
+          "company_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "channel_accounts": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "units": {
+            "anyOf": [
+              { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "figures": { "$ref": "#/components/schemas/ProfitMoney" },
+          "before_contribution_profit_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "allocated": { "type": "boolean" }
+        },
+        "required": [
+          "id",
+          "name",
+          "title",
+          "provider",
+          "company_id",
+          "channel_accounts",
+          "units",
+          "figures",
+          "before_contribution_profit_pence",
+          "allocated"
+        ],
+        "additionalProperties": false
+      },
+      "ProfitCluster": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": { "type": "string" },
+          "channel_accounts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "name": { "type": "string" },
+                "provider": { "$ref": "#/components/schemas/Provider" },
+                "company_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": ["id", "name", "provider", "company_id"],
+              "additionalProperties": false
+            }
+          },
+          "version": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+        },
+        "required": ["id", "name", "channel_accounts", "version"],
+        "additionalProperties": false
+      },
+      "OrderProfitLine": {
+        "type": "object",
+        "properties": {
+          "ex_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "inc_vat_pence": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["ex_vat_pence", "vat_pence", "inc_vat_pence"],
+        "additionalProperties": false
+      },
+      "OrderProfit": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "sales": { "$ref": "#/components/schemas/OrderProfitLine" },
+          "channel_fees": {
+            "anyOf": [{ "$ref": "#/components/schemas/OrderProfitLine" }, { "type": "null" }]
+          },
+          "label_cost": {
+            "anyOf": [{ "$ref": "#/components/schemas/OrderProfitLine" }, { "type": "null" }]
+          },
+          "cogs": {
+            "anyOf": [{ "$ref": "#/components/schemas/OrderProfitLine" }, { "type": "null" }]
+          },
+          "profit": { "$ref": "#/components/schemas/OrderProfitLine" },
+          "margin_bp": {
+            "anyOf": [
+              { "type": "integer", "minimum": -9007199254740991, "maximum": 9007199254740991 },
+              { "type": "null" }
+            ]
+          },
+          "signals": {
+            "type": "object",
+            "properties": {
+              "fees_estimated": { "type": "boolean" },
+              "fees_missing": { "type": "boolean" },
+              "lines_without_cogs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "labels_without_cost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "vat_provisional": { "type": "boolean" },
+              "marketplace_vat": { "type": "boolean" }
+            },
+            "required": [
+              "fees_estimated",
+              "fees_missing",
+              "lines_without_cogs",
+              "labels_without_cost",
+              "vat_provisional",
+              "marketplace_vat"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "order_id",
+          "sales",
+          "channel_fees",
+          "label_cost",
+          "cogs",
+          "profit",
+          "margin_bp",
+          "signals"
         ],
         "additionalProperties": false
       },
@@ -29960,6 +31386,785 @@
             "description": "Default Response",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ChannelVat" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/sales-profit": {
+      "get": {
+        "operationId": "getProfitSummary",
+        "summary": "Sales and contribution profit of a period, by day, with a comparison",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitPeriodInput" },
+            "in": "query",
+            "name": "period",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitCompareInput" },
+            "in": "query",
+            "name": "compare",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProfitSummary" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/sales-profit/breakdown": {
+      "get": {
+        "operationId": "listProfitBreakdown",
+        "summary": "The profit by company, channel account, Master SKU or cluster",
+        "parameters": [
+          {
+            "schema": { "default": 1, "type": "integer", "minimum": 1, "maximum": 500 },
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "Page number, from 1 to 500"
+          },
+          {
+            "schema": { "default": 50, "type": "number" },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Rows per page: 20, 50, 100 (default 50)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitPeriodInput" },
+            "in": "query",
+            "name": "period",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitCompareInput" },
+            "in": "query",
+            "name": "compare",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitBreakdownByInput" },
+            "in": "query",
+            "name": "by",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/ProfitBreakdownRow" }
+                    },
+                    "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "totalCapped": { "type": "boolean" }
+                  },
+                  "required": ["items", "page", "limit", "total", "totalCapped"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/sales-profit/breakdown/export": {
+      "get": {
+        "operationId": "exportProfitBreakdown",
+        "summary": "A profit breakdown (CSV)",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitPeriodInput" },
+            "in": "query",
+            "name": "period",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitCompareInput" },
+            "in": "query",
+            "name": "compare",
+            "required": false
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ProfitBreakdownByInput" },
+            "in": "query",
+            "name": "by",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "File content",
+            "content": {
+              "application/octet-stream": {
+                "schema": { "type": "string", "format": "binary", "description": "File bytes" }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/profit-clusters": {
+      "get": {
+        "operationId": "listProfitClusters",
+        "summary": "The saved groups of channel accounts",
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/ProfitCluster" }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProfitCluster",
+        "summary": "Save a group of channel accounts",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+                  "channel_account_ids": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  }
+                },
+                "required": ["name", "channel_account_ids"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProfitCluster" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/profit-clusters/{clusterId}": {
+      "put": {
+        "operationId": "updateProfitCluster",
+        "summary": "Change the name or the accounts of a group",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+                  "channel_account_ids": {
+                    "minItems": 1,
+                    "maxItems": 100,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    }
+                  },
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["name", "channel_account_ids", "expected_version"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "clusterId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ProfitCluster" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteProfitCluster",
+        "summary": "Delete a group",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "clusterId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "204": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/orders/{orderId}/profit": {
+      "get": {
+        "operationId": "getOrderProfit",
+        "summary": "What one order earned, ex VAT and inc VAT",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "orderId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "sales-profit",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/OrderProfit" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/forecasting": {
+      "get": {
+        "operationId": "listForecast",
+        "summary": "What to reorder, by urgency",
+        "parameters": [
+          {
+            "schema": { "default": 1, "type": "integer", "minimum": 1, "maximum": 500 },
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "Page number, from 1 to 500"
+          },
+          {
+            "schema": { "default": 50, "type": "number" },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Rows per page: 20, 50, 100 (default 50)"
+          },
+          {
+            "schema": { "$ref": "#/components/schemas/ForecastViewInput" },
+            "in": "query",
+            "name": "view",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "in": "query",
+            "name": "q",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "forecasting",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/ForecastRow" }
+                    },
+                    "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "totalCapped": { "type": "boolean" },
+                    "counts": {
+                      "type": "object",
+                      "properties": {
+                        "now": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                        "reorder": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                        "needs_settings": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
+                        "all": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+                      },
+                      "required": ["now", "reorder", "needs_settings", "all"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["items", "page", "limit", "total", "totalCapped", "counts"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/forecasting/export": {
+      "get": {
+        "operationId": "exportForecast",
+        "summary": "The forecast (CSV)",
+        "parameters": [
+          {
+            "schema": { "$ref": "#/components/schemas/ForecastViewInput" },
+            "in": "query",
+            "name": "view",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 100 },
+            "in": "query",
+            "name": "q",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "forecasting",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "File content",
+            "content": {
+              "application/octet-stream": {
+                "schema": { "type": "string", "format": "binary", "description": "File bytes" }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/home": {
+      "get": {
+        "operationId": "getHome",
+        "summary": "What needs action, and the figures of today",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Home" } } }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/home/orders-today": {
+      "get": {
+        "operationId": "listHomeOrders",
+        "summary": "One channel's latest orders today",
+        "parameters": [
+          {
+            "schema": { "$ref": "#/components/schemas/ProviderInput" },
+            "in": "query",
+            "name": "provider",
+            "required": true
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "orders",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "maxItems": 10,
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/HomeOrder" }
+                    },
+                    "count": { "$ref": "#/components/schemas/CappedCount" }
+                  },
+                  "required": ["items", "count"],
+                  "additionalProperties": false
+                }
+              }
             }
           },
           "4XX": {

@@ -2287,6 +2287,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/forecasting': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What to reorder, by urgency */
+    get: operations['listForecast'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/forecasting/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The forecast (CSV) */
+    get: operations['exportForecast'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/healthz': {
     parameters: {
       query?: never;
@@ -2296,6 +2330,40 @@ export interface paths {
     };
     /** Service and database health */
     get: operations['getHealth'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/home': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What needs action, and the figures of today */
+    get: operations['getHome'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/home/orders-today': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One channel's latest orders today */
+    get: operations['listHomeOrders'];
     put?: never;
     post?: never;
     delete?: never;
@@ -2573,6 +2641,23 @@ export interface paths {
     get?: never;
     /** Save the internal notes on an order */
     put: operations['setOrderNotes'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/orders/{orderId}/profit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** What one order earned, ex VAT and inc VAT */
+    get: operations['getOrderProfit'];
+    put?: never;
     post?: never;
     delete?: never;
     options?: never;
@@ -3148,6 +3233,42 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/profit-clusters': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The saved groups of channel accounts */
+    get: operations['listProfitClusters'];
+    put?: never;
+    /** Save a group of channel accounts */
+    post: operations['createProfitCluster'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/profit-clusters/{clusterId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Change the name or the accounts of a group */
+    put: operations['updateProfitCluster'];
+    post?: never;
+    /** Delete a group */
+    delete: operations['deleteProfitCluster'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/reminder-assignees': {
     parameters: {
       query?: never;
@@ -3245,6 +3366,57 @@ export interface paths {
     };
     /** Refunds and returns from every channel, newest first (read-only) */
     get: operations['listReturns'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sales-profit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Sales and contribution profit of a period, by day, with a comparison */
+    get: operations['getProfitSummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sales-profit/breakdown': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The profit by company, channel account, Master SKU or cluster */
+    get: operations['listProfitBreakdown'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/sales-profit/breakdown/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A profit breakdown (CSV) */
+    get: operations['exportProfitBreakdown'];
     put?: never;
     post?: never;
     delete?: never;
@@ -6347,6 +6519,50 @@ export interface components {
       /** @enum {string} */
       state: 'reading_history' | 'working' | 'failing' | 'reconnect' | 'not_ready';
     };
+    ForecastRow: {
+      available: number;
+      blended_velocity: number;
+      days_of_cover: number | null;
+      lead_time_days: number | null;
+      reorder_point: number | null;
+      safety_days: number | null;
+      sku: string;
+      /** Format: uuid */
+      sku_id: string;
+      suggested_quantity: number | null;
+      target_cover_days: number | null;
+      title: string;
+      urgency: components['schemas']['ForecastUrgency'];
+      velocity_7: number;
+      velocity_30: number;
+      velocity_90: number;
+    };
+    ForecastRowInput: {
+      available: number;
+      blended_velocity: number;
+      days_of_cover: number | null;
+      lead_time_days: number | null;
+      reorder_point: number | null;
+      safety_days: number | null;
+      sku: string;
+      /** Format: uuid */
+      sku_id: string;
+      suggested_quantity: number | null;
+      target_cover_days: number | null;
+      title: string;
+      urgency: components['schemas']['ForecastUrgencyInput'];
+      velocity_7: number;
+      velocity_30: number;
+      velocity_90: number;
+    };
+    /** @enum {string} */
+    ForecastUrgency: 'now' | 'soon' | 'needs_settings' | 'ok' | 'no_sales';
+    /** @enum {string} */
+    ForecastUrgencyInput: 'now' | 'soon' | 'needs_settings' | 'ok' | 'no_sales';
+    /** @enum {string} */
+    ForecastView: 'now' | 'reorder' | 'needs_settings' | 'all';
+    /** @enum {string} */
+    ForecastViewInput: 'now' | 'reorder' | 'needs_settings' | 'all';
     /** @enum {string} */
     Fulfilment: 'mfn' | 'fba';
     /** @enum {string} */
@@ -6369,6 +6585,158 @@ export interface components {
       status: 'ok' | 'degraded';
       version: string;
     };
+    Home: {
+      alerts: components['schemas']['HomeAlert'][];
+      /** Format: date-time */
+      as_of: string;
+      dispatch: {
+        awaiting: components['schemas']['CappedCount'];
+        overdue: components['schemas']['CappedCount'];
+        today: components['schemas']['CappedCount'];
+        tomorrow: components['schemas']['CappedCount'];
+      } | null;
+      orders_today:
+        | {
+            count: components['schemas']['CappedCount'];
+            provider: components['schemas']['Provider'];
+          }[]
+        | null;
+      reminders: {
+        count: components['schemas']['CappedCount'];
+        items: {
+          /** Format: date-time */
+          due_at: string;
+          /** Format: uuid */
+          id: string;
+          overdue: boolean;
+          title: string;
+        }[];
+      } | null;
+      sales:
+        | {
+            gross_sales_pence: number;
+            orders: number;
+            /** @enum {string} */
+            period: 'today' | 'last_7_days' | 'last_30_days';
+            units: number;
+          }[]
+        | null;
+      tasks: {
+        count: components['schemas']['CappedCount'];
+        kind: components['schemas']['HomeTaskKind'];
+      }[];
+      /** Format: date */
+      today: string;
+    };
+    HomeAlert: {
+      channel_accounts: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      count: components['schemas']['CappedCount'];
+      kind: components['schemas']['HomeAlertKind'];
+      /** @enum {string} */
+      severity: 'critical' | 'warning' | 'info';
+    };
+    HomeAlertInput: {
+      channel_accounts: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      count: components['schemas']['CappedCountInput'];
+      kind: components['schemas']['HomeAlertKindInput'];
+      /** @enum {string} */
+      severity: 'critical' | 'warning' | 'info';
+    };
+    /** @enum {string} */
+    HomeAlertKind:
+      | 'authorisation_lost'
+      | 'oversold'
+      | 'tracking_not_confirmed'
+      | 'amazon_health'
+      | 'ebay_health'
+      | 'low_stock'
+      | 'ebay_stale';
+    /** @enum {string} */
+    HomeAlertKindInput:
+      | 'authorisation_lost'
+      | 'oversold'
+      | 'tracking_not_confirmed'
+      | 'amazon_health'
+      | 'ebay_health'
+      | 'low_stock'
+      | 'ebay_stale';
+    HomeInput: {
+      alerts: components['schemas']['HomeAlertInput'][];
+      /** Format: date-time */
+      as_of: string;
+      dispatch: {
+        awaiting: components['schemas']['CappedCountInput'];
+        overdue: components['schemas']['CappedCountInput'];
+        today: components['schemas']['CappedCountInput'];
+        tomorrow: components['schemas']['CappedCountInput'];
+      } | null;
+      orders_today:
+        | {
+            count: components['schemas']['CappedCountInput'];
+            provider: components['schemas']['ProviderInput'];
+          }[]
+        | null;
+      reminders: {
+        count: components['schemas']['CappedCountInput'];
+        items: {
+          /** Format: date-time */
+          due_at: string;
+          /** Format: uuid */
+          id: string;
+          overdue: boolean;
+          title: string;
+        }[];
+      } | null;
+      sales:
+        | {
+            gross_sales_pence: number;
+            orders: number;
+            /** @enum {string} */
+            period: 'today' | 'last_7_days' | 'last_30_days';
+            units: number;
+          }[]
+        | null;
+      tasks: {
+        count: components['schemas']['CappedCountInput'];
+        kind: components['schemas']['HomeTaskKindInput'];
+      }[];
+      /** Format: date */
+      today: string;
+    };
+    HomeOrder: {
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      order_ref: string;
+      /** Format: date-time */
+      placed_at: string;
+      status: components['schemas']['OrderStatus'];
+      total_gross_pence: number;
+    };
+    HomeOrderInput: {
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      order_ref: string;
+      /** Format: date-time */
+      placed_at: string;
+      status: components['schemas']['OrderStatusInput'];
+      total_gross_pence: number;
+    };
+    /** @enum {string} */
+    HomeTaskKind: 'access_review' | 'address_shortened' | 'labels_to_reconcile';
+    /** @enum {string} */
+    HomeTaskKindInput: 'access_review' | 'address_shortened' | 'labels_to_reconcile';
     Incident: {
       message: string;
       /** Format: date-time */
@@ -7299,6 +7667,52 @@ export interface components {
       vat_rate_bp: number;
       vat_type: components['schemas']['SaleVatTypeInput'] | null;
     };
+    OrderProfit: {
+      channel_fees: components['schemas']['OrderProfitLine'] | null;
+      cogs: components['schemas']['OrderProfitLine'] | null;
+      label_cost: components['schemas']['OrderProfitLine'] | null;
+      margin_bp: number | null;
+      /** Format: uuid */
+      order_id: string;
+      profit: components['schemas']['OrderProfitLine'];
+      sales: components['schemas']['OrderProfitLine'];
+      signals: {
+        fees_estimated: boolean;
+        fees_missing: boolean;
+        labels_without_cost: number;
+        lines_without_cogs: number;
+        marketplace_vat: boolean;
+        vat_provisional: boolean;
+      };
+    };
+    OrderProfitInput: {
+      channel_fees: components['schemas']['OrderProfitLineInput'] | null;
+      cogs: components['schemas']['OrderProfitLineInput'] | null;
+      label_cost: components['schemas']['OrderProfitLineInput'] | null;
+      margin_bp: number | null;
+      /** Format: uuid */
+      order_id: string;
+      profit: components['schemas']['OrderProfitLineInput'];
+      sales: components['schemas']['OrderProfitLineInput'];
+      signals: {
+        fees_estimated: boolean;
+        fees_missing: boolean;
+        labels_without_cost: number;
+        lines_without_cogs: number;
+        marketplace_vat: boolean;
+        vat_provisional: boolean;
+      };
+    };
+    OrderProfitLine: {
+      ex_vat_pence: number;
+      inc_vat_pence: number;
+      vat_pence: number;
+    };
+    OrderProfitLineInput: {
+      ex_vat_pence: number;
+      inc_vat_pence: number;
+      vat_pence: number;
+    };
     OrderRow: {
       buyer: components['schemas']['MaskedBuyer'] | null;
       /** Format: uuid */
@@ -7866,6 +8280,198 @@ export interface components {
       totals: components['schemas']['PnlTotalsInput'];
       totals_before: components['schemas']['PnlTotalsInput'] | null;
       transfers_removed_pence: number;
+    };
+    /** @enum {string} */
+    ProfitBreakdownBy: 'company' | 'channel_account' | 'sku' | 'cluster';
+    /** @enum {string} */
+    ProfitBreakdownByInput: 'company' | 'channel_account' | 'sku' | 'cluster';
+    ProfitBreakdownRow: {
+      allocated: boolean;
+      before_contribution_profit_pence: number;
+      channel_accounts: number | null;
+      company_id: string | null;
+      figures: components['schemas']['ProfitMoney'];
+      id: string | null;
+      name: string | null;
+      provider: components['schemas']['Provider'] | null;
+      title: string | null;
+      units: number | null;
+    };
+    ProfitBreakdownRowInput: {
+      allocated: boolean;
+      before_contribution_profit_pence: number;
+      channel_accounts: number | null;
+      company_id: string | null;
+      figures: components['schemas']['ProfitMoneyInput'];
+      id: string | null;
+      name: string | null;
+      provider: components['schemas']['ProviderInput'] | null;
+      title: string | null;
+      units: number | null;
+    };
+    ProfitCluster: {
+      channel_accounts: {
+        /** Format: uuid */
+        company_id: string;
+        /** Format: uuid */
+        id: string;
+        name: string;
+        provider: components['schemas']['Provider'];
+      }[];
+      /** Format: uuid */
+      id: string;
+      name: string;
+      version: number;
+    };
+    ProfitClusterInput: {
+      channel_accounts: {
+        /** Format: uuid */
+        company_id: string;
+        /** Format: uuid */
+        id: string;
+        name: string;
+        provider: components['schemas']['ProviderInput'];
+      }[];
+      /** Format: uuid */
+      id: string;
+      name: string;
+      version: number;
+    };
+    /** @enum {string} */
+    ProfitCompare: 'previous' | 'last_year';
+    /** @enum {string} */
+    ProfitCompareInput: 'previous' | 'last_year';
+    ProfitFigures: {
+      ad_spend_pence: number | null;
+      channel_fees_pence: number;
+      cogs_pence: number;
+      contribution_profit_pence: number;
+      gross_sales_pence: number;
+      label_cost_pence: number;
+      margin_bp: number | null;
+      orders: number;
+      output_vat_pence: number;
+      refunds_pence: number;
+      units: number;
+    };
+    ProfitFiguresInput: {
+      ad_spend_pence: number | null;
+      channel_fees_pence: number;
+      cogs_pence: number;
+      contribution_profit_pence: number;
+      gross_sales_pence: number;
+      label_cost_pence: number;
+      margin_bp: number | null;
+      orders: number;
+      output_vat_pence: number;
+      refunds_pence: number;
+      units: number;
+    };
+    ProfitMoney: {
+      ad_spend_pence: number | null;
+      channel_fees_pence: number;
+      cogs_pence: number;
+      contribution_profit_pence: number;
+      gross_sales_pence: number;
+      label_cost_pence: number;
+      margin_bp: number | null;
+      output_vat_pence: number;
+      refunds_pence: number;
+    };
+    ProfitMoneyInput: {
+      ad_spend_pence: number | null;
+      channel_fees_pence: number;
+      cogs_pence: number;
+      contribution_profit_pence: number;
+      gross_sales_pence: number;
+      label_cost_pence: number;
+      margin_bp: number | null;
+      output_vat_pence: number;
+      refunds_pence: number;
+    };
+    /** @enum {string} */
+    ProfitPeriod:
+      | 'today'
+      | 'yesterday'
+      | 'last_7_days'
+      | 'last_30_days'
+      | 'this_month'
+      | 'last_month'
+      | 'this_quarter'
+      | 'custom';
+    /** @enum {string} */
+    ProfitPeriodInput:
+      | 'today'
+      | 'yesterday'
+      | 'last_7_days'
+      | 'last_30_days'
+      | 'this_month'
+      | 'last_month'
+      | 'this_quarter'
+      | 'custom';
+    ProfitPoint: {
+      /** Format: date */
+      day: string;
+      figures: components['schemas']['ProfitFigures'];
+    };
+    ProfitPointInput: {
+      /** Format: date */
+      day: string;
+      figures: components['schemas']['ProfitFiguresInput'];
+    };
+    ProfitSignals: {
+      fees_estimated: boolean;
+      labels_without_cost: number;
+      lines_with_provisional_vat: number;
+      lines_without_cogs: number;
+      orders_without_fees: number;
+    };
+    ProfitSignalsInput: {
+      fees_estimated: boolean;
+      labels_without_cost: number;
+      lines_with_provisional_vat: number;
+      lines_without_cogs: number;
+      orders_without_fees: number;
+    };
+    ProfitSummary: {
+      before: components['schemas']['ProfitFigures'];
+      before_range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      before_series: components['schemas']['ProfitPoint'][];
+      company_ids: string[];
+      current: components['schemas']['ProfitFigures'];
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      series: components['schemas']['ProfitPoint'][];
+      signals: components['schemas']['ProfitSignals'];
+    };
+    ProfitSummaryInput: {
+      before: components['schemas']['ProfitFiguresInput'];
+      before_range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      before_series: components['schemas']['ProfitPointInput'][];
+      company_ids: string[];
+      current: components['schemas']['ProfitFiguresInput'];
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      series: components['schemas']['ProfitPointInput'][];
+      signals: components['schemas']['ProfitSignalsInput'];
     };
     /** @enum {string} */
     Provider: 'amazon' | 'amazon_ads' | 'ebay' | 'website' | 'evri' | 'dpd';
@@ -17014,6 +17620,104 @@ export interface operations {
       };
     };
   };
+  listForecast: {
+    parameters: {
+      query?: {
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        q?: string;
+        view?: components['schemas']['ForecastViewInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            counts: {
+              all: number;
+              needs_settings: number;
+              now: number;
+              reorder: number;
+            };
+            items: components['schemas']['ForecastRow'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  exportForecast: {
+    parameters: {
+      query?: {
+        q?: string;
+        view?: components['schemas']['ForecastViewInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
+        };
+      };
+    };
+  };
   getHealth: {
     parameters: {
       query?: never;
@@ -17058,6 +17762,90 @@ export interface operations {
         content: {
           'application/json': components['schemas']['Health'];
           'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getHome: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Home'];
+        };
+      };
+    };
+  };
+  listHomeOrders: {
+    parameters: {
+      query: {
+        company_id?: string;
+        provider: components['schemas']['ProviderInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            count: components['schemas']['CappedCount'];
+            items: components['schemas']['HomeOrder'][];
+          };
         };
       };
     };
@@ -17937,6 +18725,46 @@ export interface operations {
             /** Format: date-time */
             notes_updated_at: string;
           };
+        };
+      };
+    };
+  };
+  getOrderProfit: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        orderId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OrderProfit'];
         };
       };
     };
@@ -19671,6 +20499,177 @@ export interface operations {
       };
     };
   };
+  listProfitClusters: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['ProfitCluster'][];
+          };
+        };
+      };
+    };
+  };
+  createProfitCluster: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          channel_account_ids: string[];
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProfitCluster'];
+        };
+      };
+    };
+  };
+  updateProfitCluster: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        clusterId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          channel_account_ids: string[];
+          expected_version: number;
+          name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProfitCluster'];
+        };
+      };
+    };
+  };
+  deleteProfitCluster: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        clusterId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   listReminderAssignees: {
     parameters: {
       query?: never;
@@ -20091,6 +21090,150 @@ export interface operations {
             total: number;
             totalCapped: boolean;
           };
+        };
+      };
+    };
+  };
+  getProfitSummary: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        compare?: components['schemas']['ProfitCompareInput'];
+        from?: string;
+        period?: components['schemas']['ProfitPeriodInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ProfitSummary'];
+        };
+      };
+    };
+  };
+  listProfitBreakdown: {
+    parameters: {
+      query?: {
+        by?: components['schemas']['ProfitBreakdownByInput'];
+        company_id?: string;
+        compare?: components['schemas']['ProfitCompareInput'];
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        period?: components['schemas']['ProfitPeriodInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['ProfitBreakdownRow'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  exportProfitBreakdown: {
+    parameters: {
+      query?: {
+        by?: components['schemas']['ProfitBreakdownByInput'];
+        company_id?: string;
+        compare?: components['schemas']['ProfitCompareInput'];
+        from?: string;
+        period?: components['schemas']['ProfitPeriodInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description File content */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/octet-stream': string;
         };
       };
     };
