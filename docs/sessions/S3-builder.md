@@ -109,6 +109,18 @@ The script fails if any of these is false:
 - Put secrets only in Docker secrets or the SOPS dev file, never in env files committed to git.
 - Make outbound HTTP only through the provider HTTP client, which enforces the mock allowlist.
 
+## Subagents (Hashir, 24 Dec 2026; ADR-115)
+
+Use one or two subagents at a time to get a task done sooner, when a part can be done on its own.
+
+- **Good parts:** reading an official spec and writing down what we need; the tests of a function you have described; a pure function in `packages/core` with its tests; mock server answers; wiring one existing screen; a runbook.
+- **Yours alone:** migrations, row-level security and grants, locks, deletion, what counts in a VAT or money figure, sign-in and keys, the contract, and everything the task calls critical.
+- **The brief you give:** the goal, the PRD IDs, the files it may change, the rules of `CLAUDE.md` that matter there, and what done looks like. Two agents never change the same file, and neither do you while it works.
+- **A subagent does not** commit, use git, start Docker, run integration tests, lint or typecheck the whole repo, call a provider, or start agents of its own. It runs the one test file it works on.
+- **You** read its whole diff, check it against the brief and the real code, run the checks one heavy one at a time, and commit. Tests still come first and are seen red. Its report is not proof.
+- This PC has 8 GB of RAM: with less than 1 GB free, use one. Start none while `/code-review` runs. Do not wait for one: work on another part.
+- If explaining a part takes longer than doing it, do it yourself.
+
 ## Speed rules (ADR-054, ADR-056)
 
 - **Trivial lane:** copy, colour, spacing, a rename or a one-line fix with no logic change: edit, run lint, typecheck and the touched package's tests only, commit onto the current branch. No plan, review, browser, report or own PR.
