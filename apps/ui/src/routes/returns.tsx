@@ -5,6 +5,7 @@ import { useAppState } from '../app/session.tsx';
 import { ordersApi, type ReturnRow } from '../auth/api.ts';
 import { PageHeader } from '../components/Card.tsx';
 import { ChannelMark } from '../components/badges.tsx';
+import { ReturnToStock } from '../components/ReturnToStock.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { SignalLabel } from '../kit/Badge.tsx';
 import { DatePicker } from '../kit/DatePicker.tsx';
@@ -29,8 +30,9 @@ export interface ReturnsSearch {
 const route = getRouteApi('/orders/returns');
 
 /**
- * ORD-7: refunds from every channel and Amazon's returns, newest first, read-only. An Amazon return
- * also has its reason, status, A-to-z flag and the claim deadline, which is an Estimate.
+ * ORD-7: refunds from every channel and Amazon's returns, newest first. An Amazon return also has
+ * its reason, status, A-to-z flag and the claim deadline, which is an Estimate. A refund's goods can
+ * be put back in stock (INV-3).
  */
 export function ReturnsPage() {
   return (
@@ -160,7 +162,13 @@ const columns: Array<DataColumn<ReturnRow>> = [
     id: 'stock',
     header: 'Back to stock',
     width: 108,
-    cell: (r) => <span className="text-13">{r.return_to_stock ? 'Yes' : 'No'}</span>,
+    // Amazon's own returns move no stock here, and goods it shipped go back to Amazon (INV-9).
+    cell: (r) =>
+      r.kind === 'refund' && !r.return_to_stock && !r.fba ? (
+        <ReturnToStock orderId={r.order_id} refundId={r.id} orderRef={r.order_ref} />
+      ) : (
+        <span className="text-13">{r.return_to_stock ? 'Yes' : 'No'}</span>
+      ),
   },
 ];
 

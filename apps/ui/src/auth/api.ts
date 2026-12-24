@@ -387,6 +387,19 @@ export const companiesApi = {
     ),
 };
 
+export type WorkspaceSettings = components['schemas']['WorkspaceSettings'];
+export const workspaceApi = {
+  settings: async (): Promise<WorkspaceSettings> => {
+    const r = await reply<WorkspaceSettings>(api.GET('/workspace/settings'));
+    if (!r.ok) throw new Error(String(r.status));
+    return r.body as WorkspaceSettings;
+  },
+  saveSettings: async (body: WorkspaceSettings) =>
+    reply<WorkspaceSettings>(
+      api.PUT('/workspace/settings', { body, headers: await csrfHeaders() }),
+    ),
+};
+
 /* ---------- platform console (T-0504, T-0505 routes; T-0313 screens: PLAT-1, PLAT-2, PLAT-4) ---------- */
 
 export type ConsoleWorkspace = components['schemas']['ConsoleWorkspace'];
@@ -1321,6 +1334,14 @@ export const ordersApi = {
     ),
   returns: (q: Pick<OrderFilter, 'company_id' | 'channel_account_id' | 'from' | 'to'> & PageOpts) =>
     read<Paged<ReturnRow>>(api.GET('/returns', { params: { query: defined(q) } })),
+  /** INV-3: the goods of a refund back on hand, once. 409 says in a sentence why not. */
+  returnToStock: async (orderId: string, refundId: string) =>
+    reply<{ return_to_stock: true }>(
+      api.POST('/orders/{orderId}/refunds/{refundId}/return-to-stock', {
+        params: { path: { orderId, refundId } },
+        headers: await csrfHeaders(),
+      }),
+    ),
   /** "Not the same buyer" (ORD-9): these orders are never grouped again. */
   dismissGroup: async (groupId: string, reason: string) =>
     reply<never>(

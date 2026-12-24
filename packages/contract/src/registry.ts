@@ -24,7 +24,9 @@ import {
   createCompany,
   createWorkspace,
   getCompany,
+  getWorkspaceSettings,
   listCompanies,
+  putWorkspaceSettings,
   updateCompany,
 } from './routes/tenancy.ts';
 import { userRoutes } from './routes/users.ts';
@@ -42,6 +44,8 @@ export const contractRoutes = [
   listCompanies,
   getCompany,
   updateCompany,
+  getWorkspaceSettings,
+  putWorkspaceSettings,
   createWorkspace,
   createCompany,
   listAuditEvents,

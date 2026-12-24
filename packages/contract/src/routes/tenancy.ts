@@ -168,3 +168,38 @@ export const updateCompany = defineRoute({
   responses: { 200: CompanyDetailSchema },
   ...companySettings,
 });
+
+/** The settings of a workspace that an admin changes (TEN-6). */
+export const WorkspaceSettingsSchema = z
+  .object({
+    /** ORD-9: how many hours across midnight two orders of one buyer still go together. */
+    group_midnight_grace_hours: z.number().int().min(0).max(12),
+  })
+  .meta({ id: 'WorkspaceSettings' });
+
+const workspaceSettings = {
+  auth: 'session',
+  tab: 'settings',
+  adminOnly: true,
+  companyScoped: false,
+} as const;
+
+export const getWorkspaceSettings = defineRoute({
+  id: 'getWorkspaceSettings',
+  method: 'GET',
+  path: '/workspace/settings',
+  summary: 'Workspace settings',
+  responses: { 200: WorkspaceSettingsSchema },
+  ...workspaceSettings,
+});
+
+/** Audited with what changed; the next grouping of same-buyer orders uses it. */
+export const putWorkspaceSettings = defineRoute({
+  id: 'putWorkspaceSettings',
+  method: 'PUT',
+  path: '/workspace/settings',
+  summary: 'Change the workspace settings',
+  body: WorkspaceSettingsSchema.strict(),
+  responses: { 200: WorkspaceSettingsSchema },
+  ...workspaceSettings,
+});

@@ -14,12 +14,14 @@ import {
 } from '@omnibridge/core';
 import {
   OrderGroupRefused,
+  RefundStockRefused,
   type AuditLog,
   type OrderDetailView,
   type OrderFilter,
   type OrderGroupView,
   type OrderListRow,
   type OrderReads,
+  type RefundStock,
 } from '@omnibridge/db';
 import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import { UTF8_BOM } from './audit-csv.ts';
@@ -50,6 +52,27 @@ export interface OrdersOptions {
   /** The web token: mask, read_full (purpose order_detail) and search (purpose order_search). */
   vault: Pick<VaultClient, 'mask' | 'readFull' | 'search'>;
   audit: Pick<AuditLog, 'record'>;
+  /** "Return to stock" on a refund (T-0902). */
+  refunds: Pick<RefundStock, 'returnToStock'>;
+}
+
+const RETURN_REFUSED: Record<Exclude<RefundStockRefused['code'], 'not_found'>, string> = {
+  fba: 'Amazon shipped this order from its own warehouse, so its goods do not come back to your stock.',
+  not_dispatched: 'This order was not dispatched, so its goods never left your stock.',
+  no_lines:
+    'The channel’s refund names no goods. If goods came back, add them with a stock adjustment.',
+  unmapped:
+    'An item of this refund has no Master SKU. Map its listing in Stock & Catalogue, then try again.',
+  more_than_sold:
+    'Another refund already put these goods back in stock. If more came back, add them with a stock adjustment.',
+};
+
+function returnRefused(err: unknown): never {
+  if (err instanceof RefundStockRefused) {
+    if (err.code === 'not_found') throw new ApiError({ status: 404, code: 'not_found' });
+    throw new ApiError({ status: 409, code: 'conflict', detail: RETURN_REFUSED[err.code] });
+  }
+  throw err;
 }
 
 /** The most rows one CSV export holds; narrow the filters beyond it (NFR-5). */
@@ -230,6 +253,7 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
       viewOrderCustomer: notFound,
       setOrderNotes: notFound,
       listReturns: notFound,
+      returnRefundToStock: notFound,
       dismissOrderGroup: notFound,
       removeOrderGroupMember: notFound,
     };
@@ -496,6 +520,7 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
             vat_pence: n(r.vatPence),
             skus: r.skus,
             return_to_stock: r.returnToStock,
+            fba: r.fba,
             reason: r.amazonReturn?.reason ?? null,
             return_status: r.amazonReturn?.status ?? null,
             a_to_z: r.amazonReturn?.aToZ ?? null,
@@ -507,6 +532,19 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
           countUpTo: () => Promise.resolve(total),
         }),
       };
+    },
+
+    returnRefundToStock: async ({ tenant, session, params, request }) => {
+      // The mark, the movements and the audit row commit together (INV-3).
+      await o.refunds
+        .returnToStock(
+          tenant,
+          { actor: { kind: 'user', userId: session.userId }, ip: request.ip },
+          params.orderId,
+          params.refundId,
+        )
+        .catch(returnRefused);
+      return { status: 200, body: { return_to_stock: true as const } };
     },
 
     dismissOrderGroup: async ({ tenant, session, params, body, request }) => {

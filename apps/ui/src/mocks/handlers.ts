@@ -40,6 +40,7 @@ function permitted(companyParam: string | null): OrderRow[] {
 }
 
 const companyEdits = new Map<string, CompanyEdit>();
+let workspaceSettings = { group_midnight_grace_hours: 3 };
 
 /** GET /companies/:id as the real route answers: admins only, 404 for any other company. */
 function companyReply(id: string) {
@@ -91,6 +92,13 @@ export const handlers = [
   ...websiteHandlers,
   ...financeHandlers,
   ...previewHandlers,
+
+  // The workspace settings an admin changes (T-0902).
+  http.get('*/api/workspace/settings', () => HttpResponse.json(workspaceSettings)),
+  http.put('*/api/workspace/settings', async ({ request }) => {
+    workspaceSettings = (await request.json()) as typeof workspaceSettings;
+    return HttpResponse.json(workspaceSettings);
+  }),
 
   // GET /companies (TEN-5): the user's permitted companies only, as the real route answers.
   http.get('*/api/companies', () =>

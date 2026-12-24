@@ -454,21 +454,29 @@ export class StockEngine {
 
   /**
    * A refund with "return to stock": on hand up (INV-3). Never for a line Amazon shipped: its unit
-   * goes back to Amazon's shelf (INV-9, ADR-082 3).
+   * goes back to Amazon's shelf (INV-9, ADR-082 3). The goods are those that left: a line that was
+   * dispatched goes back to that SKU, also when its listing sells another one now.
    */
   async returnToStock(
     ctx: TenantContext,
     move: { refundLineId: string; listingId: string; quantity: number; companyId?: string | null },
   ): Promise<{ applied: boolean }> {
     return this.#tx(ctx, async (trx, ctx) => {
-      const { rows: byAmazon } = await sql`
-        SELECT 1 FROM app.refund_lines rl
+      const { rows: sold } = await sql<{ id: string; quantity: string; fba: boolean }>`
+        SELECT l.id, l.quantity, l.fba FROM app.refund_lines rl
           JOIN app.order_lines l ON l.workspace_id = rl.workspace_id AND l.id = rl.order_line_id
          WHERE rl.workspace_id = ${ctx.workspaceId}::uuid
-           AND rl.id = ${move.refundLineId}::uuid AND l.fba`.execute(trx);
-      if (byAmazon.length > 0) return { applied: false };
-      const sku = await this.#listingSku(trx, ctx, move.listingId);
-      if (sku === undefined) return { applied: false };
+           AND rl.id = ${move.refundLineId}::uuid`.execute(trx);
+      const line = sold[0];
+      if (line?.fba === true) return { applied: false };
+      const listing = await this.#listingSku(trx, ctx, move.listingId);
+      if (listing === undefined) return { applied: false };
+      const left = line === undefined ? undefined : await this.#lastDispatch(trx, ctx, line.id);
+      const each = left === undefined ? 0 : -left.onHand / n(line?.quantity ?? 0);
+      const sku =
+        left !== undefined && Number.isInteger(each) && each > 0
+          ? { component: left.sku, pack: each }
+          : listing;
       const now = this.#now();
       const moved = await this.#move(trx, ctx, sku.component, {
         kind: 'return',

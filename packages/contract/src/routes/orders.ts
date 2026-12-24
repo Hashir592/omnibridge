@@ -345,6 +345,8 @@ export const ReturnRowSchema = z
     vat_pence: Pence,
     skus: z.array(z.string()),
     return_to_stock: z.boolean(),
+    /** Shipped by Amazon: its goods never come back to this stock (INV-9). */
+    fba: z.boolean(),
     /**
      * Amazon returns only: its reason code, status, A-to-z flag, and the Estimate of the day the
      * claim must be answered by; null when Amazon's flag was there before OmniBridge first looked.
@@ -467,6 +469,21 @@ export const listReturns = defineRoute({
   ...ordersTab,
 });
 
+/**
+ * "Return to stock" on a refund (INV-3, ADR-114 8): its goods go back on hand, once. Asked again it
+ * answers the same and moves nothing. 409 `conflict` with a sentence in `detail`: shipped by Amazon,
+ * not dispatched, no goods in the refund, a listing without a Master SKU, or more than was sold.
+ */
+export const returnRefundToStock = defineRoute({
+  id: 'returnRefundToStock',
+  method: 'POST',
+  path: '/orders/:orderId/refunds/:refundId/return-to-stock',
+  summary: 'Put the goods of a refund back in stock',
+  params: z.object({ orderId: z.uuid(), refundId: z.uuid() }),
+  responses: { 200: z.object({ return_to_stock: z.literal(true) }) },
+  ...ordersTab,
+});
+
 // ---- Same-buyer groups (ORD-9, C3, ADR-057) ----------------------------------------------------
 
 /** "Not the same buyer": the group is dismissed and these orders are never grouped again. */
@@ -504,6 +521,7 @@ export const ordersRoutes = [
   viewOrderCustomer,
   setOrderNotes,
   listReturns,
+  returnRefundToStock,
   dismissOrderGroup,
   removeOrderGroupMember,
 ] as const;

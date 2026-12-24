@@ -330,7 +330,7 @@ function detail(o: OrderRow): OrderDetail {
                 quantity: o.status === 'refunded' ? l.quantity : 0,
                 amount_pence: refunded,
               })),
-              return_to_stock: o.status === 'refunded',
+              return_to_stock: returned.has(o.id),
             },
           ]
         : [],
@@ -380,6 +380,7 @@ function amazonReturns(p: Query): ReturnRow[] {
         vat_pence: 0,
         skus: orderSkus(o).map((x) => x.sku),
         return_to_stock: false,
+        fba: false,
         reason: REASONS[i % REASONS.length] ?? null,
         return_status: i % 3 === 0 ? 'Approved' : 'Completed',
         a_to_z: atoz,
@@ -412,6 +413,7 @@ function returnRows(p: Query): ReturnRow[] {
         vat_pence: r.vat_pence,
         skus: r.lines.flatMap((l) => (l.sku ? [l.sku] : [])),
         return_to_stock: r.return_to_stock,
+        fba: o.flags.includes('fba'),
         reason: null,
         return_status: null,
         a_to_z: null,
@@ -420,6 +422,9 @@ function returnRows(p: Query): ReturnRow[] {
     });
   return [...refunds, ...amazonReturns(p)].sort((a, b) => b.at.localeCompare(a.at));
 }
+
+/** Orders whose refund was put back in stock (INV-3), until the page reloads. */
+const returned = new Set<string>();
 
 export const ordersHandlers = [
   http.get('*/api/orders', ({ request }) => {
@@ -536,6 +541,28 @@ export const ordersHandlers = [
     const at = new Date().toISOString();
     notes.set(o.id, { notes: text === '' ? null : text, at });
     return HttpResponse.json({ notes: text === '' ? null : text, notes_updated_at: at });
+  }),
+
+  http.post('*/api/orders/:orderId/refunds/:refundId/return-to-stock', ({ params }) => {
+    if (!hasOrdersTab()) return forbidden();
+    const o = findOrder(String(params.orderId));
+    const refund = o && detail(o).refunds.find((r) => r.id === params.refundId);
+    if (!o || !refund) return notFound();
+    // As the server: a refund of money only names no goods.
+    if (refund.lines.every((l) => l.quantity === 0))
+      return HttpResponse.json(
+        {
+          type: 'about:blank',
+          title: 'Conflict',
+          status: 409,
+          code: 'conflict',
+          detail:
+            'The channel’s refund names no goods. If goods came back, add them with a stock adjustment.',
+        },
+        { status: 409 },
+      );
+    returned.add(o.id);
+    return HttpResponse.json({ return_to_stock: true });
   }),
 
   http.get('*/api/returns', ({ request }) => {

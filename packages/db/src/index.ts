@@ -308,6 +308,7 @@ export {
   type OrderListRow,
   type ReturnRowView,
 } from './order-reads.ts';
+export { RefundStock, RefundStockRefused, type RefundStockRefusal } from './refund-stock.ts';
 export {
   WebsiteConnectionRepository,
   type RememberedAnswer,
