@@ -12,12 +12,15 @@ import { getFile } from './routes/files.ts';
 import { financeRoutes } from './routes/finance.ts';
 import { financeFigureRoutes } from './routes/finance-figures.ts';
 import { financeSourceRoutes } from './routes/finance-sources.ts';
+import { forecastRoutes } from './routes/forecast.ts';
+import { homeRoutes } from './routes/home.ts';
 import { getJob } from './routes/jobs.ts';
 import { noteRoutes, reminderRoutes } from './routes/tools.ts';
 import { notificationRoutes } from './routes/notifications.ts';
 import { ordersRoutes } from './routes/orders.ts';
 import { platformRoutes } from './routes/platform.ts';
 import { privacyRoutes } from './routes/privacy.ts';
+import { profitRoutes } from './routes/profit.ts';
 import { shippingRoutes } from './routes/shipping.ts';
 import { stockRoutes } from './routes/stock.ts';
 import {
@@ -66,6 +69,9 @@ export const contractRoutes = [
   ...financeRoutes,
   ...financeSourceRoutes,
   ...financeFigureRoutes,
+  ...profitRoutes,
+  ...forecastRoutes,
+  ...homeRoutes,
   ...reminderRoutes,
   ...noteRoutes,
   ...amazonRoutes,

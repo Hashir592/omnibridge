@@ -1933,6 +1933,22 @@ ${MARKER}-SKU,99`,
           body: { title: 'Walker', body: 'Walker', shared: true, expected_version: 1 },
         },
         deleteNote: { params: { noteId: b.note } },
+        // T-2001, T-2002: B's figures, clusters and orders do not exist for A.
+        getProfitSummary: {},
+        listProfitBreakdown: { query: { by: 'channel_account' } },
+        exportProfitBreakdown: { query: { by: 'sku' } },
+        listProfitClusters: {},
+        createProfitCluster: { body: { name: 'Walker', channel_account_ids: [b.amazon] } },
+        updateProfitCluster: {
+          params: { clusterId: b.amazon },
+          body: { name: 'Walker', channel_account_ids: [b.amazon], expected_version: 0 },
+        },
+        deleteProfitCluster: { params: { clusterId: b.amazon } },
+        getOrderProfit: { params: { orderId: ordersB.first } },
+        listForecast: { query: { view: 'all' } },
+        exportForecast: { query: { view: 'all' } },
+        getHome: {},
+        listHomeOrders: { query: { provider: 'amazon' } },
         // eBay webhook (T-0602): unconfigured here, so it answers 503 or 401 and leaks nothing.
         ebayAccountDeletionChallenge: { query: { challenge_code: MARKER } },
         ebayAccountDeletion: {
