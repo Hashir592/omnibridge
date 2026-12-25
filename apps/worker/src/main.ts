@@ -11,6 +11,8 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AdsAccountRepository,
+  AdsChangeRepository,
+  AdsDraftRepository,
   AdsReportSlot,
   AdsWarehouse,
   AmazonAccountRepository,
@@ -153,6 +155,7 @@ import {
   adsStructureHandler,
   sendNextAdsReport,
 } from './ads.ts';
+import { adsEditOperations } from './ads-edits.ts';
 import { adsWatchHandler, sweepAdsWatch } from './ads-watch.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
@@ -322,6 +325,7 @@ const adsAdapter = async () =>
   });
 const adsAccounts = new AdsAccountRepository(handlerDb.db);
 const adsWarehouse = new AdsWarehouse(handlerDb.db);
+const adsChanges = new AdsChangeRepository(handlerDb.db);
 const adsSlot = new AdsReportSlot(handlerDb.db, {
   perDay: adsReportsPerDay(process.env.ADS_REPORTS_PER_DAY),
 });
@@ -513,6 +517,14 @@ await registerHandlers(queue, {
         tenancy: syncPorts.tenancy,
         logger: log,
       }),
+      // T-1902 (AD-2): edits at Amazon Ads, and new campaigns.
+      ...adsEditOperations({
+        adapter: adsAdapter,
+        changes: adsChanges,
+        drafts: new AdsDraftRepository(handlerDb.db, { changes: adsChanges }),
+        inWorkspace: (workspaceId, fn) => syncPorts.tenancy.runWorkspace({ workspaceId }, fn),
+        gate: (ctx, channelAccountId) => outboundWrites.gate(ctx, channelAccountId),
+      }),
       ...outboundOperations({
         ebay: ebayAdapter,
         website: websiteAdapter,
@@ -535,6 +547,7 @@ await registerHandlers(queue, {
       await shipping.trackingSettled(ctx, writeId);
       await ebayReplySettled(ctx, writeId);
       await amazonSettled(ctx, writeId);
+      await adsChanges.writeFailed(ctx, writeId);
     },
     logger: log,
   }),

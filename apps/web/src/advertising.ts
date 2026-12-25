@@ -1,14 +1,25 @@
 import { pageOffset, pageResult } from '@omnibridge/contract';
-import type { advertisingRoutes } from '@omnibridge/contract';
+import type { AdsEditSchema, advertisingRoutes } from '@omnibridge/contract';
 import {
   addDays,
+  adsPhraseAllowed,
   ApiError,
   comparedRange,
   londonDate,
+  readAdsCsv,
+  type AdsEdit,
   type AdsMetrics,
   type DayRange,
   type ProfitCompare,
 } from '@omnibridge/core';
+import {
+  AdsEditRefused,
+  type AdsChange,
+  type AdsChangeRepository,
+  type AdsDraft,
+  type AdsDraftRepository,
+  type AdsImportRepository,
+} from '@omnibridge/db';
 import type {
   AdsCampaignRow,
   AdsFigureRepository,
@@ -20,16 +31,21 @@ import type {
   FinanceActor,
   StoredAdsSettings,
 } from '@omnibridge/db';
+import type { z } from 'zod';
 import type { Handlers } from './contract.ts';
 import { given, refused } from './finance.ts';
 
 /*
- * M19 Amazon Ads (ADR-116). The figures and the settings (T-1901); T-1902 and T-1903 bring the rest.
+ * M19 Amazon Ads (ADR-116). The figures and the settings (T-1901), the edits, new campaigns, the
+ * negative keyword finder and uploads (T-1902); T-1903 brings the rules.
  * Company scope is row-level security, as in Finance; a day is a London day.
  */
 
 export interface AdvertisingOptions {
   figures: AdsFigureRepository;
+  changes: AdsChangeRepository;
+  drafts: AdsDraftRepository;
+  imports: AdsImportRepository;
   now?: () => Date;
 }
 
@@ -92,6 +108,124 @@ const settings = (s: StoredAdsSettings) => ({
   rule_max_changes: s.ruleMaxChanges,
   version: s.version,
 });
+
+/** The contract's edit as the rules know it: what it is about, what was seen, what it becomes. */
+function editOf(e: z.output<typeof AdsEditSchema>): AdsEdit {
+  const nothing = { pence: null, word: null };
+  const money = (pence: number | null) => ({ pence, word: null });
+  const word = (value: string) => ({ pence: null, word: value });
+  switch (e.kind) {
+    case 'campaign_state':
+    case 'target_state':
+      return {
+        kind: e.kind,
+        id: e.kind === 'campaign_state' ? e.campaign_id : e.target_id,
+        from: word(e.from_state),
+        to: word(e.state),
+        text: null,
+      };
+    case 'campaign_budget':
+      return {
+        kind: e.kind,
+        id: e.campaign_id,
+        from: money(e.from_pence),
+        to: money(e.amount_pence),
+        text: null,
+      };
+    case 'ad_group_bid':
+    case 'target_bid':
+      return {
+        kind: e.kind,
+        id: e.kind === 'ad_group_bid' ? e.ad_group_id : e.target_id,
+        from: money(e.from_pence),
+        to: money(e.bid_pence),
+        text: null,
+      };
+    case 'keyword_add':
+      return {
+        kind: e.kind,
+        id: e.ad_group_id,
+        from: nothing,
+        to: { pence: e.bid_pence, word: e.match_type },
+        text: e.text,
+      };
+    case 'negative_add':
+      return {
+        kind: e.kind,
+        id: e.ad_group_id ?? e.campaign_id,
+        from: nothing,
+        to: word(e.match_type),
+        text: e.text,
+      };
+  }
+}
+
+const change = (c: AdsChange) => ({
+  id: c.id,
+  batch_id: c.batchId,
+  profile_id: c.profileId,
+  company_id: c.companyId,
+  kind: c.kind,
+  label: c.label,
+  campaign: c.campaign,
+  old_value: c.old,
+  new_value: c.new,
+  state: c.state,
+  problem: c.problem,
+  by:
+    c.by.kind === 'user' ? c.by : { kind: 'rule' as const, rule_id: c.by.ruleId, name: c.by.name },
+  at: c.at.toISOString(),
+  done_at: c.doneAt?.toISOString() ?? null,
+});
+
+const draft = (d: AdsDraft) => ({
+  id: d.id,
+  profile_id: d.profileId,
+  name: d.name,
+  targeting: d.targeting,
+  state: d.state,
+  step: d.step,
+  problem: d.problem,
+  switched_on: d.switchedOn,
+  campaign_id: d.campaignId,
+  created_at: d.createdAt.toISOString(),
+});
+
+const REFUSALS = {
+  not_found: { status: 404, code: 'not_found' },
+  edit_refused: {
+    status: 409,
+    code: 'edit_refused',
+    detail: 'This cannot be sent to Amazon, so nothing was sent. Check it again.',
+  },
+  confirmation_required: {
+    status: 409,
+    code: 'confirmation_required',
+    detail: 'Confirm this first: it changes several things, or more than doubles an amount.',
+  },
+  not_stopped: {
+    status: 409,
+    code: 'conflict',
+    detail: 'This campaign has not stopped, so there is nothing to go on with.',
+  },
+  ads_connected: {
+    status: 409,
+    code: 'ads_connected',
+    detail: 'This company has an Amazon Ads connection, so its figures come from Amazon.',
+  },
+} as const;
+/** What the edits refuse, or Finance's own refusals. */
+const adsRefused = (err: unknown): never => {
+  if (err instanceof AdsEditRefused) throw new ApiError(REFUSALS[err.code]);
+  return refused(err);
+};
+const invalid = (path: string, message: string) =>
+  new ApiError({
+    status: 400,
+    code: 'validation_failed',
+    detail: message,
+    errors: [{ location: 'body', path, message }],
+  });
 
 interface PlaceQuery {
   company_id?: string | undefined;
@@ -174,7 +308,7 @@ export function advertisingHandlers(
     getAdsRuleRun: notFound,
   };
   if (options === undefined) return unbuilt;
-  const { figures, now = () => new Date() } = options;
+  const { figures, changes, drafts, imports, now = () => new Date() } = options;
 
   const period = (q: PeriodQuery) => {
     const yesterday = addDays(londonDate(now()), -1);
@@ -333,6 +467,153 @@ export function advertisingHandlers(
       status: 200,
       body: settings(await figures.settings(tenant)),
     }),
+    previewAdsEdits: async ({ tenant, body }) => {
+      const p = await changes.preview(tenant, body.edits.map(editOf)).catch(adsRefused);
+      return {
+        status: 200,
+        body: {
+          items: p.items.map((i) => ({
+            label: i.label,
+            problem: i.problem,
+            more_than_double: i.moreThanDouble,
+          })),
+          confirm: p.confirm,
+          accounts: p.accounts.map((a) => ({
+            id: a.id,
+            display_name: a.displayName,
+            company_id: a.companyId,
+            paused: a.paused,
+          })),
+          daily_budgets_after_pence: Number(p.dailyBudgetsAfter),
+        },
+      };
+    },
+    sendAdsEdits: async ({ tenant, session, request, body }) => {
+      const { batchId, queued } = await changes
+        .send(tenant, { userId: session.userId, ip: request.ip }, body.edits.map(editOf), {
+          confirmed: body.confirmed,
+        })
+        .catch(adsRefused);
+      return { status: 202, body: { batch_id: batchId, queued } };
+    },
+    listAdsChanges: async ({ tenant, query }) => {
+      const { items, total } = await changes
+        .list(tenant, {
+          ...placed(query),
+          ...given({ batchId: query.batch_id, ruleId: query.rule_id, state: query.state }),
+          page: { offset: pageOffset(query), limit: query.limit },
+        })
+        .catch(adsRefused);
+      return { status: 200, body: await pageOf(items.map(change), total, query) };
+    },
+    listAdsListings: async ({ tenant, query }) => {
+      const { items, total } = await drafts
+        .listings(tenant, { profileId: query.profile_id, ...paged(query) })
+        .catch(adsRefused);
+      const rows = items.map((l) => ({
+        listing_id: l.id,
+        seller_sku: l.sellerSku,
+        asin: l.asin,
+        title: l.title,
+      }));
+      return { status: 200, body: await pageOf(rows, total, query) };
+    },
+    createAdsCampaign: async ({ tenant, session, request, body }) => {
+      if (body.start_date < londonDate(now())) {
+        throw invalid('start_date', 'must be today or later');
+      }
+      const made = await drafts
+        .create(
+          tenant,
+          { userId: session.userId, ip: request.ip },
+          {
+            profileId: body.profile_id,
+            name: body.name,
+            targeting: body.targeting,
+            dailyBudgetPence: body.daily_budget_pence,
+            startDate: body.start_date,
+            bidStrategy: body.bid_strategy,
+            adGroupName: body.ad_group_name,
+            defaultBidPence: body.default_bid_pence,
+            listingIds: body.listing_ids,
+            keywords:
+              body.targeting === 'auto'
+                ? []
+                : body.keywords.map((k) => ({
+                    text: k.text,
+                    matchType: k.match_type,
+                    bidPence: k.bid_pence,
+                  })),
+            negatives: body.negatives.map((n) => ({ text: n.text, matchType: n.match_type })),
+            switchOn: body.switch_on,
+          },
+        )
+        .catch(adsRefused);
+      return { status: 202, body: draft(made) };
+    },
+    getAdsCampaignDraft: async ({ tenant, params }) => ({
+      status: 200,
+      body: draft(await drafts.get(tenant, params.draftId).catch(adsRefused)),
+    }),
+    resumeAdsCampaignDraft: async ({ tenant, session, request, params }) => ({
+      status: 202,
+      body: draft(
+        await drafts
+          .resume(tenant, { userId: session.userId, ip: request.ip }, params.draftId)
+          .catch(adsRefused),
+      ),
+    }),
+    listAdsNegativeSuggestions: async ({ tenant, query }) => {
+      const found = await figures
+        .negativeSuggestions(tenant, {
+          ...placed(query),
+          page: { offset: pageOffset(query), limit: query.limit },
+        })
+        .catch(refused);
+      const rows = found.items.map((s) => ({
+        campaign: s.campaign,
+        ad_group: s.adGroup,
+        term: s.term,
+        metrics: metrics(s.metrics),
+        phrase_allowed: adsPhraseAllowed(s.term),
+      }));
+      return {
+        status: 200,
+        body: {
+          ...(await pageOf(rows, found.total, query)),
+          range: found.range,
+          min_spend_pence: Number(found.minSpend),
+          freshness: found.freshness && freshness(found.freshness),
+        },
+      };
+    },
+    importAdsReport: async ({ tenant, session, request, body }) => {
+      const read = readAdsCsv(body.csv, { today: londonDate(now()) });
+      const errors =
+        read.errors.length === 0 && read.report !== body.report
+          ? [{ line: 1, code: 'other_report', column: null }]
+          : read.errors;
+      const apply = !body.dry_run && errors.length === 0;
+      const summary = await imports
+        .run(
+          tenant,
+          { actor: { kind: 'user', userId: session.userId }, ip: request.ip },
+          { companyId: body.company_id, report: body.report, rows: read.rows, apply },
+        )
+        .catch(adsRefused);
+      return {
+        status: 200,
+        body: {
+          rows: read.lines,
+          valid: read.valid,
+          applied: apply,
+          errors,
+          range: summary.range,
+          days_replaced: summary.daysReplaced,
+          totals: metrics(summary.totals),
+        },
+      };
+    },
     putAdsSettings: async ({ tenant, session, request, body }) => {
       const by: FinanceActor = {
         actor: { kind: 'user', userId: session.userId },

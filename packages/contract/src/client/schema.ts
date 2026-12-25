@@ -9978,7 +9978,9 @@ export interface components {
         | 'account_codes_missing'
         | 'not_set_up'
         | 'already_connected'
-        | 'confirmation_required';
+        | 'confirmation_required'
+        | 'edit_refused'
+        | 'ads_connected';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -10022,7 +10024,9 @@ export interface components {
         | 'account_codes_missing'
         | 'not_set_up'
         | 'already_connected'
-        | 'confirmation_required';
+        | 'confirmation_required'
+        | 'edit_refused'
+        | 'ads_connected';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -14146,6 +14150,7 @@ export interface operations {
           | 'deletion.run'
           | 'ads.changed'
           | 'advertising.profiles_changed'
+          | 'advertising.report_imported'
           | 'advertising.settings_changed';
         /** @description next_cursor from the previous page */
         cursor?: string;
@@ -14326,6 +14331,7 @@ export interface operations {
           | 'deletion.run'
           | 'ads.changed'
           | 'advertising.profiles_changed'
+          | 'advertising.report_imported'
           | 'advertising.settings_changed';
         entity_id?: string;
         entity_type?:

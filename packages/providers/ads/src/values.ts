@@ -1,4 +1,4 @@
-/* Reading single values of Amazon's answers without losing a digit or a penny (invariant 12). */
+/* Reading and writing single values without losing a digit or a penny (invariant 12). */
 import { z } from 'zod';
 
 const DECIMAL = /^(\d{1,20})(?:\.(\d{1,40}))?(?:e([+-]?\d{1,3}))?$/i;
@@ -27,6 +27,16 @@ export const Pence = z.union([z.number(), z.string()]).transform((value, ctx) =>
   return z.NEVER;
 });
 
+/**
+ * Pence as the pounds of a request: the point is put into the text, so the JSON says 0.29 and
+ * never a long tail of digits.
+ */
+export function poundsFromPence(pence: number): number {
+  if (!Number.isSafeInteger(pence) || pence < 0) throw new Error('Not an amount in whole pence');
+  const digits = String(pence).padStart(3, '0');
+  return Number(`${digits.slice(0, -2)}.${digits.slice(-2)}`);
+}
+
 /** An ID of Amazon's, always text. A bare number is turned into text before the JSON is read. */
 export const AmazonId = z.string().regex(/^[^\s\u0000]{1,200}$/);
 
@@ -53,3 +63,20 @@ export const LondonDay = z.iso.datetime({ offset: true }).transform((value) => {
   const [day = '', month = '', year = ''] = londonDay.format(new Date(value)).split('/');
   return `${year}-${month}-${day}`;
 });
+
+/** When a London day, YYYY-MM-DD, starts: at midnight UTC, or an hour before it in summer time. */
+export function startOfLondonDay(day: string): string {
+  if (!z.iso.date().safeParse(day).success) throw new Error('A day is written YYYY-MM-DD');
+  const midnight = `${day}T00:00:00Z`;
+  const hourBefore = new Date(Date.parse(midnight) - 3_600_000).toISOString().replace('.000Z', 'Z');
+  return LondonDay.parse(hourBefore) === day ? hourBefore : midnight;
+}
+
+/** How many items one call takes. Another number is a mistake of ours, so nothing is sent. */
+export function checkCount(items: readonly unknown[], most: number): void {
+  if (items.length < 1 || items.length > most) {
+    throw new Error(
+      `Amazon Ads takes 1 to ${String(most)} items a call, not ${String(items.length)}`,
+    );
+  }
+}

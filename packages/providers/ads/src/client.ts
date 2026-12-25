@@ -1,7 +1,14 @@
 /* The one way this package calls the Amazon Ads API: one request, with the headers its family wants. */
 import type { Secret } from '@omnibridge/crypto';
-import { readJson, type AccessToken, type ProviderHttp } from '@omnibridge/provider-kit';
+import {
+  ProviderRejected,
+  ProviderUnavailable,
+  readJson,
+  type AccessToken,
+  type ProviderHttp,
+} from '@omnibridge/provider-kit';
 import { CLIENT_ID_HEADER, PROFILE_HEADER, type AdsApiFamily } from './names.ts';
+import { ADS_REPORT_REFUSALS } from './types.ts';
 import { quoteIds } from './values.ts';
 
 /** Amazon says a normal call can take 30 seconds, so the kit's 15 would cut good answers off. */
@@ -34,7 +41,28 @@ export function createAdsClient(options: { http: ProviderHttp; clientId: Secret 
     });
 }
 
+/**
+ * The same client for edits (AD-2). A 403 there means this user may not edit; as AuthFailed it
+ * would end a sign-in that still works.
+ */
+export const forEdits =
+  (client: AdsClient): AdsClient =>
+  async (token, call) => {
+    const res = await client(token, call);
+    if (res.status !== 403) return res;
+    await res.body?.cancel();
+    throw new ProviderRejected('amazon_ads', ADS_REPORT_REFUSALS.noAccess);
+  };
+
 /** The kit's reading of an answer, with every ID kept as text to its last digit. */
 export async function readAdsJson(res: Response): Promise<unknown> {
-  return readJson('amazon_ads', res.ok ? new Response(quoteIds(await res.text())) : res);
+  if (!res.ok) return readJson('amazon_ads', res);
+  let text: string;
+  try {
+    text = await res.text();
+  } catch {
+    // The connection broke, or the time ran out, while the answer came in.
+    throw new ProviderUnavailable('amazon_ads');
+  }
+  return readJson('amazon_ads', new Response(quoteIds(text)));
 }

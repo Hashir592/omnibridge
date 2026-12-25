@@ -121,6 +121,24 @@ describe('a console report as CSV (ADS-5)', () => {
     }
   });
 
+  it('[ADS-5] refuses a day after today, when it is told which day that is', () => {
+    const text = file(
+      campaign({ day: '2026-01-04' }),
+      campaign({ day: '05/01/2026' }),
+      campaign({ day: '"Jan 06, 2026"' }),
+      campaign({ day: '2027-01-01' }),
+    );
+    const read = readAdsCsv(text, { today: '2026-01-05' });
+    expect(read).toMatchObject({ lines: 4, valid: 2 });
+    expect(read.errors).toEqual([
+      { line: 4, code: 'date_in_future', column: 'date' },
+      { line: 5, code: 'date_in_future', column: 'date' },
+    ]);
+    expect(read.rows.map((r) => r.day)).toEqual(['2026-01-04', '2026-01-05']);
+    // Without it, no day is too late.
+    expect(readAdsCsv(text)).toMatchObject({ valid: 4, errors: [] });
+  });
+
   it('[ADS-5] refuses a report over a period: it has no daily Date column', () => {
     const text = file(campaign({})).replace('Date', 'Start Date,End Date');
     expect(errorsOf(text)).toEqual(['1 not_daily date']);

@@ -201,11 +201,6 @@ export interface AdsProfile {
 export interface AdsAdapter extends ProviderAdapter {
   readonly provider: 'amazon_ads';
   profiles(token: AccessToken): Promise<readonly AdsProfile[]>;
-  setCampaignStates(
-    token: AccessToken,
-    profileId: string,
-    changes: readonly { readonly campaignId: string; readonly state: 'enabled' | 'paused' }[],
-  ): Promise<WriteResult>;
 }
 
 /** SHIP-3. */

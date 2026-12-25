@@ -135,9 +135,20 @@ const TargetsV1 = defineParser(
 );
 type RawTarget = ReturnType<typeof TargetsV1.parse>['targets'][number];
 
-/** The query all three share. The next page wants the same filters again. */
-function query(entity: keyof typeof PAGE_SIZE, product: AdProduct, page: string | undefined) {
+/** What else a query asks for, such as IDs (AD-2), in Amazon's own form. */
+export type Filters = Readonly<
+  Record<string, { readonly include: readonly unknown[]; readonly queryTermMatchType?: string }>
+>;
+
+/** The query they all share. The next page wants the same filters again. */
+function query(
+  entity: keyof typeof PAGE_SIZE,
+  product: AdProduct,
+  page: string | undefined,
+  filters: Filters,
+) {
   return {
+    ...filters,
     adProductFilter: { include: [AD_PRODUCT_NAMES[product]] },
     stateFilter: { include: STATES },
     maxResults: PAGE_SIZE[entity][product],
@@ -145,19 +156,20 @@ function query(entity: keyof typeof PAGE_SIZE, product: AdProduct, page: string 
   };
 }
 
-async function ask(
+export async function ask(
   call: AdsClient,
   token: AccessToken,
   profileId: string,
   entity: keyof typeof PAGE_SIZE,
   product: AdProduct,
   page: string | undefined,
+  filters: Filters = {},
 ): Promise<unknown> {
   const res = await call(token, {
     family: 'campaigns',
     path: PATHS[entity],
     profileId,
-    body: query(entity, product, page),
+    body: query(entity, product, page, filters),
   });
   return readAdsJson(res);
 }
@@ -192,8 +204,11 @@ export async function readCampaigns(
   profileId: string,
   product: AdProduct,
   page: string | undefined,
+  filters?: Filters,
 ): Promise<Page<AdsCampaignInfo>> {
-  const body = CampaignsV1.parse(await ask(call, token, profileId, 'campaigns', product, page));
+  const body = CampaignsV1.parse(
+    await ask(call, token, profileId, 'campaigns', product, page, filters),
+  );
   return {
     items: body.campaigns.map((c) => ({
       id: c.campaignId,
@@ -216,8 +231,11 @@ export async function readAdGroups(
   profileId: string,
   product: AdProduct,
   page: string | undefined,
+  filters?: Filters,
 ): Promise<Page<AdsAdGroupInfo>> {
-  const body = AdGroupsV1.parse(await ask(call, token, profileId, 'adGroups', product, page));
+  const body = AdGroupsV1.parse(
+    await ask(call, token, profileId, 'adGroups', product, page, filters),
+  );
   return {
     items: body.adGroups.map((g) => ({
       id: g.adGroupId,
@@ -262,8 +280,11 @@ export async function readTargets(
   profileId: string,
   product: AdProduct,
   page: string | undefined,
+  filters?: Filters,
 ): Promise<Page<AdsTargetInfo>> {
-  const body = TargetsV1.parse(await ask(call, token, profileId, 'targets', product, page));
+  const body = TargetsV1.parse(
+    await ask(call, token, profileId, 'targets', product, page, filters),
+  );
   const items: AdsTargetInfo[] = [];
   const setAside: SetAside[] = [];
   for (const t of body.targets) {

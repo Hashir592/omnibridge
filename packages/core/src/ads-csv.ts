@@ -48,6 +48,8 @@ export type AdsCsvErrorCode =
   | 'required'
   | 'too_long'
   | 'date_invalid'
+  /** After today: the file is not what the console gave. */
+  | 'date_in_future'
   | 'number_invalid'
   | 'amount_invalid'
   | 'not_gbp'
@@ -161,6 +163,7 @@ function readRow(
   header: readonly string[],
   columns: Columns,
   report: AdsCsvReport,
+  today: string | undefined,
 ): AdsCsvRow | AdsCsvError[] {
   if (record.cells.length !== header.length) {
     return [{ line: record.line, code: 'row_broken', column: null }];
@@ -200,6 +203,7 @@ function readRow(
   const date = required('date');
   const day = date === '' ? '' : readDay(date);
   if (day === undefined) fail('date_invalid', 'date');
+  else if (today !== undefined && day > today) fail('date_in_future', 'date');
   const campaign = required('campaign');
   if (campaign.length > MAX_LENGTH.campaign) fail('too_long', 'campaign');
   const matchType = cell('matchType').toLowerCase();
@@ -248,8 +252,11 @@ function add(to: AdsCsvRow, more: AdsCsvRow): void {
   to.sales = pence(to.sales + more.sales);
 }
 
-/** Reads one report. The rows may be stored only when `errors` is empty. */
-export function readAdsCsv(text: string): AdsCsvReading {
+/**
+ * Reads one report. The rows may be stored only when `errors` is empty. `today` is the London day; no
+ * row is later than it.
+ */
+export function readAdsCsv(text: string, options: { today?: string } = {}): AdsCsvReading {
   const refused = (
     report: AdsCsvReport | null,
     lines: number,
@@ -300,7 +307,7 @@ export function readAdsCsv(text: string): AdsCsvReading {
   const errors: AdsCsvError[] = [];
   let valid = 0;
   for (const record of records) {
-    const read = readRow(record, header, columns, report);
+    const read = readRow(record, header, columns, report, options.today);
     if (Array.isArray(read)) {
       errors.push(...read.slice(0, ADS_CSV_ERRORS_MAX - errors.length));
       continue;

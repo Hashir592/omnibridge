@@ -5,7 +5,11 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AdsAccountRepository,
+  AdsChangeRepository,
+  AdsDraftRepository,
   AdsFigureRepository,
+  AdsImportRepository,
+  type AdsEnqueue,
   AmazonAccountRepository,
   AmazonHealthRepository,
   AmazonInboxRepository,
@@ -535,7 +539,18 @@ const app = buildWebApp({
     audit: new AuditLog(main.db),
   },
   profit: { repo: new ProfitRepository(main.db), audit: new AuditLog(main.db) },
-  advertising: { figures: new AdsFigureRepository(main.db) },
+  // T-1902 (AD-2): an edit is queued in the request, and the worker sends it.
+  advertising: (() => {
+    const outbound = new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) });
+    const enqueue: AdsEnqueue = (ctx, write) => outbound.enqueue(ctx, write);
+    const changes = new AdsChangeRepository(main.db, { enqueue });
+    return {
+      figures: new AdsFigureRepository(main.db),
+      changes,
+      drafts: new AdsDraftRepository(main.db, { changes, enqueue }),
+      imports: new AdsImportRepository(main.db),
+    };
+  })(),
   forecast: { repo: new ForecastRepository(main.db), audit: new AuditLog(main.db) },
   // Home (T-2002) counts with the repositories of the lists it opens (HOME-2).
   home: {
