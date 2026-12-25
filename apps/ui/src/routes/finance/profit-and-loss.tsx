@@ -57,7 +57,8 @@ export function ProfitAndLossPage() {
   const q = useFinance(
     ['pnl', company, range.from, range.to, compare],
     () => figuresApi.profitAndLoss({ company_id: company, ...range, compare }),
-    { enabled: ok },
+    // Never the figures of the company or the dates chosen before, under the new name.
+    { enabled: ok, fresh: true },
   );
   return (
     <FinancePageShell>

@@ -4,7 +4,7 @@
  */
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { Download } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { saveFile, type ApiReply } from '../../auth/api.ts';
 import { Card } from '../../components/Card.tsx';
 import { LoadingRows } from '../../components/LoadingRows.tsx';
@@ -272,7 +272,7 @@ function Xero({
           (q.isError ? (
             <LoadFailed what="The account codes" retry={() => void q.refetch()} />
           ) : q.data ? (
-            <Codes key={`${id}|${String(q.dataUpdatedAt)}`} accounts={q.data} />
+            <Codes key={id} accounts={q.data} />
           ) : (
             <LoadingRows rows={4} />
           ))}
@@ -281,7 +281,8 @@ function Xero({
   );
 }
 
-const CODE = /^[A-Za-z0-9]{1,10}$/;
+/** As the server takes them: "200", "200-1" or "4000.1". */
+const CODE = /^[A-Za-z0-9.-]{1,10}$/;
 
 function Codes({ accounts: a }: { accounts: XeroAccounts }) {
   const admin = useAdmin();
@@ -296,12 +297,24 @@ function Codes({ accounts: a }: { accounts: XeroAccounts }) {
     })),
   ];
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // A code that was saved comes back from the server; the rest stays as it was typed.
+  useEffect(() => {
+    const now = new Map<string, string | null>([
+      ...a.lines.map((l) => [l.line, l.code] as const),
+      ...a.categories.map((c) => [c.category_id, c.code] as const),
+    ]);
+    setTyped((t) =>
+      Object.fromEntries(Object.entries(t).filter(([k, v]) => v.trim() !== (now.get(k) ?? ''))),
+    );
+  }, [a]);
   const next = (r: (typeof rows)[number]) => (typed[r.key] ?? r.code ?? '').trim();
   const changed = rows.filter((r) => next(r) !== (r.code ?? ''));
   const save = () => {
     const bad = changed.filter((r) => next(r) !== '' && !CODE.test(next(r)));
     if (bad.length > 0) {
-      s.setErrors(Object.fromEntries(bad.map((r) => [r.key, 'Up to 10 letters and digits'])));
+      s.setErrors(
+        Object.fromEntries(bad.map((r) => [r.key, 'Up to 10 letters, digits, dots or hyphens'])),
+      );
       return;
     }
     const code = (r: (typeof rows)[number]) => next(r) || null;

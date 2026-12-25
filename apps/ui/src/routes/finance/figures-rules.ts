@@ -24,6 +24,7 @@ import type {
   VatPeriod,
   XeroLine,
 } from './figures-api.ts';
+import { penceToPounds } from '../catalogue/rules.ts';
 import { poundsToPence, type Errors, type FormResult } from './rules.ts';
 
 /* ---------- ranges of days ---------- */
@@ -191,6 +192,8 @@ export interface TransferForm {
 export const EMPTY_LINE: LineForm = { description: '', net: '', vat: 'standard' };
 
 type TransferBody = Omit<TransferCreate, 'client_ref'>;
+/** The most the lines of one transfer may add up to, as the server says. */
+const MAX_TRANSFER_PENCE = 1_000_000_000;
 /** The body of a transfer. VAT is never sent: the server works it out once per rate. */
 export function transferBody(f: TransferForm): FormResult<TransferBody> {
   const errors: Errors = {};
@@ -206,6 +209,8 @@ export function transferBody(f: TransferForm): FormResult<TransferBody> {
       errors[`lines.${String(i)}.net_pence`] = 'Enter an amount, like 120.00';
     return { description: l.description.trim(), net_pence: net ?? 0, vat_treatment: l.vat };
   });
+  if (lines.reduce((sum, l) => sum + l.net_pence, 0) > MAX_TRANSFER_PENCE)
+    errors.lines = 'The lines can be at most £10,000,000 together';
   return Object.keys(errors).length > 0
     ? { ok: false, errors }
     : {
@@ -220,6 +225,41 @@ export function transferBody(f: TransferForm): FormResult<TransferBody> {
         },
       };
 }
+
+/**
+ * Whether the transfer the server answered with is the one that was sent. It is not when an earlier
+ * try was saved without an answer: the server then gives that one back, with its own values.
+ */
+export function isAsSent(t: TransferDetail, sent: TransferBody): boolean {
+  return (
+    t.type === sent.type &&
+    t.transfer_date === sent.transfer_date &&
+    t.from_company_id === sent.from_company_id &&
+    t.to_company_id === sent.to_company_id &&
+    t.description === sent.description &&
+    t.lines.length === sent.lines.length &&
+    sent.lines.every((l, i) => {
+      const got = t.lines[i];
+      return (
+        got?.description === l.description &&
+        got.net_pence === l.net_pence &&
+        got.vat_treatment === l.vat_treatment
+      );
+    })
+  );
+}
+
+/* ---------- amounts that can be negative ---------- */
+
+/** "-4.10" to -410; null when it is not an amount. */
+export function signedPence(text: string): number | null {
+  const m = /^\s*([-−])?(.*)$/s.exec(text);
+  const pence = poundsToPence(m?.[2] ?? '');
+  return pence === null ? null : m?.[1] && pence !== 0 ? -pence : pence;
+}
+/** -410 to "-4.10", for a field. */
+export const signedPounds = (pence: number): string =>
+  `${pence < 0 ? '-' : ''}${penceToPounds(Math.abs(pence))}`;
 
 /** A changed value in words: money in pounds, a date the UK way, a type or a line's VAT by name. */
 export function changeText(field: string, value: string | null): string {

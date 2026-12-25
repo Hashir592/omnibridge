@@ -24,6 +24,7 @@ import {
   Missing,
   OrderLink,
   SourceNotes,
+  useAccountChoice,
   useFinance,
 } from './figures-parts.tsx';
 import { PAYOUT_KIND, PAYOUT_STATE } from './figures-rules.ts';
@@ -171,9 +172,10 @@ function PayoutList() {
       search: (prev: PayoutsSearch) => ({ ...prev, page: undefined, ...patch }),
       replace: !('page' in patch),
     });
+  const accountId = useAccountChoice(search.account);
   const query = {
     company_id: company,
-    channel_account_id: search.account,
+    channel_account_id: accountId,
     from: search.from,
     to: search.to,
     page,
@@ -184,7 +186,7 @@ function PayoutList() {
     set({});
   });
   const t = q.data?.totals;
-  const filtered = !!search.account || !!search.from || !!search.to;
+  const filtered = !!accountId || !!search.from || !!search.to;
   return (
     <>
       <ListToolbar>

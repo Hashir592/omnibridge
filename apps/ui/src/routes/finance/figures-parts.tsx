@@ -125,6 +125,11 @@ export function useAccounts() {
   };
 }
 
+/** The account a list is filtered by; none when it belongs to another company than the switcher's. */
+export function useAccountChoice(id: string | undefined): string | undefined {
+  return useAccounts().accounts.some((a) => a.id === id) ? id : undefined;
+}
+
 export function AccountCell({ id }: { id: string }) {
   const a = useAccounts().account(id);
   if (!a) return <span className="text-13 text-ink-muted">An account that is gone</span>;
@@ -149,6 +154,7 @@ export function AccountFilter({
   onChange: (id: string | undefined) => void;
 }) {
   const { accounts } = useAccounts();
+  const chosen = useAccountChoice(value);
   return (
     <div className="w-52">
       <Select
@@ -157,7 +163,7 @@ export function AccountFilter({
           { value: ALL, label: 'All accounts' },
           ...accounts.map((a) => ({ value: a.id, label: a.name })),
         ]}
-        value={accounts.some((a) => a.id === value) ? (value ?? ALL) : ALL}
+        value={chosen ?? ALL}
         onChange={(v) => {
           onChange(v === null || v === ALL ? undefined : v);
         }}

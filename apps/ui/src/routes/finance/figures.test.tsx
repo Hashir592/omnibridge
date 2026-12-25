@@ -7,16 +7,26 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { setPersona } from '../../app/persona.ts';
 import { resetFinanceFigures } from '../../mocks/financeFiguresApi.ts';
 import { handlers } from '../../mocks/handlers.ts';
-import type { FinanceSource, ProfitAndLoss, VatPeriods, VatSettlement } from './figures-api.ts';
+import type {
+  FinanceSource,
+  ProfitAndLoss,
+  TransferDetail,
+  VatPeriods,
+  VatSettlement,
+} from './figures-api.ts';
 import { FeesPage } from './fees.tsx';
+import { PayoutsPage } from './payouts.tsx';
 import {
   changeText,
+  isAsSent,
   leftOut,
   periodToShow,
   rangeDays,
   rangeProblem,
   rangeSearch,
   rangeText,
+  signedPence,
+  signedPounds,
   sourceNote,
   transferBody,
   whereIncomeWent,
@@ -108,6 +118,8 @@ afterAll(() => {
 
 /** Every write the screen sent; the mock server answers unless a test says otherwise. */
 let sent: Array<{ method: string; path: string; body: Record<string, unknown> }> = [];
+/** The server saves the next write, but its answer is lost. */
+let lose = false;
 let answer: (method: string, path: string) => Response | undefined = () => undefined;
 const refuse = (status: number, code: string, detail: string) =>
   Response.json({ type: 'about:blank', title: 'Error', status, code, detail }, { status });
@@ -152,6 +164,7 @@ beforeEach(() => {
   app.admin = true;
   sent = [];
   answer = () => undefined;
+  lose = false;
   toast.mockReset();
   saveFile.mockReset();
   vi.stubGlobal('fetch', async (input: Request | string | URL, init?: RequestInit) => {
@@ -164,6 +177,11 @@ beforeEach(() => {
         body: (await req.clone().json()) as Record<string, unknown>,
       });
     const own = answer(req.method, pathname);
+    if (lose && req.method === 'POST') {
+      lose = false;
+      await getResponse(handlers, req);
+      return Response.error();
+    }
     return own ?? (await getResponse(handlers, req)) ?? new Response(null, { status: 599 });
   });
 });
@@ -262,6 +280,17 @@ describe('ranges and words', () => {
   });
 });
 
+it('[FEE-3] an amount the channel gave back is typed and shown with a minus', () => {
+  expect(signedPence('-4.10')).toBe(-410);
+  expect(signedPence('−£1,204.5')).toBe(-120_450);
+  expect(signedPence('120')).toBe(12_000);
+  expect(signedPence('-0')).toBe(0);
+  expect(signedPence('--4')).toBeNull();
+  expect(signedPence('-')).toBeNull();
+  expect(signedPounds(-410)).toBe('-4.10');
+  expect(signedPounds(5)).toBe('0.05');
+});
+
 describe('profit and loss', () => {
   const base = async () =>
     mock<ProfitAndLoss>('/profit-and-loss?from=2026-11-01&to=2026-11-30&company_id=co_1');
@@ -305,6 +334,24 @@ describe('profit and loss', () => {
       { label: 'Net profit', pence: 100, profit: true },
     ]);
     expect(whereIncomeWent({ ...pnl, totals: { ...pnl.totals, net_profit_pence: -1 } })).toBeNull();
+  });
+
+  it('[PL-1] another company never shows the figures of the one before under its name', async () => {
+    app.companyId = 'co_1';
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = () => (
+      <QueryClientProvider client={client}>
+        <ProfitAndLossPage />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(page());
+    await screen.findAllByText('Net profit');
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => undefined));
+    app.companyId = 'co_2';
+    rerender(page());
+    await waitFor(() => {
+      expect(screen.queryAllByText('Net profit')).toHaveLength(0);
+    });
   });
 
   it('[PL-1] ad spend is not connected, never 0, and a figure opens the rows it is made of', async () => {
@@ -460,6 +507,28 @@ describe('fees', () => {
   });
 });
 
+describe('payouts', () => {
+  it('[FEE-4] an account of another company does not filter the list behind the user’s back', async () => {
+    const asked: string[] = [];
+    answer = (_, path) => {
+      asked.push(path);
+      return undefined;
+    };
+    url.search = { account: 'ca_1' };
+    app.companyId = 'co_2';
+    const { items } = await mock<{ items: unknown[] }>('/payouts?company_id=co_2');
+    expect(items.length).toBeGreaterThan(0);
+    show(PayoutsPage);
+    await waitFor(() => {
+      expect(asked).toContain('/api/finance/payouts');
+    });
+    await waitFor(() => {
+      expect(screen.getAllByRole('row').length).toBeGreaterThan(1);
+    });
+    expect(screen.queryByText('No payouts match')).toBeNull();
+  });
+});
+
 describe('transfers', () => {
   const posted = async () => {
     const { items } = await mock<{ items: Array<{ id: string; state: string; version: number }> }>(
@@ -522,6 +591,74 @@ describe('transfers', () => {
     expect(screen.queryByRole('button', { name: 'Change' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
+
+  it('[ICT-5] a suggestion changed by somebody else can be confirmed after it is read again', async () => {
+    const { items } = await mock<{
+      items: Array<{ id: string; version: number; description: string }>;
+    }>('/transfers?state=draft');
+    const t = items[0] as (typeof items)[number];
+    url.search = { state: 'draft' };
+    show(TransfersPage);
+    await button(`Confirm ${t.description}`);
+    await mock(`/transfers/${t.id}`, {
+      method: 'PATCH',
+      body: { expected_version: t.version, reason: 'Changed by a colleague' },
+    });
+    await click(`Confirm ${t.description}`);
+    expect(await screen.findByText(/Somebody else changed this first/)).toBeTruthy();
+    await waitFor(async () => {
+      await click(`Confirm ${t.description}`);
+      expect(toast).toHaveBeenCalled();
+    });
+    expect(sent.at(-1)?.body.expected_version).toBe(t.version + 1);
+  });
+
+  it('[ICT-1] lines above £10,000,000 together say so, and an earlier try is never taken for this one', () => {
+    const line = { description: 'Unit', net: '6,000,000', vat: 'standard' } as const;
+    const form = {
+      type: 'other',
+      date: '2026-12-01',
+      from: 'co_1',
+      to: 'co_2',
+      description: 'Rent',
+    } as const;
+    expect(transferBody({ ...form, lines: [line, line] })).toMatchObject({
+      ok: false,
+      errors: { lines: expect.stringMatching(/10,000,000/) as string },
+    });
+    const r = transferBody({ ...form, lines: [line] });
+    if (!r.ok) throw new Error('the form is complete');
+    const saved = { ...r.body } as unknown as TransferDetail;
+    expect(isAsSent(saved, r.body)).toBe(true);
+    const lines = [{ ...(r.body.lines[0] as (typeof r.body.lines)[number]), net_pence: 21_000 }];
+    expect(isAsSent(saved, { ...r.body, lines })).toBe(false);
+    expect(isAsSent(saved, { ...r.body, transfer_date: '2026-12-02' })).toBe(false);
+  });
+
+  it('[ICT-1] a change after a lost answer is not called recorded: the first try is named', async () => {
+    show(TransfersPage);
+    await click('New transfer');
+    const sheet = await screen.findByRole('dialog');
+    for (const label of [/Charged by/, /Paid by/]) {
+      fireEvent.click(within(sheet).getByLabelText(label));
+      fireEvent.click((await screen.findAllByRole('option'))[0] as HTMLElement);
+    }
+    type(/What it is for/, 'Rent');
+    fireEvent.change(within(sheet).getByRole('textbox', { name: 'Line 1' }), {
+      target: { value: 'Unit' },
+    });
+    type('Net (£)', '120');
+    lose = true;
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save transfer' }));
+    await within(sheet).findByRole('alert');
+    type('Net (£)', '210');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save transfer' }));
+    expect(
+      await within(sheet).findByText(/first try was saved after all.*£120\.00 net/),
+    ).toBeTruthy();
+    expect(within(sheet).queryByRole('button', { name: 'Save transfer' })).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+  }, 20_000);
 
   it('[ICT-1] a lost answer is tried again with the same reference, a new transfer gets another', async () => {
     const refs: unknown[] = [];
@@ -589,6 +726,30 @@ describe('reports', () => {
       path.endsWith('/expense-attachments') ? refuse(404, 'not_found', '') : undefined;
     await click(/Files of the expenses/);
     expect(await screen.findByText('No files in these dates.')).toBeTruthy();
+  });
+
+  it('[XP-2] codes being typed stay when the codes are read again, and take a dot or hyphen', async () => {
+    app.companyId = 'co_1';
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <ReportsPage />
+      </QueryClientProvider>,
+    );
+    await click('Show');
+    fireEvent.change(await screen.findByLabelText('Expenses: Other'), {
+      target: { value: '4000.1-a' },
+    });
+    await mock('/xero/companies/co_1/accounts', {
+      method: 'PATCH',
+      body: { lines: [{ line: 'sales', code: '777' }] },
+    });
+    await client.invalidateQueries({ queryKey: ['finance'] });
+    expect(await screen.findByDisplayValue('777')).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>('Expenses: Other').value).toBe('4000.1-a');
+    await click('Save codes');
+    expect(await screen.findByText('All set')).toBeTruthy();
+    expect(sent.at(-1)?.body).toMatchObject({ lines: [], categories: [{ code: '4000.1-a' }] });
   });
 
   it('[XP-2] missing codes lead to the codes; Xero is hidden while it is off', async () => {

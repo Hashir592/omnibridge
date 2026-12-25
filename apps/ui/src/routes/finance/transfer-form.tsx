@@ -23,6 +23,7 @@ import {
   EMPTY_LINE,
   TRANSFER_TYPE,
   TRANSFER_VAT,
+  isAsSent,
   transferBody,
   type LineForm,
   type TransferForm,
@@ -81,6 +82,8 @@ export function TransferSheet({
   const [version, setVersion] = useState(t?.version ?? 0);
   // The same one when the request is tried again, so a lost answer never makes a second transfer.
   const [clientRef] = useState(() => crypto.randomUUID());
+  /** An earlier try that was saved without an answer, with other values than the form has now. */
+  const [earlier, setEarlier] = useState<TransferDetail | null>(null);
   const set = (patch: Partial<TransferForm>) => {
     setForm((f) => ({ ...f, ...patch }));
   };
@@ -88,6 +91,10 @@ export function TransferSheet({
     set({ lines: form.lines.map((l, i) => (i === at ? { ...l, ...patch } : l)) });
   };
   const net = form.lines.reduce((sum, l) => sum + (poundsToPence(l.net) ?? 0), 0);
+  // A refusal of one line stands at that line; this one is about all of them together.
+  const linesError = Object.keys(s.errors).some((k) => k.startsWith('lines.'))
+    ? undefined
+    : s.errors.lines;
   const changedMeanwhile = t !== undefined && t.version !== version;
 
   const save = () => {
@@ -117,6 +124,11 @@ export function TransferSheet({
             }),
       'The transfer could not be saved. Try again.',
       (b) => {
+        if (!t && !isAsSent(b, r.body)) {
+          setEarlier(b);
+          refresh();
+          return;
+        }
         saved(t ? 'Transfer changed' : `Transfer ${b.reference ?? ''} recorded`);
         onSaved?.(b);
         onClose();
@@ -145,18 +157,20 @@ export function TransferSheet({
       footer={
         <>
           <Button onClick={onClose} disabled={s.busy}>
-            Cancel
+            {earlier ? 'Close' : 'Cancel'}
           </Button>
-          <Button
-            variant="primary"
-            busy={s.busy}
-            onClick={() => {
-              if (changedMeanwhile) setVersion(t.version);
-              save();
-            }}
-          >
-            {t ? 'Save change' : 'Save transfer'}
-          </Button>
+          {!earlier && (
+            <Button
+              variant="primary"
+              busy={s.busy}
+              onClick={() => {
+                if (changedMeanwhile) setVersion(t.version);
+                save();
+              }}
+            >
+              {t ? 'Save change' : 'Save transfer'}
+            </Button>
+          )}
         </>
       }
     >
@@ -298,6 +312,7 @@ export function TransferSheet({
               <span className="text-ink-muted"> · VAT is worked out when you save</span>
             </span>
           </div>
+          {linesError && <InlineError>{linesError}</InlineError>}
         </fieldset>
         {t && (
           <TextArea
@@ -308,6 +323,13 @@ export function TransferSheet({
             error={s.errors.reason}
             hint={`At least ${String(REASON_MIN)} characters. The transfer’s history keeps it for good.`}
           />
+        )}
+        {earlier && (
+          <InlineError>
+            Your first try was saved after all, as {earlier.reference ?? 'a transfer'} with{' '}
+            {formatPence(earlier.net_pence)} net. What you changed since then is not in it. Close
+            this, open that transfer in the list, and have an admin change it there.
+          </InlineError>
         )}
         {s.refusal && !changedMeanwhile && <InlineError>{s.refusal}</InlineError>}
       </div>

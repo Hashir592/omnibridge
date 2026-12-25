@@ -18,7 +18,6 @@ import { CHANNEL } from '../../components/badges.tsx';
 import { formatUkDate, monthLabel } from '../../lib/dates.ts';
 import { formatPence } from '../../lib/format.ts';
 import type { PageSize } from '../../lib/paging.ts';
-import { penceToPounds } from '../catalogue/rules.ts';
 import {
   figuresApi,
   type ChannelFee,
@@ -36,12 +35,13 @@ import {
   RadioList,
   RowMarks,
   SourceNotes,
+  useAccountChoice,
   useAccounts,
   useAdmin,
   useFinance,
   useSaved,
 } from './figures-parts.tsx';
-import { feeTypeText, TREATMENT_LABEL } from './figures-rules.ts';
+import { feeTypeText, TREATMENT_LABEL, signedPence, signedPounds } from './figures-rules.ts';
 import {
   CompanyCell,
   FinanceShell,
@@ -51,7 +51,6 @@ import {
   useFirstPageWhenEmpty,
   useSubmit,
 } from './parts.tsx';
-import { poundsToPence } from './rules.ts';
 
 export interface FeesSearch {
   view?: 'types' | 'invoices' | undefined;
@@ -259,9 +258,10 @@ function Fees({ views, onDecide }: { views: ReactNode; onDecide: (t: FeeType) =>
   const { account } = useAccounts();
   const company = useCompanyFilter();
   const types = useFeeTypes().data?.items ?? [];
+  const accountId = useAccountChoice(search.account);
   const query = {
     company_id: company,
-    channel_account_id: search.account,
+    channel_account_id: accountId,
     fee_type_id: search.type,
     vat_source: search.vat,
     from: search.from,
@@ -274,11 +274,11 @@ function Fees({ views, onDecide }: { views: ReactNode; onDecide: (t: FeeType) =>
     set({});
   });
   const chips = [
-    ...(search.account
+    ...(accountId
       ? [
           {
             key: 'account',
-            label: account(search.account)?.name ?? 'One account',
+            label: account(accountId)?.name ?? 'One account',
             onRemove: () => {
               set({ account: undefined });
             },
@@ -596,7 +596,8 @@ function Invoices({ views }: { views: ReactNode }) {
   const { account } = useAccounts();
   const company = useCompanyFilter();
   const [editing, setEditing] = useState<ChannelInvoiceVat | null>(null);
-  const query = { company_id: company, channel_account_id: search.account, page, limit: size };
+  const accountId = useAccountChoice(search.account);
+  const query = { company_id: company, channel_account_id: accountId, page, limit: size };
   const q = useFinance(['channel-invoices', query], () => figuresApi.invoices(query));
   useFirstPageWhenEmpty(page, q.data, () => {
     set({});
@@ -739,7 +740,7 @@ function Invoices({ views }: { views: ReactNode }) {
 function InvoiceDialog({ row, onClose }: { row: ChannelInvoiceVat; onClose: () => void }) {
   const { account } = useAccounts();
   const [text, setText] = useState(
-    row.invoice_vat_pence === null ? '' : penceToPounds(row.invoice_vat_pence),
+    row.invoice_vat_pence === null ? '' : signedPounds(row.invoice_vat_pence),
   );
   const saved = useSaved();
   const s = useSubmit<ChannelInvoiceVat>();
@@ -753,9 +754,9 @@ function InvoiceDialog({ row, onClose }: { row: ChannelInvoiceVat; onClose: () =
       },
     );
   const save = () => {
-    const pence = poundsToPence(text);
+    const pence = signedPence(text);
     if (pence === null)
-      s.setErrors({ invoice_vat_pence: 'Enter the amount in pounds, like 120.00' });
+      s.setErrors({ invoice_vat_pence: 'Enter the amount in pounds, like 120.00 or -4.10' });
     else void put(pence);
   };
   return (
@@ -786,15 +787,9 @@ function InvoiceDialog({ row, onClose }: { row: ChannelInvoiceVat; onClose: () =
           label="VAT on the invoice (£)"
           required
           error={s.errors.invoice_vat_pence}
-          hint={`OmniBridge counted ${formatPence(row.counted_vat_pence)} from the fees.`}
+          hint={`OmniBridge counted ${formatPence(row.counted_vat_pence)} from the fees. Put a minus in front when the channel gave VAT back.`}
         >
-          <Input
-            value={text}
-            onChange={setText}
-            inputMode="decimal"
-            placeholder="0.00"
-            className="num"
-          />
+          <Input value={text} onChange={setText} placeholder="0.00" className="num" />
         </Field>
         {s.refusal && <InlineError>{s.refusal}</InlineError>}
       </div>

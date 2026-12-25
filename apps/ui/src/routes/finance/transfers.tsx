@@ -85,6 +85,7 @@ function State({ state }: { state: TransferState }) {
 /** Confirm or Dismiss of a suggestion (ICT-5), for an admin. */
 function Decision({ transfer: t }: { transfer: Transfer }) {
   const saved = useSaved();
+  const refresh = useRefresh();
   const s = useSubmit<TransferDetail>();
   const [saying, setSaying] = useState<'confirm' | 'dismiss' | null>(null);
   const decide = (decision: 'confirm' | 'dismiss') => {
@@ -94,6 +95,11 @@ function Decision({ transfer: t }: { transfer: Transfer }) {
       'The decision could not be saved. Try again.',
       () => {
         saved(decision === 'confirm' ? 'Transfer posted' : 'Suggestion dismissed');
+      },
+      (r) => {
+        // Changed or decided by somebody else: read it again, so the next click is about what it is now.
+        if (r.status === 409 || r.status === 404) refresh();
+        return false;
       },
     );
   };
