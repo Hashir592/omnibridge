@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "updated": "2026-11-14",
+  "updated": "2026-12-25",
   "owner": "S1",
   "notes": "Tasks for M01 and M02 only. Later modules are detailed two at a time. Risk is light, normal or high (ADR-043): it sets the local checks and code review. Risk 'high' also means the session waits for Hashir's 'go' before implementing. Up to 3 light or normal tasks of one module may run as one batch PR. M01 closed 20 Oct 2026. Checkpoints: M01 halfway after T-0103, M01 end after T-0106; M02 halfway after T-0203, M02 end after T-0206 (T-0207 runs before T-0206). Every test title cites the PRD IDs it proves, e.g. '[TEN-1]'. prd_ids lists only IDs owned by the task's module (MODULES.md); supports lists IDs owned elsewhere that the task contributes to. The coverage check counts prd_ids only. M03 (S2) tasks T-0301..T-0303 run in parallel; S2 uses design iteration mode (ADR-037). M03 checkpoints: halfway skipped; M03 end (T-0301..T-0304) is reviewed by S4 in the same session as the M02 halfway. From 12 Nov 2026 (ADR-054): build order and releases are in MODULES.md; T-0205 deferred to Release 3; halfway checkpoints only for M02, M04, M10, M12, M17, M18; CI is the only full gate. Brand logo (15 Nov 2026): the app shell, sign-in screen and email templates switch to the logo in the next S2 task that touches them (no separate session for it).",
   "tasks": [
@@ -3761,7 +3761,7 @@
     {
       "id": "T-0330",
       "module": "M03",
-      "session": "S2",
+      "session": "S6",
       "title": "Finance II screens: fees, payouts, transfers, VAT settlement, P&L and exports",
       "goal": "The finance user finds every figure, sees where it comes from and gives the accountant the files without help.",
       "prd_ids": [],
@@ -3796,7 +3796,7 @@
     {
       "id": "T-0331",
       "module": "M03",
-      "session": "S2",
+      "session": "S6",
       "title": "Notes with bold and lists, and three small points on Reminders and Notes (ADR-115)",
       "goal": "Notes are easy to read, and both lists behave like every other list.",
       "prd_ids": [],
@@ -3842,8 +3842,7 @@
         "Server logic"
       ],
       "depends_on": [
-        "T-2001",
-        "T-0330"
+        "T-2001"
       ],
       "acceptance": [
         "Tests cite the IDs above; both 409 answers say what to do and keep what was typed; no share, rank or chart across channels",
