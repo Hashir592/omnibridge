@@ -26,6 +26,7 @@ import {
   type ProfitSummary,
 } from './sales-profit-api.ts';
 import { ProfitBreakdown } from './sales-profit-breakdown.tsx';
+import { ManageClusters } from './sales-profit-clusters.tsx';
 import { ProfitChart } from './sales-profit-chart.tsx';
 import {
   counted,
@@ -222,7 +223,7 @@ function SalesProfit() {
 
         {problem === null && !!session && (
           <Card className="mt-5">
-            <div className="px-5 pt-2">
+            <div className="px-5 pt-2 max-sm:[&_[role=tablist]]:grid max-sm:[&_[role=tablist]]:grid-cols-2 max-sm:[&_[role=tablist]]:gap-y-0">
               <Tabs<ProfitBreakdownBy>
                 label="Breakdown"
                 value={by}
@@ -232,6 +233,14 @@ function SalesProfit() {
                 items={BREAKDOWNS}
               />
             </div>
+            {by === 'cluster' && (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 pb-4">
+                <p className="text-13 text-ink-muted">
+                  A cluster groups channel accounts so you can see their sales and profit together.
+                </p>
+                {session.user.isAdmin && <ManageClusters key={persona} />}
+              </div>
+            )}
             <ProfitBreakdown
               query={q}
               by={by}
@@ -242,11 +251,13 @@ function SalesProfit() {
                 set({ size: size === 50 ? undefined : size });
               }}
             />
-            <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
-              {by === 'sku'
-                ? "Allocated estimate: an order's fees and label cost are shared over its items by net sales."
-                : 'Channels are compared on money and margin only.'}
-            </p>
+            {by !== 'cluster' && (
+              <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
+                {by === 'sku'
+                  ? "Allocated estimate: an order's fees and label cost are shared over its items by net sales."
+                  : 'Channels are compared on money and margin only.'}
+              </p>
+            )}
           </Card>
         )}
       </div>

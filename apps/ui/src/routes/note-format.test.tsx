@@ -60,3 +60,25 @@ it('[TOOL-2] list buttons use whole lines, exclude the next unselected line and 
   expect(formatSelection('- abc', 3, 3, 'bold').body).toBe('- **abc**');
   expect(formatSelection('ab\ncd', 0, 5, 'bold').body).toBe('**ab**\n**cd**');
 });
+
+it('[TOOL-2] pressing the same format twice removes it without losing the selection', () => {
+  for (const format of ['bold', 'bullet', 'number'] as const) {
+    for (const text of ['Pack', 'Pack\nGlass', 'Pack\nGlass\n']) {
+      const first = formatSelection(text, 0, text.length, format);
+      expect(formatSelection(first.body, first.start, first.end, format)).toEqual({
+        body: text,
+        start: 0,
+        end: text.length,
+      });
+    }
+  }
+  expect(formatSelection('a **word** here', 4, 8, 'bold')).toEqual({
+    body: 'a word here',
+    start: 2,
+    end: 6,
+  });
+  expect(formatSelection('a **word** here', 2, 10, 'bold').body).toBe('a word here');
+  expect(formatSelection('- **word**', 5, 5, 'bold').body).toBe('- word');
+  expect(formatSelection('12. tea', 5, 5, 'number').body).toBe('tea');
+  expect(formatSelection('- tea', 2, 5, 'number').body).toBe('1. tea');
+});

@@ -15,7 +15,7 @@ import type {
   ProfitPoint,
   ProfitSummary,
 } from '../routes/sales-profit-api.ts';
-import { channelAccounts, orders } from './data.ts';
+import { newAccounts, orders } from './data.ts';
 import { orderDetail } from './detail.ts';
 import { uid } from './ids.ts';
 import { CLUSTERS, accountDay } from './profit.ts';
@@ -34,9 +34,9 @@ interface ClusterBody {
   expected_version?: number;
 }
 
-const problem = (status: number, code: string) =>
+const problem = (status: number, code: string, detail?: string) =>
   HttpResponse.json(
-    { type: 'about:blank', title: 'Error', status, code },
+    { type: 'about:blank', title: 'Error', status, code, detail },
     { status, headers: { 'content-type': 'application/problem+json' } },
   );
 const notFound = () => problem(404, 'not_found');
@@ -52,7 +52,7 @@ const refused = (admin = false) => {
 /** The user's accounts, of one company or of all they may see (TEN-5, invariant 4). */
 function accounts(companyId: string | null): ChannelAccount[] {
   const allowed = new Set(currentSession().companies.map((c) => c.id));
-  return channelAccounts.filter(
+  return currentSession().channelAccounts.filter(
     (a) =>
       allowed.has(a.companyId) && channelOn(a.channel) && (!companyId || a.companyId === companyId),
   );
@@ -149,7 +149,8 @@ const figures = (s: Sum): ProfitFigures => ({
 
 function dayOf(a: ChannelAccount, day: string): Sum {
   const ago = Math.round((Date.parse(todayLondon()) - Date.parse(day)) / DAY);
-  if (ago < 0) return none();
+  // A just-connected account can join a cluster before its first sale.
+  if (ago < 0 || newAccounts.some((fresh) => fresh.id === a.id)) return none();
   const f = accountDay(a.id, a.channel, ago);
   return {
     orders: f.orders,
@@ -333,13 +334,14 @@ const visibleClusters = () =>
     .sort((a, b) => a.name.localeCompare(b.name));
 
 /** A taken name, or an account that is in another cluster. */
-const clashes = (b: ClusterBody, id?: string) =>
-  clusters.some(
-    (c) =>
-      c.id !== id &&
-      (c.name.toLowerCase() === b.name.trim().toLowerCase() ||
-        c.accounts.some((a) => b.channel_account_ids.includes(a))),
-  );
+function conflict(b: ClusterBody, id?: string) {
+  const others = clusters.filter((c) => c.id !== id);
+  if (others.some((c) => c.name.toLowerCase() === b.name.trim().toLowerCase()))
+    return problem(409, 'conflict', 'A cluster with that name already exists.');
+  if (others.some((c) => c.accounts.some((a) => b.channel_account_ids.includes(a))))
+    return problem(409, 'conflict', 'One of these channel accounts is in another cluster already.');
+  return null;
+}
 const unknown = (b: ClusterBody) =>
   !b.channel_account_ids.every((id) => accounts(null).some((a) => a.id === id));
 
@@ -444,7 +446,8 @@ export const profitHandlers = [
     if (no) return no;
     const b = (await request.json()) as ClusterBody;
     if (unknown(b)) return notFound();
-    if (clashes(b)) return problem(409, 'conflict');
+    const clash = conflict(b);
+    if (clash) return clash;
     const c: StoredCluster = {
       id: uid(`profit_cluster_new_${b.name}_${String(Date.now())}`),
       name: b.name.trim(),
@@ -460,7 +463,9 @@ export const profitHandlers = [
     const c = clusters.find((x) => x.id === params.clusterId);
     const b = (await request.json()) as ClusterBody;
     if (!c || unknown(b)) return notFound();
-    if (b.expected_version !== c.version || clashes(b, c.id)) return problem(409, 'conflict');
+    if (b.expected_version !== c.version) return problem(409, 'version_conflict');
+    const clash = conflict(b, c.id);
+    if (clash) return clash;
     Object.assign(c, {
       name: b.name.trim(),
       accounts: b.channel_account_ids,

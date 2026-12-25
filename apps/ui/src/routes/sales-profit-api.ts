@@ -1,9 +1,6 @@
-/**
- * The Sales & Profit routes (T-2001) through the typed client. Reads only: the cluster editor is
- * not built yet.
- */
+/** Sales & Profit through the typed client. */
+import { csrfHeaders, reply, type ApiReply } from '../auth/api.ts';
 import { createApiClient, type components } from '@omnibridge/contract/client';
-import type { ApiReply } from '../auth/api.ts';
 
 type Schemas = components['schemas'];
 export type ProfitSummary = Schemas['ProfitSummary'];
@@ -46,7 +43,31 @@ async function read<T>(call: Promise<{ data?: unknown; response: Response }>): P
   return data as T;
 }
 
+interface ClusterInput {
+  name: string;
+  channel_account_ids: string[];
+}
+
 export const profitApi = {
+  clusters: async () => (await read<{ items: ProfitCluster[] }>(api.GET('/profit-clusters'))).items,
+  createCluster: async (body: ClusterInput) =>
+    reply<ProfitCluster>(api.POST('/profit-clusters', { body, headers: await csrfHeaders() })),
+  updateCluster: async (clusterId: string, body: ClusterInput & { expected_version: number }) =>
+    reply<ProfitCluster>(
+      api.PUT('/profit-clusters/{clusterId}', {
+        params: { path: { clusterId } },
+        body,
+        headers: await csrfHeaders(),
+      }),
+    ),
+  deleteCluster: async (clusterId: string) =>
+    reply<never>(
+      api.DELETE('/profit-clusters/{clusterId}', {
+        params: { path: { clusterId } },
+        headers: await csrfHeaders(),
+      }),
+    ),
+
   summary: (q: ProfitQuery) =>
     read<ProfitSummary>(api.GET('/sales-profit', { params: { query: q } })),
   breakdown: (q: ProfitQuery & { by: ProfitBreakdownBy; page: number; limit: number }) =>

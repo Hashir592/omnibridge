@@ -81,25 +81,32 @@ export function ProfitBreakdown({
     );
   return (
     <>
-      <SimpleTable
-        label="Profit breakdown"
-        className={cn(list.isPlaceholderData && 'opacity-60')}
-        head={[
-          { label: 'Name' },
-          ...(by === 'sku' ? [{ label: 'Units', align: 'right' as const }] : []),
-          { label: 'Gross sales', align: 'right' },
-          { label: 'Fees', align: 'right' },
-          { label: 'Ad spend', align: 'right' },
-          { label: 'COGS', align: 'right' },
-          { label: 'Labels', align: 'right' },
-          { label: 'Contribution', align: 'right' },
-          { label: 'Margin', align: 'right' },
-        ]}
+      <div
+        role="region"
+        aria-label="Profit breakdown"
+        tabIndex={0}
+        className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600"
       >
-        {d.items.map((r) => (
-          <Row key={r.id ?? 'rest'} r={r} by={by} compare={q.compare} />
-        ))}
-      </SimpleTable>
+        <SimpleTable
+          label="Profit breakdown"
+          className={cn('overflow-x-visible!', list.isPlaceholderData && 'opacity-60')}
+          head={[
+            { label: 'Name' },
+            ...(by === 'sku' ? [{ label: 'Units', align: 'right' as const }] : []),
+            { label: 'Gross sales', align: 'right' },
+            { label: 'Fees', align: 'right' },
+            { label: 'Ad spend', align: 'right' },
+            { label: 'COGS', align: 'right' },
+            { label: 'Labels', align: 'right' },
+            { label: 'Contribution', align: 'right' },
+            ...(by === 'cluster' ? [] : [{ label: 'Margin', align: 'right' as const }]),
+          ]}
+        >
+          {d.items.map((r) => (
+            <Row key={r.id ?? 'rest'} r={r} by={by} compare={q.compare} />
+          ))}
+        </SimpleTable>
+      </div>
       {total > PAGE_SIZES[0] && (
         <div className="border-t border-divider px-5 pb-3">
           <Pager
@@ -156,7 +163,7 @@ function Row({
           }`}
         />
       </Td>
-      <Td align="right">{percent(f.margin_bp)}</Td>
+      {by !== 'cluster' && <Td align="right">{percent(f.margin_bp)}</Td>}
     </Tr>
   );
 }

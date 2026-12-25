@@ -96,3 +96,18 @@ export const percent = (bp: number | null): string =>
 /** "1 order has", "2 orders have". */
 export const counted = (n: number, one: string, many: string): string =>
   `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+
+export function clusterErrors(name: string, count: number) {
+  const nameError = !name.trim()
+    ? 'Enter a cluster name.'
+    : name.trim().length > 80
+      ? 'Use at most 80 characters.'
+      : undefined;
+  const accountsError =
+    count === 0
+      ? 'Choose at least one account.'
+      : count > 100
+        ? 'Choose at most 100 accounts.'
+        : undefined;
+  return { nameError, accountsError };
+}

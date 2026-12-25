@@ -76,6 +76,9 @@ export function formatSelection(body: string, start: number, end: number, format
   const right = trailing ? end - 1 : body.indexOf('\n', end);
   const stop = right < 0 ? body.length : right;
   const lines = body.slice(left, stop).split('\n');
+  const removeList =
+    format !== 'bold' &&
+    lines.every((line) => (format === 'bullet' ? line.startsWith('- ') : /^\d{1,3}\. /.test(line)));
   let pos = left;
   let nextStart = start;
   let nextEnd = end;
@@ -86,12 +89,26 @@ export function formatSelection(body: string, start: number, end: number, format
     pos += line.length + 1;
     if (format === 'bold') {
       if (b < a || (b === a && start !== end)) return line;
-      if (index === 0) nextStart = start === end ? left + a + 2 : start + 2;
-      if (start === end) nextEnd = left + b + 2;
-      else nextEnd += index === lines.length - 1 && !trailing ? 2 : 4;
-      return line.slice(0, a) + '**' + line.slice(a, b) + '**' + line.slice(b);
+      // After formatting the selection is inside the marks. A manual selection
+      // can include them instead, and on a multiline selection both cases occur.
+      const before = a >= old.length + 2 && line.slice(a - 2, a) === '**';
+      const after = line.slice(b, b + 2) === '**';
+      const from = before ? a - 2 : a;
+      const to = after ? b + 2 : b;
+      const part = line.slice(from, to);
+      const remove = part.length >= 4 && part.startsWith('**') && part.endsWith('**');
+      const content = remove ? part.slice(2, -2) : line.slice(a, b);
+      const first = remove ? from : a;
+      const last = remove ? to : b;
+      const replacement = remove ? content : '**' + content + '**';
+      if (index === 0) nextStart = left + first + (remove ? 0 : 2);
+      if (index === lines.length - 1 && !trailing) {
+        const previousEnd = start === end ? start - left : b;
+        nextEnd += first + content.length + (remove ? 0 : 2) - previousEnd;
+      } else nextEnd += replacement.length - (last - first);
+      return line.slice(0, first) + replacement + line.slice(last);
     }
-    const prefix = format === 'bullet' ? '- ' : String(index + 1) + '. ';
+    const prefix = removeList ? '' : format === 'bullet' ? '- ' : String(index + 1) + '. ';
     if (index === 0) nextStart = left + prefix.length + Math.max(0, start - left - old.length);
     nextEnd += prefix.length - old.length;
     return prefix + line.slice(old.length);

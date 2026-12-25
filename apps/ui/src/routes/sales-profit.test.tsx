@@ -17,6 +17,7 @@ import { profitHandlers } from '../mocks/profitApi.ts';
 import type { ProfitBreakdownRow, ProfitSummary } from './sales-profit-api.ts';
 import {
   chartRows,
+  clusterErrors,
   percent,
   periodProblem,
   profitQuery,
@@ -29,7 +30,7 @@ const url = vi.hoisted((): { search: Record<string, unknown>; changed: () => voi
   search: {},
   changed: () => {},
 }));
-const app = vi.hoisted(() => ({ companyId: 'all' }));
+const app = vi.hoisted(() => ({ companyId: 'all', admin: false }));
 const toast = vi.hoisted(() => vi.fn());
 const saveFile = vi.hoisted(() => vi.fn());
 vi.mock('../kit/Toast.tsx', () => ({ useToast: () => toast }));
@@ -42,7 +43,15 @@ vi.mock('../components/TabGate.tsx', () => ({
 }));
 vi.mock('../app/session.tsx', () => ({
   useAppState: () => ({
-    session: { tabs: ['sales-profit'], companies: [{ id: 'co_1' }, { id: 'co_2' }] },
+    session: {
+      user: { isAdmin: app.admin },
+      channelAccounts: [
+        { id: 'a', channel: 'amazon', name: 'Packing', companyId: 'north' },
+        { id: 'b', channel: 'ebay', name: 'Trading', companyId: 'south' },
+      ],
+      tabs: ['sales-profit'],
+      companies: [{ id: 'co_1' }, { id: 'co_2' }],
+    },
     persona: 'admin',
     companyId: app.companyId,
     company: (id: string) => ({ id, tradingName: `Company ${id}`, badgeColour: '#2F7F7A' }),
@@ -94,6 +103,7 @@ beforeEach(() => {
   answer = () => undefined;
   url.search = {};
   app.companyId = 'all';
+  app.admin = false;
   setPersona('admin');
   vi.stubGlobal(
     'ResizeObserver',
@@ -205,13 +215,19 @@ describe('the mock server', () => {
     const [first] = items;
     if (!first) throw new Error('no cluster');
     const taken = { name: 'New', channel_account_ids: [first.channel_accounts[0]?.id] };
-    expect((await send('POST', '', taken)).status).toBe(409);
+    expect(await send('POST', '', taken)).toMatchObject({
+      status: 409,
+      body: {
+        code: 'conflict',
+        detail: 'One of these channel accounts is in another cluster already.',
+      },
+    });
     const change = { name: 'Renamed', channel_account_ids: taken.channel_account_ids };
     const saved = await send('PUT', `/${first.id}`, { ...change, expected_version: first.version });
     expect(saved).toMatchObject({ status: 200, body: { name: 'Renamed' } });
     expect(
-      (await send('PUT', `/${first.id}`, { ...change, expected_version: first.version })).status,
-    ).toBe(409);
+      await send('PUT', `/${first.id}`, { ...change, expected_version: first.version }),
+    ).toMatchObject({ status: 409, body: { code: 'version_conflict' } });
     expect((await send('DELETE', `/${first.id}`)).status).toBe(204);
     expect((await send('DELETE', `/${first.id}`)).status).toBe(404);
     setPersona('packer');
@@ -329,12 +345,13 @@ describe('the Sales & Profit screen', () => {
     expect(rest?.textContent).not.toContain('Allocated estimate');
   });
 
-  it('[PRF-3] by cluster: names, the rest row, and no button that does nothing', async () => {
+  it('[PRF-3] by cluster: a non-admin sees names and the rest row without management controls', async () => {
     url.search = { by: 'cluster' };
     render();
     const t = await table();
     expect(within(t).getAllByRole('row').at(-1)?.textContent).toContain('Not in a cluster');
     expect(screen.queryByRole('button', { name: /cluster/i })).toBeNull();
+    expect(last('/profit-clusters')).toBeUndefined();
   });
 
   it('[PRF-1] a margin of nothing is a dash', async () => {
@@ -437,5 +454,143 @@ describe('the Sales & Profit screen', () => {
     const [again] = screen.getAllByRole('button', { name: 'Try again' });
     if (again) fireEvent.click(again);
     await ready();
+  });
+});
+
+describe('profit cluster editor', () => {
+  const account = { id: 'a', provider: 'amazon', name: 'Packing', company_id: 'north' };
+  const cluster = { id: 'group', name: 'Retail', version: 4, channel_accounts: [account] };
+  const manage = async () => {
+    app.admin = true;
+    url.search = { by: 'cluster' };
+    render();
+    const breakdown = await table();
+    expect(screen.getByText(/A cluster groups channel accounts/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage clusters' }));
+    await waitFor(() => {
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'New cluster' }).disabled).toBe(
+        false,
+      );
+    });
+    return breakdown;
+  };
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const nameInput = () => screen.getByRole<HTMLInputElement>('textbox', { name: /Cluster name/ });
+  const enter = (name: string) => fireEvent.change(nameInput(), { target: { value: name } });
+  const readList = () => {
+    answer = (u) =>
+      u.pathname.endsWith('/profit-clusters') ? json({ items: [cluster] }) : undefined;
+  };
+
+  it('[PRF-3] enforces the 1–80 trimmed name and 1–100 account limits', () => {
+    expect(clusterErrors('  ', 0).nameError).toBeDefined();
+    expect(clusterErrors('X', 0).accountsError).toBeDefined();
+    expect(clusterErrors('X'.repeat(81), 1).nameError).toBeDefined();
+    expect(clusterErrors('X', 101).accountsError).toBeDefined();
+    for (const result of [clusterErrors('X', 1), clusterErrors('  ' + 'X'.repeat(80), 100)]) {
+      expect(result.nameError).toBeUndefined();
+      expect(result.accountsError).toBeUndefined();
+    }
+  });
+  it('[PRF-3][PRF-4][EBAY-11] empty clusters explain grouping, with names and money only', async () => {
+    answer = (u) => (u.pathname.endsWith('/profit-clusters') ? json({ items: [] }) : undefined);
+    const breakdown = await manage();
+    expect(breakdown.textContent).not.toMatch(/%|rank|share|margin/i);
+    expect(breakdown.querySelector('svg,canvas')).toBeNull();
+    expect(screen.getByText(/No clusters yet/)).toBeTruthy();
+    click('New cluster');
+    click('Save cluster');
+    expect(screen.getByText(/Enter a cluster name/)).toBeTruthy();
+    expect(screen.getByText(/Choose at least one/)).toBeTruthy();
+    enter('x'.repeat(81));
+    expect(screen.getByText(/at most 80/i)).toBeTruthy();
+  });
+  it('[PRF-3] shows company, channel, blocked membership and the server conflict without losing edits', async () => {
+    readList();
+    await manage();
+    click('New cluster');
+    expect(
+      screen.getByRole<HTMLInputElement>('checkbox', {
+        name: /Packing.*Amazon.*Company north.*Retail/,
+      }).disabled,
+    ).toBe(true);
+    const other = screen.getByRole<HTMLInputElement>('checkbox', {
+      name: /Trading.*eBay.*Company south/,
+    });
+    fireEvent.click(other);
+    enter('Retail');
+    answer = (u) =>
+      u.pathname.endsWith('/profit-clusters')
+        ? json({ code: 'conflict', detail: 'That cluster name is already taken.' }, 409)
+        : undefined;
+    click('Save cluster');
+    expect(await screen.findByText('That cluster name is already taken.')).toBeTruthy();
+    expect(nameInput().value).toBe('Retail');
+    expect(other.checked).toBe(true);
+  });
+  it('[PRF-3] sends the edited version and retains the draft until Load the latest', async () => {
+    readList();
+    await manage();
+    click('Edit Retail');
+    enter('Draft');
+    const added = screen.getByRole<HTMLInputElement>('checkbox', { name: /Trading/ });
+    fireEvent.click(added);
+    const written: unknown[] = [];
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (req: Request) => {
+      if (req.method !== 'PUT') return original(req);
+      written.push(await req.json());
+      return json({ code: 'version_conflict' }, 409);
+    });
+    click('Save cluster');
+    expect(await screen.findByText(/somebody else changed/i)).toBeTruthy();
+    expect(written).toEqual([
+      { name: 'Draft', channel_account_ids: ['a', 'b'], expected_version: 4 },
+    ]);
+    expect(nameInput().value).toBe('Draft');
+    expect(added.checked).toBe(true);
+    answer = (u) =>
+      u.pathname.endsWith('/profit-clusters')
+        ? json({ items: [{ ...cluster, name: 'Latest', version: 5 }] })
+        : undefined;
+    click('Load the latest');
+    await waitFor(() => {
+      expect(nameInput().value).toBe('Latest');
+    });
+  });
+  it('[PRF-3] a lost save reply keeps the form and never shows a success', async () => {
+    readList();
+    await manage();
+    click('Edit Retail');
+    enter('Changed name');
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (req: Request) => {
+      if (req.method === 'PUT') throw new Error('offline');
+      return original(req);
+    });
+    click('Save cluster');
+    expect(await screen.findByText(/server did not answer/i)).toBeTruthy();
+    expect(nameInput().value).toBe('Changed name');
+    expect(toast).not.toHaveBeenCalled();
+  });
+  it('[PRF-3] asks before deletion and never announces success for a lost reply', async () => {
+    readList();
+    await manage();
+    const original = globalThis.fetch;
+    const remove = vi.fn();
+    vi.stubGlobal('fetch', async (req: Request) => {
+      if (req.method !== 'DELETE') return original(req);
+      remove();
+      throw new Error('offline');
+    });
+    click('Delete Retail');
+    expect(
+      await screen.findByText('The accounts and their figures stay; only the group goes.'),
+    ).toBeTruthy();
+    expect(remove).not.toHaveBeenCalled();
+    click('Delete cluster');
+    expect(await screen.findByText(/server did not answer/i)).toBeTruthy();
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(toast).not.toHaveBeenCalled();
   });
 });

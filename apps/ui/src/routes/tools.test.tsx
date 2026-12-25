@@ -389,3 +389,21 @@ it('[TOOL-3] a partly bold phone number still warns, and the second save sends t
   await press('Save note');
   expect(api.createNote).toHaveBeenCalledWith({ title: 'Test', body, shared: false });
 });
+
+it('[TOOL-2] Ctrl+B and Bold undo one another, then each list button toggles off', async () => {
+  await render(<NoteEditor onDirty={vi.fn()} onGo={vi.fn()} />);
+  type('Note', 'Pack glass');
+  const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+  box.setSelectionRange(5, 10);
+  fireEvent.keyDown(box, { key: 'b', ctrlKey: true });
+  expect(box.value).toBe('Pack **glass**');
+  await press('Bold');
+  expect(box.value).toBe('Pack glass');
+  expect([box.selectionStart, box.selectionEnd]).toEqual([5, 10]);
+  for (const name of ['Bulleted list', 'Numbered list']) {
+    await press(name);
+    expect(box.value).not.toBe('Pack glass');
+    await press(name);
+    expect(box.value).toBe('Pack glass');
+  }
+});
