@@ -70,18 +70,18 @@ Evidence (read, not run):
 - `apps/ui/src/routes/order-profit-card.tsx`: with `vat_provisional`, Sales is marked "Provisional" but Profit, which depends on it, is not.
 - `packages/db/src/profit.ts` `bySku` (`allocated: id !== null && …`): "Not linked to a SKU" can hold a share of split fees and labels, yet is never marked "Allocated estimate", on screen or in the CSV. The contract says to mark such a row.
 Required fix: mark the order's Profit too; send `allocated` for the row without a SKU when it holds a share.
-Resolution:
+Resolution: The order card marks Profit "Provisional" together with Sales, and "Not linked to a SKU" is marked "Allocated estimate" by the same rule as a SKU, on screen and in the CSV; proved by the `[PRF-5]` tests in `order-profit.test.tsx`, `sales-profit.test.tsx` and both `profit.int.test.ts` files (`packages/db`, `apps/web`).
 
 ## F-M20-02 — Minor — On a phone's width the keyboard cannot scroll the profit table
 
 Area: Accessibility. IDs: NFR-8.
 Evidence: axe at 375 px on `/sales-profit`: `scrollable-region-focusable` (serious) on the `overflow-x-auto` box of `apps/ui/src/components/Statement.tsx`. At 1440 px there is none, and none on the other eight pages checked. `78f8027` (#303) fixes the breakdown table, not this one.
 Required fix: make the box focusable, with a name, when it has no control inside.
-Resolution:
+Resolution: The box of `Statement` is a named region that the keyboard can reach whenever no figure in it can be opened; proved by the `[NFR-8]` tests in `Statement.test.tsx` and, with axe at 375 px, `apps/ui/e2e/preview.spec.ts`.
 
 ## F-M20-03 — Minor — The secret scan also leaves out deeper folders named docs/private/specs/
 
 Area: Security of the build. IDs: SEC-5.
 Evidence: made-up keys in a throwaway repository. Ten of the eleven files were judged rightly; `packages/x/docs/private/specs/a.ts` was let through. `.gitignore` and `scripts/__tests__/private-files.test.ts` cover the root folder only, so such a file could be committed unseen. No such file was seen in git.
 Required fix: tie the path to the root, or let the test refuse a tracked `docs/private/` at any depth.
-Resolution:
+Resolution: The secret scan leaves out `docs/private/specs/` at the root of the repository only, so a deeper folder of that name is scanned; proved by the `[SEC-5]` test in `scripts/__tests__/private-files.test.ts`.

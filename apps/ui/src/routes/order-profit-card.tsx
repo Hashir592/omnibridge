@@ -69,6 +69,11 @@ function Figures({ p }: { p: OrderProfit }) {
   const estimate = s.fees_estimated && (
     <SignalLabel signal="Estimate" title="The VAT in the fees was worked out here" />
   );
+  const vat =
+    s.vat_provisional && 'An unmapped item counts at the default VAT rate until it is mapped';
+  const provisional = [p.channel_fees === null && 'The channel fees are not in it yet', vat]
+    .filter((why) => why !== false)
+    .join('. ');
   const line = (
     label: string,
     of: OrderProfitLine | null,
@@ -91,12 +96,7 @@ function Figures({ p }: { p: OrderProfit }) {
             'Sales',
             p.sales,
             'Paid by buyer, less refunds',
-            s.vat_provisional && (
-              <SignalLabel
-                signal="Provisional"
-                title="An unmapped item counts at the default VAT rate until it is mapped"
-              />
-            ),
+            vat && <SignalLabel signal="Provisional" title={vat} />,
           ),
           line('Channel fees', p.channel_fees, note.fees, estimate),
           line('Label cost', p.label_cost, note.label),
@@ -108,9 +108,7 @@ function Figures({ p }: { p: OrderProfit }) {
             signal: (
               <>
                 {estimate}
-                {p.channel_fees === null && (
-                  <SignalLabel signal="Provisional" title="The channel fees are not in it yet" />
-                )}
+                {provisional !== '' && <SignalLabel signal="Provisional" title={provisional} />}
               </>
             ),
           },
