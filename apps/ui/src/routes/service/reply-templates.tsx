@@ -51,7 +51,7 @@ export function TemplatesDialog({ onClose }: { onClose: () => void }) {
       ) : q.isError ? (
         <ErrorState
           title="Saved replies could not load"
-          body="Try again; if it keeps failing, check Status."
+          body="Try again in a few minutes."
           action={{ label: 'Try again', onClick: () => void q.refetch() }}
         />
       ) : (

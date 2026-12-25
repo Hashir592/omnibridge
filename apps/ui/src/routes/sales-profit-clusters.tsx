@@ -19,6 +19,9 @@ import { refusalText } from './catalogue/rules.ts';
 import { profitApi, type ProfitCluster } from './sales-profit-api.ts';
 import { clusterProblems, counted, isChannel, type ClusterForm } from './sales-profit-rules.ts';
 
+const LOST_REPLY =
+  'The server did not answer. The change may have gone through. Check the list before trying again.';
+
 /** Every write changes the breakdown too, so all of Sales & Profit is read again. */
 function useRefresh() {
   const client = useQueryClient();
@@ -45,14 +48,14 @@ export function ProfitClusters() {
     if (r?.ok || r?.status === 404) toast({ title: `${c.name} deleted`, tone: 'success' });
     else
       toast({
-        title: `${c.name} could not be deleted`,
-        description: r ? refusalText(r, 'Try again.') : 'The server did not answer. Try again.',
+        title: r ? `${c.name} could not be deleted` : 'Deletion not confirmed',
+        description: r ? refusalText(r, 'Try again.') : LOST_REPLY,
         tone: 'error',
       });
     refresh();
   };
 
-  if (q.isError)
+  if (q.isError && !editing)
     return (
       <ErrorState
         title="The clusters could not load"
@@ -257,10 +260,10 @@ function ClusterSheet({
       return;
     }
     // Somebody else was first: read the clusters again behind the form. What was typed stays.
-    if (r?.status === 409 || r?.status === 404) refresh();
+    if (!r || r.status === 409 || r.status === 404) refresh();
     setRefusal(
       r === null
-        ? 'The server did not answer. Try again.'
+        ? LOST_REPLY
         : (r.body as ApiProblem | undefined)?.code === 'version_conflict'
           ? 'Somebody else changed this cluster meanwhile. What you typed is still here: check it, then save again to put it over theirs.'
           : r.status === 404

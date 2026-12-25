@@ -58,6 +58,11 @@ export function AmazonHealthPage() {
   );
 }
 
+// Same attention bands as Home. Missing ratings alone do not indicate a problem.
+const needsAttention = (h: AmazonHealthCard) =>
+  (h.account_status !== null && h.account_status !== 'normal') ||
+  (h.rating !== null && h.rating !== 'good');
+
 function Cards() {
   const { session, persona, companyId } = useAppState();
   const navigate = useNavigate();
@@ -96,9 +101,15 @@ function Cards() {
         />
       </Card>
     );
+  const names = new Map(session?.channelAccounts.map((a) => [a.id, a.name]));
+  const ordered = [...q.data].sort(
+    (a, b) =>
+      Number(needsAttention(b)) - Number(needsAttention(a)) ||
+      (names.get(a.channel_account_id) ?? '').localeCompare(names.get(b.channel_account_id) ?? ''),
+  );
   return (
     <div className="flex flex-col gap-5">
-      {q.data.map((h) => (
+      {ordered.map((h) => (
         <HealthCard key={h.channel_account_id} h={h} />
       ))}
     </div>

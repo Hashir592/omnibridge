@@ -440,6 +440,7 @@ describe('the Sales & Profit screen', () => {
     answer = () => json({ code: 'internal' }, 500);
     render();
     expect(await screen.findByText('Figures could not load')).toBeTruthy();
+    expect(screen.getAllByText(/Try again in a few minutes/).length).toBeGreaterThan(0);
     answer = () => undefined;
     const [again] = screen.getAllByRole('button', { name: 'Try again' });
     if (again) fireEvent.click(again);

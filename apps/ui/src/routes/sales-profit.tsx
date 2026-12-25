@@ -127,7 +127,7 @@ function SalesProfit() {
     } catch {
       toast({
         title: 'The export could not be downloaded',
-        description: 'Try again; if it keeps failing, check Status.',
+        description: 'Try again in a few minutes.',
         tone: 'error',
       });
     } finally {
@@ -203,7 +203,7 @@ function SalesProfit() {
           <Card className="mt-4">
             <ErrorState
               title="Figures could not load"
-              body="The server did not answer. Try again; if it keeps failing, check Status."
+              body="The server did not answer. Try again in a few minutes."
               action={{ label: 'Try again', onClick: () => void summary.refetch() }}
             />
           </Card>
@@ -288,7 +288,7 @@ function Figures({ d, compareName }: { d: ProfitSummary; compareName: string }) 
   return (
     <>
       <Card className="mt-4">
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 px-5 py-4 md:grid-cols-3 lg:grid-cols-6">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4 px-4 py-4 max-sm:[&_.text-lg]:text-base sm:gap-x-6 sm:px-5 md:grid-cols-3 lg:grid-cols-6">
           <Figure
             label="Gross sales"
             value={formatPence(c.gross_sales_pence)}

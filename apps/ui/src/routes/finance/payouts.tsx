@@ -119,6 +119,7 @@ const COLUMNS: Array<DataColumn<Payout>> = [
       </>
     ),
   },
+  money('net', 'Paid out', 112, (p) => p.net_paid_pence),
   {
     id: 'account',
     header: 'Channel account',
@@ -149,7 +150,6 @@ const COLUMNS: Array<DataColumn<Payout>> = [
     (p) => p.other_pence,
     (p) => (p.unexplained_pence === 0 ? null : <Unexplained pence={p.unexplained_pence} />),
   ),
-  money('net', 'Paid out', 112, (p) => p.net_paid_pence),
 ];
 
 export function PayoutsPage() {

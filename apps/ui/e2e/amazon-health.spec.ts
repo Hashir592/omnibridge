@@ -41,8 +41,9 @@ test('[HLT-1] [AT-22] Amazon health has a card per account and no eBay figure', 
 test('[HLT-1] an admin changes a threshold and the band follows', async ({ page }) => {
   await page.goto('/account-health');
   const row = page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: /Amazon UK · Northfield/ }) })
     .getByRole('table', { name: 'Amazon metrics' })
-    .first()
     .getByRole('row', { name: /^Late Shipment Rate/ });
   await expect(row).toContainText('Good');
   await page.getByRole('button', { name: 'Edit thresholds' }).click();
@@ -64,7 +65,11 @@ test('[CS-4] [AT-22] View all opens that account’s Amazon feedback, and only A
   page,
 }) => {
   await page.goto('/account-health');
-  await page.getByRole('link', { name: 'View all' }).nth(1).click();
+  await page
+    .locator('section')
+    .filter({ has: page.getByRole('heading', { name: /Amazon UK · Harbour/ }) })
+    .getByRole('link', { name: 'View all' })
+    .click();
   const table = page.getByRole('table', { name: 'Amazon feedback' });
   await expect(page.getByText('of 12 ratings')).toBeVisible();
   await expect(table.getByText(/^eBay/)).toHaveCount(0);

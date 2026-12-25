@@ -6,7 +6,7 @@ for (const size of [
   { width: 1440, height: 900 },
   { width: 375, height: 812 },
 ]) {
-  test(`[PRF-3][NFR-7] clusters at ${String(size.width)} px: change one, no sideways scroll, axe clean`, async ({
+  test(`[PRF-3][NFR-8] clusters at ${String(size.width)} px: change one, no sideways scroll, axe clean`, async ({
     page,
   }) => {
     await page.setViewportSize(size);
@@ -40,3 +40,23 @@ for (const size of [
     ).toBeVisible();
   });
 }
+
+test('[PRF-3] a newly connected account can join a cluster with zero sales', async ({ page }) => {
+  await page.goto('/sales-profit?by=cluster');
+  await page.getByRole('button', { name: 'New cluster' }).click();
+  const form = page.getByRole('dialog', { name: 'New cluster' });
+  await form.getByLabel(/^Name/).fill('New shop');
+  await form.getByRole('checkbox', { name: /Amazon UK · Kestrel/ }).check();
+  await form.getByRole('button', { name: 'Save cluster' }).click();
+  const row = page
+    .getByRole('table', { name: 'Profit breakdown' })
+    .getByRole('row')
+    .filter({ hasText: 'New shop' });
+  await expect(row.getByRole('cell').nth(1)).toHaveText('£0.00');
+  await expect(
+    page
+      .getByRole('region', { name: 'Clusters' })
+      .getByRole('listitem')
+      .filter({ hasText: 'New shop' }),
+  ).toContainText('Amazon UK · Kestrel');
+});

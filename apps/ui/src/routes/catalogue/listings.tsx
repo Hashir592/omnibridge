@@ -403,7 +403,7 @@ function Listings() {
         error={
           <ErrorState
             title="Listings could not load"
-            body="The server did not answer. Try again; if it keeps failing, check Status."
+            body="The server did not answer. Try again in a few minutes."
             action={{ label: 'Try again', onClick: () => void query.refetch() }}
           />
         }

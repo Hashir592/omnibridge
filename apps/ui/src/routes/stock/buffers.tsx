@@ -105,13 +105,15 @@ function BufferRow({ b }: { b: StockBuffer }) {
       : null;
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-divider py-3 last:border-0">
-      <span className="grid min-w-0 flex-1 grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2">
+      <span className="grid min-w-0 basis-full sm:flex-1 grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2">
         {channel ? (
           <ChannelMark channel={channel} />
         ) : (
           <span className="col-span-2">{b.provider}</span>
         )}
-        <span className="col-start-2 truncate text-xs text-ink-muted">{b.display_name}</span>
+        <span className="col-start-2 wrap-anywhere text-xs text-ink-muted sm:truncate">
+          {b.display_name}
+        </span>
       </span>
       <span className="flex items-center gap-2">
         <span className="w-20">
