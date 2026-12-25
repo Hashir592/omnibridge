@@ -11,7 +11,7 @@ Replaced on 12 Nov 2026 after the architecture audit (ADR-054). Requirement owne
 | # | Module | Release | Session | Starts after |
 |---|---|---|---|---|
 | 1 | M01 Platform foundations | 1 | S3 | done |
-| 2 | M02 Identity, tenancy and audit (T-0205 moved to Release 3) | 1 | S3 | M01 |
+| 2 | M02 Identity, tenancy and audit (T-0205 moved to Release 3; on S3's list since ADR-120) | 1 | S3 | M01 |
 | 3 | M06 Public site, legal pages and eBay deletion endpoint (**site first**, Hashir 14 Nov 2026: runs after the M02 halfway fixes and T-0208; the rest of M02 follows it) | 1 | S3 (+S2 design) | M02 halfway fixes |
 | 4 | **Early public deploy** (devops person): the public site and endpoint on the shared VPS over HTTPS, then send the Amazon, Ads and eBay applications | 1 | devops | M06 |
 | 5 | M04 PII vault and deletion (core), plus the backup and restore scripts from M01b | 1 | S3 | M06 |
@@ -50,7 +50,7 @@ Replaced on 12 Nov 2026 after the architecture audit (ADR-054). Requirement owne
 
 Everything else is high, normal or light. M21 is itself the final review.
 
-**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704, T-0330 and T-0331; then T-1903 alone; then M19 with T-0332 to T-0335 (ADR-118, ADR-119). M21 is the final review.
+**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704, T-0330 and T-0331; then T-1903 alone; then M19 with T-0332 to T-0335 (ADR-118, ADR-119); then T-1705, T-1904, T-0205 and T-2101 (ADR-120). M21 is the final review.
 **S5 audits:** Release 1 before its deploy, Release 2 (with T-1901's sign-in and deletion), then the M21 pen test and final audit.
 
 ## Modules
@@ -308,7 +308,7 @@ Everything else is high, normal or light. M21 is itself the final review.
 - **Owns:** FEE-1, FEE-2, FEE-3, FEE-4, ICT-1, ICT-2, ICT-3, ICT-4, ICT-5, VQ-1, VQ-2, VQ-3, VQ-4, PL-1, PL-2, PL-3, PL-4, XP-1, XP-2, XP-3, FIN-2, FIN-5, AT-17, AT-18, AT-21
 - **Depends on:** M16, M10.
 - **External gate:** none for building (ADR-112). The accountant's answers (§13.3) change settings only.
-- **Cut (ADR-112, ADR-115):** T-1701 sources (fees, payouts, transfers), T-1702 figures (periods, settlement, P&L, exports; critical), T-1703 (S1's rulings on PS-052).
+- **Cut (ADR-112, ADR-115):** T-1701 sources (fees, payouts, transfers), T-1702 figures (periods, settlement, P&L, exports; critical), T-1703 (S1's rulings on PS-052), T-1705 (six points of the money check, the reverse recharge draft; high, ADR-120).
 - **Before the gate:** fee data comes from mocks.
 
 ### M18 Amazon SP-API
@@ -346,6 +346,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - ad spend per SKU
   - CSV fallback
 - **Cut (ADR-116):** T-1901 connect, reports, warehouse and ad spend in profit (high); T-1902 edits, campaign wizard, negative keywords and CSV upload (high); T-1903 the rules engine (critical: Hashir's go, S4 on its PR alone). One contract PR for all three first, for S2's T-0333.
+- **Added (ADR-120):** T-1904, the list of unfinished new campaigns and the 72-hour step for backups (normal).
 - **Ad spend counts once (ADR-116 (11)):** from the reports where OmniBridge holds them; the payout's advertising charges and a marked expense are then left out.
 - **Owns:** ADS-1, ADS-2, ADS-3, ADS-4, ADS-5, ADS-6, AD-1, AD-2, AD-3, AD-4, AD-5, AD-6
 - **Depends on:** M18.
@@ -399,13 +400,14 @@ Everything else is high, normal or light. M21 is itself the final review.
   - runbooks
   - written policies
   - incident plan, with both Amazon contacts, and the runbook for Amazon's 72-hour deletion of Ads data, backups included (ADR-116)
-  - the load test measures By SKU over a full year and Home against CAP-7; if they fail, a stored daily total per SKU (ADR-116)
+  - the load test measures By SKU over a full year and Home against CAP-7; if they fail, a stored daily total per SKU (ADR-116). It also measures Sales & Profit's summary, companies and accounts over a year of 100,000 orders: under 2 seconds (S4 measured 2.1 to 3.6 on Hashir's PC)
   - the platform-audit read route, with refused operator commands (PLAT-2, ADR-111)
   - an admin can clear the text of one feedback by hand, on eBay and on Amazon, for a buyer who points at it (DEL-4, ADR-111)
   - a "new address" action for Amazon messages, if a client asks (ADR-113)
   - people controls
   - DP-9 gate
   - go-live checklist (§13.5)
+- **Cut (ADR-120):** T-2101, what needs no server: the platform-audit route, clearing one feedback text, the load test's scripts and data (high, S3). The rest waits for M22.
 - **Owns:** SEC-14, SEC-15, SEC-17, SEC-18, OPS-5, DP-9, DP-10, DP-11, CAP-1, CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-8, AT-24, AT-25
 - **Depends on:** M22.
 - **External gate (to real data):** every DP-9 agreement signed and the pen test passed.

@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "updated": "2026-12-25",
+  "updated": "2026-12-26",
   "owner": "S1",
   "notes": "Tasks for M01 and M02 only. Later modules are detailed two at a time. Risk is light, normal or high (ADR-043): it sets the local checks and code review. Risk 'high' also means the session waits for Hashir's 'go' before implementing. Up to 3 light or normal tasks of one module may run as one batch PR. M01 closed 20 Oct 2026. Checkpoints: M01 halfway after T-0103, M01 end after T-0106; M02 halfway after T-0203, M02 end after T-0206 (T-0207 runs before T-0206). Every test title cites the PRD IDs it proves, e.g. '[TEN-1]'. prd_ids lists only IDs owned by the task's module (MODULES.md); supports lists IDs owned elsewhere that the task contributes to. The coverage check counts prd_ids only. M03 (S2) tasks T-0301..T-0303 run in parallel; S2 uses design iteration mode (ADR-037). M03 checkpoints: halfway skipped; M03 end (T-0301..T-0304) is reviewed by S4 in the same session as the M02 halfway. From 12 Nov 2026 (ADR-054): build order and releases are in MODULES.md; T-0205 deferred to Release 3; halfway checkpoints only for M02, M04, M10, M12, M17, M18; CI is the only full gate. Brand logo (15 Nov 2026): the app shell, sign-in screen and email templates switch to the logo in the next S2 task that touches them (no separate session for it).",
   "tasks": [
@@ -582,7 +582,7 @@
         "test '[USR-5] an unknown email locks exactly like a real one and its plaintext is never stored' passes"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0204",
@@ -634,7 +634,7 @@
         "route walker re-run with child-without-ticks role passes"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0205",
@@ -648,24 +648,28 @@
       ],
       "supports": [],
       "scope": [
-        "platform feature flag public_signup (default off); sign-up page, email verification link, workspace creation; when off, the page shows 'Request access'",
-        "sign-up and verification rate-limited",
-        "first-run wizard state per workspace: MFA → companies → connect channels (placeholder until M07) → connect carriers (placeholder until M12) → invite users; skip and resume"
+        "Contract and server only; the screens are a later task (S6 or S2). The flag public_signup exists in the platform settings (default off)",
+        "Sign-up: email, then a verification link, then the workspace and its first admin. With the flag off the routes answer 404 and make nothing; the page shows 'Request access'",
+        "The answer never tells whether an email has an account; both routes are rate limited per IP and per email; MFA stays mandatory (USR-4), the terms are accepted first (WWW-7)",
+        "Wizard state per workspace: MFA, companies, channels, carriers, users. A step is done when the real thing exists; it can be skipped and taken up again"
       ],
       "out_of_scope": [
-        "Channel and carrier connection flows"
+        "Channel and carrier connection flows",
+        "Billing (TEN-10)",
+        "Screens"
       ],
       "depends_on": [
         "T-0204"
       ],
       "acceptance": [
-        "scripts/verify.sh exits 0",
-        "test '[TEN-8] sign-up routes return 404/Request access when flag is off' passes",
-        "test '[TEN-8] sign-up with flag on requires email verification before workspace creation' passes",
-        "test '[TEN-9] wizard step can be skipped and resumed' passes"
+        "[TEN-8] with the flag off nothing is made and the answer is 404; with it on, no workspace before the email is verified; a link works once and runs out",
+        "[TEN-8] a known and an unknown email get the same answer",
+        "[TEN-9] a step can be skipped and resumed; only an admin of the workspace sees and changes the state",
+        "S5 looks at it with the Release 2 audit",
+        "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "deferred"
+      "status": "todo"
     },
     {
       "id": "T-0206",
@@ -736,7 +740,7 @@
         "test: /healthz 503 logs the failing dependency name"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0306",
@@ -812,7 +816,7 @@
         "CI full gate green at merge"
       ],
       "risk": "normal",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T-0209",
@@ -917,7 +921,7 @@
         "CI full gate green at merge"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0212",
@@ -950,7 +954,7 @@
         "CI full gate green at merge"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0401",
@@ -3047,6 +3051,49 @@
       "status": "done"
     },
     {
+      "id": "T-1705",
+      "module": "M17",
+      "session": "S3",
+      "title": "Six points of the money check, and the reverse recharge draft (ADR-120)",
+      "goal": "A correction by the channel, a partly linked refund and a filing never leave a wrong figure behind.",
+      "prd_ids": [],
+      "supports": [
+        "FEE-1",
+        "FEE-2",
+        "FEE-4",
+        "PL-1",
+        "VQ-3",
+        "VAT-5",
+        "PRF-1",
+        "PRF-3",
+        "PRF-5",
+        "PRF-6",
+        "XP-2",
+        "ICT-5"
+      ],
+      "scope": [
+        "The seven points of docs/handoffs/20261226-0230-S1-to-S3.md, with their examples in pence; what is right stands in ADR-120 (2)",
+        "The number of order lines at a provisional VAT rate in the P&L's answer (contract, server, export)",
+        "Stored rows that are already wrong: none exist (synthetic data only), so no repair migration"
+      ],
+      "out_of_scope": [
+        "Any other change of a VAT or profit rule",
+        "Screens"
+      ],
+      "depends_on": [
+        "T-1903"
+      ],
+      "acceptance": [
+        "Tests first: each point's example is a test that is red before the fix, with its IDs",
+        "[FEE-1] a correction, a removed fee, a new day and a new order link leave the sum of the rows equal to what the channel says now, also when the old row is in a filed period",
+        "[PRF-3] every breakdown still adds up to the total, to the penny",
+        "S4 reviews it in the milestone after M19",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-0322",
       "module": "M03",
       "session": "S2",
@@ -3209,7 +3256,48 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
+    },
+    {
+      "id": "T-2101",
+      "module": "M21",
+      "session": "S3",
+      "title": "The parts of M21 that need no server (ADR-120)",
+      "goal": "When the servers arrive, only measuring and signing are left.",
+      "prd_ids": [],
+      "supports": [
+        "PLAT-2",
+        "DEL-4",
+        "CAP-1",
+        "CAP-2",
+        "CAP-3",
+        "CAP-4",
+        "CAP-5",
+        "CAP-7",
+        "CAP-8"
+      ],
+      "scope": [
+        "Platform audit: a console route that reads it, newest first, with filters and with refused operator commands; IDs and workspace names only (PLAT-3)",
+        "An admin clears the text of one feedback by hand, on eBay and on Amazon, for a buyer who points at it; the rating stays; audited without the text (ADR-111)",
+        "Load test (k6): scripts and a made-up data set at the size of CAP-2 to CAP-4, with every measurement of the M21 entry; a small run proves them here, the real run is on the server"
+      ],
+      "out_of_scope": [
+        "The measurements themselves",
+        "Policies, incident plan and agreements",
+        "Screens"
+      ],
+      "depends_on": [
+        "T-1705",
+        "T-0205"
+      ],
+      "acceptance": [
+        "[PLAT-2] only a platform admin reads the audit, and a refused command is in it",
+        "[DEL-4] the text is gone from the database, the screens' answers and exports; a later sync does not bring it back",
+        "The small load run passes in one command and never reaches a host outside the local stack",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
     },
     {
       "id": "T-0323",
@@ -3311,7 +3399,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "critical",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1804",
@@ -3476,7 +3564,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1803",
@@ -3604,7 +3692,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0325",
@@ -3661,7 +3749,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0327",
@@ -3693,7 +3781,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0328",
@@ -3728,7 +3816,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0329",
@@ -3791,7 +3879,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0331",
@@ -3820,7 +3908,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "light",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0332",
@@ -3849,7 +3937,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0333",
@@ -3887,7 +3975,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0334",
@@ -3915,7 +4003,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "todo"
+      "status": "review"
     },
     {
       "id": "T-0335",
@@ -3948,6 +4036,40 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "light",
+      "status": "review"
+    },
+    {
+      "id": "T-0336",
+      "module": "M03",
+      "session": "S2",
+      "title": "Ads screens on the real server, unfinished campaigns, two finance marks (ADR-120)",
+      "goal": "The Ads screens are proven against the real server and nothing half made gets lost.",
+      "prd_ids": [],
+      "supports": [
+        "AD-2",
+        "AD-3",
+        "ADS-5",
+        "PRF-5",
+        "VQ-3",
+        "NFR-8"
+      ],
+      "scope": [
+        "docs/handoffs/20261226-0235-S1-to-S2.md: the rule screens against the real server, six upload texts, the list of unfinished campaigns, the provisional mark on the P&L, the text when only the checks changed before a filing"
+      ],
+      "out_of_scope": [
+        "Server logic",
+        "Files of T-0334 and T-0335"
+      ],
+      "depends_on": [
+        "T-1903",
+        "T-1904",
+        "T-1705"
+      ],
+      "acceptance": [
+        "Tests cite the IDs above; axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
       "status": "todo"
     },
     {
@@ -3994,7 +4116,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-2002",
@@ -4038,7 +4160,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1901",
@@ -4185,6 +4307,39 @@
       ],
       "risk": "critical",
       "status": "review"
+    },
+    {
+      "id": "T-1904",
+      "module": "M19",
+      "session": "S3",
+      "title": "Unfinished new campaigns, and Ads data in backups when Amazon asks (ADR-120)",
+      "goal": "No half-made campaign is forgotten at Amazon, and a deletion that Amazon asks for reaches the backups in time.",
+      "prd_ids": [],
+      "supports": [
+        "AD-2",
+        "AD-5",
+        "AD-6"
+      ],
+      "scope": [
+        "A route that lists the new campaigns in state making or stopped, for the companies the user may see, with name, profile, step, the reason and the day; anybody with the Advertising tab",
+        "The contract says that ad_spend_estimate.amount_pence above zero is money spent",
+        "Runbook amazon-ads.md, section 6 step 7, as ADR-120 (5) says: a fresh main backup, checked; then every older main backup removed, by a script that only lists them unless told to go on; rehearsed on the local repository. The restore drill still passes",
+        "Buyer data and its backups are not touched; the deletion journal stays"
+      ],
+      "out_of_scope": [
+        "Screens (T-0336)",
+        "Deleting a half-made campaign at Amazon"
+      ],
+      "depends_on": [
+        "T-1903"
+      ],
+      "acceptance": [
+        "[AD-2] a stopped campaign is in the list after a restart, a finished one is not; another company's is not there",
+        "[AD-5] after the rehearsal no main backup from before the deletion is left, and the fresh one restores",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
     },
     {
       "id": "T-1401",
@@ -4363,7 +4518,7 @@
       "module": "M06",
       "session": "S3",
       "supports": [],
-      "status": "todo",
+      "status": "review",
       "id": "T-0601",
       "title": "Public site and legal pages (Astro)",
       "goal": "omnibridge.co.uk is ready for Amazon and eBay review: every page live, no login wall, no tracking.",
@@ -4405,7 +4560,7 @@
       "module": "M06",
       "session": "S3",
       "supports": [],
-      "status": "todo",
+      "status": "review",
       "id": "T-0602",
       "title": "eBay account-deletion endpoint (minimal, compliant)",
       "goal": "The eBay endpoint can be subscribed as soon as the site is live.",
@@ -4434,7 +4589,7 @@
       "module": "M06",
       "session": "S3",
       "supports": [],
-      "status": "todo",
+      "status": "review",
       "id": "T-0603",
       "title": "Terms acceptance on first login",
       "goal": "Users accept the current terms and privacy policy, logged with the version.",
@@ -4459,7 +4614,7 @@
       "module": "M06",
       "session": "S3",
       "supports": [],
-      "status": "todo",
+      "status": "review",
       "id": "T-0604",
       "title": "Early deploy pack for the devops person",
       "goal": "The devops person can put the site and the eBay endpoint live on the shared VPS in about 2 days without guessing.",
