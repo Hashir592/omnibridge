@@ -49,6 +49,11 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **Import:** paste or upload, then a preview grid. The check and the Remove button stay pinned on the left; each problem sits under the value it is about. Saving waits until no row has an error.
 - **Supplier bank details** are admin only, behind "Show", and are held only while the dialog is open.
 
+## Clusters (T-0332)
+
+- The By cluster tab has the figures, and under them the clusters themselves (`routes/sales-profit-clusters.tsx`): name, accounts, and for an admin Change and Delete. An account that is in another cluster cannot be chosen, and says where it is.
+- Names in alphabetical order, never by size, and no share or rank (EBAY-11).
+
 ## Finance figures (T-0330)
 
 - **A figure opens its rows.** Every VAT and P&L amount is a quiet button (`FigureButton` in `components/Statement.tsx`) that opens the rows it is the sum of.

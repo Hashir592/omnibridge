@@ -1,4 +1,5 @@
 /** What the Sales & Profit address holds, what it asks for, and how days and margins are shown. */
+import type { Channel } from '../app/types.ts';
 import type { PageSize } from '../lib/paging.ts';
 import type { ProfitBreakdownBy, ProfitPoint, ProfitQuery } from './sales-profit-api.ts';
 
@@ -96,3 +97,25 @@ export const percent = (bp: number | null): string =>
 /** "1 order has", "2 orders have". */
 export const counted = (n: number, one: string, many: string): string =>
   `${n.toLocaleString('en-GB')} ${n === 1 ? one : many}`;
+
+export const isChannel = (provider: string): provider is Channel =>
+  provider === 'amazon' || provider === 'ebay' || provider === 'website';
+
+export interface ClusterForm {
+  name: string;
+  accountIds: string[];
+}
+/** The most accounts one cluster holds, as the server says. */
+const CLUSTER_MAX_ACCOUNTS = 100;
+
+/** What is still missing in a cluster, per field; nothing when it can be sent (PRF-3). */
+export function clusterProblems(f: ClusterForm): Partial<Record<keyof ClusterForm, string>> {
+  return {
+    ...(f.name.trim() === '' ? { name: 'Give the cluster a name' } : {}),
+    ...(f.accountIds.length === 0
+      ? { accountIds: 'Choose at least one channel account' }
+      : f.accountIds.length > CLUSTER_MAX_ACCOUNTS
+        ? { accountIds: `Choose at most ${String(CLUSTER_MAX_ACCOUNTS)} channel accounts` }
+        : {}),
+  };
+}

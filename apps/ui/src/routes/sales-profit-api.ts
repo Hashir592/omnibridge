@@ -1,9 +1,9 @@
 /**
- * The Sales & Profit routes (T-2001) through the typed client. Reads only: the cluster editor is
- * not built yet.
+ * The Sales & Profit routes (T-2001) through the typed client. The one thing written here is a
+ * cluster (PRF-3), by an admin.
  */
-import { createApiClient, type components } from '@omnibridge/contract/client';
-import type { ApiReply } from '../auth/api.ts';
+import { createApiClient, type components, type operations } from '@omnibridge/contract/client';
+import { csrfHeaders, reply, type ApiReply } from '../auth/api.ts';
 
 type Schemas = components['schemas'];
 export type ProfitSummary = Schemas['ProfitSummary'];
@@ -12,6 +12,9 @@ export type ProfitFigures = Schemas['ProfitFigures'];
 export type ProfitMoney = Schemas['ProfitMoney'];
 export type ProfitBreakdownRow = Schemas['ProfitBreakdownRow'];
 export type ProfitCluster = Schemas['ProfitCluster'];
+export type ProfitClusterInput = NonNullable<
+  operations['createProfitCluster']['requestBody']
+>['content']['application/json'];
 export type OrderProfit = Schemas['OrderProfit'];
 export type OrderProfitLine = Schemas['OrderProfitLine'];
 
@@ -61,6 +64,27 @@ export const profitApi = {
     });
     return { ok: response.ok, status: response.status, body: data };
   },
+  clusters: async () => (await read<{ items: ProfitCluster[] }>(api.GET('/profit-clusters'))).items,
+  createCluster: async (body: ProfitClusterInput) =>
+    reply<ProfitCluster>(api.POST('/profit-clusters', { headers: await csrfHeaders(), body })),
+  updateCluster: async (
+    clusterId: string,
+    body: ProfitClusterInput & { expected_version: number },
+  ) =>
+    reply<ProfitCluster>(
+      api.PUT('/profit-clusters/{clusterId}', {
+        params: { path: { clusterId } },
+        headers: await csrfHeaders(),
+        body,
+      }),
+    ),
+  deleteCluster: async (clusterId: string) =>
+    reply<undefined>(
+      api.DELETE('/profit-clusters/{clusterId}', {
+        params: { path: { clusterId } },
+        headers: await csrfHeaders(),
+      }),
+    ),
   order: (orderId: string) =>
     read<OrderProfit>(api.GET('/orders/{orderId}/profit', { params: { path: { orderId } } })),
 };
