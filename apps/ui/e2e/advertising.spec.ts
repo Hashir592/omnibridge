@@ -141,7 +141,8 @@ test('[AD-2] the wizard makes a campaign, and one that stops goes on from there'
 test('[AD-4] picked search terms become negatives', async ({ page }) => {
   await open(page, '?section=negatives');
   const table = page.getByRole('table', { name: 'Search terms that sold nothing' });
-  const first = table.getByRole('checkbox').first();
+  // A term too long for Amazon has a box that cannot be ticked.
+  const first = table.getByRole('checkbox', { disabled: false }).first();
   const term = ((await first.getAttribute('aria-label')) ?? '').replace('Pick ', '');
   await first.check();
   await page.getByRole('button', { name: 'Add 1 negative' }).click();
