@@ -802,6 +802,7 @@ All alerts land in one notification centre (bell icon). Critical alerts are also
 | Ads rule did not run (old data, too many changes, or refused by Amazon) | Warning | Derived | AD-3 |
 | Report or parser failure | Warning (platform) | Derived | INT-5 |
 | Amazon client secret rotation due (day 150/165/173) | Critical (platform) | Derived | AMZ-10 |
+| eBay signing key ends (30, 15 and 7 days before) | Critical (platform) | Derived | ADR-118 |
 | Amazon authorisations at 20 of 25 | Warning (platform) | Derived | AMZ-2 |
 | Amazon account needs re-authorisation | Warning (platform) | Derived | AMZ-12 |
 | Quarterly access review due | Info | Derived | USR-9 |
