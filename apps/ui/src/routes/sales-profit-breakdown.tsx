@@ -79,6 +79,7 @@ export function ProfitBreakdown({
     <>
       <SimpleTable
         label="Profit breakdown"
+        keyboardScroll
         className={cn(list.isPlaceholderData && 'opacity-60')}
         head={[
           { label: 'Name' },

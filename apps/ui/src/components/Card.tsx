@@ -123,14 +123,20 @@ export function SimpleTable({
   head,
   children,
   className,
+  keyboardScroll = false,
 }: {
   label: string;
   head: Array<{ label: string; align?: 'right'; className?: string }>;
   children: ReactNode;
   className?: string;
+  /** For a table with no link or button in it: the keyboard can then reach it and scroll it. */
+  keyboardScroll?: boolean;
 }) {
   return (
-    <div className={cn('overflow-x-auto', className)}>
+    <div
+      className={cn('overflow-x-auto', className)}
+      {...(keyboardScroll ? { tabIndex: 0, role: 'region', 'aria-label': label } : {})}
+    >
       <table aria-label={label} className="w-full border-collapse text-13">
         <thead>
           <tr className="h-10 bg-rail text-left text-xs font-medium text-ink-muted">
