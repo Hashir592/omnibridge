@@ -586,8 +586,10 @@ const notificationLink = createRoute({
 const reminders = createRoute({
   getParentRoute: () => root,
   path: '/reminders',
-  validateSearch: (s: Record<string, unknown>): RemindersSearch =>
-    s.due === 'today' ? { due: 'today' } : {},
+  validateSearch: (s: Record<string, unknown>): RemindersSearch => ({
+    ...pageParams(s),
+    ...(s.due === 'today' ? { due: 'today' } : {}),
+  }),
   component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
 });
 const notes = createRoute({
@@ -595,7 +597,7 @@ const notes = createRoute({
   path: '/notes',
   validateSearch: (s: Record<string, unknown>): NotesSearch => {
     const n = str(s.n);
-    return n ? { n } : {};
+    return { ...pageParams(s), ...(n ? { n } : {}) };
   },
   component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
 });
