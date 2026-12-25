@@ -592,7 +592,7 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
         return warehouse.report(c, id);
       });
       if (r === undefined) throw new Error('no report');
-      const steps = [
+      const steps: ((c: TenantContext) => Promise<unknown>)[] = [
         (c: TenantContext) => warehouse.store(c, r, [row(YESTERDAY, 'c1', 500)], TODAY, NOW),
         (c: TenantContext) => warehouse.split(c, r, NOW),
         (c: TenantContext) => warehouse.endHistory(c, r),
