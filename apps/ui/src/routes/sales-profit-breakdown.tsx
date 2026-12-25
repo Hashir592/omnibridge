@@ -177,7 +177,11 @@ function Name({ r, by }: { r: ProfitBreakdownRow; by: ProfitBreakdownBy }) {
       <span className="flex min-w-0 items-center gap-2">
         <Stack
           value={by === 'sku' ? 'Not linked to a SKU' : 'Not in a cluster'}
-          sub={by === 'sku' ? 'Unmapped items, and fees that belong to no order' : accounts}
+          sub={
+            by === 'sku'
+              ? 'Unmapped items, and fees and adverts that belong to no order or SKU'
+              : accounts
+          }
         />
         {estimate}
       </span>

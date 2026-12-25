@@ -97,7 +97,7 @@ const MOCK_WORKSPACES: WorkspaceChoice[] = [
     name: 'Demo workspace',
     role: 'admin',
     companies: 3,
-    modules: { website_connector: true, advertising: false },
+    modules: { website_connector: true, advertising: true },
   },
   {
     id: 'ws_2',
