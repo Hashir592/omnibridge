@@ -65,11 +65,13 @@ export type PnlLine =
   | (typeof PNL_COST_LINES)[number]
   | (typeof PNL_OVERHEAD_LINES)[number];
 
-/** ADR-115: costs and income a P&L names but never adds. */
+/** ADR-115, ADR-116 (11): costs and income a P&L names but never adds. */
 export const PNL_LEFT_OUT_LINES = [
   'stock_recharge_income',
   'stock_recharge_expense',
   'carrier_invoices',
+  'ad_payout_charges',
+  'ad_invoices',
 ] as const;
 export type PnlLeftOutLine = (typeof PNL_LEFT_OUT_LINES)[number];
 export type PnlRowsLine = PnlLine | PnlLeftOutLine;
@@ -108,6 +110,7 @@ export const XERO_LINES = [
   'sales',
   'refunds',
   'channel_fees',
+  'ad_spend',
   'cogs',
   'stock',
   'labels',
@@ -169,13 +172,19 @@ const SUBJECTS: readonly Subject[] = [
     against: 'channel_clearing',
     lines: ['channel_fees'],
   },
+  {
+    subject: 'Advertising',
+    vatText: 'VAT on advertising',
+    against: 'channel_clearing',
+    lines: ['ad_spend', 'ad_payout_charges'],
+  },
   { subject: 'Cost of goods sold', vatText: '', against: 'stock', lines: ['cogs'] },
   { subject: 'Shipping labels', vatText: '', against: 'creditors', lines: ['labels'] },
   {
     subject: 'Expenses',
     vatText: 'VAT on expenses',
     against: 'creditors',
-    lines: ['stock_purchases', 'expenses', 'carrier_invoices'],
+    lines: ['stock_purchases', 'expenses', 'carrier_invoices', 'ad_invoices'],
   },
   { subject: 'Payroll', vatText: '', against: 'payroll_clearing', lines: ['payroll'] },
   {
@@ -194,6 +203,7 @@ const SUBJECTS: readonly Subject[] = [
 
 const LINE_TEXT: Partial<Record<PnlRowsLine, string>> = { sales: 'Sales', refunds: 'Refunds' };
 
+const COST_ELSEWHERE = ['carrier_invoices', 'ad_payout_charges', 'ad_invoices'];
 const RECHARGE_LINES = ['stock_recharge_income', 'stock_recharge_expense'];
 /** What the company is owed or paid for; the rest is a cost. */
 const isIncome = (line: PnlRowsLine) =>
@@ -206,6 +216,7 @@ const isIncome = (line: PnlRowsLine) =>
 function accountOf(f: JournalFigure, basis: CostBasis): JournalAccount {
   if ((f.line === 'stock_purchases' && basis === 'cogs') || holds(RECHARGE_LINES, f.line))
     return { kind: 'line', line: 'stock' };
+  if (f.line === 'ad_payout_charges') return { kind: 'line', line: 'ad_spend' };
   if (f.category !== null) return { kind: 'category', ...f.category };
   if (!holds(XERO_LINES, f.line)) throw new RangeError(`no account for the line ${f.line}`);
   return { kind: 'line', line: f.line as XeroLine };
@@ -223,8 +234,9 @@ export function journalsOf(
     for (const s of SUBJECTS) {
       const mine = figures
         .filter((f) => f.month === month && s.lines.includes(f.line))
-        // PL-2: the labels' own journal holds this cost and owes it to the carrier already.
-        .map((f) => (f.line === 'carrier_invoices' ? { ...f, net: 0n } : f));
+        // PL-2, ADR-116 (11): the journal of the labels or the adverts holds this cost already, so
+        // only its VAT is left.
+        .map((f) => (holds(COST_ELSEWHERE, f.line) ? { ...f, net: 0n } : f));
       const sums = new Map<string, Journal['lines'][number]>();
       const add = (account: JournalAccount, description: string, amount: bigint) => {
         const key = JSON.stringify([account, description]);

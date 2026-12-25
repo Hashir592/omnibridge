@@ -921,7 +921,7 @@ export class AuthService {
       platform: session.stage === 'platform',
       workspace:
         current === undefined ? null : { id: current.id, name: current.name, role: current.role },
-      modules: current?.modules ?? { website_connector: false },
+      modules: current?.modules ?? { website_connector: false, advertising: false },
       ...(visible ?? NOTHING_VISIBLE),
       incident:
         banner === null

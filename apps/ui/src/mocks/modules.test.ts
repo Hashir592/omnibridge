@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionInfo } from '../auth/shapes.ts';
 import { enableDemoSession, resetAuthMock } from './auth.ts';
 import { handlers } from './handlers.ts';
+import { enterConsoleMock, resetPlatformMock } from './platform.ts';
 import { setPersona } from '../app/persona.ts';
 
 // ADR-059: the website connector is a per-workspace module toggle. With it off, the Website channel
@@ -78,5 +79,25 @@ describe('website_connector off (WEB-1)', () => {
     const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
     const path = `/api/finance/profit-and-loss?company_id=co_2&from=${day(90)}&to=${day(1)}`;
     expect(await onThenOff(path)).toEqual({ on: true, off: false });
+  });
+});
+
+describe('module switches in the platform console (PLAT-2)', () => {
+  it('[PLAT-2][ADS-1] switching one module leaves the other as it was', async () => {
+    enterConsoleMock();
+    const { items } = JSON.parse(await json('/api/platform/workspaces')) as {
+      items: { id: string; modules: Record<string, boolean> }[];
+    };
+    const on = items.find((w) => w.modules.website_connector);
+    const res = await getResponse(
+      handlers,
+      new Request(`http://localhost/api/platform/workspaces/${on?.id ?? ''}/modules`, {
+        method: 'PUT',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ advertising: true }),
+      }),
+    );
+    expect(await res?.json()).toEqual({ website_connector: true, advertising: true });
+    resetPlatformMock();
   });
 });

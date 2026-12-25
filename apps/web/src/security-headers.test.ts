@@ -48,4 +48,16 @@ describe('security headers (SEC-2)', () => {
     }
     await app.close();
   });
+
+  it('[SEC-2][ADS-2] the return pages of Amazon and Amazon Ads send no referrer', async () => {
+    const app = buildWebApp({ logger, version: '0', checks });
+    for (const url of ['/connect/amazon/callback', '/connect/amazon-ads/callback']) {
+      const res = await app.inject({ method: 'GET', url: `${url}?state=x&code=x` });
+      expect({ url, policy: res.headers['referrer-policy'] }).toEqual({
+        url,
+        policy: 'no-referrer',
+      });
+    }
+    await app.close();
+  });
 });

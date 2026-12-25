@@ -295,12 +295,14 @@ describe('profit and loss', () => {
   const base = async () =>
     mock<ProfitAndLoss>('/profit-and-loss?from=2026-11-01&to=2026-11-30&company_id=co_1');
 
-  it('[PL-2] what is left out is a list, each line with where its cost counts instead', async () => {
+  it('[PL-2] [ADS-4] what is left out is a list, each line with where its cost counts instead', async () => {
     const d: ProfitAndLoss = {
       ...(await base()),
       stock_purchases_left_out_pence: 100,
       stock_recharges_left_out: { income_pence: 200, expense_pence: 0 },
       carrier_invoices_left_out_pence: 300,
+      ad_payout_charges_left_out_pence: 350,
+      ad_invoices_left_out_pence: 360,
       transfers_removed_pence: 400,
     };
     const lines = leftOut(d);
@@ -308,6 +310,8 @@ describe('profit and loss', () => {
       'stock_purchases',
       'stock_recharge_income',
       'carrier_invoices',
+      'ad_payout_charges',
+      'ad_invoices',
       undefined,
     ]);
     expect(lines.every((l) => l.why.endsWith('.'))).toBe(true);

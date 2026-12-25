@@ -142,6 +142,7 @@ describe('the Sales & Profit contract (M20: T-2001)', () => {
       cogs: line(-1937, -387, -2324),
       profit: line(1343, 270, 1613),
       margin_bp: 2829,
+      ad_spend_estimate: null,
       signals: {
         fees_estimated: false,
         fees_missing: false,

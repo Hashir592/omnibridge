@@ -103,6 +103,419 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/advertising/ad-groups': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ad groups with their figures */
+    get: operations['listAdsAdGroups'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/campaign-drafts/{draftId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** How far a new campaign is */
+    get: operations['getAdsCampaignDraft'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/campaign-drafts/{draftId}/resume': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Go on making a campaign that stopped */
+    post: operations['resumeAdsCampaignDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/campaigns': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Campaigns with their figures */
+    get: operations['listAdsCampaigns'];
+    put?: never;
+    /** Make a Sponsored Products campaign */
+    post: operations['createAdsCampaign'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/campaigns/{campaignId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One campaign */
+    get: operations['getAdsCampaign'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/changes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Advertising edits and what became of them */
+    get: operations['listAdsChanges'];
+    put?: never;
+    /** Send advertising edits to Amazon */
+    post: operations['sendAdsEdits'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/changes/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Check advertising edits before they are sent */
+    post: operations['previewAdsEdits'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/listings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Listings a new campaign can advertise */
+    get: operations['listAdsListings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/negative-suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search terms that cost money and sold nothing */
+    get: operations['listAdsNegativeSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/negatives': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Negative keywords and targets */
+    get: operations['listAdsNegatives'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/products': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Advertised products with their figures */
+    get: operations['listAdsProducts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/profiles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The Ads profiles and how fresh their figures are */
+    get: operations['listAdsProfiles'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/reports/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Upload an Amazon Ads console report */
+    post: operations['importAdsReport'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rule-runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The runs of the rules */
+    get: operations['listAdsRuleRuns'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rule-runs/{runId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** One run and each item it looked at */
+    get: operations['getAdsRuleRun'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The advertising rules */
+    get: operations['listAdsRules'];
+    put?: never;
+    /** Make a rule */
+    post: operations['createAdsRule'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rules/{ruleId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Change a rule */
+    put: operations['updateAdsRule'];
+    post?: never;
+    /** Delete a rule */
+    delete: operations['deleteAdsRule'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rules/{ruleId}/dry-run': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Try a rule without changing anything */
+    post: operations['dryRunAdsRule'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rules/{ruleId}/on': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Switch a rule on or off */
+    put: operations['switchAdsRule'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/rules/order': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set the order of the rules */
+    put: operations['orderAdsRules'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/search-terms': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Search terms with their figures */
+    get: operations['listAdsSearchTerms'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The advertising settings of the workspace */
+    get: operations['getAdsSettings'];
+    /** Change the advertising settings */
+    put: operations['putAdsSettings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Advertising figures of a period, by day, with a comparison */
+    get: operations['getAdsSummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/advertising/targets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Keywords and targets with their figures */
+    get: operations['listAdsTargets'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/audit-events': {
     parameters: {
       query?: never;
@@ -722,6 +1135,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/connect/amazon-ads/callback': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Amazon Ads redirect URI */
+    get: operations['amazonAdsConnectCallback'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/connect/amazon/callback': {
     parameters: {
       query?: never;
@@ -835,6 +1265,57 @@ export interface paths {
     get: operations['getAmazonConnection'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{accountId}/amazon-ads': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** An Ads account's consent, profiles and deletion dates */
+    get: operations['getAmazonAdsConnection'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{accountId}/amazon-ads/profiles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Choose the Ads profiles and their seller accounts */
+    put: operations['setAmazonAdsProfiles'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/{accountId}/amazon-ads/profiles/refresh': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Read the Ads profiles again */
+    post: operations['refreshAmazonAdsProfiles'];
     delete?: never;
     options?: never;
     head?: never;
@@ -1008,6 +1489,23 @@ export interface paths {
     put?: never;
     /** Start connecting an Amazon seller account */
     post: operations['connectAmazon'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/connections/amazon-ads': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Start connecting an Amazon Ads account */
+    post: operations['connectAmazonAds'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4123,6 +4621,1244 @@ export interface components {
     AdjustReason: 'damaged' | 'count_correction' | 'lost' | 'other';
     /** @enum {string} */
     AdjustReasonInput: 'damaged' | 'count_correction' | 'lost' | 'other';
+    /** @enum {string} */
+    AdProduct: 'sponsored_products' | 'sponsored_brands' | 'sponsored_display';
+    /** @enum {string} */
+    AdProductInput: 'sponsored_products' | 'sponsored_brands' | 'sponsored_display';
+    AdsAdGroupRow: {
+      before: components['schemas']['AdsMetrics'];
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      default_bid_pence: number | null;
+      /** Format: uuid */
+      id: string;
+      last_change_failed: boolean;
+      metrics: components['schemas']['AdsMetrics'];
+      name: string;
+      provisional: boolean;
+      state: components['schemas']['AdsState'];
+      waiting_changes: number;
+    };
+    AdsAdGroupRowInput: {
+      before: components['schemas']['AdsMetricsInput'];
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      default_bid_pence: number | null;
+      /** Format: uuid */
+      id: string;
+      last_change_failed: boolean;
+      metrics: components['schemas']['AdsMetricsInput'];
+      name: string;
+      provisional: boolean;
+      state: components['schemas']['AdsStateInput'];
+      waiting_changes: number;
+    };
+    AdsCampaign: {
+      ad_groups: number;
+      ad_product: components['schemas']['AdProduct'];
+      amazon_campaign_id: string;
+      bid_strategy: ('down_only' | 'up_and_down' | 'fixed' | 'rule_based') | null;
+      budget: {
+        amount_pence: number;
+        /** @enum {string} */
+        period: 'daily' | 'lifetime';
+      } | null;
+      /** Format: uuid */
+      company_id: string;
+      end_date: string | null;
+      /** Format: uuid */
+      id: string;
+      last_change_failed: boolean;
+      name: string;
+      /** Format: uuid */
+      profile_id: string;
+      /** Format: date-time */
+      read_at: string;
+      start_date: string | null;
+      state: components['schemas']['AdsState'];
+      targeting: ('auto' | 'manual') | null;
+      waiting_changes: number;
+    };
+    AdsCampaignDraft: {
+      campaign_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      problem: components['schemas']['AdsEditProblem'] | null;
+      /** Format: uuid */
+      profile_id: string;
+      /** @enum {string} */
+      state: 'making' | 'done' | 'stopped';
+      /** @enum {string} */
+      step: 'campaign' | 'ad_group' | 'products' | 'keywords' | 'negatives' | 'switch_on';
+      switched_on: boolean;
+      /** @enum {string} */
+      targeting: 'auto' | 'manual';
+    };
+    AdsCampaignDraftInput: {
+      campaign_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      name: string;
+      problem: components['schemas']['AdsEditProblemInput'] | null;
+      /** Format: uuid */
+      profile_id: string;
+      /** @enum {string} */
+      state: 'making' | 'done' | 'stopped';
+      /** @enum {string} */
+      step: 'campaign' | 'ad_group' | 'products' | 'keywords' | 'negatives' | 'switch_on';
+      switched_on: boolean;
+      /** @enum {string} */
+      targeting: 'auto' | 'manual';
+    };
+    AdsCampaignInput: {
+      ad_groups: number;
+      ad_product: components['schemas']['AdProductInput'];
+      amazon_campaign_id: string;
+      bid_strategy: ('down_only' | 'up_and_down' | 'fixed' | 'rule_based') | null;
+      budget: {
+        amount_pence: number;
+        /** @enum {string} */
+        period: 'daily' | 'lifetime';
+      } | null;
+      /** Format: uuid */
+      company_id: string;
+      end_date: string | null;
+      /** Format: uuid */
+      id: string;
+      last_change_failed: boolean;
+      name: string;
+      /** Format: uuid */
+      profile_id: string;
+      /** Format: date-time */
+      read_at: string;
+      start_date: string | null;
+      state: components['schemas']['AdsStateInput'];
+      targeting: ('auto' | 'manual') | null;
+      waiting_changes: number;
+    };
+    AdsCampaignRow: {
+      ad_product: components['schemas']['AdProduct'];
+      amazon_campaign_id: string;
+      before: components['schemas']['AdsMetrics'];
+      budget: {
+        amount_pence: number;
+        /** @enum {string} */
+        period: 'daily' | 'lifetime';
+      } | null;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      last_change_failed: boolean;
+      metrics: components['schemas']['AdsMetrics'];
+      name: string;
+      /** Format: uuid */
+      profile_id: string;
+      provisional: boolean;
+      state: components['schemas']['AdsState'];
+      targeting: ('auto' | 'manual') | null;
+      waiting_changes: number;
+    };
+    AdsCampaignRowInput: {
+      ad_product: components['schemas']['AdProductInput'];
+      amazon_campaign_id: string;
+      before: components['schemas']['AdsMetricsInput'];
+      budget: {
+        amount_pence: number;
+        /** @enum {string} */
+        period: 'daily' | 'lifetime';
+      } | null;
+      /** Format: uuid */
+      company_id: string;
+      /** Format: uuid */
+      id: string;
+      last_change_failed: boolean;
+      metrics: components['schemas']['AdsMetricsInput'];
+      name: string;
+      /** Format: uuid */
+      profile_id: string;
+      provisional: boolean;
+      state: components['schemas']['AdsStateInput'];
+      targeting: ('auto' | 'manual') | null;
+      waiting_changes: number;
+    };
+    AdsChange: {
+      /** Format: date-time */
+      at: string;
+      /** Format: uuid */
+      batch_id: string;
+      by:
+        | {
+            /** @constant */
+            kind: 'user';
+            name: string;
+          }
+        | {
+            /** @constant */
+            kind: 'rule';
+            name: string;
+            /** Format: uuid */
+            rule_id: string;
+          };
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      company_id: string;
+      done_at: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind:
+        | 'campaign_state'
+        | 'campaign_budget'
+        | 'ad_group_bid'
+        | 'target_state'
+        | 'target_bid'
+        | 'keyword_add'
+        | 'negative_add'
+        | 'campaign_create';
+      label: string;
+      new_value: (number | string) | null;
+      old_value: (number | string) | null;
+      problem: components['schemas']['AdsEditProblem'] | null;
+      /** Format: uuid */
+      profile_id: string;
+      state: components['schemas']['AdsChangeState'];
+    };
+    AdsChangeInput: {
+      /** Format: date-time */
+      at: string;
+      /** Format: uuid */
+      batch_id: string;
+      by:
+        | {
+            /** @constant */
+            kind: 'user';
+            name: string;
+          }
+        | {
+            /** @constant */
+            kind: 'rule';
+            name: string;
+            /** Format: uuid */
+            rule_id: string;
+          };
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      company_id: string;
+      done_at: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind:
+        | 'campaign_state'
+        | 'campaign_budget'
+        | 'ad_group_bid'
+        | 'target_state'
+        | 'target_bid'
+        | 'keyword_add'
+        | 'negative_add'
+        | 'campaign_create';
+      label: string;
+      new_value: (number | string) | null;
+      old_value: (number | string) | null;
+      problem: components['schemas']['AdsEditProblemInput'] | null;
+      /** Format: uuid */
+      profile_id: string;
+      state: components['schemas']['AdsChangeStateInput'];
+    };
+    /** @enum {string} */
+    AdsChangeState: 'waiting' | 'sending' | 'done' | 'failed';
+    /** @enum {string} */
+    AdsChangeStateInput: 'waiting' | 'sending' | 'done' | 'failed';
+    AdsCsvReport: {
+      applied: boolean;
+      days_replaced: number;
+      errors: {
+        code: string;
+        column: string | null;
+        line: number;
+      }[];
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      rows: number;
+      totals: components['schemas']['AdsMetrics'];
+      valid: number;
+    };
+    AdsCsvReportInput: {
+      applied: boolean;
+      days_replaced: number;
+      errors: {
+        code: string;
+        column: string | null;
+        line: number;
+      }[];
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      rows: number;
+      totals: components['schemas']['AdsMetricsInput'];
+      valid: number;
+    };
+    AdsEdit:
+      | {
+          /** Format: uuid */
+          campaign_id: string;
+          /** @enum {string} */
+          from_state: 'enabled' | 'paused';
+          /** @constant */
+          kind: 'campaign_state';
+          /** @enum {string} */
+          state: 'enabled' | 'paused';
+        }
+      | {
+          amount_pence: number;
+          /** Format: uuid */
+          campaign_id: string;
+          from_pence: number;
+          /** @constant */
+          kind: 'campaign_budget';
+        }
+      | {
+          /** Format: uuid */
+          ad_group_id: string;
+          bid_pence: number;
+          from_pence: number;
+          /** @constant */
+          kind: 'ad_group_bid';
+        }
+      | {
+          /** @enum {string} */
+          from_state: 'enabled' | 'paused';
+          /** @constant */
+          kind: 'target_state';
+          /** @enum {string} */
+          state: 'enabled' | 'paused';
+          /** Format: uuid */
+          target_id: string;
+        }
+      | {
+          bid_pence: number;
+          from_pence: number | null;
+          /** @constant */
+          kind: 'target_bid';
+          /** Format: uuid */
+          target_id: string;
+        }
+      | {
+          /** Format: uuid */
+          ad_group_id: string;
+          bid_pence: number;
+          /** @constant */
+          kind: 'keyword_add';
+          match_type: components['schemas']['AdsMatchType'];
+          text: string;
+        }
+      | {
+          ad_group_id: string | null;
+          /** Format: uuid */
+          campaign_id: string;
+          /** @constant */
+          kind: 'negative_add';
+          /** @enum {string} */
+          match_type: 'exact' | 'phrase';
+          text: string;
+        };
+    AdsEditInput:
+      | {
+          /** Format: uuid */
+          campaign_id: string;
+          /** @enum {string} */
+          from_state: 'enabled' | 'paused';
+          /** @constant */
+          kind: 'campaign_state';
+          /** @enum {string} */
+          state: 'enabled' | 'paused';
+        }
+      | {
+          amount_pence: number;
+          /** Format: uuid */
+          campaign_id: string;
+          from_pence: number;
+          /** @constant */
+          kind: 'campaign_budget';
+        }
+      | {
+          /** Format: uuid */
+          ad_group_id: string;
+          bid_pence: number;
+          from_pence: number;
+          /** @constant */
+          kind: 'ad_group_bid';
+        }
+      | {
+          /** @enum {string} */
+          from_state: 'enabled' | 'paused';
+          /** @constant */
+          kind: 'target_state';
+          /** @enum {string} */
+          state: 'enabled' | 'paused';
+          /** Format: uuid */
+          target_id: string;
+        }
+      | {
+          bid_pence: number;
+          from_pence: number | null;
+          /** @constant */
+          kind: 'target_bid';
+          /** Format: uuid */
+          target_id: string;
+        }
+      | {
+          /** Format: uuid */
+          ad_group_id: string;
+          bid_pence: number;
+          /** @constant */
+          kind: 'keyword_add';
+          match_type: components['schemas']['AdsMatchTypeInput'];
+          text: string;
+        }
+      | {
+          ad_group_id: string | null;
+          /** Format: uuid */
+          campaign_id: string;
+          /** @constant */
+          kind: 'negative_add';
+          /** @enum {string} */
+          match_type: 'exact' | 'phrase';
+          text: string;
+        };
+    AdsEditPreview: {
+      accounts: {
+        /** Format: uuid */
+        company_id: string;
+        display_name: string;
+        /** Format: uuid */
+        id: string;
+        paused: boolean;
+      }[];
+      confirm: ('bulk' | 'more_than_double')[];
+      daily_budgets_after_pence: number;
+      items: {
+        label: string;
+        more_than_double: boolean;
+        problem: components['schemas']['AdsEditProblem'] | null;
+      }[];
+    };
+    AdsEditPreviewInput: {
+      accounts: {
+        /** Format: uuid */
+        company_id: string;
+        display_name: string;
+        /** Format: uuid */
+        id: string;
+        paused: boolean;
+      }[];
+      confirm: ('bulk' | 'more_than_double')[];
+      daily_budgets_after_pence: number;
+      items: {
+        label: string;
+        more_than_double: boolean;
+        problem: components['schemas']['AdsEditProblemInput'] | null;
+      }[];
+    };
+    /** @enum {string} */
+    AdsEditProblem:
+      | 'not_found'
+      | 'out_of_range'
+      | 'not_supported'
+      | 'read_only'
+      | 'already_there'
+      | 'no_change'
+      | 'changed_at_amazon'
+      | 'refused_by_amazon'
+      | 'not_confirmed';
+    /** @enum {string} */
+    AdsEditProblemInput:
+      | 'not_found'
+      | 'out_of_range'
+      | 'not_supported'
+      | 'read_only'
+      | 'already_there'
+      | 'no_change'
+      | 'changed_at_amazon'
+      | 'refused_by_amazon'
+      | 'not_confirmed';
+    AdsEditsQueued: {
+      /** Format: uuid */
+      batch_id: string;
+      queued: number;
+    };
+    AdsEditsQueuedInput: {
+      /** Format: uuid */
+      batch_id: string;
+      queued: number;
+    };
+    AdsFreshness: {
+      from: string | null;
+      /** @enum {string} */
+      history: 'reading' | 'done' | 'none';
+      last_read_at: string | null;
+      late: boolean;
+      provisional_from: string | null;
+      to: string | null;
+    };
+    AdsFreshnessInput: {
+      from: string | null;
+      /** @enum {string} */
+      history: 'reading' | 'done' | 'none';
+      last_read_at: string | null;
+      late: boolean;
+      provisional_from: string | null;
+      to: string | null;
+    };
+    AdsListing: {
+      asin: string | null;
+      /** Format: uuid */
+      listing_id: string;
+      seller_sku: string;
+      title: string | null;
+    };
+    AdsListingInput: {
+      asin: string | null;
+      /** Format: uuid */
+      listing_id: string;
+      seller_sku: string;
+      title: string | null;
+    };
+    /** @enum {string} */
+    AdsMatchType: 'exact' | 'phrase' | 'broad';
+    /** @enum {string} */
+    AdsMatchTypeInput: 'exact' | 'phrase' | 'broad';
+    AdsMetrics: {
+      acos_bp: number | null;
+      clicks: number;
+      cpc_pence: number | null;
+      ctr_bp: number | null;
+      impressions: number;
+      orders: number;
+      roas_hundredths: number | null;
+      sales_pence: number;
+      spend_pence: number;
+      units: number;
+    };
+    AdsMetricsInput: {
+      acos_bp: number | null;
+      clicks: number;
+      cpc_pence: number | null;
+      ctr_bp: number | null;
+      impressions: number;
+      orders: number;
+      roas_hundredths: number | null;
+      sales_pence: number;
+      spend_pence: number;
+      units: number;
+    };
+    AdsNegative: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: uuid */
+      id: string;
+      match_type: components['schemas']['AdsMatchType'] | null;
+      state: components['schemas']['AdsState'];
+      text: string;
+    };
+    AdsNegativeInput: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: uuid */
+      id: string;
+      match_type: components['schemas']['AdsMatchTypeInput'] | null;
+      state: components['schemas']['AdsStateInput'];
+      text: string;
+    };
+    AdsNegativeSuggestion: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      metrics: components['schemas']['AdsMetrics'];
+      phrase_allowed: boolean;
+      term: string;
+    };
+    AdsNegativeSuggestionInput: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      metrics: components['schemas']['AdsMetricsInput'];
+      phrase_allowed: boolean;
+      term: string;
+    };
+    AdsNewCampaign:
+      | {
+          ad_group_name: string;
+          /**
+           * @default down_only
+           * @enum {string}
+           */
+          bid_strategy: 'down_only' | 'up_and_down' | 'fixed';
+          daily_budget_pence: number;
+          default_bid_pence: number;
+          listing_ids: string[];
+          name: string;
+          /** @default [] */
+          negatives: {
+            /** @enum {string} */
+            match_type: 'exact' | 'phrase';
+            text: string;
+          }[];
+          /** Format: uuid */
+          profile_id: string;
+          /** Format: date */
+          start_date: string;
+          switch_on: boolean;
+          /** @constant */
+          targeting: 'auto';
+        }
+      | {
+          ad_group_name: string;
+          /**
+           * @default down_only
+           * @enum {string}
+           */
+          bid_strategy: 'down_only' | 'up_and_down' | 'fixed';
+          daily_budget_pence: number;
+          default_bid_pence: number;
+          keywords: {
+            bid_pence: number | null;
+            match_type: components['schemas']['AdsMatchType'];
+            text: string;
+          }[];
+          listing_ids: string[];
+          name: string;
+          /** @default [] */
+          negatives: {
+            /** @enum {string} */
+            match_type: 'exact' | 'phrase';
+            text: string;
+          }[];
+          /** Format: uuid */
+          profile_id: string;
+          /** Format: date */
+          start_date: string;
+          switch_on: boolean;
+          /** @constant */
+          targeting: 'manual';
+        };
+    AdsNewCampaignInput:
+      | {
+          ad_group_name: string;
+          /**
+           * @default down_only
+           * @enum {string}
+           */
+          bid_strategy: 'down_only' | 'up_and_down' | 'fixed';
+          daily_budget_pence: number;
+          default_bid_pence: number;
+          listing_ids: string[];
+          name: string;
+          /** @default [] */
+          negatives: {
+            /** @enum {string} */
+            match_type: 'exact' | 'phrase';
+            text: string;
+          }[];
+          /** Format: uuid */
+          profile_id: string;
+          /** Format: date */
+          start_date: string;
+          switch_on: boolean;
+          /** @constant */
+          targeting: 'auto';
+        }
+      | {
+          ad_group_name: string;
+          /**
+           * @default down_only
+           * @enum {string}
+           */
+          bid_strategy: 'down_only' | 'up_and_down' | 'fixed';
+          daily_budget_pence: number;
+          default_bid_pence: number;
+          keywords: {
+            bid_pence: number | null;
+            match_type: components['schemas']['AdsMatchTypeInput'];
+            text: string;
+          }[];
+          listing_ids: string[];
+          name: string;
+          /** @default [] */
+          negatives: {
+            /** @enum {string} */
+            match_type: 'exact' | 'phrase';
+            text: string;
+          }[];
+          /** Format: uuid */
+          profile_id: string;
+          /** Format: date */
+          start_date: string;
+          switch_on: boolean;
+          /** @constant */
+          targeting: 'manual';
+        };
+    AdsProductRow: {
+      asin: string | null;
+      before: components['schemas']['AdsMetrics'];
+      master_sku: {
+        /** Format: uuid */
+        id: string;
+        sku: string;
+        title: string;
+      } | null;
+      metrics: components['schemas']['AdsMetrics'];
+      provisional: boolean;
+      seller_sku: string | null;
+    };
+    AdsProductRowInput: {
+      asin: string | null;
+      before: components['schemas']['AdsMetricsInput'];
+      master_sku: {
+        /** Format: uuid */
+        id: string;
+        sku: string;
+        title: string;
+      } | null;
+      metrics: components['schemas']['AdsMetricsInput'];
+      provisional: boolean;
+      seller_sku: string | null;
+    };
+    AdsProfile: {
+      can_edit: boolean;
+      /** Format: uuid */
+      company_id: string;
+      freshness: components['schemas']['AdsFreshness'];
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @enum {string} */
+      source: 'amazon' | 'csv';
+    };
+    AdsProfileChoice: {
+      amazon_account_id: string | null;
+      amazon_profile_id: string;
+      can_edit: boolean;
+      freshness: components['schemas']['AdsFreshness'] | null;
+      name: string | null;
+      picked: boolean;
+    };
+    AdsProfileChoiceInput: {
+      amazon_account_id: string | null;
+      amazon_profile_id: string;
+      can_edit: boolean;
+      freshness: components['schemas']['AdsFreshnessInput'] | null;
+      name: string | null;
+      picked: boolean;
+    };
+    AdsProfileInput: {
+      can_edit: boolean;
+      /** Format: uuid */
+      company_id: string;
+      freshness: components['schemas']['AdsFreshnessInput'];
+      /** Format: uuid */
+      id: string;
+      name: string;
+      /** @enum {string} */
+      source: 'amazon' | 'csv';
+    };
+    AdsRule: {
+      action: components['schemas']['AdsRuleAction'];
+      /** @enum {string} */
+      applies_to: 'campaigns' | 'ad_groups' | 'targets';
+      campaign_ids: string[] | null;
+      /** Format: uuid */
+      company_id: string;
+      conditions: components['schemas']['AdsRuleCondition'][];
+      dry_run: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        run_id: string;
+      } | null;
+      /** Format: uuid */
+      id: string;
+      last_run: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        id: string;
+        state: string;
+      } | null;
+      lookback_days: number;
+      max_bid_pence: number;
+      max_change_bp: number;
+      min_bid_pence: number;
+      name: string;
+      next_run_at: string | null;
+      on: boolean;
+      position: number;
+      /** Format: uuid */
+      profile_id: string;
+      schedule: components['schemas']['AdsRuleSchedule'];
+      version: number;
+    };
+    AdsRuleAction:
+      | {
+          /** @constant */
+          kind: 'bid_down';
+          percent_bp: number;
+        }
+      | {
+          /** @constant */
+          kind: 'bid_up';
+          percent_bp: number;
+        }
+      | {
+          /** @constant */
+          kind: 'pause';
+        }
+      | {
+          amount_pence: number;
+          /** @constant */
+          kind: 'set_budget';
+        }
+      | {
+          /** @constant */
+          kind: 'add_negative_exact';
+        };
+    AdsRuleActionInput:
+      | {
+          /** @constant */
+          kind: 'bid_down';
+          percent_bp: number;
+        }
+      | {
+          /** @constant */
+          kind: 'bid_up';
+          percent_bp: number;
+        }
+      | {
+          /** @constant */
+          kind: 'pause';
+        }
+      | {
+          amount_pence: number;
+          /** @constant */
+          kind: 'set_budget';
+        }
+      | {
+          /** @constant */
+          kind: 'add_negative_exact';
+        };
+    AdsRuleCondition: {
+      /** @enum {string} */
+      is: 'above' | 'below' | 'at_least' | 'at_most';
+      /** @enum {string} */
+      metric: 'spend' | 'sales' | 'orders' | 'clicks' | 'impressions' | 'acos' | 'roas' | 'cpc';
+      value: number;
+    };
+    AdsRuleConditionInput: {
+      /** @enum {string} */
+      is: 'above' | 'below' | 'at_least' | 'at_most';
+      /** @enum {string} */
+      metric: 'spend' | 'sales' | 'orders' | 'clicks' | 'impressions' | 'acos' | 'roas' | 'cpc';
+      value: number;
+    };
+    AdsRuleInput: {
+      action: components['schemas']['AdsRuleActionInput'];
+      /** @enum {string} */
+      applies_to: 'campaigns' | 'ad_groups' | 'targets';
+      campaign_ids: string[] | null;
+      /** Format: uuid */
+      company_id: string;
+      conditions: components['schemas']['AdsRuleConditionInput'][];
+      dry_run: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        run_id: string;
+      } | null;
+      /** Format: uuid */
+      id: string;
+      last_run: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        id: string;
+        state: string;
+      } | null;
+      lookback_days: number;
+      max_bid_pence: number;
+      max_change_bp: number;
+      min_bid_pence: number;
+      name: string;
+      next_run_at: string | null;
+      on: boolean;
+      position: number;
+      /** Format: uuid */
+      profile_id: string;
+      schedule: components['schemas']['AdsRuleScheduleInput'];
+      version: number;
+    };
+    AdsRuleRun: {
+      changes: number;
+      dry: boolean;
+      finished_at: string | null;
+      /** Format: uuid */
+      id: string;
+      items_checked: number;
+      items_matched: number;
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      /** Format: uuid */
+      rule_id: string;
+      rule_name: string;
+      rule_version: number;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      state: 'running' | 'done' | 'stopped';
+      stopped:
+        | ('old_data' | 'missing_data' | 'too_many_changes' | 'paused' | 'rule_changed' | 'failed')
+        | null;
+    };
+    AdsRuleRunDetail: {
+      items: {
+        items: components['schemas']['AdsRuleRunItem'][];
+        limit: number;
+        page: number;
+        total: number;
+        totalCapped: boolean;
+      };
+      run: components['schemas']['AdsRuleRun'];
+    };
+    AdsRuleRunDetailInput: {
+      items: {
+        items: components['schemas']['AdsRuleRunItemInput'][];
+        limit: number;
+        page: number;
+        total: number;
+        totalCapped: boolean;
+      };
+      run: components['schemas']['AdsRuleRunInput'];
+    };
+    AdsRuleRunInput: {
+      changes: number;
+      dry: boolean;
+      finished_at: string | null;
+      /** Format: uuid */
+      id: string;
+      items_checked: number;
+      items_matched: number;
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      } | null;
+      /** Format: uuid */
+      rule_id: string;
+      rule_name: string;
+      rule_version: number;
+      /** Format: date-time */
+      started_at: string;
+      /** @enum {string} */
+      state: 'running' | 'done' | 'stopped';
+      stopped:
+        | ('old_data' | 'missing_data' | 'too_many_changes' | 'paused' | 'rule_changed' | 'failed')
+        | null;
+    };
+    AdsRuleRunItem: {
+      /** @enum {string} */
+      action: 'bid' | 'pause' | 'budget' | 'negative';
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      capped: boolean;
+      change_id: string | null;
+      label: string;
+      metrics: components['schemas']['AdsMetrics'] | null;
+      new_value: (number | string) | null;
+      old_value: (number | string) | null;
+      problem: components['schemas']['AdsEditProblem'] | null;
+      skipped:
+        | ('changed_recently' | 'changed_by_somebody' | 'other_rule' | 'no_change' | 'at_limit')
+        | null;
+      state: components['schemas']['AdsChangeState'] | null;
+    };
+    AdsRuleRunItemInput: {
+      /** @enum {string} */
+      action: 'bid' | 'pause' | 'budget' | 'negative';
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      capped: boolean;
+      change_id: string | null;
+      label: string;
+      metrics: components['schemas']['AdsMetricsInput'] | null;
+      new_value: (number | string) | null;
+      old_value: (number | string) | null;
+      problem: components['schemas']['AdsEditProblemInput'] | null;
+      skipped:
+        | ('changed_recently' | 'changed_by_somebody' | 'other_rule' | 'no_change' | 'at_limit')
+        | null;
+      state: components['schemas']['AdsChangeStateInput'] | null;
+    };
+    AdsRuleSchedule:
+      | {
+          /** @constant */
+          kind: 'daily';
+          time: string;
+        }
+      | {
+          days: number[];
+          /** @constant */
+          kind: 'budget_days';
+        };
+    AdsRuleScheduleInput:
+      | {
+          /** @constant */
+          kind: 'daily';
+          time: string;
+        }
+      | {
+          days: number[];
+          /** @constant */
+          kind: 'budget_days';
+        };
+    AdsSearchTermRow: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      before: components['schemas']['AdsMetrics'];
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      metrics: components['schemas']['AdsMetrics'];
+      provisional: boolean;
+      target: {
+        /** Format: uuid */
+        id: string;
+        text: string;
+      } | null;
+      term: string;
+    };
+    AdsSearchTermRowInput: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      before: components['schemas']['AdsMetricsInput'];
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      metrics: components['schemas']['AdsMetricsInput'];
+      provisional: boolean;
+      target: {
+        /** Format: uuid */
+        id: string;
+        text: string;
+      } | null;
+      term: string;
+    };
+    AdsSettings: {
+      negative_days: number;
+      negative_min_spend_pence: number;
+      provisional_days: number;
+      rule_max_changes: number;
+      rule_wait_days: number;
+      version: number;
+    };
+    AdsSettingsInput: {
+      negative_days: number;
+      negative_min_spend_pence: number;
+      provisional_days: number;
+      rule_max_changes: number;
+      rule_wait_days: number;
+      version: number;
+    };
+    /** @enum {string} */
+    AdsSort: 'spend' | 'sales' | 'orders' | 'clicks' | 'impressions' | 'acos' | 'name';
+    /** @enum {string} */
+    AdsSortInput: 'spend' | 'sales' | 'orders' | 'clicks' | 'impressions' | 'acos' | 'name';
+    /** @enum {string} */
+    AdsState: 'enabled' | 'paused' | 'archived';
+    /** @enum {string} */
+    AdsStateInput: 'enabled' | 'paused' | 'archived';
+    AdsSummary: {
+      before: components['schemas']['AdsMetrics'];
+      before_range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      before_series: {
+        /** Format: date */
+        day: string;
+        metrics: components['schemas']['AdsMetrics'];
+      }[];
+      freshness: components['schemas']['AdsFreshness'] | null;
+      metrics: components['schemas']['AdsMetrics'];
+      provisional: boolean;
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      series: {
+        /** Format: date */
+        day: string;
+        metrics: components['schemas']['AdsMetrics'];
+      }[];
+    };
+    AdsSummaryInput: {
+      before: components['schemas']['AdsMetricsInput'];
+      before_range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      before_series: {
+        /** Format: date */
+        day: string;
+        metrics: components['schemas']['AdsMetricsInput'];
+      }[];
+      freshness: components['schemas']['AdsFreshnessInput'] | null;
+      metrics: components['schemas']['AdsMetricsInput'];
+      provisional: boolean;
+      range: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+      };
+      series: {
+        /** Format: date */
+        day: string;
+        metrics: components['schemas']['AdsMetricsInput'];
+      }[];
+    };
+    AdsTargetRow: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      before: components['schemas']['AdsMetrics'];
+      bid_pence: number | null;
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'keyword' | 'product' | 'category' | 'auto' | 'other';
+      last_change_failed: boolean;
+      match_type: components['schemas']['AdsMatchType'] | null;
+      metrics: components['schemas']['AdsMetrics'];
+      provisional: boolean;
+      state: components['schemas']['AdsState'];
+      text: string;
+      waiting_changes: number;
+    };
+    AdsTargetRowInput: {
+      ad_group: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      before: components['schemas']['AdsMetricsInput'];
+      bid_pence: number | null;
+      campaign: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'keyword' | 'product' | 'category' | 'auto' | 'other';
+      last_change_failed: boolean;
+      match_type: components['schemas']['AdsMatchTypeInput'] | null;
+      metrics: components['schemas']['AdsMetricsInput'];
+      provisional: boolean;
+      state: components['schemas']['AdsStateInput'];
+      text: string;
+      waiting_changes: number;
+    };
     AllocationPush: {
       /** Format: uuid */
       listing_id: string;
@@ -4142,6 +5878,52 @@ export interface components {
     AllocationResultInput: {
       pushes: components['schemas']['AllocationPushInput'][];
       stock: components['schemas']['StockDetailInput'];
+    };
+    AmazonAdsConnection: {
+      /** Format: date-time */
+      authorised_at: string;
+      /** Format: date-time */
+      consent_ends_at: string;
+      deletion: {
+        cause: components['schemas']['AmazonDeletionCause'];
+        /** Format: date-time */
+        delete_at: string;
+        deleted_at: string | null;
+        /** Format: date-time */
+        started_at: string;
+      } | null;
+      profiles: components['schemas']['AdsProfileChoice'][];
+      /** @enum {string} */
+      profiles_state: 'reading' | 'ready' | 'failed';
+      /** Format: date-time */
+      warn_at: string;
+    };
+    AmazonAdsConnectionInput: {
+      /** Format: date-time */
+      authorised_at: string;
+      /** Format: date-time */
+      consent_ends_at: string;
+      deletion: {
+        cause: components['schemas']['AmazonDeletionCauseInput'];
+        /** Format: date-time */
+        delete_at: string;
+        deleted_at: string | null;
+        /** Format: date-time */
+        started_at: string;
+      } | null;
+      profiles: components['schemas']['AdsProfileChoiceInput'][];
+      /** @enum {string} */
+      profiles_state: 'reading' | 'ready' | 'failed';
+      /** Format: date-time */
+      warn_at: string;
+    };
+    AmazonAdsConnectStart: {
+      /** Format: uri */
+      redirect_url: string;
+    };
+    AmazonAdsConnectStartInput: {
+      /** Format: uri */
+      redirect_url: string;
     };
     AmazonApp: {
       authorisations: {
@@ -5929,6 +7711,7 @@ export interface components {
         ('wrong_identifiers' | 'no_match' | 'duplicate' | 'buyer_withdrew' | 'other') | null;
     };
     Expense: {
+      ad_invoice: boolean;
       attachment_count: number;
       basis: components['schemas']['VatBasis'];
       carrier_invoice: boolean;
@@ -6009,6 +7792,7 @@ export interface components {
       items: components['schemas']['ExpenseCategoryInput'][];
     };
     ExpenseCreate: {
+      ad_invoice?: boolean;
       carrier_invoice?: boolean;
       category: components['schemas']['NamedRefChoice'];
       /** Format: uuid */
@@ -6027,6 +7811,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     ExpenseCreateInput: {
+      ad_invoice?: boolean;
       carrier_invoice?: boolean;
       category: components['schemas']['NamedRefChoiceInput'];
       /** Format: uuid */
@@ -6045,6 +7830,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     ExpenseDetail: {
+      ad_invoice: boolean;
       attachment_count: number;
       attachments: components['schemas']['ExpenseAttachment'][];
       basis: components['schemas']['VatBasis'];
@@ -6077,6 +7863,7 @@ export interface components {
       vat_rate_bp: number;
     };
     ExpenseDetailInput: {
+      ad_invoice: boolean;
       attachment_count: number;
       attachments: components['schemas']['ExpenseAttachmentInput'][];
       basis: components['schemas']['VatBasisInput'];
@@ -6215,6 +8002,7 @@ export interface components {
       warnings: components['schemas']['ExpenseImportIssueInput'][];
     };
     ExpenseInput: {
+      ad_invoice: boolean;
       attachment_count: number;
       basis: components['schemas']['VatBasisInput'];
       carrier_invoice: boolean;
@@ -6281,6 +8069,7 @@ export interface components {
       vat_pence: number;
     };
     ExpenseUpdate: {
+      ad_invoice?: boolean;
       carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoice'];
       due_date?: string | null;
@@ -6295,6 +8084,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     ExpenseUpdateInput: {
+      ad_invoice?: boolean;
       carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoiceInput'];
       due_date?: string | null;
@@ -6391,7 +8181,8 @@ export interface components {
           | 'channel_fee'
           | 'channel_invoice'
           | 'transfer'
-          | 'label';
+          | 'label'
+          | 'ad_campaign';
       };
       vat_pence: number;
     };
@@ -6420,7 +8211,8 @@ export interface components {
           | 'channel_fee'
           | 'channel_invoice'
           | 'transfer'
-          | 'label';
+          | 'label'
+          | 'ad_campaign';
       };
       vat_pence: number;
     };
@@ -7668,6 +9460,10 @@ export interface components {
       vat_type: components['schemas']['SaleVatTypeInput'] | null;
     };
     OrderProfit: {
+      ad_spend_estimate: {
+        amount_pence: number;
+        profit_after_pence: number;
+      } | null;
       channel_fees: components['schemas']['OrderProfitLine'] | null;
       cogs: components['schemas']['OrderProfitLine'] | null;
       label_cost: components['schemas']['OrderProfitLine'] | null;
@@ -7686,6 +9482,10 @@ export interface components {
       };
     };
     OrderProfitInput: {
+      ad_spend_estimate: {
+        amount_pence: number;
+        profit_after_pence: number;
+      } | null;
       channel_fees: components['schemas']['OrderProfitLineInput'] | null;
       cogs: components['schemas']['OrderProfitLineInput'] | null;
       label_cost: components['schemas']['OrderProfitLineInput'] | null;
@@ -8112,7 +9912,9 @@ export interface components {
       | 'transfer_expense'
       | 'stock_recharge_income'
       | 'stock_recharge_expense'
-      | 'carrier_invoices';
+      | 'carrier_invoices'
+      | 'ad_payout_charges'
+      | 'ad_invoices';
     /** @enum {string} */
     PnlRowsLineInput:
       | 'sales'
@@ -8128,7 +9930,9 @@ export interface components {
       | 'transfer_expense'
       | 'stock_recharge_income'
       | 'stock_recharge_expense'
-      | 'carrier_invoices';
+      | 'carrier_invoices'
+      | 'ad_payout_charges'
+      | 'ad_invoices';
     PnlTotals: {
       cost_of_sales_pence: number;
       gross_profit_pence: number;
@@ -8228,6 +10032,8 @@ export interface components {
       type: string;
     };
     ProfitAndLoss: {
+      ad_invoices_left_out_pence: number;
+      ad_payout_charges_left_out_pence: number;
       basis: components['schemas']['CostBasis'];
       before: {
         /** Format: date */
@@ -8255,6 +10061,8 @@ export interface components {
       transfers_removed_pence: number;
     };
     ProfitAndLossInput: {
+      ad_invoices_left_out_pence: number;
+      ad_payout_charges_left_out_pence: number;
       basis: components['schemas']['CostBasisInput'];
       before: {
         /** Format: date */
@@ -8420,6 +10228,7 @@ export interface components {
       figures: components['schemas']['ProfitFiguresInput'];
     };
     ProfitSignals: {
+      ad_spend_provisional: boolean;
       fees_estimated: boolean;
       labels_without_cost: number;
       lines_with_provisional_vat: number;
@@ -8427,6 +10236,7 @@ export interface components {
       orders_without_fees: number;
     };
     ProfitSignalsInput: {
+      ad_spend_provisional: boolean;
       fees_estimated: boolean;
       labels_without_cost: number;
       lines_with_provisional_vat: number;
@@ -8526,6 +10336,7 @@ export interface components {
       since: string;
     };
     RecurringExpense: {
+      ad_invoice: boolean;
       auto_paid: boolean;
       basis: components['schemas']['VatBasis'];
       carrier_invoice: boolean;
@@ -8556,6 +10367,7 @@ export interface components {
       vat_rate_bp: number;
     };
     RecurringExpenseCreate: {
+      ad_invoice?: boolean;
       /** @default false */
       auto_paid: boolean;
       carrier_invoice?: boolean;
@@ -8575,6 +10387,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     RecurringExpenseCreateInput: {
+      ad_invoice?: boolean;
       /** @default false */
       auto_paid: boolean;
       carrier_invoice?: boolean;
@@ -8594,6 +10407,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     RecurringExpenseInput: {
+      ad_invoice: boolean;
       auto_paid: boolean;
       basis: components['schemas']['VatBasisInput'];
       carrier_invoice: boolean;
@@ -8624,6 +10438,7 @@ export interface components {
       vat_rate_bp: number;
     };
     RecurringExpenseUpdate: {
+      ad_invoice?: boolean;
       auto_paid?: boolean;
       carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoice'];
@@ -8637,6 +10452,7 @@ export interface components {
       supplier_vat_number?: string | null;
     };
     RecurringExpenseUpdateInput: {
+      ad_invoice?: boolean;
       auto_paid?: boolean;
       carrier_invoice?: boolean;
       category?: components['schemas']['NamedRefChoiceInput'];
@@ -10282,9 +12098,11 @@ export interface components {
       workspaces: components['schemas']['WorkspaceChoiceInput'][];
     };
     WorkspaceModules: {
+      advertising: boolean;
       website_connector: boolean;
     };
     WorkspaceModulesInput: {
+      advertising: boolean;
       website_connector: boolean;
     };
     WorkspaceSettings: {
@@ -10390,6 +12208,7 @@ export interface components {
       | 'sales'
       | 'refunds'
       | 'channel_fees'
+      | 'ad_spend'
       | 'cogs'
       | 'stock'
       | 'labels'
@@ -10407,6 +12226,7 @@ export interface components {
       | 'sales'
       | 'refunds'
       | 'channel_fees'
+      | 'ad_spend'
       | 'cogs'
       | 'stock'
       | 'labels'
@@ -10707,6 +12527,1519 @@ export interface operations {
         content: {
           'application/json': {
             accounts: components['schemas']['EbayHealthCard'][];
+          };
+        };
+      };
+    };
+  };
+  listAdsAdGroups: {
+    parameters: {
+      query?: {
+        campaign_id?: string;
+        company_id?: string;
+        compare?: 'previous' | 'last_year';
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        order?: 'asc' | 'desc';
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        q?: string;
+        sort?: components['schemas']['AdsSortInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            before_range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            freshness: components['schemas']['AdsFreshness'] | null;
+            items: components['schemas']['AdsAdGroupRow'][];
+            limit: number;
+            page: number;
+            range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            total: number;
+            totalCapped: boolean;
+            totals: {
+              before: components['schemas']['AdsMetrics'];
+              metrics: components['schemas']['AdsMetrics'];
+              provisional: boolean;
+            };
+          };
+        };
+      };
+    };
+  };
+  getAdsCampaignDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        draftId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsCampaignDraft'];
+        };
+      };
+    };
+  };
+  resumeAdsCampaignDraft: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        draftId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsCampaignDraft'];
+        };
+      };
+    };
+  };
+  listAdsCampaigns: {
+    parameters: {
+      query?: {
+        ad_product?: components['schemas']['AdProductInput'];
+        company_id?: string;
+        compare?: 'previous' | 'last_year';
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        order?: 'asc' | 'desc';
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        q?: string;
+        sort?: components['schemas']['AdsSortInput'];
+        state?: components['schemas']['AdsStateInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            before_range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            freshness: components['schemas']['AdsFreshness'] | null;
+            items: components['schemas']['AdsCampaignRow'][];
+            limit: number;
+            page: number;
+            range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            total: number;
+            totalCapped: boolean;
+            totals: {
+              before: components['schemas']['AdsMetrics'];
+              metrics: components['schemas']['AdsMetrics'];
+              provisional: boolean;
+            };
+          };
+        };
+      };
+    };
+  };
+  createAdsCampaign: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AdsNewCampaignInput'];
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsCampaignDraft'];
+        };
+      };
+    };
+  };
+  getAdsCampaign: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        campaignId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsCampaign'];
+        };
+      };
+    };
+  };
+  listAdsChanges: {
+    parameters: {
+      query?: {
+        batch_id?: string;
+        campaign_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        rule_id?: string;
+        state?: components['schemas']['AdsChangeStateInput'];
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsChange'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  sendAdsEdits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @default false */
+          confirmed?: boolean;
+          edits: components['schemas']['AdsEditInput'][];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsEditsQueued'];
+        };
+      };
+    };
+  };
+  previewAdsEdits: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          edits: components['schemas']['AdsEditInput'][];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsEditPreview'];
+        };
+      };
+    };
+  };
+  listAdsListings: {
+    parameters: {
+      query: {
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id: string;
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsListing'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  listAdsNegativeSuggestions: {
+    parameters: {
+      query?: {
+        campaign_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            freshness: components['schemas']['AdsFreshness'] | null;
+            items: components['schemas']['AdsNegativeSuggestion'][];
+            limit: number;
+            min_spend_pence: number;
+            page: number;
+            range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  listAdsNegatives: {
+    parameters: {
+      query?: {
+        ad_group_id?: string;
+        campaign_id?: string;
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        q?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsNegative'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  listAdsProducts: {
+    parameters: {
+      query?: {
+        ad_group_id?: string;
+        campaign_id?: string;
+        company_id?: string;
+        compare?: 'previous' | 'last_year';
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        order?: 'asc' | 'desc';
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        q?: string;
+        sort?: components['schemas']['AdsSortInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            before_range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            freshness: components['schemas']['AdsFreshness'] | null;
+            items: components['schemas']['AdsProductRow'][];
+            limit: number;
+            page: number;
+            range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            total: number;
+            totalCapped: boolean;
+            totals: {
+              before: components['schemas']['AdsMetrics'];
+              metrics: components['schemas']['AdsMetrics'];
+              provisional: boolean;
+            };
+          };
+        };
+      };
+    };
+  };
+  listAdsProfiles: {
+    parameters: {
+      query?: {
+        company_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsProfile'][];
+          };
+        };
+      };
+    };
+  };
+  importAdsReport: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          company_id: string;
+          csv: string;
+          dry_run: boolean;
+          /** @enum {string} */
+          report: 'campaigns' | 'targets' | 'search_terms' | 'products';
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsCsvReport'];
+        };
+      };
+    };
+  };
+  listAdsRuleRuns: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        dry?: 'true' | 'false';
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        rule_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsRuleRun'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
+      };
+    };
+  };
+  getAdsRuleRun: {
+    parameters: {
+      query?: {
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+      };
+      header?: never;
+      path: {
+        runId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsRuleRunDetail'];
+        };
+      };
+    };
+  };
+  listAdsRules: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        profile_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsRule'][];
+          };
+        };
+      };
+    };
+  };
+  createAdsRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          action: components['schemas']['AdsRuleActionInput'];
+          /** @enum {string} */
+          applies_to: 'campaigns' | 'ad_groups' | 'targets';
+          campaign_ids: string[] | null;
+          conditions: components['schemas']['AdsRuleConditionInput'][];
+          lookback_days: number;
+          max_bid_pence: number;
+          max_change_bp: number;
+          min_bid_pence: number;
+          name: string;
+          /** Format: uuid */
+          profile_id: string;
+          schedule: components['schemas']['AdsRuleScheduleInput'];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsRule'];
+        };
+      };
+    };
+  };
+  updateAdsRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        ruleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          action: components['schemas']['AdsRuleActionInput'];
+          /** @enum {string} */
+          applies_to: 'campaigns' | 'ad_groups' | 'targets';
+          campaign_ids: string[] | null;
+          conditions: components['schemas']['AdsRuleConditionInput'][];
+          expected_version: number;
+          lookback_days: number;
+          max_bid_pence: number;
+          max_change_bp: number;
+          min_bid_pence: number;
+          name: string;
+          schedule: components['schemas']['AdsRuleScheduleInput'];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsRule'];
+        };
+      };
+    };
+  };
+  deleteAdsRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        ruleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  dryRunAdsRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        ruleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          expected_version: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsRuleRun'];
+        };
+      };
+    };
+  };
+  switchAdsRule: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        ruleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          expected_version: number;
+          on: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsRule'];
+        };
+      };
+    };
+  };
+  orderAdsRules: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          profile_id: string;
+          rule_ids: string[];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsRule'][];
+          };
+        };
+      };
+    };
+  };
+  listAdsSearchTerms: {
+    parameters: {
+      query?: {
+        ad_group_id?: string;
+        campaign_id?: string;
+        company_id?: string;
+        compare?: 'previous' | 'last_year';
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        order?: 'asc' | 'desc';
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        q?: string;
+        sort?: components['schemas']['AdsSortInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            before_range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            freshness: components['schemas']['AdsFreshness'] | null;
+            items: components['schemas']['AdsSearchTermRow'][];
+            limit: number;
+            page: number;
+            range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            total: number;
+            totalCapped: boolean;
+            totals: {
+              before: components['schemas']['AdsMetrics'];
+              metrics: components['schemas']['AdsMetrics'];
+              provisional: boolean;
+            };
+          };
+        };
+      };
+    };
+  };
+  getAdsSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsSettings'];
+        };
+      };
+    };
+  };
+  putAdsSettings: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          expected_version: number;
+          negative_days: number;
+          negative_min_spend_pence: number;
+          provisional_days: number;
+          rule_max_changes: number;
+          rule_wait_days: number;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsSettings'];
+        };
+      };
+    };
+  };
+  getAdsSummary: {
+    parameters: {
+      query?: {
+        ad_product?: components['schemas']['AdProductInput'];
+        campaign_id?: string;
+        company_id?: string;
+        compare?: 'previous' | 'last_year';
+        from?: string;
+        profile_id?: string;
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AdsSummary'];
+        };
+      };
+    };
+  };
+  listAdsTargets: {
+    parameters: {
+      query?: {
+        ad_group_id?: string;
+        campaign_id?: string;
+        company_id?: string;
+        compare?: 'previous' | 'last_year';
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        order?: 'asc' | 'desc';
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+        q?: string;
+        sort?: components['schemas']['AdsSortInput'];
+        to?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            before_range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            freshness: components['schemas']['AdsFreshness'] | null;
+            items: components['schemas']['AdsTargetRow'][];
+            limit: number;
+            page: number;
+            range: {
+              /** Format: date */
+              from: string;
+              /** Format: date */
+              to: string;
+            };
+            total: number;
+            totalCapped: boolean;
+            totals: {
+              before: components['schemas']['AdsMetrics'];
+              metrics: components['schemas']['AdsMetrics'];
+              provisional: boolean;
+            };
           };
         };
       };
@@ -12790,6 +16123,47 @@ export interface operations {
       };
     };
   };
+  amazonAdsConnectCallback: {
+    parameters: {
+      query?: {
+        code?: string;
+        error?: string;
+        scope?: string;
+        state?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      303: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   amazonConnectCallback: {
     parameters: {
       query?: {
@@ -13066,6 +16440,137 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['AmazonConnection'];
+        };
+      };
+    };
+  };
+  getAmazonAdsConnection: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonAdsConnection'];
+        };
+      };
+    };
+  };
+  setAmazonAdsProfiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** @default false */
+          delete_removed?: boolean;
+          profiles: {
+            amazon_account_id: string | null;
+            amazon_profile_id: string;
+          }[];
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonAdsConnection'];
+        };
+      };
+    };
+  };
+  refreshAmazonAdsProfiles: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        accountId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonAdsConnection'];
         };
       };
     };
@@ -13622,6 +17127,52 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['AmazonConnectStart'];
+        };
+      };
+    };
+  };
+  connectAmazonAds: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          company_id: string;
+          display_name: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonAdsConnectStart'];
         };
       };
     };
@@ -20398,7 +23949,8 @@ export interface operations {
     requestBody: {
       content: {
         'application/json': {
-          website_connector: boolean;
+          advertising?: boolean;
+          website_connector?: boolean;
         };
       };
     };

@@ -18,9 +18,12 @@ const ALL_TABS: Tab[] = [...TABS];
  * The workspace a sign-in in this page entered, as the auth mock knows it (set by mocks/auth.ts,
  * which imports this file). Undefined until a sign-in reaches a workspace; the persona decides then.
  */
-let signedInModules: () => { website_connector: boolean } | undefined = () => undefined;
+let signedInModules: () => { website_connector: boolean; advertising: boolean } | undefined = () =>
+  undefined;
 
-export function setSignedInModules(fn: () => { website_connector: boolean } | undefined): void {
+export function setSignedInModules(
+  fn: () => { website_connector: boolean; advertising: boolean } | undefined,
+): void {
   signedInModules = fn;
 }
 
@@ -55,7 +58,7 @@ export function personaSessionInfo(): SessionInfo {
     next: null,
     platform: false,
     workspace,
-    modules: { website_connector: websiteConnector() },
+    modules: { website_connector: websiteConnector(), advertising: false },
     ...mockVisible(),
     incident: mockIncident(),
   };
@@ -90,7 +93,7 @@ export function consoleSessionInfo(name: string, email: string, id: string): Ses
     next: null,
     platform: true,
     workspace: null,
-    modules: { website_connector: false },
+    modules: { website_connector: false, advertising: false },
     ...NOTHING_VISIBLE,
     incident: mockIncident(),
   };

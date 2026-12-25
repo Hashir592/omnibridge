@@ -109,18 +109,18 @@ describe('mock auth API', () => {
       next: 'workspace_picker',
       platform: false,
       workspace: null,
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
     });
     await call('POST', '/api/auth/workspace', { workspaceId: 'ws_2' });
     expect((await call('GET', '/api/auth/session')).body).toMatchObject({
       next: null,
       workspace: { id: 'ws_2', role: 'member' },
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
     });
     await call('POST', '/api/auth/workspace', { workspaceId: 'ws_1' });
     expect((await call('GET', '/api/auth/session')).body).toMatchObject({
       workspace: { id: 'ws_1', role: 'admin' },
-      modules: { website_connector: true },
+      modules: { website_connector: true, advertising: false },
     });
   });
 

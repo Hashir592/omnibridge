@@ -393,6 +393,8 @@ export function financeFigureHandlers(
             expense_pence: Number(pnl.stockRechargesLeftOut.expense),
           },
           carrier_invoices_left_out_pence: Number(pnl.carrierInvoicesLeftOut),
+          ad_payout_charges_left_out_pence: 0,
+          ad_invoices_left_out_pence: 0,
           lines_without_cogs: pnl.linesWithoutCogs,
         },
       };

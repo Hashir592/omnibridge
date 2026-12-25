@@ -194,6 +194,7 @@ function summary(p: URLSearchParams): ProfitSummary {
       lines_without_cogs: 3,
       labels_without_cost: 0,
       lines_with_provisional_vat: 2,
+      ad_spend_provisional: false,
     },
   };
 }
@@ -386,6 +387,7 @@ function orderProfit(o: OrderRow): OrderProfit {
       sales.ex_vat_pence > 0
         ? Math.round((profit.ex_vat_pence * 10_000) / sales.ex_vat_pence)
         : null,
+    ad_spend_estimate: null,
     signals: {
       fees_estimated: !missing && o.channel === 'ebay',
       fees_missing: missing,

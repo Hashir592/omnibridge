@@ -97,14 +97,14 @@ const MOCK_WORKSPACES: WorkspaceChoice[] = [
     name: 'Demo workspace',
     role: 'admin',
     companies: 3,
-    modules: { website_connector: true },
+    modules: { website_connector: true, advertising: false },
   },
   {
     id: 'ws_2',
     name: 'Second demo workspace',
     role: 'member',
     companies: 1,
-    modules: { website_connector: false },
+    modules: { website_connector: false, advertising: false },
   },
 ];
 
@@ -406,7 +406,7 @@ export const authHandlers = [
         next: account.mfa ? 'mfa_code' : 'mfa_setup',
         platform: false,
         workspace: null,
-        modules: { website_connector: false },
+        modules: { website_connector: false, advertising: false },
         ...NOTHING_VISIBLE,
         incident: mockIncident(),
       });
@@ -421,7 +421,7 @@ export const authHandlers = [
         ws !== undefined ? null : account.termsAccepted === false ? 'terms' : 'workspace_picker',
       platform: false,
       workspace: ws === undefined ? null : { id: ws.id, name: ws.name, role: ws.role },
-      modules: ws?.modules ?? { website_connector: false },
+      modules: ws?.modules ?? { website_connector: false, advertising: false },
       ...(ws === undefined ? NOTHING_VISIBLE : mockVisible()),
       incident: mockIncident(),
     });

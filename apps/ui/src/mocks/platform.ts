@@ -89,7 +89,7 @@ export function resetPlatformMock(): void {
       status: 'active',
       status_changed_at: null,
       created_at: iso(-200 * DAY),
-      modules: { website_connector: true },
+      modules: { website_connector: true, advertising: false },
       counts: {
         users: 6,
         channel_accounts: 5,
@@ -104,7 +104,7 @@ export function resetPlatformMock(): void {
       status: 'active',
       status_changed_at: null,
       created_at: iso(-90 * DAY),
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
       counts: {
         users: 2,
         channel_accounts: 1,
@@ -119,7 +119,7 @@ export function resetPlatformMock(): void {
       status: 'suspended',
       status_changed_at: iso(-3 * DAY),
       created_at: iso(-40 * DAY),
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
       counts: {
         users: 1,
         channel_accounts: 0,
@@ -134,7 +134,7 @@ export function resetPlatformMock(): void {
       status: 'archived',
       status_changed_at: iso(-20 * DAY),
       created_at: iso(-300 * DAY),
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
       counts: {
         users: 0,
         channel_accounts: 0,
@@ -342,7 +342,7 @@ export const platformHandlers = [
         status: 'active',
         status_changed_at: null,
         created_at: new Date().toISOString(),
-        modules: { website_connector: false },
+        modules: { website_connector: false, advertising: false },
         counts: {
           users: 0,
           channel_accounts: 0,
@@ -410,7 +410,11 @@ export const platformHandlers = [
     const ws = workspaces.find((w) => w.id === params.id);
     if (!ws) return problem(404, 'not_found', 'workspace');
     if (ws.status === 'archived') return problem(409, 'conflict', 'archived');
-    ws.modules = (await request.json()) as ConsoleWorkspace['modules'];
+    // As the server: only the modules named change.
+    ws.modules = {
+      ...ws.modules,
+      ...((await request.json()) as Partial<ConsoleWorkspace['modules']>),
+    };
     return HttpResponse.json(ws.modules);
   }),
 

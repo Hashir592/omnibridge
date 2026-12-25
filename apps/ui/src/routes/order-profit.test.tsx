@@ -28,6 +28,7 @@ const C4: OrderProfit = {
   cogs: line(-1937, -387),
   profit: line(1343, 270),
   margin_bp: 2829,
+  ad_spend_estimate: null,
   signals: {
     fees_estimated: false,
     fees_missing: false,

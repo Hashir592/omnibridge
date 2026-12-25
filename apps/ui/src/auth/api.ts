@@ -507,7 +507,8 @@ export const platformApi = {
     );
   },
   /** 200 with the toggles; 409 for an archived workspace. */
-  setModules: async (workspaceId: string, modules: ConsoleWorkspace['modules']) =>
+  /** Only the modules named change. */
+  setModules: async (workspaceId: string, modules: Partial<ConsoleWorkspace['modules']>) =>
     reply<ConsoleWorkspace['modules']>(
       api.PUT('/platform/workspaces/{workspaceId}/modules', {
         ...wsPath(workspaceId),
