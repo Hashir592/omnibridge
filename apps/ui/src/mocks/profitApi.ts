@@ -287,7 +287,7 @@ function breakdown(p: URLSearchParams): ProfitBreakdownRow[] {
           )
           .sort((a, b) => b.figures.gross_sales_pence - a.figures.gross_sales_pence),
         row(
-          { units: now.units - split.reduce((n, x) => n + x.units, 0) },
+          { units: now.units - split.reduce((n, x) => n + x.units, 0), allocated: true },
           left(now.parts, 'now'),
           left(then.parts, 'old'),
         ),

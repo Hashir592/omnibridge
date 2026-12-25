@@ -112,6 +112,22 @@ describe('the order profit card (C4)', () => {
     expect(await text(/^Label cost/)).not.toContain('Estimate');
   });
 
+  it('[PRF-5] at a provisional VAT rate the profit is provisional too, and says why once', async () => {
+    const signals = { ...C4.signals, vat_provisional: true };
+    show({ ...C4, signals });
+    const why = 'An unmapped item counts at the default VAT rate until it is mapped';
+    const marks = async (name: RegExp) =>
+      within(await screen.findByRole('row', { name }))
+        .queryAllByText('Provisional')
+        .map((m) => m.title);
+    expect(await marks(/^Sales/)).toEqual([why]);
+    expect(await marks(/^Profit/)).toEqual([why]);
+    expect(await marks(/^Channel fees/)).toEqual([]);
+    cleanup();
+    show({ ...C4, channel_fees: null, signals: { ...signals, fees_missing: true } });
+    expect(await marks(/^Profit/)).toEqual([`The channel fees are not in it yet. ${why}`]);
+  });
+
   it('[PRF-5][PRF-6] what is missing is said in words, never as £0.00', async () => {
     show({
       ...C4,

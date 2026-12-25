@@ -24,8 +24,9 @@ paths = [
   '''(^|/)infra/compose/\.secrets/''',
   '''(^|/)infra/compose/\.local/''',
   # Providers' own API specs, with their public sample tokens (ADR-116 4). Git-ignored; a test keeps
-  # every file under docs/private/ out of git. The rest of that folder is still scanned.
-  '''(^|/)docs/private/specs/''',
+  # every file under docs/private/ out of git. The rest of that folder is still scanned. Only at the
+  # root of the repository: `git` scans see relative paths, and `dir` scans see the root as /repo.
+  '''^(/repo/)?docs/private/specs/''',
   # The DEV ONLY age key that decrypts infra/secrets/dev.sops.yaml (synthetic values), committed on
   # purpose so a clean clone can run the stack (T-0103, PS-007). Only this exact file.
   '''(^|/)infra/secrets/dev\.age\.key$''',
