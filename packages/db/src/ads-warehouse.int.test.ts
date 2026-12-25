@@ -15,6 +15,7 @@ import {
 import { AmazonAccountRepository } from './amazon.ts';
 import { ChannelAccountRepository } from './channel-accounts.ts';
 import { CompanyRepository } from './companies.ts';
+import { OutboundWriteRepository } from './outbound.ts';
 import { createMainDb, type MainDbHandle } from './pool.ts';
 import { migrateMain } from './migrate.ts';
 import { Tenancy } from './tenant.ts';
@@ -933,6 +934,47 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
       expect((await clock())?.cause).toBe('disconnected');
     });
 
+    /** AD-2: a new campaign that still waits for its write. */
+    const makingCampaign = async (s: Seller) => {
+      const [id, user] = [randomUUID(), randomUUID()];
+      const write = await inWs(s.ws, (c) =>
+        new OutboundWriteRepository(db.db).insert(
+          c,
+          {
+            channelAccountId: s.account,
+            provider: 'amazon_ads',
+            operation: 'amazon_ads.campaign_create',
+            urgent: false,
+            idempotencyKey: id,
+            payload: { draft_id: id, resumed: false },
+          },
+          NOW,
+        ),
+      );
+      await root.query(`INSERT INTO app.users (id, email, name) VALUES ($1, $2, 'Ad Editor')`, [
+        user,
+        `${user}@example.test`,
+      ]);
+      const own = [s.ws, id, s.company, s.profile];
+      await root.query(
+        `INSERT INTO app.ads_changes (workspace_id, id, company_id, profile_id, batch_id, position,
+           kind, label, user_id, write_id, created_at)
+         VALUES ($1, $2, $3, $4, $2, 0, 'campaign_create', 'Mugs', $5, $6, $7)`,
+        [...own, user, write.id, NOW],
+      );
+      await root.query(
+        `INSERT INTO app.ads_campaign_drafts (workspace_id, id, company_id, profile_id, name,
+           targeting, daily_budget_pence, start_date, bid_strategy, default_bid_pence, switch_on)
+         VALUES ($1, $2, $3, $4, 'Mugs', 'auto', 500, '2026-12-25', 'fixed', 40, true)`,
+        own,
+      );
+      await root.query(
+        `INSERT INTO app.ads_draft_parts (workspace_id, draft_id, company_id, profile_id, kind,
+           position, text) VALUES ($1, $2, $3, $4, 'campaign', 0, 'Mugs')`,
+        own,
+      );
+    };
+
     it('[AD-5][DEL-1][DEL-2] day 10 empties every table that holds a profile’s data, only that account’s, and a restore deletes it again', async () => {
       const [gone, left] = [await seller(), await seller()];
       for (const s of [gone, left]) {
@@ -941,6 +983,7 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
       for (let i = 0; i < 8; i += 1) await readNext(NOW, () => [figures]);
       for (const s of [gone, left]) {
         await inWs(s.ws, (c) => warehouse.storeStructure(c, s.profile, structure, NOW));
+        await makingCampaign(s);
       }
       // Every table with a profile in it, also one that a later migration adds.
       const { rows: tables } = await root.query<{ name: string }>(

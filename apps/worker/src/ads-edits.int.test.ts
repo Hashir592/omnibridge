@@ -599,7 +599,9 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     const s = await shop();
     const c = await campaignOf(s, ADS_CAMPAIGNS.manual);
     const g = await adGroupOf(s, ADS_CAMPAIGNS.manual);
-    onLook = () => inA((x) => connections.setPaused(x, s.account, true, clock));
+    onLook = async () => {
+      await inA((x) => connections.setPaused(x, s.account, true, clock));
+    };
     for (const edit of [budget(c, c.budget + 100), keyword(g, 'late mug')]) {
       const { batchId } = await send([edit]);
       expect(await work()).toEqual({ deferred: 'pending' });

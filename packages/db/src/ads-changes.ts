@@ -775,18 +775,19 @@ export async function readWaiting(
   );
 }
 
-const SEEN: Readonly<Record<Level, { table: string; pence: string }>> = {
+/** A target without a bid uses its ad group's. A budget or default bid that is not told stays as it is. */
+const SEEN: Readonly<Record<Level, { table: string; pence: string; mayBeNone?: true }>> = {
   campaign: { table: 'app.ads_campaigns', pence: 'budget_pence' },
   ad_group: { table: 'app.ads_ad_groups', pence: 'default_bid_pence' },
-  target: { table: 'app.ads_targets', pence: 'bid_pence' },
+  target: { table: 'app.ads_targets', pence: 'bid_pence', mayBeNone: true },
 };
 
 async function storeSeen(trx: Trx, ctx: TenantContext, seen: AdsSeen, at: Date): Promise<void> {
-  const { table, pence } = SEEN[seen.level];
+  const { table, pence, mayBeNone } = SEEN[seen.level];
+  const value = mayBeNone ? sql`s.pence` : sql`coalesce(s.pence, ${sql.ref(`t.${pence}`)})`;
   await sql`
     UPDATE ${sql.table(table)} t
-       SET state = s.state, ${sql.id(pence)} = coalesce(s.pence, ${sql.ref(`t.${pence}`)}),
-           read_at = ${at}
+       SET state = s.state, ${sql.id(pence)} = ${value}, read_at = ${at}
       FROM jsonb_to_recordset(${JSON.stringify(seen.rows)}::jsonb)
            AS s (id uuid, state text, pence bigint)
      WHERE t.workspace_id = ${ctx.workspaceId}::uuid AND t.id = s.id`.execute(trx);

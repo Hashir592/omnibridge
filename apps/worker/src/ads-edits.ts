@@ -125,6 +125,8 @@ interface Run {
   open: AdsOpenWrite;
   settle: (results: AdsChangeResult[], seen?: AdsSeen) => Promise<void>;
   markSent: (changes: readonly AdsOpenChange[], sent: boolean) => Promise<void>;
+  /** Just before a write: goes on only while both switches are off. */
+  mayGoOn: () => Promise<void>;
 }
 
 const problemOf = (change: AdsOpenChange, problem: AdsEditProblem): AdsChangeResult => ({
@@ -236,6 +238,7 @@ async function changeValues(run: Run): Promise<void> {
     pence: changes.find((c) => c.new.pence !== null)?.new.pence ?? undefined,
   }));
   const { amazonProfileId: profile, adProduct } = open;
+  await run.mayGoOn();
   const answers = await sendNoted(
     write,
     (sent) => run.markSent(toSend, sent),
@@ -334,6 +337,7 @@ async function add(run: Run): Promise<void> {
   }
   await run.settle(results);
   if (toSend.length > 0) {
+    await run.mayGoOn();
     const answers = await sendNoted(
       write,
       (sent) => run.markSent(toSend, sent),
@@ -607,6 +611,15 @@ export function adsEditOperations(
     authenticate: async (credential) => (await deps.adapter()).authenticate(credential),
   } satisfies Partial<OutboundOperation<unknown>>;
 
+  /** Invariant 20: the looks before a write take time, so the switches are read again. */
+  const switchesOff = (write: OutboundSend) => async () => {
+    const gate = await deps.inWorkspace(write.workspaceId, (ctx) =>
+      deps.gate(ctx, write.channelAccountId),
+    );
+    // Back to the queue, where the switch holds it until it is turned off.
+    if (gate.maintenance || gate.paused) throw new ProviderPending('amazon_ads', now(), {});
+  };
+
   const changes: OutboundOperation<{ batch_id: string }> = {
     ...common,
     operation: 'amazon_ads.changes',
@@ -638,6 +651,7 @@ export function adsEditOperations(
               sent ? now() : null,
             ),
           ),
+        mayGoOn: switchesOff(write),
       };
       try {
         await (levelOf(open) === 'addition' ? add(run) : changeValues(run));
@@ -674,11 +688,7 @@ export function adsEditOperations(
         campaignId: idOfOnly(draft, 'campaign'),
         adGroupId: idOfOnly(draft, 'ad_group'),
       };
-      const mayGoOn = async () => {
-        const gate = await inWorkspace((ctx) => deps.gate(ctx, write.channelAccountId));
-        // Back to the queue, where the switch holds it until it is turned off.
-        if (gate.maintenance || gate.paused) throw new ProviderPending('amazon_ads', now(), {});
-      };
+      const mayGoOn = switchesOff(write);
       try {
         for (const kind of PARTS) {
           await completeKind(m, kind, resumed, {
