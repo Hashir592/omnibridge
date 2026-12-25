@@ -129,7 +129,8 @@ function Figures({ p }: { p: OrderProfit }) {
               </span>
             }
           >
-            <span className="num">{formatPence(p.ad_spend_estimate.amount_pence)}</span>
+            {/* A cost, whichever sign it comes with. */}
+            <span className="num">{formatPence(-Math.abs(p.ad_spend_estimate.amount_pence))}</span>
           </DetailRow>
           <DetailRow label="Profit after adverts">
             <span className="num font-medium">
