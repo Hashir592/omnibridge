@@ -225,7 +225,7 @@ ALTER TABLE app.ads_changes ADD CONSTRAINT ads_changes_rule_fk
   FOREIGN KEY (workspace_id, profile_id, rule_id)
   REFERENCES app.ads_rules (workspace_id, profile_id, id) NOT VALID;
 -- `rule_stopped`: the rule was switched off or changed, or its edit waited too long to be sent.
--- waiver: replaced by a wider ads_changes_problem_check; T-1903
+-- waiver: replaced by ads_changes_problem_check; T-1903
 -- squawk-ignore ban-drop-constraint
 ALTER TABLE app.ads_changes DROP CONSTRAINT ads_changes_problem_check;
 ALTER TABLE app.ads_changes ADD CONSTRAINT ads_changes_problem_check
