@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { IMPORT_COLUMNS } from '@omnibridge/contract/client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ExpenseImportInput, PayrollRecordCreate, RecurringExpense } from '../../auth/api.ts';
 import { previewImport, resetFinanceMock } from '../../mocks/financeApi.ts';
 import { openLink } from './attachments.tsx';
 import { expenseQuery } from './expenses.tsx';
 import { issueText } from './import.tsx';
-import { MoneyFields } from './parts.tsx';
+import { MoneyFields, ReferenceFields } from './parts.tsx';
 import {
   EMPTY_MONEY,
   bankBody,
@@ -35,6 +36,10 @@ import {
   type RecurringForm,
 } from './rules.ts';
 
+const app = vi.hoisted(() => ({ advertising: true }));
+vi.mock('../../app/session.tsx', () => ({
+  useAppState: () => ({ session: { modules: { advertising: app.advertising } } }),
+}));
 afterEach(cleanup);
 
 const CO = '0c0a1e9d-0000-4000-8000-000000000001';
@@ -54,6 +59,7 @@ const form = (over: Partial<ExpenseForm> = {}): ExpenseForm => ({
   supplierVat: '',
   notes: '',
   carrierInvoice: false,
+  adInvoice: false,
   invoiceDate: '2026-12-01',
   dueDate: null,
   status: 'unpaid',
@@ -114,6 +120,37 @@ describe('amounts', () => {
 });
 
 describe('the expense form', () => {
+  it('[PL-2] an expense has one of the two marks at most', () => {
+    const Host = ({ start }: { start: ExpenseForm }) => {
+      const [f, set] = useState(start);
+      return (
+        <ReferenceFields
+          value={f}
+          onChange={(patch) => {
+            set((old) => ({ ...old, ...patch }));
+          }}
+          errors={{}}
+        />
+      );
+    };
+    const box = (name: RegExp) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+    app.advertising = true;
+    render(<Host start={form({ carrierInvoice: true })} />);
+    fireEvent.click(box(/Amazon’s invoice for these adverts/));
+    expect(box(/Amazon’s invoice/).checked).toBe(true);
+    expect(box(/carrier’s invoice/).checked).toBe(false);
+    fireEvent.click(box(/carrier’s invoice/));
+    expect(box(/Amazon’s invoice/).checked).toBe(false);
+    cleanup();
+    // Without the module there are no advert reports; a mark that is there can still come off.
+    app.advertising = false;
+    render(<Host start={form()} />);
+    expect(screen.queryByText(/Amazon’s invoice/)).toBeNull();
+    cleanup();
+    render(<Host start={form({ adInvoice: true })} />);
+    expect(box(/Amazon’s invoice/).checked).toBe(true);
+  });
+
   it('[EXP-1] sends a picked name by id, a typed one by name, and VAT only when typed', () => {
     const r = expenseBody(form({ supplier: ' brightwell  ltd ', category: 'Van hire' }), names);
     expect(r).toEqual({
@@ -127,6 +164,7 @@ describe('the expense form', () => {
         supplier_vat_number: null,
         notes: null,
         carrier_invoice: false,
+        ad_invoice: false,
         invoice_date: '2026-12-01',
         due_date: null,
         status: 'unpaid',
@@ -174,6 +212,8 @@ describe('the expense form', () => {
     expect(expensePatch(before, form(), names)).toEqual({ ok: true, body: {} });
     const marked = expensePatch(before, form({ carrierInvoice: true }), names);
     expect(marked).toEqual({ ok: true, body: { carrier_invoice: true } });
+    const other = expensePatch(form({ carrierInvoice: true }), form({ adInvoice: true }), names);
+    expect(other).toEqual({ ok: true, body: { carrier_invoice: false, ad_invoice: true } });
     const unpaid = expensePatch(form({ status: 'paid', paidDate: '2026-12-02' }), before, names);
     expect(unpaid).toEqual({ ok: true, body: { status: 'unpaid', paid_date: null } });
   });

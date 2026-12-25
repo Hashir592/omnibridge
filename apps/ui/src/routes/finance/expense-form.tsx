@@ -45,6 +45,7 @@ const empty = (): ExpenseForm => ({
   supplierVat: '',
   notes: '',
   carrierInvoice: false,
+  adInvoice: false,
   invoiceDate: todayLondon(),
   dueDate: null,
   status: 'unpaid',

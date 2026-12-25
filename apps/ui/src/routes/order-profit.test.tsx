@@ -154,6 +154,19 @@ describe('the order profit card (C4)', () => {
     expect(await text(/^Label cost/)).toContain('No label yet');
   });
 
+  it('[AD-6][PRF-6] the share of the adverts is always labelled "Allocated estimate"', async () => {
+    show({ ...C4, ad_spend_estimate: { amount_pence: -120, profit_after_pence: 1223 } });
+    // The profit itself stays as it was: the estimate stands under it.
+    expect(await cells(/^Profit/)).toEqual(['£13.43', '£2.70', '£16.13']);
+    expect(screen.getByText('Allocated estimate')).toBeTruthy();
+    expect(screen.getByText('−£1.20')).toBeTruthy();
+    expect(screen.getByText('£12.23')).toBeTruthy();
+    cleanup();
+    show(C4);
+    await cells(/^Profit/);
+    expect(screen.queryByText('Allocated estimate')).toBeNull();
+  });
+
   it('[PRF-6][PERM-3] without the Sales & Profit tab there is no card and no request', () => {
     app.tabs = ['orders'];
     const { container } = render();

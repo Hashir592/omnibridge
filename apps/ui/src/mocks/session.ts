@@ -32,6 +32,11 @@ export function websiteConnector(): boolean {
   return signedInModules()?.website_connector ?? getPersona() !== 'starter';
 }
 
+/** The advertising module of the current workspace (ADS-1): on in the demo one, off in the starter. */
+export function advertisingOn(): boolean {
+  return signedInModules()?.advertising ?? getPersona() !== 'starter';
+}
+
 /** False for the Website channel when the workspace's website connector is off. */
 export function channelOn(channel: Channel): boolean {
   return channel !== 'website' || websiteConnector();
@@ -58,7 +63,7 @@ export function personaSessionInfo(): SessionInfo {
     next: null,
     platform: false,
     workspace,
-    modules: { website_connector: websiteConnector(), advertising: false },
+    modules: { website_connector: websiteConnector(), advertising: advertisingOn() },
     ...mockVisible(),
     incident: mockIncident(),
   };
