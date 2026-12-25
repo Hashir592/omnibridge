@@ -173,6 +173,8 @@ describe('db-main roles and migrations', () => {
       '0113_validate_one_mark',
       '0114_ads_changes',
       '0115_ads_rules',
+      '0116_validate_ads_changes',
+      '0117_ads_changes_by_rule',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

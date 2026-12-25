@@ -1,5 +1,6 @@
 -- 0115 Advertising rules (T-1903: AD-3, ADR-116 15). Runs as ob_owner. Expand only: five new tables,
--- a few columns, and the deletion of a profile's data covers them (AD-5).
+-- a few columns, and the deletion of a profile's data covers them (AD-5). 0116 validates the checks on
+-- app.ads_changes, and 0117 builds its index.
 --
 -- * app.ads_rules: a rule belongs to one profile and has a place in its list. An edit raises the
 --   version and switches it off; only a version with a finished dry run can be switched on. A deleted
@@ -220,20 +221,17 @@ ALTER TABLE app.ads_changes ADD COLUMN rule_why text;
 ALTER TABLE app.ads_changes ADD CONSTRAINT ads_changes_rule
   CHECK ((rule_id IS NULL) = (rule_why IS NULL) AND (rule_id IS NULL) = (rule_version IS NULL)
          AND rule_why IN ('daily', 'budget_days', 'restore')) NOT VALID;
-ALTER TABLE app.ads_changes VALIDATE CONSTRAINT ads_changes_rule;
 ALTER TABLE app.ads_changes ADD CONSTRAINT ads_changes_rule_fk
   FOREIGN KEY (workspace_id, profile_id, rule_id)
   REFERENCES app.ads_rules (workspace_id, profile_id, id) NOT VALID;
-ALTER TABLE app.ads_changes VALIDATE CONSTRAINT ads_changes_rule_fk;
 -- `rule_stopped`: the rule was switched off or changed, or its edit waited too long to be sent.
+-- waiver: replaced by a wider ads_changes_problem_check; T-1903
+-- squawk-ignore ban-drop-constraint
 ALTER TABLE app.ads_changes DROP CONSTRAINT ads_changes_problem_check;
 ALTER TABLE app.ads_changes ADD CONSTRAINT ads_changes_problem_check
   CHECK (problem IN ('not_found', 'out_of_range', 'not_supported', 'read_only', 'already_there',
     'no_change', 'changed_at_amazon', 'refused_by_amazon', 'not_confirmed', 'rule_stopped'))
   NOT VALID;
-ALTER TABLE app.ads_changes VALIDATE CONSTRAINT ads_changes_problem_check;
-CREATE INDEX ads_changes_by_rule ON app.ads_changes (workspace_id, rule_id, created_at DESC)
-  WHERE rule_id IS NOT NULL;
 
 -- AD-5: everything of a profile, now with its rules.
 CREATE OR REPLACE FUNCTION app.ads_profile_data_purge(p_profile uuid) RETURNS jsonb
