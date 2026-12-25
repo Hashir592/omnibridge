@@ -15,16 +15,20 @@ describe('the private folder of docs (ADR-074, ADR-116 4)', () => {
   it('[SEC-5] the secret scan leaves out the providers’ specs and nothing else of docs', () => {
     const toml = readFileSync(new URL('.gitleaks.toml', root), 'utf8');
     const list = /\npaths = \[([\s\S]*?)\n\]/.exec(toml)?.[1] ?? '';
-    const paths = [...list.matchAll(/^ *'''(.+)''',$/gm)].map((m) => new RegExp(m[1] ?? ''));
-    expect(paths.length).toBeGreaterThan(5);
-    const left = (path: string) => paths.some((p) => p.test(path));
-    // `dir` scans see absolute paths, `git` scans see relative ones.
-    for (const at of ['/repo/', '']) {
-      expect(left(`${at}docs/private/specs/amazon-ads/Profiles_v3.yaml`)).toBe(true);
-      expect(left(`${at}docs/private/20261224-S5-to-S3.md`)).toBe(false);
-      expect(left(`${at}docs/design/reference/specs/a.json`)).toBe(false);
-      expect(left(`${at}docs/ops/secrets-register.md`)).toBe(false);
-      expect(left(`${at}packages/crypto/src/index.ts`)).toBe(false);
-    }
+    const paths = [...list.matchAll(/^ *'''(.+)''',$/gm)].map((m) => m[1]);
+    // The whole list, so that no wider path (all of the private folder, say) gets in unseen. Each
+    // starts at a slash or the start: `dir` scans see absolute paths, `git` scans relative ones.
+    expect(paths).toEqual([
+      '(^|/)node_modules/',
+      '(^|/)dist/',
+      String.raw`(^|/)\.astro/`,
+      String.raw`(^|/)pnpm-lock\.yaml$`,
+      '(^|/)playwright-report/',
+      '(^|/)test-results/',
+      String.raw`(^|/)infra/compose/\.secrets/`,
+      String.raw`(^|/)infra/compose/\.local/`,
+      '(^|/)docs/private/specs/',
+      String.raw`(^|/)infra/secrets/dev\.age\.key$`,
+    ]);
   });
 });
