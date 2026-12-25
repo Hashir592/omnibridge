@@ -10,6 +10,7 @@ OmniBridge is a multi-tenant SaaS back office for UK sellers on Amazon, eBay and
    - S3: `S3-builder.md`
    - S4: `S4-reviewer.md`
    - S5: `S5-security.md`
+   - S6: `S6-astra.md` (GPT Astra, Codex on the web; it starts at `AGENTS.md`)
 3. Read **only** these:
    - your task in `docs/backlog.json`
    - the PRD sections that task cites
@@ -69,7 +70,7 @@ It must pass completely before any merge, and **CI is where the full gate runs**
 
 - **Branches:** `task/<task-id>-<short-slug>`, for example `task/T-0101-walking-skeleton`.
 - **Commits:** Conventional Commits, with the PRD IDs in a footer, for example `feat(auth): lock account after 10 failures` followed by `Refs: USR-5, AT-3`.
-- **Merging:** only through a pull request to `main`. Merging needs no wait for Hashir: the session that opened it merges it itself (`gh pr merge --merge --delete-branch`) once CI is green and its tier's checks passed (ADR-053, Hashir 12 Nov 2026). If CI is red, it fixes the branch and then merges. Never merge on red, never force-push, never push to `main`. Hashir's "go" is needed only for **critical** tasks, and comes with the module paste (ADR-077).
+- **Merging:** only through a pull request to `main`. Merging needs no wait for Hashir: the session that opened it merges it itself (`gh pr merge --merge --delete-branch`) once CI is green and its tier's checks passed (ADR-053, Hashir 12 Nov 2026). If CI is red, it fixes the branch and then merges. Never merge on red, never force-push, never push to `main`. S6 never merges: S1 checks and merges its pull requests (ADR-117). Hashir's "go" is needed only for **critical** tasks, and comes with the module paste (ADR-077).
 - **Tests:** every test title cites the IDs it proves, for example `it('[VAT-3] rounds once per rate group', …)`. Write tests **first** for money, VAT, deletion, tenancy and permissions.
 - **Task IDs:** a task's `prd_ids` lists only IDs its module owns. IDs it only helps with go in `supports` (ADR-027).
 - **Handoffs:** a message for another session is printed in chat as a fenced block headed exactly `PASTE INTO SESSION <N>`. It is also saved to `docs/handoffs/<YYYYMMDD-HHMM>-S<from>-to-S<to>.md`. Sessions never talk directly; Hashir carries the messages. When a ruling changes a session's rule file or files it uses, S1 sends that session a short note. **The repo is public:** a handoff or finding about an open Blocker or Major on PII, secrets, sign-in or tenancy is saved only in `docs/private/` (git-ignored) until the fix is merged (ADR-074, ADR-081).
