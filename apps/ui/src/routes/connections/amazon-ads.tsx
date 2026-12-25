@@ -392,7 +392,7 @@ export function AdsProfilesDialog({
                   <label className="flex min-w-0 flex-1 items-start gap-2.5">
                     <input
                       type="checkbox"
-                      className="mt-0.5 size-4"
+                      className="mt-0.5 size-4 shrink-0"
                       checked={pick?.on ?? false}
                       onChange={(e) => {
                         change(p.amazon_profile_id, { on: e.target.checked });
