@@ -3002,7 +3002,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1704",
@@ -3761,7 +3761,7 @@
     {
       "id": "T-0330",
       "module": "M03",
-      "session": "S6",
+      "session": "S2",
       "title": "Finance II screens: fees, payouts, transfers, VAT settlement, P&L and exports",
       "goal": "The finance user finds every figure, sees where it comes from and gives the accountant the files without help.",
       "prd_ids": [],
@@ -3791,7 +3791,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "todo"
+      "status": "review"
     },
     {
       "id": "T-0331",
@@ -3820,12 +3820,12 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "light",
-      "status": "todo"
+      "status": "review"
     },
     {
       "id": "T-0332",
       "module": "M03",
-      "session": "S2",
+      "session": "S6",
       "title": "Cluster editor for Sales & Profit (ADR-116)",
       "goal": "An admin groups channel accounts, so By cluster becomes useful.",
       "prd_ids": [],
@@ -3836,7 +3836,8 @@
       ],
       "scope": [
         "Make, rename, change and delete a cluster on the By cluster tab, on the live routes, as docs/handoffs/20261225-0105-S3-to-S2.md point 1",
-        "A user who is not an admin sees the clusters and no buttons"
+        "A user who is not an admin sees the clusters and no buttons",
+        "From T-0331: a format button on a note takes its own marks away when they are there (ADR-118)"
       ],
       "out_of_scope": [
         "Server logic"
@@ -3879,7 +3880,7 @@
         "Server logic"
       ],
       "depends_on": [
-        "T-0332"
+        "T-1704"
       ],
       "acceptance": [
         "Tests cite the IDs above, on the mock server; axe clean; 375 px and desktop",

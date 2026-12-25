@@ -51,9 +51,7 @@ const screens = [
   { name: 'stock list', path: '/stock', ready: 'of 200 SKUs' },
   { name: 'unmapped listings', path: '/stock/listings', ready: 'Not mapped' },
   { name: 'sales and profit', path: '/sales-profit', ready: 'How contribution profit is made' },
-  { name: 'VAT quarters', path: '/finance', ready: 'VAT payable' },
   { name: 'expenses', path: '/finance/expenses', ready: 'Invoice date' },
-  { name: 'profit and loss', path: '/finance?section=pnl', ready: 'Gross profit' },
   { name: 'eBay health', path: '/account-health/ebay', ready: 'Transaction defect rate' },
   { name: 'users', path: '/users', ready: 'Two-step sign-in' },
   { name: 'user access', path: '/users/usr_5', ready: 'Tabs this user can see' },
@@ -167,6 +165,7 @@ test('[TOOL-3] notes warn before saving text that looks like customer details', 
   page,
 }) => {
   await open(page, '/notes', 'Save note');
+  await page.getByRole('tab', { name: 'Write' }).click();
   await page.getByRole('textbox', { name: 'Note' }).fill('Call 07700 900123 tomorrow');
   await page.getByRole('button', { name: 'Save note' }).click();
   await expect(page.getByRole('alert')).toContainText('phone number');
@@ -203,6 +202,9 @@ test('[TOOL-1] a reminder is added, snoozed and completed', async ({ page }) => 
   await expect(row).toContainText('02/01/2099, 09:00');
   await row.getByRole('button', { name: 'Mark Order tape done' }).click();
   await expect(page.getByRole('list', { name: 'Done' })).toContainText('Order tape');
+  await expect(
+    page.getByRole('list', { name: 'Done' }).getByRole('listitem').first(),
+  ).toContainText('Order tape');
 });
 
 test('[PERM-3] a child user opening an admin page by link sees no data', async ({ page }) => {
@@ -220,7 +222,7 @@ test('[PERM-3] a child user opening an admin page by link sees no data', async (
     dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page.getByText('You do not have access to this page')).toBeVisible();
-  await expect(page.getByText('VAT payable')).toHaveCount(0);
+  await expect(page.getByText('To pay to HMRC')).toHaveCount(0);
 });
 
 // [CS-6] Amazon messages moved to amazon-messages.spec.ts with the T-1803 routes (T-0329).
@@ -327,3 +329,64 @@ test('[WEB-1] with the website connector off, no area shows the Website channel'
   await go('/shipping', 'Shipping');
   await expect(page.locator('option[value="website"]')).toHaveCount(0);
 });
+
+for (const width of [375, 1440]) {
+  test(`[TOOL-2] Read and Write, selected text and keyboard formatting at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/notes', 'Save note');
+    const read = page.getByRole('tab', { name: 'Read' });
+    await expect(read).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Write' }).click();
+    const body = page.getByRole('textbox', { name: 'Note' });
+    await body.fill('Pack glass');
+    await body.selectText();
+    await page.getByRole('button', { name: 'Bold', exact: true }).click();
+    await expect(body).toHaveValue('**Pack glass**');
+    await body.fill('Pack glass');
+    await body.press('Home');
+    await body.press('Shift+End');
+    await body.press('Control+b');
+    await expect(body).toHaveValue('**Pack glass**');
+    await expect(body).toBeFocused();
+    await expect
+      .poll(() =>
+        body.evaluate((el: HTMLTextAreaElement) =>
+          el.value.slice(el.selectionStart, el.selectionEnd),
+        ),
+      )
+      .toBe('Pack glass');
+    await page.getByRole('button', { name: 'Bulleted list' }).click();
+    await expect(body).toHaveValue('- **Pack glass**');
+    await body.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Numbered list' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(body).toHaveValue('1. **Pack glass**');
+    await expectNoSeriousA11yIssues(page);
+    await read.click();
+    await expect(page.locator('ol li strong')).toHaveText('Pack glass');
+    expect(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await expectNoSeriousA11yIssues(page);
+  });
+  test(`[TOOL-1] cancel then delete a completed reminder at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await open(page, '/reminders', 'Coming up');
+    const remove = page.getByRole('button', { name: 'Delete Renew the unit insurance' });
+    await expect(remove).toBeVisible();
+    expect(await page.locator('main').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+    await expectNoSeriousA11yIssues(page);
+    await remove.click();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await remove.click();
+    await page.getByRole('button', { name: 'Delete reminder' }).click();
+    await expect(page.getByText('Reminder deleted')).toBeVisible();
+    await expect(remove).toHaveCount(0);
+  });
+}

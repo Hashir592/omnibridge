@@ -84,7 +84,9 @@ export const BUILT: ReadonlySet<Screen> = new Set<Screen>([
   'service-ebay-feedback',
   'account-health', // Amazon, and:
   'account-health-ebay',
-  'finance', // expenses, recurring, suppliers, employees, payroll; not VAT quarters or P&L
+  'finance',
+  'finance-vat',
+  'finance-pnl',
   'reminders',
   'notes',
   'connections',

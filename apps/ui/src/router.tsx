@@ -8,7 +8,6 @@ import {
   useMatches,
 } from '@tanstack/react-router';
 import { AppStateProvider } from './app/session.tsx';
-import { isShown } from './app/nav.ts';
 import { Shell } from './components/Shell.tsx';
 import { NotFoundPage } from './routes/not-found.tsx';
 import type { ConnectionsSearch } from './routes/connections/page.tsx';
@@ -21,7 +20,12 @@ import type { AmazonFeedbackSearch } from './routes/service/amazon-feedback.tsx'
 import type { AmazonInboxSearch } from './routes/service/amazon-messages.tsx';
 import type { EbayFeedbackSearch } from './routes/service/ebay-feedback.tsx';
 import type { EbayInboxSearch } from './routes/service/ebay-messages.tsx';
-import type { FinanceSearch } from './routes/finance.tsx';
+import type { VatSearch } from './routes/finance/vat.tsx';
+import type { FeesSearch } from './routes/finance/fees.tsx';
+import type { PayoutsSearch, PayoutSearch } from './routes/finance/payouts.tsx';
+import type { PnlSearch } from './routes/finance/profit-and-loss.tsx';
+import type { TransfersSearch } from './routes/finance/transfers.tsx';
+import { rangeSearch, type RangeSearch } from './routes/finance/figures-rules.ts';
 import type { EmployeesSearch } from './routes/finance/employees.tsx';
 import type { ExpensesSearch } from './routes/finance/expenses.tsx';
 import type { PayrollSearch } from './routes/finance/payroll.tsx';
@@ -290,30 +294,126 @@ const stockDetail = createRoute({
   component: lazyRouteComponent(() => import('./routes/stock/detail.tsx'), 'StockDetailPage'),
 });
 
+/** A first and a last day of an address, each only when it is a day. */
+const daysOf = (s: Record<string, unknown>): { from?: string; to?: string } => {
+  const out: { from?: string; to?: string } = {};
+  for (const k of ['from', 'to'] as const) {
+    const v = str(s[k]);
+    if (v && DAY.test(v)) out[k] = v;
+  }
+  return out;
+};
+// T-0330 Finance II screens on the M17 routes: the tab opens on VAT.
 const finance = createRoute({
   getParentRoute: () => root,
   path: '/finance',
-  validateSearch: (s: Record<string, unknown>): FinanceSearch => {
-    const out: FinanceSearch = {};
+  validateSearch: (s: Record<string, unknown>): VatSearch & { section?: 'expenses' | 'pnl' } => {
+    const out: VatSearch & { section?: 'expenses' | 'pnl' } = daysOf(s);
     const section = oneOf(s.section, ['expenses', 'pnl'] as const);
     if (section) out.section = section;
-    const range = oneOf(s.range, ['quarter', 'year'] as const);
-    if (range) out.range = range;
-    for (const k of ['vatCompany', 'quarter'] as const) {
+    const company = str(s.company);
+    if (company) out.company = company;
+    return out;
+  },
+  // Links from before T-0322 and T-0330 gave the expenses and the P&L a section of this page.
+  beforeLoad: ({ search }) => {
+    if (search.section === 'expenses')
+      redirect({ to: '/finance/expenses', replace: true, throw: true });
+    if (search.section === 'pnl')
+      redirect({ to: '/finance/profit-and-loss', replace: true, throw: true });
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/vat.tsx'), 'VatPage'),
+});
+const financePnl = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/profit-and-loss',
+  validateSearch: (s: Record<string, unknown>): PnlSearch => ({
+    ...rangeSearch(s),
+    ...(s.compare === true ? { compare: true as const } : {}),
+  }),
+  component: lazyRouteComponent(
+    () => import('./routes/finance/profit-and-loss.tsx'),
+    'ProfitAndLossPage',
+  ),
+});
+const financeFees = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/fees',
+  validateSearch: (s: Record<string, unknown>): FeesSearch => {
+    const out: FeesSearch = { ...pageParams(s), ...daysOf(s) };
+    const view = oneOf(s.view, ['types', 'invoices'] as const);
+    if (view) out.view = view;
+    const vat = oneOf(s.vat, ['channel', 'derived', 'undecided'] as const);
+    if (vat) out.vat = vat;
+    for (const k of ['account', 'type'] as const) {
       const v = str(s[k]);
       if (v) out[k] = v;
     }
     return out;
   },
-  // Links from before T-0322 gave the expenses a section of this page.
-  // VAT quarters and P&L are mock-ups until M17, so in production the tab opens its expenses.
-  beforeLoad: ({ search }) => {
-    if (search.section === 'expenses' || !isShown('finance-vat'))
-      redirect({ to: '/finance/expenses', replace: true, throw: true });
+  component: lazyRouteComponent(() => import('./routes/finance/fees.tsx'), 'FeesPage'),
+});
+const financePayouts = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/payouts',
+  validateSearch: (s: Record<string, unknown>): PayoutsSearch => {
+    const out: PayoutsSearch = { ...pageParams(s), ...daysOf(s) };
+    const account = str(s.account);
+    if (account) out.account = account;
+    return out;
   },
-  ...(import.meta.env.DEV
-    ? { component: lazyRouteComponent(() => import('./routes/finance.tsx'), 'FinancePage') }
-    : {}),
+  component: lazyRouteComponent(() => import('./routes/finance/payouts.tsx'), 'PayoutsPage'),
+});
+const financePayout = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/payouts/$payoutId',
+  validateSearch: (s: Record<string, unknown>): PayoutSearch => {
+    const out: PayoutSearch = { ...pageParams(s) };
+    const kind = oneOf(s.kind, ['sale', 'refund', 'fee', 'reserve', 'other'] as const);
+    if (kind) out.kind = kind;
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/payouts.tsx'), 'PayoutDetailPage'),
+});
+const financeTransfers = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/transfers',
+  validateSearch: (s: Record<string, unknown>): TransfersSearch => {
+    const out: TransfersSearch = { ...pageParams(s), ...daysOf(s) };
+    const state = oneOf(s.state, ['draft', 'posted', 'dismissed', 'deleted'] as const);
+    if (state) out.state = state;
+    const type = oneOf(s.type, [
+      'fulfilment_service',
+      'overhead_recharge',
+      'stock_recharge',
+      'other',
+    ] as const);
+    if (type) out.type = type;
+    return out;
+  },
+  component: lazyRouteComponent(() => import('./routes/finance/transfers.tsx'), 'TransfersPage'),
+});
+const financeTransfer = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/transfers/$transferId',
+  component: lazyRouteComponent(
+    () => import('./routes/finance/transfers.tsx'),
+    'TransferDetailPage',
+  ),
+});
+const financeReports = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/reports',
+  validateSearch: (s: Record<string, unknown>): RangeSearch => rangeSearch(s),
+  component: lazyRouteComponent(() => import('./routes/finance/reports.tsx'), 'ReportsPage'),
+});
+const financeSettings = createRoute({
+  getParentRoute: () => root,
+  path: '/finance/settings',
+  component: lazyRouteComponent(
+    () => import('./routes/finance/settings.tsx'),
+    'FinanceSettingsPage',
+  ),
 });
 // T-0322 Finance I screens on the M16 routes (static paths win over /finance/expenses/$expenseId).
 const financeExpenses = createRoute({
@@ -586,8 +686,10 @@ const notificationLink = createRoute({
 const reminders = createRoute({
   getParentRoute: () => root,
   path: '/reminders',
-  validateSearch: (s: Record<string, unknown>): RemindersSearch =>
-    s.due === 'today' ? { due: 'today' } : {},
+  validateSearch: (s: Record<string, unknown>): RemindersSearch => ({
+    ...pageParams(s),
+    ...(s.due === 'today' ? { due: 'today' } : {}),
+  }),
   component: lazyRouteComponent(() => import('./routes/reminders.tsx'), 'RemindersPage'),
 });
 const notes = createRoute({
@@ -595,7 +697,7 @@ const notes = createRoute({
   path: '/notes',
   validateSearch: (s: Record<string, unknown>): NotesSearch => {
     const n = str(s.n);
-    return n ? { n } : {};
+    return { ...pageParams(s), ...(n ? { n } : {}) };
   },
   component: lazyRouteComponent(() => import('./routes/notes.tsx'), 'NotesPage'),
 });
@@ -658,6 +760,14 @@ const preview = [
   vatRates,
   stockDetail,
   finance,
+  financePnl,
+  financeFees,
+  financePayouts,
+  financePayout,
+  financeTransfers,
+  financeTransfer,
+  financeReports,
+  financeSettings,
   financeExpenses,
   financeImport,
   financeExpense,

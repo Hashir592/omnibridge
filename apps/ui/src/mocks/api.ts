@@ -4,7 +4,6 @@
  * an `api.GET(...)` call from @omnibridge/contract/client once S3 builds the real route.
  */
 import type { AdsOverview } from './ads.ts';
-import type { Pnl, VatCompany } from './finance.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
 import type { OrderDetail } from './types.ts';
 
@@ -20,9 +19,6 @@ export const mockApi = {
   // T-0305 client preview (PROPOSED SHAPES).
   skus: (params: Params) => getJson<SkuPage | UnmappedPage>(`/api/mock/stock/skus?${qs(params)}`),
   sku: (id: string) => getJson<SkuDetail>(`/api/mock/stock/skus/${encodeURIComponent(id)}`),
-  vat: (companyId: string) =>
-    getJson<VatCompany>(`/api/mock/finance/vat/${encodeURIComponent(companyId)}`),
-  pnl: (params: Params) => getJson<Pnl>(`/api/mock/finance/pnl?${qs(params)}`),
   ads: (params: Params) => getJson<AdsOverview>(`/api/mock/advertising?${qs(params)}`),
 
   // T-0306 client changes (PROPOSED SHAPES).

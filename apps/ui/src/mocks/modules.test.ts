@@ -75,6 +75,8 @@ describe('website_connector off (WEB-1)', () => {
   });
 
   it('[WEB-1] Finance: no website sales line in the P&L', async () => {
-    expect(await onThenOff('/api/mock/finance/pnl?company=co_2')).toEqual({ on: true, off: false });
+    const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    const path = `/api/finance/profit-and-loss?company_id=co_2&from=${day(90)}&to=${day(1)}`;
+    expect(await onThenOff(path)).toEqual({ on: true, off: false });
   });
 });
