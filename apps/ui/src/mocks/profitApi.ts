@@ -20,7 +20,7 @@ import { orderDetail } from './detail.ts';
 import { uid } from './ids.ts';
 import { CLUSTERS, accountDay } from './profit.ts';
 import { DAY, rng } from './random.ts';
-import { channelOn, currentSession } from './session.ts';
+import { advertisingOn, channelOn, currentSession } from './session.ts';
 import { skus } from './stock.ts';
 import type { ChannelAccount, OrderRow } from './types.ts';
 
@@ -105,7 +105,9 @@ function beforeOf(r: Range, compare: string | null): Range {
 
 // ---- Figures -----------------------------------------------------------------------------------
 
-type Parts = Omit<ProfitMoney, 'ad_spend_pence' | 'contribution_profit_pence' | 'margin_bp'>;
+type Parts = Omit<ProfitMoney, 'ad_spend_pence' | 'contribution_profit_pence' | 'margin_bp'> & {
+  ads: number;
+};
 const NOTHING: Parts = {
   gross_sales_pence: 0,
   refunds_pence: 0,
@@ -113,18 +115,20 @@ const NOTHING: Parts = {
   channel_fees_pence: 0,
   cogs_pence: 0,
   label_cost_pence: 0,
+  ads: 0,
 };
 const KEYS = Object.keys(NOTHING) as Array<keyof Parts>;
 const parts = (of: (key: keyof Parts) => number): Parts =>
   Object.fromEntries(KEYS.map((k) => [k, of(k)])) as unknown as Parts;
 
-/** PRF-2, with ad spend not connected. */
-function money(p: Parts): ProfitMoney {
+/** PRF-2. Without the advertising module, ad spend is not connected. */
+function money({ ads, ...p }: Parts): ProfitMoney {
+  const adSpend = advertisingOn() ? ads : null;
   const net = p.gross_sales_pence - p.refunds_pence - p.output_vat_pence;
-  const profit = net - p.channel_fees_pence - p.cogs_pence - p.label_cost_pence;
+  const profit = net - p.channel_fees_pence - (adSpend ?? 0) - p.cogs_pence - p.label_cost_pence;
   return {
     ...p,
-    ad_spend_pence: null,
+    ad_spend_pence: adSpend,
     contribution_profit_pence: profit,
     margin_bp: net > 0 ? Math.round((profit * 10_000) / net) : null,
   };
@@ -162,6 +166,7 @@ function dayOf(a: ChannelAccount, day: string): Sum {
       channel_fees_pence: a.channel === 'website' ? 0 : f.feesPence,
       cogs_pence: f.cogsPence,
       label_cost_pence: f.labelPence,
+      ads: a.channel === 'amazon' ? Math.round(f.grossPence * 0.04) : 0,
     },
   };
 }
@@ -194,7 +199,7 @@ function summary(p: URLSearchParams): ProfitSummary {
       lines_without_cogs: 3,
       labels_without_cost: 0,
       lines_with_provisional_vat: 2,
-      ad_spend_provisional: false,
+      ad_spend_provisional: late && advertisingOn(),
     },
   };
 }
@@ -371,6 +376,8 @@ function orderProfit(o: OrderRow): OrderProfit {
   const fees = missing ? null : line(-fee, -vatOn(fee));
   const label = m.labelPence > 0 ? line(-m.labelPence, -vatOn(m.labelPence)) : null;
   const cogs = sold ? line(-m.cogsPence, -vatOn(m.cogsPence)) : null;
+  const adverts =
+    sold && o.channel === 'amazon' && advertisingOn() ? Math.round(gross * 0.04) : null;
   const rows = [sales, fees, label, cogs].filter((l) => l !== null);
   const profit = line(
     rows.reduce((n, l) => n + l.ex_vat_pence, 0),
@@ -387,7 +394,10 @@ function orderProfit(o: OrderRow): OrderProfit {
       sales.ex_vat_pence > 0
         ? Math.round((profit.ex_vat_pence * 10_000) / sales.ex_vat_pence)
         : null,
-    ad_spend_estimate: null,
+    ad_spend_estimate:
+      adverts === null
+        ? null
+        : { amount_pence: -adverts, profit_after_pence: profit.ex_vat_pence - adverts },
     signals: {
       fees_estimated: !missing && o.channel === 'ebay',
       fees_missing: missing,

@@ -226,6 +226,7 @@ describe('the mock server', () => {
 
 describe('the Sales & Profit screen', () => {
   it('[PRF-1][PRF-2] shows the figures of the period, and says ad spend is not connected', async () => {
+    setPersona('starter'); // its advertising module is off
     render();
     await ready();
     const s = await body<ProfitSummary>('/sales-profit');
@@ -388,6 +389,38 @@ describe('the Sales & Profit screen', () => {
     await ready();
     expect(screen.queryByRole('list', { name: 'Not final yet' })).toBeNull();
     expect(screen.queryByText('Estimate')).toBeNull();
+  });
+
+  it('[AD-5][AD-6][PRF-5] ad spend is a line of its own, Provisional while Amazon corrects it', async () => {
+    const s = await body<ProfitSummary>('/sales-profit');
+    const signals = { ...s.signals, orders_without_fees: 0 };
+    const reply = (ad_spend_provisional: boolean) => {
+      answer = (u) =>
+        u.pathname.endsWith('/sales-profit')
+          ? json({
+              ...s,
+              current: { ...s.current, ad_spend_pence: 12_345 },
+              signals: { ...signals, ad_spend_provisional },
+            })
+          : undefined;
+    };
+    const ads = () =>
+      within(screen.getByRole('table', { name: 'Contribution profit' })).getByRole('row', {
+        name: /ad spend/i,
+      }).textContent;
+    reply(true);
+    render();
+    await ready();
+    expect(ads()).toContain('Provisional');
+    expect(ads()).toContain('−£123.45');
+    expect(screen.getByRole('list', { name: 'Not final yet' }).textContent).toContain(
+      'Amazon still corrects the ad spend',
+    );
+    cleanup();
+    reply(false);
+    render();
+    await ready();
+    expect(ads()).not.toContain('Provisional');
   });
 
   it('[PRF-3] the export asks for the same view and hands over the file', async () => {

@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAppState } from '../app/session.tsx';
-import { Card } from '../components/Card.tsx';
+import { Card, DetailRow } from '../components/Card.tsx';
 import { Statement, type StatementLine } from '../components/Statement.tsx';
 import { SignalLabel } from '../kit/Badge.tsx';
 import { ErrorState } from '../kit/states.tsx';
@@ -116,6 +116,28 @@ function Figures({ p }: { p: OrderProfit }) {
           },
         ]}
       />
+      {p.ad_spend_estimate && (
+        <dl className="border-b border-divider px-5 py-1">
+          <DetailRow
+            label={
+              <span className="flex flex-wrap items-center gap-2">
+                Adverts
+                <SignalLabel
+                  signal="Allocated estimate"
+                  title="This order's share of what the adverts for its SKUs cost that day"
+                />
+              </span>
+            }
+          >
+            <span className="num">{formatPence(p.ad_spend_estimate.amount_pence)}</span>
+          </DetailRow>
+          <DetailRow label="Profit after adverts">
+            <span className="num font-medium">
+              {formatPence(p.ad_spend_estimate.profit_after_pence)}
+            </span>
+          </DetailRow>
+        </dl>
+      )}
       <div className="px-5 py-3 text-xs text-ink-muted">
         <p className="num font-medium text-ink">
           {p.margin_bp === null

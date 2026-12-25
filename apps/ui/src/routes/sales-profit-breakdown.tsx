@@ -168,7 +168,11 @@ function Name({ r, by }: { r: ProfitBreakdownRow; by: ProfitBreakdownBy }) {
     return (
       <Stack
         value={by === 'sku' ? 'Not linked to a SKU' : 'Not in a cluster'}
-        sub={by === 'sku' ? 'Unmapped items, and fees that belong to no order' : accounts}
+        sub={
+          by === 'sku'
+            ? 'Unmapped items, and fees and adverts that belong to no order or SKU'
+            : accounts
+        }
       />
     );
   const co = by === 'company' ? company(r.id) : undefined;

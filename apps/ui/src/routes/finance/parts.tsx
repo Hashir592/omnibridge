@@ -516,6 +516,7 @@ export function ReferenceFields({
   onChange: (patch: Partial<CostForm>) => void;
   errors: Errors;
 }) {
+  const { session } = useAppState();
   return (
     <>
       <Grid>
@@ -555,7 +556,11 @@ export function ReferenceFields({
           type="checkbox"
           checked={f.carrierInvoice}
           onChange={(e) => {
-            onChange({ carrierInvoice: e.target.checked });
+            // An expense has one mark at most.
+            onChange({
+              carrierInvoice: e.target.checked,
+              ...(e.target.checked ? { adInvoice: false } : {}),
+            });
           }}
           className="mt-0.5 size-4 accent-brand-600"
         />
@@ -566,6 +571,28 @@ export function ReferenceFields({
           </span>
         </span>
       </label>
+      {(session?.modules.advertising || f.adInvoice) && (
+        <label className="flex items-start gap-2 text-13">
+          <input
+            type="checkbox"
+            checked={f.adInvoice}
+            onChange={(e) => {
+              onChange({
+                adInvoice: e.target.checked,
+                ...(e.target.checked ? { carrierInvoice: false } : {}),
+              });
+            }}
+            className="mt-0.5 size-4 accent-brand-600"
+          />
+          <span>
+            Amazon’s invoice for these adverts
+            <span className="block text-xs text-ink-muted">
+              Its VAT is claimed. Its cost is left out of the P&L from the first day OmniBridge has
+              the advert reports, which count each day’s spend already.
+            </span>
+          </span>
+        </label>
+      )}
     </>
   );
 }
