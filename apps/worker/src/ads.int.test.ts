@@ -404,9 +404,12 @@ describe('Amazon Ads in the worker (ADS-2 to ADS-4, ADS-6, AD-5)', () => {
     scenarios.set('amazon_ads', key, 'ads_report_too_large');
     expect(await nextReport()).toEqual({ report: 'split' });
     // The other reports of 60 days are halved too, then half of one comes in.
-    let next = await nextReport();
-    while (next?.report === 'split') next = await nextReport();
-    expect(next).toMatchObject({ report: 'stored' });
+    const next: unknown[] = [];
+    while (next.length < 9 && !JSON.stringify(next).includes('stored')) {
+      next.push(await nextReport());
+    }
+    expect(next.slice(0, -1)).toEqual(next.slice(1).map(() => ({ report: 'split' })));
+    expect(next.at(-1)).toMatchObject({ report: 'stored' });
     scenarios.clear();
     expect(platform).toEqual([]);
 

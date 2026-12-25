@@ -89,7 +89,7 @@ The rules below are the contract: a builder who finds a case that is not covered
 - **Order list and shipping desk:**
   - Group members are shown as **adjacent rows**, ordered by placed time.
   - Each member row has a coloured left rail and a thin bracket joining the rows.
-  - The first row carries a chip: "Same buyer · 3 orders".
+  - The first row carries a chip: "Same buyer · 3 orders", shown short as "Same buyer · 3" with the whole text for screen readers (ADR-119).
   - No tinted banner. Each row keeps its own checkbox, status and actions.
 - **Sorting:** the group sorts as one unit, by its earliest member, so its rows are never split by sorting. Pagination never splits a group: a page may run over 50 rows to keep a group whole.
 - **Filters:** when a filter hides some members, the visible rows show "+1 related order not shown"; clicking it clears that filter for the group.

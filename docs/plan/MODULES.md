@@ -50,7 +50,7 @@ Replaced on 12 Nov 2026 after the architecture audit (ADR-054). Requirement owne
 
 Everything else is high, normal or light. M21 is itself the final review.
 
-**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704, T-0330 and T-0331; then T-1903 alone; then M19 with T-0332 and T-0333 (ADR-118). M21 is the final review.
+**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704, T-0330 and T-0331; then T-1903 alone; then M19 with T-0332 to T-0335 (ADR-118, ADR-119). M21 is the final review.
 **S5 audits:** Release 1 before its deploy, Release 2 (with T-1901's sign-in and deletion), then the M21 pen test and final audit.
 
 ## Modules
