@@ -1,4 +1,4 @@
-# Amazon Ads runbook (ADS-1 to ADS-6, AD-2, AD-5, T-1901, T-1902)
+# Amazon Ads runbook (ADS-1 to ADS-6, AD-2, AD-3, AD-5, T-1901 to T-1903)
 
 For Hashir and for whoever is on call. OmniBridge reads a seller's campaigns and daily advertising reports from Amazon Ads, shows what adverts cost and earn, and counts that cost in profit once. Only the worker calls Amazon Ads; web calls it only to finish a sign-in (invariant 17). Development and CI call only the mock (`mocks/provider-mocks`). Amazon's own documents are kept out of git.
 
@@ -199,6 +199,7 @@ Then check:
 2. For the others, the missing days come in with the next daily reports, by themselves.
 3. An account that was connected after the copy was made is not there any more. The seller connects it again.
 4. A profile that an admin had left out after the copy was made is back and is read again. The admin leaves it out once more.
+5. Advertising rules are off until their admins switch them on again (section 10).
 
 ## 8. Edits and new campaigns (AD-2, T-1902)
 
@@ -234,6 +235,7 @@ docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql 
 | `not_found` | The campaign, ad group or keyword is archived or gone at Amazon | Nothing: it cannot be changed any more |
 | `already_there` | Somebody else had added the same keyword or negative | Nothing |
 | `out_of_range` | Amazon does not allow this amount here | Make the edit again with another amount |
+| `rule_stopped` | A rule asked for it, and was switched off, changed or deleted before it was sent, or it waited more than a day | Nothing: it was never sent |
 
 `not_supported` and `no_change` are said on the screen before anything is sent. They should not be in this table: if one is, tell S3.
 
@@ -265,3 +267,49 @@ One uploaded day is enough to leave a charge out. So **upload whole months witho
 docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
   -c "SELECT p.company_id, date_trunc('month', d.day)::date AS month, count(DISTINCT d.day) AS days, min(d.day), max(d.day) FROM app.ads_campaign_days d JOIN app.ads_profiles p ON p.workspace_id = d.workspace_id AND p.id = d.profile_id WHERE p.source = 'csv' GROUP BY 1, 2 ORDER BY 1, 2"
 ```
+
+## 10. Rules (AD-3, T-1903)
+
+A rule changes bids, budgets, states or negatives by itself, on the figures of the last days. Only admins make, change, order, try and switch them. Everybody with the Advertising tab can read them and their run log.
+
+**A run changes nothing at all when something is not right.** The run log and a notice say why. The rule stays on and runs again at its next time.
+
+| `stopped` | What it means | What to do |
+|---|---|---|
+| `old_data` | The figures end more than 2 days ago, or the list of campaigns and bids is older than 2 days | Section 4: why no reports come in |
+| `missing_data` | The rule looks further back than the days we hold | Wait for the history, or let the rule look at fewer days |
+| `too_many_changes` | It would change more items than the setting allows (100) | Read what it wanted with a dry run. Make the rule narrower, or raise the setting on purpose |
+| `paused` | The account's kill switch or the maintenance switch was on | Nothing, once the switch is off |
+| `rule_changed` | A dry run only: the rule was edited or deleted while it was tried | Try it again |
+| `failed` | The profile cannot be edited, or the job failed every time | Re-authorise if the connection has ended. Else look for the failed `ads.rule_run` job in the console |
+
+**What a rule leaves alone:** an item that anybody changed in the last 7 days here or at Amazon, one that a rule changed in the last 7 days, and one that another rule has (pause wins, then the first in the list). The log says which. A setting holds the 7 days.
+
+**Its edits go the way of section 8,** with the same codes. When Amazon refuses one, the admins are told once, within the hour. An edit that waited more than a day is not sent any more.
+
+**Budgets by day of the week.** On its days, from midnight London time, the rule sets its budget. After them, and when it is switched off, changed or deleted, the usual budget goes back. If Amazon does not take that, it is tried again each day.
+
+- Somebody changed the budget on one of those days: the rule leaves it, and that amount is the usual one from then on.
+- **After Disconnect or lost rights OmniBridge cannot put a budget back.** Tell the seller to look at the campaigns below in Amazon's console.
+
+What the rules hold now, and their last runs. IDs, amounts and codes only:
+
+```bash
+docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
+  -c "SELECT campaign_id, rule_id, usual_pence, now_pence, set_pence, left_alone, restored_on FROM app.ads_rule_budgets" \
+  -c "SELECT started_at, rule_id, dry, state, stopped, items_checked, items_matched, changes FROM app.ads_rule_runs ORDER BY started_at DESC LIMIT 30" \
+  -c "SELECT id, is_on, next_run_at, version FROM app.ads_rules WHERE position IS NOT NULL ORDER BY next_run_at"
+```
+
+A rule that is on with a `next_run_at` more than an hour ago does not run: look for failed jobs, and tell S3.
+
+**After a restore** the rules are as they were in the copy: one that was switched off since is on again. Before the worker starts, switch all of them off, and let each admin try and switch on what is still wanted:
+
+```bash
+docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
+  -c "UPDATE app.ads_rules SET is_on = false, next_run_at = NULL WHERE is_on"
+```
+
+The budgets they held go back by themselves within the hour.
+
+**Verify live (after section 3).** With one paused test campaign: make a rule that changes one bid, try it, switch it on, and compare the log with Amazon's console after its run. Then one budget by day of the week, over the end of its day.

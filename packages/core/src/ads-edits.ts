@@ -30,7 +30,9 @@ export type AdsEditProblem =
   | 'no_change'
   | 'changed_at_amazon'
   | 'refused_by_amazon'
-  | 'not_confirmed';
+  | 'not_confirmed'
+  /** AD-3: its rule was switched off or changed, or it waited too long to be sent. */
+  | 'rule_stopped';
 
 /** One edit, in our own IDs. Which of the values it has follows from its kind. */
 export interface AdsEdit {

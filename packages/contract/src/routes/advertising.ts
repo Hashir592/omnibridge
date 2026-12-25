@@ -652,6 +652,8 @@ export const AdsEditProblemSchema = z
     'refused_by_amazon',
     /** Amazon never confirmed it, and it was not found there. It is not sent again by itself. */
     'not_confirmed',
+    /** Its rule was switched off or changed, or the edit waited too long. It was not sent. */
+    'rule_stopped',
   ])
   .meta({ id: 'AdsEditProblem' });
 

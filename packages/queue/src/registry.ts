@@ -458,6 +458,42 @@ export const adsWatchJob = defineJob({
   expireInSeconds: 600,
 });
 
+/**
+ * T-1903 (AD-3): one run of an advertising rule whose time has come, one dry run an admin asked for,
+ * and hourly what the rules left open. A run and its edits are one transaction (ADR-116 15).
+ */
+const AdsRulePayloadSchema = z.object({ rule_id: z.uuid() }).strict();
+export type AdsRulePayload = z.infer<typeof AdsRulePayloadSchema>;
+export const adsRuleRunJob = defineJob({
+  type: 'ads.rule_run',
+  payload: AdsRulePayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 4, delaySeconds: 60, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 600,
+});
+const AdsRuleDryPayloadSchema = z.object({ run_id: z.uuid() }).strict();
+export type AdsRuleDryPayload = z.infer<typeof AdsRuleDryPayloadSchema>;
+export const adsRuleDryJob = defineJob({
+  type: 'ads.rule_dry',
+  payload: AdsRuleDryPayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 2, delaySeconds: 10, backoff: true, maxDelaySeconds: 60 },
+  expireInSeconds: 600,
+});
+export const adsRuleCareJob = defineJob({
+  type: 'ads.rule_care',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 60, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 600,
+});
+
+/** Every five minutes: the rules that are due, and once an hour their care. */
+export const adsRulesSweepJob = definePlatformJob({
+  type: 'ads.rules-sweep',
+  cron: '*/5 * * * *',
+  heavy: false,
+});
+
 /** Hourly: one ads.watch job per workspace. */
 export const adsWatchSweepJob = definePlatformJob({
   type: 'ads.watch-sweep',
@@ -687,6 +723,9 @@ export const JOBS: readonly JobDefinition[] = [
   adsStructureJob,
   adsReportJob,
   adsWatchJob,
+  adsRuleRunJob,
+  adsRuleDryJob,
+  adsRuleCareJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
   amazonMessagesKeepJob,
@@ -875,6 +914,7 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   financeDailySweepJob,
   amazonWatchSweepJob,
   adsWatchSweepJob,
+  adsRulesSweepJob,
   adsQueueJob,
   amazonAppWatchJob,
   amazonMailPollJob,

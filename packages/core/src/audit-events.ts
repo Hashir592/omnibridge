@@ -50,6 +50,23 @@ const FINANCE_FIELDS = [
   'attachment',
 ] as const;
 
+/** An advertising rule (T-1903): `conditions` and `schedule` as short texts of their own codes. */
+const ADS_RULE_FIELDS = [
+  'profile_id',
+  'applies_to',
+  'campaign_ids',
+  'conditions',
+  'lookback_days',
+  'action',
+  'percent_bp',
+  'amount_pence',
+  'schedule',
+  'max_change_bp',
+  'min_bid_pence',
+  'max_bid_pence',
+  'version',
+] as const;
+
 const TRANSFER_FIELDS = [
   'from_company_id',
   'to_company_id',
@@ -311,7 +328,15 @@ export const AUDIT_EVENTS = {
     'match_type',
     'bid_pence',
     'budget_pence',
+    // T-1903: the rule that made it.
+    'rule_id',
   ]),
+  // T-1903 (AD-3): the advertising rules. A name is a person's own words, so it is not kept here.
+  'advertising.rule_created': spec('ads_rule', ADS_RULE_FIELDS),
+  'advertising.rule_changed': spec('ads_rule', ADS_RULE_FIELDS),
+  'advertising.rule_deleted': spec('ads_rule', ADS_RULE_FIELDS),
+  'advertising.rule_switched': spec('ads_rule', ['on', 'version']),
+  'advertising.rules_ordered': spec('ads_profile', ['rule_ids']),
   // T-1901 (ADS-2): Amazon's IDs of the profiles an Ads account is read for.
   'advertising.profiles_changed': spec('channel_account', ['profile_ids']),
   // T-1902 (ADS-5): a console report uploaded for a company; its days and rows, no figures.

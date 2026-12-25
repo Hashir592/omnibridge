@@ -71,6 +71,7 @@ export async function startPlatformJobs({
   watchEbayTermination,
   watchAmazon,
   watchAds,
+  runAdsRules,
   askNextAdsReport,
   watchAmazonApp,
   readAmazonMail,
@@ -108,6 +109,8 @@ export async function startPlatformJobs({
   watchAmazon: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1901: one ads.watch job per workspace (AD-5), hourly. */
   watchAds: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1903: the advertising rules that are due (AD-3), every five minutes. */
+  runAdsRules: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1901: the platform's next Ads report, if one may be asked for (ADS-4), every minute. */
   askNextAdsReport: () => Promise<boolean>;
   /** T-1801: the Amazon app's own limits (AMZ-2, AMZ-10), daily. */
@@ -183,6 +186,9 @@ export async function startPlatformJobs({
       },
       'ads.watch-sweep': async () => {
         await watchAds(directory);
+      },
+      'ads.rules-sweep': async () => {
+        await runAdsRules(directory);
       },
       'ads.queue': async () => {
         await askNextAdsReport();

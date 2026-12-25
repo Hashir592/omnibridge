@@ -581,31 +581,18 @@ export class AdsFigureRepository {
          WHERE c.state <> 'archived' AND g.state <> 'archived'
            AND c.ad_product = 'sponsored_products'
          ORDER BY f.spend_pence DESC, lower(f.term), g.id`.execute(trx);
-      const { rows: negatives } = await sql<{
-        campaign_id: string;
-        ad_group_id: string | null;
-        text: string;
-        match_type: AdsMatchType | null;
-      }>`
-        SELECT t.campaign_id, t.ad_group_id, t.text, t.match_type FROM app.ads_targets t
-         WHERE t.workspace_id = ${ctx.workspaceId}::uuid AND t.negative AND t.state <> 'archived'
-           AND t.campaign_id = ANY (${rows.map((r) => r.campaign_id)}::uuid[])
-         UNION ALL
-        SELECT h.campaign_id, h.ad_group_id, h.text, h.new_word FROM app.ads_changes h
-         WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.kind = 'negative_add'
-           AND h.done_at IS NULL AND h.problem IS NULL
-           AND h.campaign_id = ANY (${rows.map((r) => r.campaign_id)}::uuid[])`.execute(trx);
-      const by = Map.groupBy(negatives, (n) => n.ad_group_id ?? n.campaign_id);
+      const by = await readNegatives(
+        trx,
+        ctx,
+        rows.map((r) => r.campaign_id),
+      );
       const left = rows.filter(
         (r) =>
           adsTermAllowed(r.term) &&
-          !adsCoveredBy(
-            r.term,
-            [...(by.get(r.ad_group_id) ?? []), ...(by.get(r.campaign_id) ?? [])].map((n) => ({
-              text: n.text,
-              matchType: n.match_type,
-            })),
-          ),
+          !adsCoveredBy(r.term, [
+            ...(by.get(r.ad_group_id) ?? []),
+            ...(by.get(r.campaign_id) ?? []),
+          ]),
       );
       const { offset, limit } = asked.page;
       return {
@@ -959,9 +946,29 @@ async function readDays(
   return { total: adsMetrics(total), series };
 }
 
+/** AD-4: what is a negative or on its way to be one, by the ad group or campaign it is in. */
+export async function readNegatives(
+  trx: Trx,
+  ctx: TenantContext,
+  campaignIds: readonly string[],
+): Promise<Map<string, { text: string; matchType: AdsMatchType | null }[]>> {
+  const ids = [...new Set(campaignIds)];
+  const { rows } = await sql<{ place: string; text: string; matchType: AdsMatchType | null }>`
+    SELECT coalesce(t.ad_group_id, t.campaign_id) AS place, t.text, t.match_type AS "matchType"
+      FROM app.ads_targets t
+     WHERE t.workspace_id = ${ctx.workspaceId}::uuid AND t.negative AND t.state <> 'archived'
+       AND t.campaign_id = ANY (${ids}::uuid[])
+     UNION ALL
+    SELECT coalesce(h.ad_group_id, h.campaign_id), h.text, h.new_word FROM app.ads_changes h
+     WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.kind = 'negative_add'
+       AND h.done_at IS NULL AND h.problem IS NULL
+       AND h.campaign_id = ANY (${ids}::uuid[])`.execute(trx);
+  return Map.groupBy(rows, (r) => r.place);
+}
+
 // ---- Settings --------------------------------------------------------------------------------------
 
-async function readSettings(
+export async function readSettings(
   trx: Trx,
   ctx: TenantContext,
   suffix: RawBuilder<unknown> = sql``,

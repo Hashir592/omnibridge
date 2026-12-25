@@ -62,6 +62,7 @@ const TYPES: Record<string, MockType> = {
   'forecast.low_stock': { title: 'Low stock: reorder', severity: 'info', tab: 'forecasting' },
   'finance.bill_due': { title: 'Unpaid bill due or overdue', severity: 'warning', tab: 'finance' },
   'ads.rule_changes': { title: 'Ads rule run made changes', severity: 'info', tab: 'advertising' },
+  'ads.rule_stopped': { title: 'Ads rule did not run', severity: 'warning', tab: 'advertising' },
   'reminders.due': { title: 'Reminder due', severity: 'info', tab: 'reminders' },
   'users.access_review_due': {
     title: 'Quarterly access review due',

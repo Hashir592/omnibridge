@@ -5,6 +5,8 @@ import {
   adsKeywordKey,
   adsMoreThanDouble,
   isAdsAddition,
+  londonDate,
+  londonInstant,
   type AdsEdit,
   type AdsEditKind,
   type AdsEditProblem,
@@ -43,11 +45,21 @@ export type AdsEnqueue = (
   },
 ) => Promise<{ id: string }>;
 
-/** Who makes an edit: a person, or a rule (AD-3). */
-export type AdsEditor = { userId: string; ip?: string } | { ruleId: string };
+/** Why a rule makes an edit: a daily run, a budget by day of the week, or the usual one again. */
+export type AdsRuleWhy = 'daily' | 'budget_days' | 'restore';
+/** Who makes an edit: a person, or one version of a rule (AD-3). */
+export type AdsEditor =
+  { userId: string; ip?: string } | { ruleId: string; version: number; why: AdsRuleWhy };
 
 export type AdsEditRefusal =
-  'not_found' | 'edit_refused' | 'confirmation_required' | 'not_stopped' | 'ads_connected';
+  | 'not_found'
+  | 'edit_refused'
+  | 'confirmation_required'
+  | 'not_stopped'
+  | 'ads_connected'
+  | 'dry_run_needed'
+  | 'too_many_rules'
+  | 'rules_changed';
 
 /** Nothing is saved and nothing is queued. */
 export class AdsEditRefused extends Error {
@@ -131,7 +143,8 @@ export type AdsChangeResult =
 /** The values Amazon has now, by our own ID of the row. */
 export interface AdsSeen {
   level: Level;
-  rows: { id: string; state: AdsState; pence: number | null }[];
+  /** `ours`: another value than the one held is our own edit, not somebody else's. */
+  rows: { id: string; state: AdsState; pence: number | null; ours: boolean }[];
 }
 
 interface PlaceRow {
@@ -168,10 +181,10 @@ export const WRITABLE = sql`(p.source = 'amazon' AND p.picked AND p.can_edit AND
      AND x.deletion_started_at IS NULL))`;
 
 /** What a change is about: the row itself, or where an addition goes. */
-const ITEM = (alias: string) =>
+export const ADS_CHANGE_ITEM = (alias: string) =>
   sql`coalesce(${sql.ref(`${alias}.target_id`)}, ${sql.ref(`${alias}.ad_group_id`)},
                ${sql.ref(`${alias}.campaign_id`)})`;
-const OPEN = (alias: string) =>
+export const ADS_CHANGE_OPEN = (alias: string) =>
   sql`(${sql.ref(`${alias}.done_at`)} IS NULL AND ${sql.ref(`${alias}.problem`)} IS NULL)`;
 
 export class AdsChangeRepository {
@@ -200,7 +213,7 @@ export class AdsChangeRepository {
     by: AdsEditor,
     edits: readonly AdsEdit[],
     { confirmed }: { confirmed: boolean },
-  ): Promise<{ batchId: string; queued: number }> {
+  ): Promise<{ batchId: string; queued: number; /** In the order of the edits. */ ids: string[] }> {
     const enqueue = this.#enqueue;
     if (enqueue === undefined) throw new Error('This repository cannot send Ads edits');
     return withBoundTenant(this.#db, ctx, async (trx, own) => {
@@ -217,6 +230,7 @@ export class AdsChangeRepository {
 
       const at = this.#now();
       const batchId = randomUUID();
+      const ids = edits.map(() => randomUUID());
       const writes = new Map<string, { edit: AdsEdit; place: PlaceRow; position: number }[]>();
       edits.forEach((edit, position) => {
         const place = one([places[position]]);
@@ -247,7 +261,7 @@ export class AdsChangeRepository {
             trx,
             part.map(({ edit, place, position }) => ({
               workspace_id: own.workspaceId,
-              id: randomUUID(),
+              id: one([ids[position]]),
               company_id: place.company_id,
               profile_id: place.profile_id,
               batch_id: batchId,
@@ -277,7 +291,7 @@ export class AdsChangeRepository {
           ...valuesOf(edit, edit.to),
         });
       }
-      return { batchId, queued: edits.length };
+      return { batchId, queued: edits.length, ids };
     });
   }
 
@@ -299,7 +313,7 @@ export class AdsChangeRepository {
         : { actor: { kind: 'system' as const } }),
       entityId,
       before,
-      after,
+      after: 'userId' in by ? after : { ...after, rule_id: by.ruleId },
     });
   }
 
@@ -328,13 +342,14 @@ export class AdsChangeRepository {
           AND ${is('h.batch_id', asked.batchId)} AND ${is('h.rule_id', asked.ruleId)}
           AND ${asked.state === undefined ? sql`true` : sql`${STATE} = ${asked.state}`}`;
       const { rows } = await sql<ChangeRow>`
-        SELECT x.*, c.name AS campaign, u.name AS user_name
+        SELECT x.*, c.name AS campaign, u.name AS user_name, r.name AS rule_name
           FROM (SELECT h.*, ${STATE} AS state ${from}
                  ORDER BY h.created_at DESC, h.position, h.id
                  LIMIT ${asked.page.limit} OFFSET ${asked.page.offset}) x
           LEFT JOIN app.ads_campaigns c ON c.workspace_id = x.workspace_id
             AND c.profile_id = x.profile_id AND c.id = x.campaign_id
           LEFT JOIN app.users u ON u.id = x.user_id
+          LEFT JOIN app.ads_rules r ON r.workspace_id = x.workspace_id AND r.id = x.rule_id
          ORDER BY x.created_at DESC, x.position, x.id`.execute(trx);
       const { rows: count } = await sql<{ n: string }>`
         SELECT count(*)::text AS n ${from}`.execute(trx);
@@ -344,9 +359,20 @@ export class AdsChangeRepository {
 
   // ---- Sent (the worker) -----------------------------------------------------------------------
 
-  /** What of a write is still to be made; undefined when nothing is. */
+  /**
+   * What of a write is still to be made; undefined when nothing is. A rule's edit that waited past
+   * its time, behind a switch for example, is not made any more: its figures are old.
+   */
   open(ctx: TenantContext, writeId: string): Promise<AdsOpenWrite | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const at = this.#now();
+      await withdrawRuleEdits(
+        trx,
+        ctx,
+        sql`h.write_id = ${writeId}::uuid AND h.created_at < CASE h.rule_why
+              WHEN 'budget_days' THEN ${londonInstant(londonDate(at), '00:00')}::timestamptz
+              ELSE ${new Date(at.getTime() - RULE_EDIT_MS)}::timestamptz END`,
+      );
       const { rows } = await sql<{
         id: string;
         kind: AdsEditKind;
@@ -364,7 +390,7 @@ export class AdsChangeRepository {
         ad_product: AdProduct;
         writable: boolean;
       }>`
-        SELECT h.id, h.kind, ${ITEM('h')} AS row_id,
+        SELECT h.id, h.kind, ${ADS_CHANGE_ITEM('h')} AS row_id,
                coalesce(t.amazon_target_id, g.amazon_ad_group_id, c.amazon_campaign_id) AS amazon_id,
                h.ad_group_id IS NULL AS at_campaign, h.old_pence, h.new_pence, h.old_word,
                h.new_word, h.text, h.sent_at IS NOT NULL AS sent, h.profile_id,
@@ -378,7 +404,7 @@ export class AdsChangeRepository {
           LEFT JOIN app.ads_targets t ON t.workspace_id = h.workspace_id
             AND t.profile_id = h.profile_id AND t.id = h.target_id
          WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.write_id = ${writeId}::uuid
-           AND ${OPEN('h')}
+           AND ${ADS_CHANGE_OPEN('h')}
          ORDER BY h.position`.execute(trx);
       const [first] = rows;
       if (first === undefined) return undefined;
@@ -402,14 +428,23 @@ export class AdsChangeRepository {
     });
   }
 
-  /** `at`: just before the send. Null: Amazon said that it did not do them. */
-  async markSent(ctx: TenantContext, ids: readonly string[], at: Date | null): Promise<void> {
-    if (ids.length === 0) return;
-    await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql`UPDATE app.ads_changes h SET sent_at = ${at}
+  /**
+   * `at`: just before the send. Null: Amazon said that it did not do them. False: one of them was
+   * withdrawn meanwhile, and none is marked.
+   */
+  markSent(ctx: TenantContext, ids: readonly string[], at: Date | null): Promise<boolean> {
+    if (ids.length === 0) return Promise.resolve(true);
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql`
+        SELECT 1 FROM app.ads_changes h
+         WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.id = ANY (${[...ids]}::uuid[])
+           AND ${ADS_CHANGE_OPEN('h')} FOR UPDATE`.execute(trx);
+      if (at !== null && rows.length < ids.length) return false;
+      await sql`UPDATE app.ads_changes h SET sent_at = ${at}
            WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.id = ANY (${[...ids]}::uuid[])
-             AND ${OPEN('h')}`.execute(trx),
-    );
+             AND ${ADS_CHANGE_OPEN('h')}`.execute(trx);
+      return true;
+    });
   }
 
   /** Stores results, and the values Amazon has now, so the screens show them at once. */
@@ -436,7 +471,7 @@ export class AdsChangeRepository {
            SET done_at = CASE WHEN r.problem IS NULL THEN ${at}::timestamptz END, problem = r.problem
           FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r (id uuid, problem text)
          WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.id = r.id
-           AND ${OPEN('h')}`.execute(trx);
+           AND ${ADS_CHANGE_OPEN('h')}`.execute(trx);
     });
   }
 
@@ -456,13 +491,23 @@ export class AdsChangeRepository {
                  ELSE 'not_confirmed' END
           FROM app.outbound_writes w
          WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.write_id = ${writeId}::uuid
-           AND ${OPEN('h')} AND w.workspace_id = h.workspace_id AND w.id = h.write_id
+           AND ${ADS_CHANGE_OPEN('h')} AND w.workspace_id = h.workspace_id AND w.id = h.write_id
            AND w.state = 'failed'`.execute(trx),
     );
   }
 }
 
 // ---- Checking --------------------------------------------------------------------------------------
+
+/** A rule's daily edit is sent within a day of its run, or not at all. */
+const RULE_EDIT_MS = 24 * 3_600_000;
+
+/** Takes back what a rule asked for and is not sent; the usual budget always goes on (AD-3). */
+export const withdrawRuleEdits = (trx: Trx, ctx: TenantContext, which: RawBuilder<unknown>) =>
+  sql`
+    UPDATE app.ads_changes h SET problem = 'rule_stopped'
+     WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.rule_why IN ('daily', 'budget_days')
+       AND h.sent_at IS NULL AND ${ADS_CHANGE_OPEN('h')} AND ${which}`.execute(trx);
 
 const valueNow = (kind: AdsEditKind, p: PlaceRow): AdsEdit['to'] => {
   switch (kind) {
@@ -498,7 +543,9 @@ function valuesOf(edit: AdsEdit, { pence, word }: AdsEdit['to']): Record<string,
 }
 
 export const editorColumns = (by: AdsEditor) =>
-  'userId' in by ? { user_id: by.userId, rule_id: null } : { user_id: null, rule_id: by.ruleId };
+  'userId' in by
+    ? { user_id: by.userId, rule_id: null, rule_version: null, rule_why: null }
+    : { user_id: null, rule_id: by.ruleId, rule_version: by.version, rule_why: by.why };
 
 export async function insertChanges(trx: Trx, rows: readonly Record<string, unknown>[]) {
   await sql`
@@ -590,9 +637,9 @@ async function readTaken(
     new_word: string | null;
     text: string | null;
   }>`
-    SELECT h.kind, ${ITEM('h')} AS item, h.new_pence, h.new_word, h.text FROM app.ads_changes h
-     WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND ${OPEN('h')}
-       AND ${ITEM('h')} = ANY (${ids}::uuid[])`.execute(trx);
+    SELECT h.kind, ${ADS_CHANGE_ITEM('h')} AS item, h.new_pence, h.new_word, h.text FROM app.ads_changes h
+     WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND ${ADS_CHANGE_OPEN('h')}
+       AND ${ADS_CHANGE_ITEM('h')} = ANY (${ids}::uuid[])`.execute(trx);
   return new Set([
     ...held.map((t) =>
       additionKey(t.negative ? 'negative_add' : 'keyword_add', t.place, t.match_type, t.text),
@@ -731,6 +778,7 @@ interface ChangeRow {
   problem: AdsEditProblem | null;
   rule_id: string | null;
   user_name: string | null;
+  rule_name: string | null;
   created_at: Date;
   done_at: Date | null;
 }
@@ -751,7 +799,7 @@ const changeOf = (r: ChangeRow): AdsChange => ({
   by:
     r.rule_id === null
       ? { kind: 'user', name: r.user_name ?? '' }
-      : { kind: 'rule', ruleId: r.rule_id, name: '' },
+      : { kind: 'rule', ruleId: r.rule_id, name: r.rule_name ?? '' },
   at: r.created_at,
   doneAt: r.done_at,
 });
@@ -763,10 +811,10 @@ export async function readWaiting(
   ids: readonly string[],
 ): Promise<Map<string, { waitingChanges: number; lastChangeFailed: boolean }>> {
   const { rows } = await sql<{ item: string; waiting: string; failed: boolean }>`
-    SELECT ${ITEM('h')} AS item, count(*) FILTER (WHERE ${OPEN('h')})::text AS waiting,
+    SELECT ${ADS_CHANGE_ITEM('h')} AS item, count(*) FILTER (WHERE ${ADS_CHANGE_OPEN('h')})::text AS waiting,
            (array_agg(h.problem IS NOT NULL ORDER BY h.created_at DESC, h.position DESC))[1] AS failed
       FROM app.ads_changes h
-     WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND ${ITEM('h')} = ANY (${[...ids]}::uuid[])
+     WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND ${ADS_CHANGE_ITEM('h')} = ANY (${[...ids]}::uuid[])
        AND h.kind IN ('campaign_state', 'campaign_budget', 'ad_group_bid', 'target_state',
                       'target_bid')
      GROUP BY 1`.execute(trx);
@@ -787,9 +835,13 @@ async function storeSeen(trx: Trx, ctx: TenantContext, seen: AdsSeen, at: Date):
   const value = mayBeNone ? sql`s.pence` : sql`coalesce(s.pence, ${sql.ref(`t.${pence}`)})`;
   await sql`
     UPDATE ${sql.table(table)} t
-       SET state = s.state, ${sql.id(pence)} = ${value}, read_at = ${at}
+       SET state = s.state, ${sql.id(pence)} = ${value}, read_at = ${at},
+           changed_outside_at = CASE
+             WHEN NOT s.ours AND (t.state <> s.state
+                                  OR ${sql.ref(`t.${pence}`)} IS DISTINCT FROM ${value}) THEN ${at}
+             ELSE t.changed_outside_at END
       FROM jsonb_to_recordset(${JSON.stringify(seen.rows)}::jsonb)
-           AS s (id uuid, state text, pence bigint)
+           AS s (id uuid, state text, pence bigint, ours boolean)
      WHERE t.workspace_id = ${ctx.workspaceId}::uuid AND t.id = s.id`.execute(trx);
 }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { londonDate, Notifier, type AdsEdit, type TenantContext } from '@omnibridge/core';
+import { addDays, londonDate, Notifier, type AdsEdit, type TenantContext } from '@omnibridge/core';
 import { generateKekLine, parseKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccountCredentials,
@@ -7,6 +7,8 @@ import {
   AdsChangeRepository,
   AdsDraftRepository,
   AdsEditRefused,
+  AdsRuleEngine,
+  AdsRuleRepository,
   AdsWarehouse,
   ChannelAccountRepository,
   CompanyRepository,
@@ -19,6 +21,7 @@ import {
   Tenancy,
   WorkspaceRepository,
   type AdsNewCampaignInput,
+  type AdsRuleInput,
   type MainDbHandle,
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
@@ -40,6 +43,12 @@ import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/te
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { adsEditOperations } from './ads-edits.ts';
+import {
+  adsRuleCareHandler,
+  adsRuleDryHandler,
+  adsRuleRunHandler,
+  sweepAdsRules,
+} from './ads-rules.ts';
 import { adsProfilesHandler, adsStructureHandler } from './ads.ts';
 import { outboundSendHandler } from './outbound.ts';
 
@@ -58,7 +67,8 @@ interface Shop {
 
 /**
  * T-1902 (AD-2): edits and new campaigns from the repository to the Ads mock and back, on real
- * PostgreSQL through the outbound path. The mock counts what reached it.
+ * PostgreSQL through the outbound path. The mock counts what reached it. At the end the rules, whose
+ * edits go the same way (T-1903: AD-3).
  */
 describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
   let cluster: RoleCluster;
@@ -865,5 +875,202 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     expect(await work()).toEqual({ sent: true });
     expect(reached).toEqual([]);
     expect(await refusal(draftNow(made.id))).toBe('not_found');
+  });
+
+  describe('the advertising rules (AD-3, NTF-1, ADR-116 15)', () => {
+    const now = () => clock;
+    const engine = () => new AdsRuleEngine(db.db, { changes, now });
+    const rules = () => new AdsRuleRepository(db.db, { changes, now });
+    const notifier = () => ports.notifier;
+    const every = { offset: 0, limit: 50 };
+
+    /** Yesterday's figures: the keyword cost £10 and sold for £20. */
+    const figures = async (s: Shop, keywordId: string) => {
+      const day = addDays(londonDate(clock), -1);
+      await root.query('DELETE FROM app.ads_coverage WHERE profile_id = $1', [s.profile]);
+      await root.query(
+        `INSERT INTO app.ads_coverage (workspace_id, company_id, profile_id, dataset, from_day,
+           to_day, read_at)
+         SELECT workspace_id, company_id, id, 'targets', $2::date - 30, $2::date, $3
+           FROM app.ads_profiles WHERE id = $1`,
+        [s.profile, day, clock],
+      );
+      await root.query('UPDATE app.ads_profiles SET structure_read_at = $2 WHERE id = $1', [
+        s.profile,
+        clock,
+      ]);
+      await root.query(
+        `INSERT INTO app.ads_target_days (workspace_id, company_id, profile_id, campaign_id,
+           ad_group_id, target_id, day, impressions, clicks, spend_pence, orders, units, sales_pence)
+         SELECT workspace_id, company_id, profile_id, campaign_id, ad_group_id, id, $2::date, 900,
+                40, 1000, 2, 2, 2000 FROM app.ads_targets WHERE id = $1`,
+        [keywordId, day],
+      );
+    };
+    const RULE: AdsRuleInput = {
+      name: 'Dear keywords',
+      appliesTo: 'targets',
+      campaignIds: null,
+      conditions: [{ metric: 'acos', is: 'above', value: 4_000 }],
+      lookbackDays: 7,
+      action: { kind: 'bid_up', percentBp: 1_000 },
+      schedule: { kind: 'daily', time: '13:00' },
+      maxChangeBp: 5_000,
+      minBidPence: 2,
+      maxBidPence: 1_000,
+    };
+    /** A rule that is on, tried first as its admin does, and the time of its next run. */
+    const live = async (s: Shop) => {
+      const made = await inA((c) => rules().create(c, by, s.profile, RULE));
+      const { run } = await inA((c) => rules().dryRun(c, made.id, 1));
+      const handler = adsRuleDryHandler({ rules: engine() });
+      const j = job('ads.rule_dry', s.account, { run_id: run.id });
+      await inA((ctx) => handler.commit({ ...j, ctx }, undefined));
+      const { nextRunAt } = await inA((c) =>
+        rules().switch(c, by, made.id, { on: true, expectedVersion: 1 }),
+      );
+      if (nextRunAt === null) throw new Error('not on');
+      return { id: made.id, nextRunAt };
+    };
+    const runRule = (s: Shop, ruleId: string) => {
+      const handler = adsRuleRunHandler({ rules: engine(), notifier: notifier() });
+      const j = job('ads.rule_run', s.account, { rule_id: ruleId });
+      return inA((ctx) => handler.commit({ ...j, ctx }, undefined));
+    };
+    const care = () =>
+      inA((ctx) =>
+        adsRuleCareHandler({ rules: engine(), notifier: notifier() })({
+          ...job('ads.rule_care', '', {}),
+          ctx,
+        }),
+      );
+    const newest = async (ruleId: string) => {
+      const { items } = await inA((c) => rules().runs(c, { ruleId, dry: false, page: every }));
+      return inA((c) => rules().run(c, items[0]?.id ?? '', every));
+    };
+    /** The open notices of the account's rules. */
+    const told = async (s: Shop) => {
+      const { rows } = await root.query<{ type: string }>(
+        `SELECT type FROM app.notifications
+          WHERE channel_account_id = $1 AND type LIKE 'ads.rule%' AND resolved_at IS NULL
+          ORDER BY type`,
+        [s.account],
+      );
+      return rows.map((r) => r.type);
+    };
+
+    it('[AD-3][SAFE-1] a run changes the bid at Amazon once, also when its job starts twice, and tells the admins', async () => {
+      const s = await shop();
+      const k = await keywordOf(s);
+      await figures(s, k.id);
+      const rule = await live(s);
+      expect(jobs).toEqual([]);
+
+      const sent: [string, string][] = [];
+      const sweep = () =>
+        sweepAdsRules({
+          directory: { listIds: () => Promise.resolve([A]) },
+          tenancy,
+          rules: engine(),
+          queue: {
+            send: (def, input) => {
+              sent.push([def.type, JSON.stringify(input.payload)]);
+              return Promise.resolve({ id: randomUUID(), created: true });
+            },
+          },
+          now: clock,
+        });
+      const care = ['ads.rule_care', '{}'];
+      expect(await sweep()).toBe(0);
+      clock = rule.nextRunAt;
+      expect(await sweep()).toBe(1);
+      expect(sent).toEqual([care, care, ['ads.rule_run', JSON.stringify({ rule_id: rule.id })]]);
+
+      expect(await runRule(s, rule.id)).toMatchObject({ changes: 1, stopped: null });
+      expect(await runRule(s, rule.id)).toEqual({ skipped: 'not_due' });
+      expect(await workAll()).toHaveLength(1);
+      expect(reached).toEqual(['update/targets']);
+      const { bid } = await keywordOf(s);
+      expect(bid).toBeGreaterThan(k.bid);
+      expect((bid - k.bid) * 10).toBeLessThanOrEqual(k.bid);
+      const g = await adGroupOf(s, ADS_CAMPAIGNS.manual);
+      const words = await (await atAmazon(s)).targets(g.amazon, false);
+      expect(words.find((t) => t.id === k.amazon)?.bidPence).toBe(bid);
+      expect((await newest(rule.id)).items).toMatchObject([
+        {
+          old: k.bid,
+          new: bid,
+          state: 'done',
+          problem: null,
+          metrics: { spend: 1_000n, sales: 2_000n },
+        },
+      ]);
+      expect(await told(s)).toEqual(['ads.rule_changes']);
+    });
+
+    it('[AD-3][SAFE-2] with the account paused nothing is changed and the admins are told, until a run is well again', async () => {
+      const s = await shop();
+      const k = await keywordOf(s);
+      await figures(s, k.id);
+      const rule = await live(s);
+      await inA((c) => connections.setPaused(c, s.account, true, clock));
+      clock = rule.nextRunAt;
+      expect(await runRule(s, rule.id)).toMatchObject({ changes: 0, stopped: 'paused' });
+      expect(jobs).toEqual([]);
+      expect(await told(s)).toEqual(['ads.rule_stopped']);
+      await inA((c) => connections.setPaused(c, s.account, false, clock));
+      clock = new Date(clock.getTime() + 24 * HOUR);
+      await figures(s, k.id);
+      expect(await runRule(s, rule.id)).toMatchObject({ changes: 1 });
+      expect(await told(s)).toEqual(['ads.rule_changes']);
+    });
+
+    it('[AD-3] a bid that somebody changed at Amazon since the last read is left alone, that day and the next', async () => {
+      const s = await shop();
+      const k = await keywordOf(s);
+      await figures(s, k.id);
+      const rule = await live(s);
+      const a = await adapter();
+      const token = await a.authenticate(new Secret(s.key));
+      await a.updateTargets(token, ADS_UK_PROFILE, [{ id: k.amazon, bidPence: k.bid + 7 }]);
+      reached.length = 0;
+      clock = rule.nextRunAt;
+      await runRule(s, rule.id);
+      await workAll();
+      expect(reached).toEqual([]);
+      expect((await newest(rule.id)).items).toMatchObject([
+        { state: 'failed', problem: 'changed_at_amazon' },
+      ]);
+      expect((await keywordOf(s)).bid).toBe(k.bid + 7);
+      clock = new Date(rule.nextRunAt.getTime() + 24 * HOUR);
+      await figures(s, k.id);
+      expect(await runRule(s, rule.id)).toMatchObject({ changes: 0 });
+      expect((await newest(rule.id)).items).toMatchObject([{ skipped: 'changed_by_somebody' }]);
+      // Amazon refused nothing, so there is nothing to tell.
+      expect(await care()).toEqual({ refused: 0 });
+    });
+
+    it('[AD-3][NTF-1] an edit that Amazon refuses is told once, and a run that cannot be made says so', async () => {
+      const s = await shop();
+      const k = await keywordOf(s);
+      await figures(s, k.id);
+      const rule = await live(s);
+      clock = rule.nextRunAt;
+      await runRule(s, rule.id);
+      await root.query(
+        `UPDATE app.ads_changes SET problem = 'refused_by_amazon' WHERE rule_id = $1`,
+        [rule.id],
+      );
+      expect(await care()).toEqual({ refused: 1 });
+      expect(await care()).toEqual({ refused: 0 });
+      expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped']);
+
+      clock = new Date(clock.getTime() + 24 * HOUR);
+      const handler = adsRuleRunHandler({ rules: engine(), notifier: notifier() });
+      const j = job('ads.rule_run', s.account, { rule_id: rule.id });
+      await inA((ctx) => handler.failed?.({ ...j, ctx }, new Error('x')) ?? Promise.resolve());
+      expect((await newest(rule.id)).run).toMatchObject({ state: 'stopped', stopped: 'failed' });
+      expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped', 'ads.rule_stopped']);
+    });
   });
 });

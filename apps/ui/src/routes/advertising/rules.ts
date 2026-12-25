@@ -235,6 +235,8 @@ export const PROBLEM: Record<AdsEditProblem, string> = {
   refused_by_amazon: 'Amazon refused it. Nothing changed.',
   not_confirmed:
     'Amazon never confirmed it, and it was not found there. Check it at Amazon before you try again.',
+  rule_stopped:
+    'The rule was switched off or changed first, or it waited too long. Nothing was sent.',
 };
 
 export const CHANGE_KIND: Record<AdsChange['kind'], string> = {

@@ -20,6 +20,8 @@ describe('advertising routes (AD-2, ADS-5)', () => {
     changes?: object;
     drafts?: object;
     imports?: object;
+    rules?: object;
+    tryRule?: (ctx: unknown, run: unknown) => Promise<void>;
   }): Record<string, (input: object) => Promise<{ status: number; body: unknown }>> =>
     advertisingHandlers({ figures: {}, now, ...options } as unknown as AdvertisingOptions) as never;
   const call = (
@@ -98,6 +100,9 @@ describe('advertising routes (AD-2, ADS-5)', () => {
       confirmation_required: '409 confirmation_required',
       not_stopped: '409 conflict',
       ads_connected: '409 ads_connected',
+      dry_run_needed: '409 dry_run_needed',
+      too_many_rules: '409 conflict',
+      rules_changed: '409 conflict',
     };
     for (const [code, answer] of Object.entries(answers) as [AdsEditRefusal, string][]) {
       const handlers = route({
@@ -126,6 +131,84 @@ describe('advertising routes (AD-2, ADS-5)', () => {
     expect(await create('2026-06-01')).toBe('409 edit_refused');
     // An automatic campaign has no keywords.
     expect(got).toEqual([[]]);
+  });
+
+  it('[AD-3] a rule goes in and comes out as it was sent, and its dry run is queued', async () => {
+    const [rule, run, account] = [randomUUID(), randomUUID(), randomUUID()];
+    const at = new Date('2026-05-31T08:00:00.000Z');
+    const words = {
+      name: 'Dear keywords',
+      applies_to: 'targets',
+      campaign_ids: [campaign],
+      conditions: [{ metric: 'acos', is: 'above', value: 4_000 }],
+      lookback_days: 14,
+      schedule: { kind: 'daily', time: '09:00' },
+      max_change_bp: 2_000,
+      min_bid_pence: 10,
+      max_bid_pence: 500,
+    };
+    const queued: unknown[] = [];
+    const handlers = route({
+      rules: {
+        create: (_ctx: unknown, by: unknown, profileId: string, input: object) => {
+          expect(by).toEqual({ userId: user, ip: '192.0.2.1' });
+          return Promise.resolve({
+            ...input,
+            id: rule,
+            profileId,
+            companyId: company,
+            position: 3,
+            on: false,
+            version: 1,
+            dryRun: { runId: run, at },
+            nextRunAt: null,
+            lastRun: null,
+          });
+        },
+        dryRun: (_ctx: unknown, id: string, version: number) => {
+          expect([id, version]).toEqual([rule, 1]);
+          const noted = { id: run, ruleId: rule, ruleName: 'Dear keywords', ruleVersion: 1 };
+          const empty = { itemsChecked: 0, itemsMatched: 0, changes: 0, range: null };
+          const open = { dry: true, state: 'running', stopped: null, startedAt: at };
+          return Promise.resolve({
+            run: { ...noted, ...empty, ...open, finishedAt: null },
+            channelAccountId: account,
+          });
+        },
+      },
+      tryRule: (_ctx, asked) => {
+        queued.push(asked);
+        return Promise.resolve();
+      },
+    });
+    for (const action of [
+      { kind: 'bid_down', percent_bp: 1_000 },
+      { kind: 'set_budget', amount_pence: 1_500 },
+      { kind: 'pause' },
+      { kind: 'add_negative_exact' },
+    ]) {
+      const body = { profile_id: adGroup, ...words, action };
+      expect(await call(handlers, 'createAdsRule', { body })).toEqual({
+        status: 201,
+        body: {
+          ...body,
+          id: rule,
+          company_id: company,
+          position: 3,
+          on: false,
+          version: 1,
+          dry_run: { run_id: run, at: at.toISOString() },
+          next_run_at: null,
+          last_run: null,
+        },
+      });
+    }
+    const tried = { params: { ruleId: rule }, body: { expected_version: 1 } };
+    expect(await call(handlers, 'dryRunAdsRule', tried)).toMatchObject({
+      status: 202,
+      body: { id: run, state: 'running', finished_at: null },
+    });
+    expect(queued).toEqual([{ id: run, channelAccountId: account }]);
   });
 
   it('[ADS-5] a file with one wrong row, or of another report, is not stored, and the row is named', async () => {

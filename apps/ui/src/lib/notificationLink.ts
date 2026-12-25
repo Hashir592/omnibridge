@@ -40,6 +40,7 @@ const BY_TYPE: Record<string, NotificationTarget> = {
   'finance.bill_due': { to: '/finance/expenses', search: { view: 'unpaid' } },
   'finance.recurring_created': { to: '/finance/expenses' },
   'ads.rule_changes': { to: '/advertising', search: { section: 'rules' } },
+  'ads.rule_stopped': { to: '/advertising', search: { section: 'rules' } },
   'pii.erasure_failed': { to: '/users/buyer-data' },
 };
 
