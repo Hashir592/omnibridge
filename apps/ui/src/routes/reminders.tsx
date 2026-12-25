@@ -2,7 +2,7 @@ import { Menu } from '@base-ui/react/menu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
 import { AlarmClock, Check, ChevronDown, Pencil, Plus, Repeat } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
 import {
   toolsApi,
@@ -34,6 +34,8 @@ import { InlineError } from './catalogue/parts.tsx';
 import { DETAILS_MAX, TITLE_MAX, personName, refusal, tooLong } from './tool-rules.ts';
 
 export interface RemindersSearch {
+  page?: number | undefined;
+  size?: PageSize | undefined;
   /** Home's link: only the open ones due today or before (HOME-2). */
   due?: 'today' | undefined;
 }
@@ -77,11 +79,11 @@ export function RemindersPage() {
 
 function Reminders() {
   const { session, persona } = useAppState();
-  const { due } = route.useSearch();
+  const search = route.useSearch();
+  const { due, page = 1, size = 50 } = search;
   const navigate = useNavigate({ from: '/reminders' });
   const [form, setForm] = useState<Reminder | 'new' | null>(null);
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(50);
+
   const now = useNow();
   const q = useQuery({
     queryKey: ['reminders', persona, 'open', due, page, size],
@@ -94,11 +96,18 @@ function Reminders() {
     enabled: !!session && !due,
   });
   const open = q.data?.items ?? [];
-  if (q.data && open.length === 0 && page > 1) setPage(pageBefore(page, size, q.data.total));
+  useEffect(() => {
+    if (q.data && !q.isFetching && open.length === 0 && page > 1) {
+      const previous = pageBefore(page, size, q.data.total);
+      void navigate({
+        search: { ...search, page: previous === 1 ? undefined : previous },
+        replace: true,
+      });
+    }
+  }, [q.data, q.isFetching, open.length, page, size, navigate, search]);
   const done = due ? [] : (doneQ.data?.items ?? []);
   const showAll = () => {
-    setPage(1);
-    void navigate({ search: {}, replace: true });
+    void navigate({ search: { size: search.size }, replace: true });
   };
   const late = (r: Reminder) => Date.parse(r.due_at) < now;
   const today = (r: Reminder) => daysFromToday(r.due_at) === 0;
@@ -172,7 +181,13 @@ function Reminders() {
               key={title}
               title={title}
               className="mt-5"
-              aside={<span className="num text-ink-muted">{list.length}</span>}
+              aside={
+                <span className="num text-ink-muted">
+                  {title === 'Done' && doneQ.data && doneQ.data.total > 20
+                    ? `Last 20 of ${String(doneQ.data.total)}${doneQ.data.totalCapped ? '+' : ''}`
+                    : list.length}
+                </span>
+              }
             >
               <ul aria-label={title}>
                 {list.map((r) => (
@@ -196,10 +211,11 @@ function Reminders() {
             total={q.data.total}
             totalCapped={q.data.totalCapped}
             noun="open reminders"
-            onPage={setPage}
+            onPage={(p) => void navigate({ search: { ...search, page: p === 1 ? undefined : p } })}
             onSize={(s) => {
-              setSize(s);
-              setPage(1);
+              void navigate({
+                search: { ...search, size: s === 50 ? undefined : s, page: undefined },
+              });
             }}
           />
         )}
@@ -233,6 +249,7 @@ function Row({
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const write = useWrite<unknown>(setBusy);
+  const [asking, setAsking] = useState(false);
   const isDone = r.completed_at !== null;
 
   /** Shows the list as it is now, whatever the answer was. */
@@ -268,7 +285,7 @@ function Row({
 
   return (
     <li className="border-b border-divider px-5 py-3.5 last:border-0">
-      <div className="flex items-start gap-3">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:flex-nowrap">
         <button
           aria-label={isDone ? `${r.title} is done` : `Mark ${r.title} done`}
           disabled={isDone || busy}
@@ -280,7 +297,7 @@ function Row({
         >
           {isDone && <Check className="size-3" strokeWidth={3} aria-hidden />}
         </button>
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 wrap-anywhere">
           <p
             className={cn(
               'text-13 font-medium break-words',
@@ -310,30 +327,61 @@ function Row({
             {r.created_by.id !== session?.userId && <span>From {personName(r.created_by)}</span>}
           </p>
         </div>
-        {!isDone && r.can_edit && (
-          <IconButton label={`Edit ${r.title}`} icon={<Pencil />} onClick={onEdit} />
+        {isDone && r.can_edit && (
+          <>
+            <Button
+              size="sm"
+              variant="danger"
+              aria-label={`Delete ${r.title}`}
+              disabled={busy}
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              Delete
+            </Button>
+            <ConfirmDialog
+              open={asking}
+              onOpenChange={setAsking}
+              title="Delete this completed reminder?"
+              description="It cannot be brought back."
+              destructive
+              confirmLabel="Delete reminder"
+              onConfirm={() =>
+                void act(
+                  () => toolsApi.deleteReminder(r.id),
+                  () => ({ title: 'Reminder deleted', description: r.title }),
+                )
+              }
+            />
+          </>
         )}
         {!isDone && (
-          <Menu.Root>
-            <Menu.Trigger
-              disabled={busy}
-              className="flex h-8 items-center gap-1 rounded-ctl border border-border bg-card px-2.5 text-13 font-medium shadow-card hover:bg-hover"
-            >
-              <AlarmClock className="size-4 text-ink-muted" aria-hidden /> Snooze
-              <ChevronDown className="size-3.5 text-ink-muted" aria-hidden />
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner align="end" sideOffset={4} className="z-50">
-                <Menu.Popup className={popup}>
-                  {SNOOZE.map(([until, label]) => (
-                    <Menu.Item key={until} className={item} onClick={() => void snooze(until)}>
-                      {label}
-                    </Menu.Item>
-                  ))}
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
+          <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+            {r.can_edit && (
+              <IconButton label={`Edit ${r.title}`} icon={<Pencil />} onClick={onEdit} />
+            )}
+            <Menu.Root>
+              <Menu.Trigger
+                disabled={busy}
+                className="flex h-8 items-center gap-1 rounded-ctl border border-border bg-card px-2.5 text-13 font-medium shadow-card hover:bg-hover"
+              >
+                <AlarmClock className="size-4 text-ink-muted" aria-hidden /> Snooze
+                <ChevronDown className="size-3.5 text-ink-muted" aria-hidden />
+              </Menu.Trigger>
+              <Menu.Portal>
+                <Menu.Positioner align="end" sideOffset={4} className="z-50">
+                  <Menu.Popup className={popup}>
+                    {SNOOZE.map(([until, label]) => (
+                      <Menu.Item key={until} className={item} onClick={() => void snooze(until)}>
+                        {label}
+                      </Menu.Item>
+                    ))}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
         )}
       </div>
       {write.error !== undefined && (

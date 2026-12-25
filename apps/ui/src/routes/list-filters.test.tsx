@@ -15,6 +15,7 @@ import { handlers } from '../mocks/handlers.ts';
 import { router as appRouter } from '../router.tsx';
 import type { HomeAlertKind, HomeTaskKind } from './home-api.ts';
 import { TASK, alertText, type Target } from './home-rules.ts';
+import { NotesPage } from './notes.tsx';
 import { OrdersPage } from './orders.tsx';
 import { RemindersPage } from './reminders.tsx';
 import { StockPage } from './stock/list.tsx';
@@ -189,3 +190,54 @@ describe('the lists Home opens', () => {
     expect(router.state.location.search).toEqual({});
   });
 });
+
+it.each(['/notes', '/reminders'])(
+  '[TOOL-1] [TOOL-2] %s accepts only numbered pages and non-default sizes',
+  (path) => {
+    const read = readerOf(path);
+    expect(read?.({ page: '2', size: '100' })).toEqual({ page: 2, size: 100 });
+    expect(read?.({ page: 1, size: 50 })).toEqual({});
+    expect(read?.({ page: -1, size: 30 })).toEqual({});
+    expect(read?.({ page: 1.3, size: 20 })).toEqual({ size: 20 });
+  },
+);
+
+it.each(['/notes', '/reminders'])(
+  '[TOOL-1] [TOOL-2] %s restores paging and keeps the selected note or due filter through Back and resizing',
+  async (path) => {
+    const notes = path === '/notes';
+    const original = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: Request) => {
+      const response = await original(input);
+      if (new URL(input.url).pathname !== '/api' + path) return response;
+      const first = new URL(input.url);
+      first.searchParams.set('page', '1');
+      const firstPage = await getResponse(handlers, new Request(first));
+      const data = (await firstPage?.json()) as Record<string, unknown>;
+      return Response.json({ ...data, total: 121 });
+    });
+    const extra = notes ? {} : { due: 'today' };
+    const router = show(
+      path,
+      notes ? '?page=2&size=20' : '?due=today&page=2&size=20',
+      notes ? NotesPage : RemindersPage,
+    );
+    await screen.findByRole('button', { name: 'Next' });
+    if (notes) await screen.findByRole('tab', { name: 'Read' });
+    const selected = notes ? { n: (router.state.location.search as { n: string }).n } : extra;
+    expect(last(path)?.searchParams.get('page')).toBe('2');
+    expect(last(path)?.searchParams.get('limit')).toBe('20');
+    fireEvent.click(await screen.findByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ ...selected, page: 3, size: 20 });
+    });
+    router.history.back();
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual({ ...selected, page: 2, size: 20 });
+    });
+    fireEvent.change(await screen.findByLabelText('Rows per page'), { target: { value: '50' } });
+    await waitFor(() => {
+      expect(router.state.location.search).toEqual(selected);
+    });
+  },
+);

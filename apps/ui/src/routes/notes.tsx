@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
-import { Lock, Plus, Users } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Bold, List, ListOrdered, Lock, Plus, Users } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAppState } from '../app/session.tsx';
 import { toolsApi, type Note } from '../auth/api.ts';
 import { Card, PageHeader } from '../components/Card.tsx';
@@ -14,15 +14,19 @@ import { ConfirmDialog } from '../kit/Dialog.tsx';
 import { Field, Input, TextArea } from '../kit/Field.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { Pager } from '../kit/table/Pager.tsx';
+import { Tabs } from '../kit/Tabs.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { cn } from '../lib/cn.ts';
 import { daysFromToday, formatDate, formatTime } from '../lib/format.ts';
 import { pageBefore, type PageSize } from '../lib/paging.ts';
 import { findPersonalDetails } from '../lib/piiCheck.ts';
 import { InlineError } from './catalogue/parts.tsx';
+import { NoteBody, formatSelection, type Format } from './note-format.tsx';
 import { NOTE_MAX, TITLE_MAX, personName, refusal, tooLong } from './tool-rules.ts';
 
 export interface NotesSearch {
+  page?: number | undefined;
+  size?: PageSize | undefined;
   /** The open note, or `new`. */
   n?: string | undefined;
 }
@@ -52,8 +56,7 @@ function Notes() {
   const search = route.useSearch();
   const navigate = useNavigate({ from: '/notes' });
   const { session, persona } = useAppState();
-  const [page, setPage] = useState(1);
-  const [size, setSize] = useState<PageSize>(50);
+  const { page = 1, size = 50 } = search;
   const [dirty, setDirty] = useState(false);
   /** Where the user wants to go while the open note has changes that are not saved. */
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
@@ -63,19 +66,26 @@ function Notes() {
     enabled: !!session,
   });
   const notes = q.data?.items ?? [];
-  if (q.data && notes.length === 0 && page > 1) setPage(pageBefore(page, size, q.data.total));
+
   const selected = search.n;
   // The first note opens by itself. The address then holds it, so a list that changes under it (a
   // colleague's newer note, another page) never swaps it while someone types.
-  const first = q.isSuccess && !q.isFetching ? notes[0]?.id : undefined;
+  const first = notes[0]?.id;
   useEffect(() => {
-    if (selected === undefined && first !== undefined) {
-      void navigate({ search: { n: first }, replace: true });
+    if (!q.data || q.isFetching) return;
+    if (page > 1 && notes.length === 0) {
+      const previous = pageBefore(page, size, q.data.total);
+      void navigate({
+        search: { ...search, page: previous === 1 ? undefined : previous },
+        replace: true,
+      });
+    } else if (selected === undefined && first !== undefined) {
+      void navigate({ search: { ...search, n: first }, replace: true });
     }
-  }, [selected, first, navigate]);
+  }, [selected, first, navigate, q.data, q.isFetching, notes.length, page, size, search]);
   const go = (id: string | undefined) => {
     setDirty(false);
-    void navigate({ search: id === undefined ? {} : { n: id }, replace: true });
+    void navigate({ search: { ...search, n: id }, replace: true });
   };
   const open = (id: string) => {
     if (id === selected) return;
@@ -104,7 +114,7 @@ function Notes() {
           <NoCustomerDetails />
         </div>
         <Card className="mt-5 grid min-h-[560px] overflow-hidden lg:grid-cols-[320px_minmax(0,1fr)]">
-          <div className="border-b border-divider lg:border-r lg:border-b-0">
+          <div className="min-w-0 border-b border-divider lg:border-r lg:border-b-0">
             {q.isPending && <LoadingRows rows={5} />}
             {q.isError && (
               <ErrorState
@@ -156,10 +166,13 @@ function Notes() {
                   total={q.data.total}
                   totalCapped={q.data.totalCapped}
                   noun="notes"
-                  onPage={setPage}
+                  onPage={(p) =>
+                    void navigate({ search: { ...search, page: p === 1 ? undefined : p } })
+                  }
                   onSize={(s) => {
-                    setSize(s);
-                    setPage(1);
+                    void navigate({
+                      search: { ...search, size: s === 50 ? undefined : s, page: undefined },
+                    });
                   }}
                 />
               </div>
@@ -248,6 +261,7 @@ export function NoteEditor({
   /** The version the text below was made on. */
   const [note, setNote] = useState(first);
   const [title, setTitle] = useState(first?.title ?? '');
+  const [mode, setMode] = useState<'read' | 'write'>(first ? 'read' : 'write');
   const [body, setBody] = useState(first?.body ?? '');
   const [shared, setShared] = useState(first?.shared ?? false);
   const [warned, setWarned] = useState<string[] | null>(null);
@@ -266,9 +280,10 @@ export function NoteEditor({
   };
   const save = () => {
     setTried(true);
+    if (bodyError) setMode('write');
     if (titleError || bodyError) return;
     // TOOL-3: warn once; a second Save keeps the text.
-    const found = findPersonalDetails(`${title} ${body}`);
+    const found = findPersonalDetails(`${title} ${body}\n${body.replaceAll('**', '')}`);
     if (found.length > 0 && warned === null) {
       setWarned(found);
       return;
@@ -282,7 +297,11 @@ export function NoteEditor({
       LOST,
       (r) => {
         setStale(r.status === 409);
-        if (!r.ok) return refusal(r, 'note');
+        if (!r.ok) {
+          setMode('write');
+          return refusal(r, 'note');
+        }
+        setMode('read');
         const saved = r.body as Note;
         onDirty(false);
         toast({ title: 'Note saved', tone: 'success' });
@@ -328,21 +347,32 @@ export function NoteEditor({
           }}
         />
       </Field>
-      <Field
-        label="Note"
-        hint={mine ? 'Plain text. Use new lines for lists.' : undefined}
-        error={tried ? bodyError : undefined}
-      >
-        <TextArea
-          value={body}
-          rows={12}
-          readOnly={!mine}
-          onChange={(v) => {
-            setBody(v);
-            changed();
-          }}
+      {mine ? (
+        <Tabs<'read' | 'write'>
+          label="View or edit note"
+          value={mode}
+          onChange={setMode}
+          items={[
+            { value: 'read', label: 'Read', content: <NoteBody body={body} /> },
+            {
+              value: 'write',
+              label: 'Write',
+              content: (
+                <WriteNote
+                  body={body}
+                  error={tried ? bodyError : undefined}
+                  onChange={(value) => {
+                    setBody(value);
+                    changed();
+                  }}
+                />
+              ),
+            },
+          ]}
         />
-      </Field>
+      ) : (
+        <NoteBody body={body} />
+      )}
       <label className={cn('flex items-center gap-2 text-13', !mine && 'text-ink-muted')}>
         <input
           type="checkbox"
@@ -413,3 +443,88 @@ export function NoteEditor({
 
 /** The lists only: an open note is not read again under the user's hands. */
 const isList = (q: { queryKey: readonly unknown[] }) => q.queryKey[2] === 'list';
+
+function WriteNote({
+  body,
+  error,
+  onChange,
+}: {
+  body: string;
+  error: string | undefined;
+  onChange: (body: string) => void;
+}) {
+  const editor = useRef<HTMLTextAreaElement>(null);
+  const selection = useRef<{ start: number; end: number } | null>(null);
+  useLayoutEffect(() => {
+    if (!selection.current || !editor.current) return;
+    editor.current.focus();
+    editor.current.setSelectionRange(selection.current.start, selection.current.end);
+    selection.current = null;
+  });
+  const apply = (format: Format) => {
+    const field = editor.current;
+    if (!field) return;
+    const next = formatSelection(field.value, field.selectionStart, field.selectionEnd, format);
+    if (next.body === body) {
+      field.focus();
+      return;
+    }
+    selection.current = next;
+    onChange(next.body);
+  };
+  return (
+    <>
+      <div className="mb-2 flex flex-wrap gap-1" role="group" aria-label="Format note">
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Bold (Ctrl+B)"
+          icon={<Bold />}
+          onClick={() => {
+            apply('bold');
+          }}
+        >
+          Bold
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Bulleted list"
+          title="Bulleted list"
+          icon={<List />}
+          onClick={() => {
+            apply('bullet');
+          }}
+        >
+          <span className="hidden sm:inline">Bulleted list</span>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Numbered list"
+          title="Numbered list"
+          icon={<ListOrdered />}
+          onClick={() => {
+            apply('number');
+          }}
+        >
+          <span className="hidden sm:inline">Numbered list</span>
+        </Button>
+      </div>
+      <Field label="Note" hint="**bold**, - item or 1. item" error={error}>
+        <TextArea
+          ref={editor}
+          value={body}
+          rows={12}
+          onChange={onChange}
+          onKeyDown={(event) => {
+            if (event.ctrlKey && event.key.toLowerCase() === 'b') {
+              event.preventDefault();
+              apply('bold');
+            }
+          }}
+        />
+      </Field>
+    </>
+  );
+}
