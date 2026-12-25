@@ -1,3 +1,4 @@
+import { londonDate } from '@omnibridge/core';
 import { Secret } from '@omnibridge/crypto';
 import { createLogger } from '@omnibridge/logger';
 import { createAdsAdapter } from '@omnibridge/provider-ads';
@@ -18,6 +19,7 @@ import {
 import { websiteChannelOrder } from '@omnibridge/order-ingest';
 import { createWebsiteAdapter } from '@omnibridge/provider-website';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ADS_CAMPAIGNS, ADS_UK_PROFILE } from './ads-data.ts';
 import { ScenarioStore, type MockProvider, type Scenario } from './scenarios.ts';
 import { buildMockServer } from './server.ts';
 
@@ -622,8 +624,191 @@ describe('adapters against provider-mocks (INT-1)', () => {
     const adsToken = await ads.authenticate(account());
     expect(await ads.profiles(adsToken)).toEqual([{ profileId: '1234567890', countryCode: 'UK' }]);
     expect(
-      await ads.setCampaignStates(adsToken, '1234567890', [{ campaignId: 'C1', state: 'paused' }]),
-    ).toEqual({ accepted: ['C1'], refused: [] });
+      await ads.updateCampaigns(adsToken, '1234567890', 'sponsored_products', [
+        { id: ADS_CAMPAIGNS.manual, state: 'paused' },
+      ]),
+    ).toEqual([{ result: 'done', id: ADS_CAMPAIGNS.manual }]);
+  });
+
+  describe('Amazon Ads edits', () => {
+    const SP = 'sponsored_products';
+    const ads = () => createAdsAdapter({ http, clientId: id, clientSecret: secret });
+    const campaign = (name: string) =>
+      ({
+        name,
+        targeting: 'manual',
+        dailyBudgetPence: 1250,
+        startDate: londonDate(new Date()),
+        bidStrategy: 'down_only',
+      }) as const;
+    const doneId = (result: { result: string; id?: string } | undefined): string => {
+      if (result?.id === undefined) throw new Error(`not done: ${String(result?.result)}`);
+      return result.id;
+    };
+
+    it('[AD-2] a campaign is made step by step, found again, and changed', async () => {
+      const adapter = ads();
+      const token = await adapter.authenticate(account());
+      const wanted = campaign('Mock hoses [ob-1]');
+      const campaignId = doneId(await adapter.createCampaign(token, ADS_UK_PROFILE, wanted));
+      expect(await adapter.createCampaign(token, ADS_UK_PROFILE, wanted)).toEqual({
+        result: 'exists',
+      });
+      const campaignNow = async () =>
+        (await adapter.findCampaigns(token, ADS_UK_PROFILE, SP, { name: wanted.name })).items;
+      expect(await campaignNow()).toEqual([
+        {
+          id: campaignId,
+          name: wanted.name,
+          adProduct: SP,
+          targeting: 'manual',
+          state: 'paused',
+          budget: { period: 'daily', pence: 1250 },
+          startDate: wanted.startDate,
+          endDate: null,
+          bidStrategy: 'down_only',
+        },
+      ]);
+
+      const group = { campaignId, name: 'Hoses', defaultBidPence: 29 };
+      const adGroupId = doneId(await adapter.createAdGroup(token, ADS_UK_PROFILE, group));
+      const groupNow = async () =>
+        (await adapter.findAdGroups(token, ADS_UK_PROFILE, { campaignId })).items;
+      expect(await groupNow()).toEqual([
+        { id: adGroupId, campaignId, name: 'Hoses', state: 'enabled', defaultBidPence: 29 },
+      ]);
+
+      const skus = ['MOCK-SKU-1', 'MOCK-BAD-1', 'MOCK-SKU-2', 'MOCK-SKU-1'];
+      const made = await adapter.createProductAds(token, ADS_UK_PROFILE, adGroupId, skus);
+      expect(made.map((r) => r.result)).toEqual(['done', 'refused', 'done', 'exists']);
+      expect((await adapter.findProductAds(token, ADS_UK_PROFILE, adGroupId)).items).toEqual([
+        { id: doneId(made[0]), adGroupId, sku: 'MOCK-SKU-1', state: 'enabled' },
+        { id: doneId(made[2]), adGroupId, sku: 'MOCK-SKU-2', state: 'enabled' },
+      ]);
+
+      const keyword = { negative: false, adGroupId, matchType: 'exact' } as const;
+      const negative = { negative: true, matchType: 'phrase' } as const;
+      const words = await adapter.createKeywords(token, ADS_UK_PROFILE, [
+        { ...keyword, text: 'garden hose', bidPence: 40 },
+        { ...keyword, text: 'long hose', bidPence: null },
+        { ...keyword, text: 'cheap hose', bidPence: 1 },
+        { ...negative, text: 'second hand', level: 'ad_group', parentId: adGroupId },
+        { ...negative, text: 'free', level: 'campaign', parentId: campaignId },
+        { ...negative, text: 'free', level: 'campaign', parentId: 'unknown' },
+      ]);
+      expect(words.map((r) => r.result)).toEqual([
+        'done',
+        'done',
+        'out_of_range',
+        'done',
+        'done',
+        'gone',
+      ]);
+      const targets = async (level: 'ad_group' | 'campaign', isNegative: boolean) => {
+        const parentIds = [level === 'campaign' ? campaignId : adGroupId];
+        const by = { level, parentIds, negative: isNegative };
+        const { items } = await adapter.findTargets(token, ADS_UK_PROFILE, by);
+        return items.map((t) => [t.id, t.text, t.matchType, t.bidPence, t.state]);
+      };
+      const first = doneId(words[0]);
+      expect(await targets('ad_group', false)).toEqual([
+        [first, 'garden hose', 'exact', 40, 'enabled'],
+        [doneId(words[1]), 'long hose', 'exact', null, 'enabled'],
+      ]);
+      expect(await targets('ad_group', true)).toEqual([
+        [doneId(words[3]), 'second hand', 'phrase', null, 'enabled'],
+      ]);
+      // The mock answers a campaign's filter with the ad group's negative too.
+      expect(await targets('campaign', true)).toEqual([
+        [doneId(words[4]), 'free', 'phrase', null, 'enabled'],
+      ]);
+
+      const changes = [{ id: campaignId, budget: { period: 'daily', pence: 2999 } } as const];
+      expect(await adapter.updateCampaigns(token, ADS_UK_PROFILE, SP, changes)).toEqual([
+        { result: 'done', id: campaignId },
+      ]);
+      expect(await campaignNow()).toMatchObject([
+        { state: 'paused', budget: { period: 'daily', pence: 2999 } },
+      ]);
+      await adapter.updateAdGroupBids(token, ADS_UK_PROFILE, [
+        { id: adGroupId, defaultBidPence: 57 },
+      ]);
+      expect(await groupNow()).toMatchObject([{ defaultBidPence: 57 }]);
+      expect(
+        await adapter.updateTargets(token, ADS_UK_PROFILE, [
+          { id: first, bidPence: 45, state: 'paused' },
+          { id: 'unknown', bidPence: 45 },
+        ]),
+      ).toEqual([{ result: 'done', id: first }, { result: 'gone' }]);
+      expect((await targets('ad_group', false))[0]).toEqual([
+        first,
+        'garden hose',
+        'exact',
+        45,
+        'paused',
+      ]);
+    });
+
+    it('[AD-2] budgets of brand and display campaigns change, and archived ones do not', async () => {
+      const adapter = ads();
+      const token = await adapter.authenticate(account());
+      const { brandLifetime, display, archived } = ADS_CAMPAIGNS;
+      const cases = [
+        ['sponsored_brands', brandLifetime, 'lifetime', 'done'],
+        ['sponsored_display', display, 'daily', 'done'],
+        [SP, archived, 'daily', 'gone'],
+      ] as const;
+      for (const [product, campaignId, period, result] of cases) {
+        const budget = { period, pence: 60_050 };
+        const [got] = await adapter.updateCampaigns(token, ADS_UK_PROFILE, product, [
+          { id: campaignId, budget },
+        ]);
+        expect(got?.result).toBe(result);
+        const found = await adapter.findCampaigns(token, ADS_UK_PROFILE, product, {
+          ids: [campaignId],
+        });
+        expect(found.items).toHaveLength(1);
+        if (result === 'done') expect(found.items[0]?.budget).toEqual(budget);
+        else expect(found.items[0]?.state).toBe('archived');
+      }
+    });
+
+    it('[AD-2] after a lost answer the campaign is found by its name', async () => {
+      const adapter = ads();
+      const credential = account();
+      const token = await adapter.authenticate(credential);
+      const wanted = campaign('Mock lost [ob-2]');
+      on('amazon_ads', credential, 'lost_answer', 1);
+      await expect(adapter.createCampaign(token, ADS_UK_PROFILE, wanted)).rejects.toBeInstanceOf(
+        ProviderUnavailable,
+      );
+      const found = await adapter.findCampaigns(token, ADS_UK_PROFILE, SP, { name: wanted.name });
+      expect(found.items.map((c) => [c.name, c.state])).toEqual([[wanted.name, 'paused']]);
+    });
+
+    it('[AD-2] an item left out is unknown, a refused one refused, and a viewer may not edit', async () => {
+      const adapter = ads();
+      const credential = account();
+      const token = await adapter.authenticate(credential);
+      const { auto, manual } = ADS_CAMPAIGNS;
+      const pause = () =>
+        adapter.updateCampaigns(token, ADS_UK_PROFILE, SP, [
+          { id: auto, state: 'paused' },
+          { id: manual, state: 'paused' },
+        ]);
+      const second = { result: 'done', id: manual };
+      on('amazon_ads', credential, 'ads_edit_silent', 1);
+      expect(await pause()).toEqual([{ result: 'unknown' }, second]);
+      on('amazon_ads', credential, 'ads_edit_refused', 1);
+      expect(await pause()).toEqual([{ result: 'refused' }, second]);
+      on('amazon_ads', credential, 'rate_limit_storm', 1);
+      await expect(pause()).rejects.toMatchObject({ name: 'RateLimited', retryAfterMs: 1000 });
+      on('amazon_ads', credential, 'ads_view_only');
+      await expect(pause()).rejects.toMatchObject({
+        name: 'ProviderRejected',
+        code: 'ads_no_access',
+      });
+    });
   });
 
   it('[INT-3] a scenario switch is set and cleared over HTTP, as dev and CI use it', async () => {

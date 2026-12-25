@@ -115,7 +115,156 @@ export const ADS_REPORT_REFUSALS = {
   blanked: 'ads_blanked',
 } as const;
 
-export interface AmazonAdsAdapter extends AdsAdapter {
+/** A product ad of an ad group; `sku` is null when Amazon names it by something else. */
+export interface AdsProductAdInfo {
+  readonly id: string;
+  readonly adGroupId: string;
+  readonly sku: string | null;
+  readonly state: AdsState;
+}
+
+/**
+ * What became of one item of a write (AD-2). Amazon answers per item, so part of a batch may fail.
+ * - `gone`: Amazon does not know it, or it or its parent is archived.
+ * - `out_of_range`: a bid, budget or text that Amazon does not allow.
+ * - `retry`: Amazon says to try this item again; it was not done.
+ * - `unknown`: Amazon said nothing about it. It may have been done: look before sending it again.
+ */
+export type AdsWriteResult =
+  | { readonly result: 'done'; readonly id: string }
+  | {
+      readonly result: 'exists' | 'gone' | 'out_of_range' | 'refused' | 'retry' | 'unknown';
+    };
+
+export interface AdsCampaignChange {
+  readonly id: string;
+  readonly state?: 'enabled' | 'paused';
+  /** With the period the budget has now: Amazon wants the budget whole. */
+  readonly budget?: { readonly period: 'daily' | 'lifetime'; readonly pence: number };
+}
+export interface AdsTargetChange {
+  readonly id: string;
+  readonly state?: 'enabled' | 'paused';
+  readonly bidPence?: number;
+}
+/** A Sponsored Products campaign. It is always made paused (ADR-116 14). */
+export interface AdsNewCampaign {
+  readonly name: string;
+  readonly targeting: 'auto' | 'manual';
+  readonly dailyBudgetPence: number;
+  /** A London day. */
+  readonly startDate: string;
+  readonly bidStrategy: 'down_only' | 'up_and_down' | 'fixed';
+}
+/** A keyword of an ad group, or a negative one of an ad group or a whole campaign. */
+export type AdsNewKeyword = { readonly text: string } & (
+  | {
+      readonly negative: false;
+      readonly adGroupId: string;
+      readonly matchType: AdsMatchType;
+      /** Null: the ad group's default bid. */
+      readonly bidPence: number | null;
+    }
+  | {
+      readonly negative: true;
+      readonly level: 'ad_group' | 'campaign';
+      /** The ad group's or the campaign's, as `level` says. */
+      readonly parentId: string;
+      readonly matchType: 'exact' | 'phrase';
+    }
+);
+
+/** The most items of one write, by kind; a read by IDs takes at most ADS_READ_IDS of them. */
+export const ADS_WRITE_MAX: Readonly<Record<AdProduct, number>> = {
+  sponsored_products: 100,
+  sponsored_brands: 10,
+  sponsored_display: 100,
+};
+export const ADS_READ_IDS: Readonly<Record<AdProduct, number>> = {
+  sponsored_products: 100,
+  sponsored_brands: 10,
+  sponsored_display: 100,
+};
+
+/**
+ * Edits (AD-2). Each method is one HTTP request; a write answers one result per item, in the order
+ * given. A write that ends in ProviderUnavailable or an answer nobody can read may have been done.
+ * Only Sponsored Products has edits beyond a campaign's state and budget.
+ */
+export interface AmazonAdsWriter {
+  /** By Amazon's IDs, or by its exact name; archived ones too. */
+  findCampaigns(
+    token: AccessToken,
+    profileId: string,
+    product: AdProduct,
+    by: { readonly ids: readonly string[] } | { readonly name: string },
+    page?: string,
+  ): Promise<Page<AdsCampaignInfo>>;
+  findAdGroups(
+    token: AccessToken,
+    profileId: string,
+    by: { readonly ids: readonly string[] } | { readonly campaignId: string },
+    page?: string,
+  ): Promise<Page<AdsAdGroupInfo>>;
+  /** By ID, or the keywords or negatives of these ad groups or campaigns. */
+  findTargets(
+    token: AccessToken,
+    profileId: string,
+    by:
+      | { readonly ids: readonly string[] }
+      | {
+          readonly level: 'ad_group' | 'campaign';
+          readonly parentIds: readonly string[];
+          readonly negative: boolean;
+        },
+    page?: string,
+  ): Promise<Page<AdsTargetInfo>>;
+  findProductAds(
+    token: AccessToken,
+    profileId: string,
+    adGroupId: string,
+    page?: string,
+  ): Promise<Page<AdsProductAdInfo>>;
+  updateCampaigns(
+    token: AccessToken,
+    profileId: string,
+    product: AdProduct,
+    changes: readonly AdsCampaignChange[],
+  ): Promise<readonly AdsWriteResult[]>;
+  updateAdGroupBids(
+    token: AccessToken,
+    profileId: string,
+    changes: readonly { readonly id: string; readonly defaultBidPence: number }[],
+  ): Promise<readonly AdsWriteResult[]>;
+  updateTargets(
+    token: AccessToken,
+    profileId: string,
+    changes: readonly AdsTargetChange[],
+  ): Promise<readonly AdsWriteResult[]>;
+  createCampaign(
+    token: AccessToken,
+    profileId: string,
+    campaign: AdsNewCampaign,
+  ): Promise<AdsWriteResult>;
+  createAdGroup(
+    token: AccessToken,
+    profileId: string,
+    group: { readonly campaignId: string; readonly name: string; readonly defaultBidPence: number },
+  ): Promise<AdsWriteResult>;
+  createProductAds(
+    token: AccessToken,
+    profileId: string,
+    adGroupId: string,
+    skus: readonly string[],
+  ): Promise<readonly AdsWriteResult[]>;
+  createKeywords(
+    token: AccessToken,
+    profileId: string,
+    keywords: readonly AdsNewKeyword[],
+  ): Promise<readonly AdsWriteResult[]>;
+}
+
+export interface AmazonAdsAdapter extends AdsAdapter, AmazonAdsWriter {
   /** ADS-2: the code from Amazon's consent page, once. The redirect must be the same one. */
   exchangeCode(code: string, redirectUri: string): Promise<TokenGrant>;
   /** The UK profiles this sign-in may edit, or only view. */

@@ -18,17 +18,4 @@ export function adsRoutes(app: MockApp, scenarios: ScenarioStore): void {
   adsAccountRoutes(app, scenarios, caller);
   adsCampaignRoutes(app, scenarios, caller);
   adsReportRoutes(app, scenarios, caller);
-
-  // The state write of M07 (Sponsored Products v3). It answers only; it changes nothing here.
-  app.put<{ Body: { campaigns?: { campaignId?: string }[] } }>(
-    '/amazon_ads/sp/campaigns',
-    (request, reply) => {
-      if (caller(request, reply, 'old') === undefined) return reply;
-      const success = (request.body.campaigns ?? []).map((c, index) => ({
-        campaignId: c.campaignId ?? '',
-        index,
-      }));
-      return { campaigns: { success, error: [] } };
-    },
-  );
 }

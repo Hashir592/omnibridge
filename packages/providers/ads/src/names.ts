@@ -15,12 +15,18 @@ export const ADS_CONSENT = {
 export const PATHS = {
   token: 'auth/o2/token',
   profiles: 'v2/profiles',
-  /** The old Sponsored Products write, until T-1902 replaces it. */
-  spCampaigns: 'sp/campaigns',
   advertiserAccounts: 'adsApi/v1/query/advertiserAccounts',
   campaigns: 'adsApi/v1/query/campaigns',
   adGroups: 'adsApi/v1/query/adGroups',
   targets: 'adsApi/v1/query/targets',
+  ads: 'adsApi/v1/query/ads',
+  updateCampaigns: 'adsApi/v1/update/campaigns',
+  updateAdGroups: 'adsApi/v1/update/adGroups',
+  updateTargets: 'adsApi/v1/update/targets',
+  createCampaigns: 'adsApi/v1/create/campaigns',
+  createAdGroups: 'adsApi/v1/create/adGroups',
+  createTargets: 'adsApi/v1/create/targets',
+  createAds: 'adsApi/v1/create/ads',
   createReport: 'adsApi/v1/create/reports',
   retrieveReport: 'adsApi/v1/retrieve/reports',
 } as const;
@@ -43,8 +49,6 @@ export type AdsApiFamily = keyof typeof CLIENT_ID_HEADER;
 /** The profile a call is about. The account header is not used: it refuses to list (18 Nov 2026). */
 export const PROFILE_HEADER = 'amazon-advertising-api-scope';
 
-export const SP_CAMPAIGN_TYPE = 'application/vnd.spCampaign.v3+json';
-
 /** Profiles say UK where the v1 APIs say GB. Both are accepted, as only a live answer is proof. */
 export const UK_COUNTRY_CODES: readonly string[] = ['UK', 'GB'];
 export const GBP = 'GBP';
@@ -63,34 +67,52 @@ export const STATE_OF: Readonly<Record<(typeof STATES)[number], AdsState>> = {
   PAUSED: 'paused',
   ARCHIVED: 'archived',
 };
+/** Ads are described for all ad products together, and there they can also be a draft. */
+export const AD_STATES = [...STATES, 'DRAFT'] as const;
+export const AD_STATE_OF: Readonly<Record<(typeof AD_STATES)[number], AdsState>> = {
+  ...STATE_OF,
+  DRAFT: 'paused',
+};
+/** The states an edit may set. Archiving is not one: it cannot be undone. */
+export const STATE_NAMES = { enabled: 'ENABLED', paused: 'PAUSED' } as const;
 
 /** The most one page may hold. */
 export const ACCOUNTS_PAGE = 100;
 export const PAGE_SIZE: Readonly<
-  Record<'campaigns' | 'adGroups' | 'targets', Readonly<Record<AdProduct, number>>>
+  Record<'campaigns' | 'adGroups' | 'targets' | 'ads', Readonly<Record<AdProduct, number>>>
 > = {
   campaigns: { sponsored_products: 1000, sponsored_brands: 100, sponsored_display: 100 },
   adGroups: { sponsored_products: 1000, sponsored_brands: 100, sponsored_display: 100 },
   targets: { sponsored_products: 1000, sponsored_brands: 5000, sponsored_display: 5000 },
+  /** Verify live: known for all ad products together only. */
+  ads: { sponsored_products: 1000, sponsored_brands: 1000, sponsored_display: 1000 },
 };
 
 type BudgetPeriod = NonNullable<AdsCampaignInfo['budget']>['period'];
+export const BUDGET_PERIOD_NAMES = { daily: 'DAILY', lifetime: 'LIFETIME' } as const;
 export const BUDGET_PERIODS: ReadonlyMap<string, BudgetPeriod> = new Map([
-  ['DAILY', 'daily'],
-  ['LIFETIME', 'lifetime'],
+  [BUDGET_PERIOD_NAMES.daily, 'daily'],
+  [BUDGET_PERIOD_NAMES.lifetime, 'lifetime'],
 ]);
 
 type BidStrategy = NonNullable<AdsCampaignInfo['bidStrategy']>;
+/** The ones a new campaign can have. */
+export const BID_STRATEGY_NAMES = {
+  down_only: 'SALES_DOWN_ONLY',
+  up_and_down: 'SALES_UP_AND_DOWN',
+  fixed: 'MANUAL',
+} as const;
 export const BID_STRATEGIES: ReadonlyMap<string, BidStrategy> = new Map([
-  ['SALES_DOWN_ONLY', 'down_only'],
-  ['SALES_UP_AND_DOWN', 'up_and_down'],
-  ['MANUAL', 'fixed'],
+  [BID_STRATEGY_NAMES.down_only, 'down_only'],
+  [BID_STRATEGY_NAMES.up_and_down, 'up_and_down'],
+  [BID_STRATEGY_NAMES.fixed, 'fixed'],
   ['RULE_BASED', 'rule_based'],
 ]);
 
 /** THEME is what Amazon used to call an automatic target. Any other type is `other`. */
+export const TARGET_KEYWORD = 'KEYWORD';
 export const TARGET_KINDS: ReadonlyMap<string, AdsTargetKind> = new Map([
-  ['KEYWORD', 'keyword'],
+  [TARGET_KEYWORD, 'keyword'],
   ['PRODUCT', 'product'],
   ['PRODUCT_CATEGORY', 'category'],
   ['THEME', 'auto'],
@@ -99,11 +121,60 @@ export const LEVEL_CAMPAIGN = 'CAMPAIGN';
 export const LEVEL_AD_GROUP = 'AD_GROUP';
 
 /** Negatives use the same words. A report also has words for targets that are not keywords. */
+export const MATCH_TYPE_NAMES = { exact: 'EXACT', phrase: 'PHRASE', broad: 'BROAD' } as const;
 export const MATCH_TYPES: ReadonlyMap<string, AdsMatchType> = new Map([
-  ['EXACT', 'exact'],
-  ['PHRASE', 'phrase'],
-  ['BROAD', 'broad'],
+  [MATCH_TYPE_NAMES.exact, 'exact'],
+  [MATCH_TYPE_NAMES.phrase, 'phrase'],
+  [MATCH_TYPE_NAMES.broad, 'broad'],
 ]);
+
+/* Edits (AD-2). */
+
+/** Verify live: whether it minds capitals is not documented. */
+export const EXACT_NAME = 'EXACT_MATCH';
+export const BUDGET_TYPE = 'MONETARY';
+export const ONE_MARKETPLACE = 'SINGLE_MARKETPLACE';
+export const UK_MARKETPLACE = 'GB';
+/** Verify live: no document shows a Sponsored Products ad; these follow from the descriptions. */
+export const PRODUCT_AD = 'PRODUCT_AD';
+export const PRODUCT_BY_SKU = 'SKU';
+
+/** In an answer to a write: the key of one item's object, and the key of its ID in there. */
+export const WRITTEN = {
+  campaigns: { single: 'campaign', id: 'campaignId' },
+  adGroups: { single: 'adGroup', id: 'adGroupId' },
+  targets: { single: 'target', id: 'targetId' },
+  ads: { single: 'ad', id: 'adId' },
+} as const;
+
+/**
+ * What the code of a refused item means, the most telling meaning first; any other code is a plain
+ * refusal. Verify live: which code a repeated campaign name gets is not documented, nor what
+ * exactly FIELD_VALUE_NOT_FOUND did not find.
+ */
+export const ITEM_CODES = {
+  exists: ['FIELD_VALUE_NOT_UNIQUE', 'DUPLICATE_FIELD_VALUE_FOUND', 'DUPLICATE_RESOURCE_ID_FOUND'],
+  gone: [
+    'NOT_FOUND',
+    'RESOURCE_ID_NOT_FOUND',
+    'FIELD_VALUE_NOT_FOUND',
+    'ARCHIVED_PARENT_CANNOT_CREATE',
+    'ARCHIVED_PARENT_CANNOT_EDIT',
+    'ARCHIVED_RESOURCE_CANNOT_EDIT',
+    'RESOURCE_IS_IN_TERMINAL_STATE',
+  ],
+  out_of_range: [
+    'FIELD_VALUE_IS_ABOVE_MAXIMUM_LIMIT',
+    'FIELD_VALUE_IS_BELOW_MINIMUM_LIMIT',
+    'FIELD_VALUE_IS_OUT_OF_RANGE',
+    'FIELD_SIZE_IS_ABOVE_MAXIMUM_LIMIT',
+    'FIELD_SIZE_IS_BELOW_MINIMUM_LIMIT',
+    'FIELD_SIZE_IS_OUT_OF_RANGE',
+    'FIELD_VALUE_CONTAINS_INVALID_CHARACTERS',
+    'FIELD_VALUE_CONTAINS_BLOCKLISTED_WORDS',
+  ],
+  retry: ['CONFLICT', 'INTERNAL_ERROR', 'TOO_MANY_REQUESTS'],
+} as const;
 
 /* Reports (ADS-4). */
 
