@@ -16,12 +16,13 @@ export const isRaw = (v: unknown): v is Raw =>
 
 /** The value under a path of keys (an array's too: '0'), or undefined. */
 export function dig(value: unknown, ...path: string[]): unknown {
-  let at = value;
-  for (const key of path) {
-    if (typeof at !== 'object' || at === null) return undefined;
-    at = (at as Raw)[key];
-  }
-  return at;
+  return path.reduce<unknown>(
+    (at, key) =>
+      typeof at === 'object' && at !== null && Object.hasOwn(at, key)
+        ? Reflect.get(at, key)
+        : undefined,
+    value,
+  );
 }
 
 /** A whole-call error of v1. */

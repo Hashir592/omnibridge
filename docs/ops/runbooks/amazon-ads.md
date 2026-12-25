@@ -121,6 +121,7 @@ docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql 
 | `ads_report_failed` | Amazon could not build it this time | Nothing: it is asked for again |
 | `ads_stale` | Amazon had not built it after 3 hours | Nothing: it is asked for again |
 | `ads_day_full`, `ads_place_lost` | The day's reports were used up, or the job had stopped for more than 15 minutes | Nothing: it is asked for again |
+| `ads_job_lost` | The job that read it stopped, at a restart or by an error of ours. It waits longer each time, up to 12 hours | Nothing the first time. If it comes back on the same report, tell S3 and give the report's row |
 | `disconnected` | The account needs its consent again, or is being deleted | The admin re-authorises |
 | `ads_blanked` | The report came with figures left out, as that user may not see them. It is never stored as 0 | Give the user full rights at Amazon, or connect with another user |
 | `ads_unknown_report` | Amazon does not know the report any more | Nothing: it is asked for again |
@@ -142,7 +143,7 @@ Amazon ends every consent **365 days** after the seller agreed. The seller must 
 3. **Days 1, 5 and 9:** the admins are warned.
 4. **Day 10:** all data of the Ads account is deleted.
 
-Re-authorising before day 10 stops the clock. **Disconnect** starts the same 10 days, and Re-authorise does not stop that one: the seller connects again as a new account.
+Re-authorising before day 10 stops the clock. **Disconnect** starts the same 10 days, and Re-authorise does not stop that one: the seller connects again as a new account. When they pick the same profile there, the old account's copy of it is deleted at once, and the new one reads its figures from Amazon again. Under another company the profile is free on day 10.
 
 **What is deleted:** the profiles, campaigns, ad groups, targets, all daily figures and search terms, waiting reports, unsent edits, notices about the account, and the sign-in. Nothing of it must be kept by law. What stays is the entry of the archived account, the audit log and the deletion certificate, which an admin can download. Backups keep 14 days, so the last copy is gone by day 24.
 

@@ -3,6 +3,7 @@ import { londonDate, type TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
 import { purgeAccountData } from './account-purge.ts';
 import { readFreshness, type AdsFreshness } from './ads-figures.ts';
+import { linkAdsProfiles } from './amazon.ts';
 import { AuditLog, type AuditActor } from './audit.ts';
 import { pgCode } from './errors.ts';
 import type { MainDb } from './schema.ts';
@@ -267,12 +268,15 @@ export class AdsAccountRepository {
                  advertiser_account_id = excluded.advertiser_account_id,
                  can_edit = excluded.can_edit, updated_at = excluded.updated_at`.execute(trx);
       }
+      await linkAdsProfiles(trx, ctx);
     });
   }
 
   /**
    * ADS-2: the profiles OmniBridge works with, all of them. One that is left out loses its data at
-   * once, so that needs `deleteRemoved`. A profile is in the whole database once.
+   * once, so that needs `deleteRemoved`. A profile is in the whole database once; one that a
+   * disconnected account of the same company still holds moves here, and the old data goes now
+   * instead of on day 10.
    */
   setProfiles(
     ctx: TenantContext,
@@ -314,7 +318,16 @@ export class AdsAccountRepository {
       }
       const removed = known.filter((k) => k.picked && !wanted.has(k.amazon_profile_id));
       if (removed.length > 0 && !input.deleteRemoved) throw new AdsRefused('confirmation_required');
-      for (const p of removed) {
+      const { rows: left } = await sql<{ id: string }>`
+        SELECT p.id FROM app.ads_profiles p
+          JOIN app.ads_accounts a ON a.workspace_id = p.workspace_id
+            AND a.channel_account_id = p.channel_account_id
+         WHERE p.workspace_id = ${ws} AND p.company_id = ${account.company_id}::uuid AND p.picked
+           AND p.channel_account_id <> ${input.channelAccountId}::uuid
+           AND p.amazon_profile_id = ANY (${[...wanted.keys()]}::text[])
+           AND a.deletion_cause = 'disconnected'
+         ORDER BY p.id FOR UPDATE OF p`.execute(trx);
+      for (const p of [...removed, ...left]) {
         await sql`SELECT app.ads_profile_data_purge(${p.id}::uuid)`.execute(trx);
         await sql`
           UPDATE app.ads_profiles
@@ -337,6 +350,7 @@ export class AdsAccountRepository {
             throw err;
           });
       }
+      await linkAdsProfiles(trx, bound);
       await this.#audit.record(bound, {
         action: 'advertising.profiles_changed',
         ...by,

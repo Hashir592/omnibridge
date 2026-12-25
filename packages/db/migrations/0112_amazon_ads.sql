@@ -408,7 +408,7 @@ CREATE TABLE app.ads_reports (
   error text CHECK (error ~ '^[a-z_0-9]{1,60}$'),
   created_at timestamptz NOT NULL,
   PRIMARY KEY (workspace_id, id),
-  CONSTRAINT ads_reports_once UNIQUE (workspace_id, profile_id, dataset, kind, from_day),
+  CONSTRAINT ads_reports_once UNIQUE (workspace_id, profile_id, dataset, kind, from_day, to_day),
   CONSTRAINT ads_reports_days CHECK (to_day BETWEEN from_day AND from_day + 119),
   CONSTRAINT ads_reports_profile_fk FOREIGN KEY (workspace_id, profile_id, company_id)
     REFERENCES app.ads_profiles (workspace_id, id, company_id)
@@ -483,8 +483,13 @@ BEGIN
   END IF;
   PERFORM set_config('app.ads_queue', 'on', true);
   IF slot.holder IS NOT NULL THEN
-    -- Its job is gone: the report is asked for again.
-    UPDATE app.ads_reports r SET state = 'waiting', amazon_report_id = NULL, asked_at = NULL
+    -- Its job is gone: the report is asked for again, after a wait that doubles with each try. One
+    -- that ends its job every time never keeps the others from their turn.
+    UPDATE app.ads_reports r
+       SET state = 'waiting', amazon_report_id = NULL, asked_at = NULL, error = 'ads_job_lost',
+           tries = r.tries + 1,
+           not_before = p_now + least(interval '10 minutes' * power(2, least(r.tries, 8)),
+                                      interval '12 hours')
      WHERE r.id = slot.holder AND r.state = 'running';
     UPDATE app.ads_report_slot s SET holder = NULL, held_until = NULL;
   END IF;

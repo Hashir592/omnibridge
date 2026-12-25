@@ -275,10 +275,14 @@ export function pnlRows(
   const { mine, during } = parts(scope);
   const { from, to } = scope.range;
   const recharge = sql`(t.type = 'stock_recharge' AND ${scope.basis === 'cogs'})`;
-  // What Amazon took from a payout for adverts whose reports are held.
+  // What Amazon took from a payout for adverts whose reports are held: the profile's seller account,
+  // or one with its seller ID that the seller connected later.
   const adCharge = sql`(ft.provider = 'amazon' AND ft.code = 'ProductAdsPayment' AND ${adsHeld(
     scope.ctx,
-    sql`p.amazon_account_id = e.channel_account_id`,
+    sql`(p.amazon_account_id = e.channel_account_id OR EXISTS (
+      SELECT 1 FROM app.amazon_accounts s
+       WHERE s.workspace_id = p.workspace_id AND s.channel_account_id = e.channel_account_id
+         AND s.company_id = p.company_id AND s.selling_partner_id = p.seller_id))`,
     sql`e.posted_on`,
   )})`;
   const fees = (line: PnlRowsLine, which: RawBuilder<unknown>): Source => ({

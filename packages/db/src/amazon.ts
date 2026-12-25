@@ -1,9 +1,26 @@
 import type { ProviderMode, TenantContext } from '@omnibridge/core';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type Transaction } from 'kysely';
 import { pgCode } from './errors.ts';
 import { purgeAccountData } from './account-purge.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
+
+/**
+ * ADS-2: a picked Ads profile without a seller account gets the one of its company with its seller
+ * ID, once a call has proved that account. Whichever of the two was connected first, a payout's
+ * advert charges and the reports are then known to be the same money (ADR-116 11).
+ */
+export async function linkAdsProfiles(
+  trx: Transaction<MainDb>,
+  ctx: Pick<TenantContext, 'workspaceId'>,
+): Promise<void> {
+  await sql`
+    UPDATE app.ads_profiles p SET amazon_account_id = s.channel_account_id
+      FROM app.amazon_accounts s
+     WHERE p.workspace_id = ${ctx.workspaceId}::uuid AND p.picked AND p.amazon_account_id IS NULL
+       AND s.workspace_id = p.workspace_id AND s.company_id = p.company_id
+       AND s.selling_partner_id = p.seller_id AND s.uk_confirmed_at IS NOT NULL`.execute(trx);
+}
 
 /**
  * AMZ-7: this seller account is connected to OmniBridge already. It carries nothing about where:
@@ -160,8 +177,8 @@ export class AmazonAccountRepository {
     at: Date,
     authorisedAt: Date,
   ): Promise<boolean> {
-    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql<object>`UPDATE app.amazon_accounts
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<object>`UPDATE app.amazon_accounts
              SET checked_at = ${at}, uk_confirmed_at = coalesce(uk_confirmed_at, ${at})
            WHERE workspace_id = ${ctx.workspaceId}::uuid
              AND channel_account_id = ${channelAccountId}::uuid
@@ -169,9 +186,11 @@ export class AmazonAccountRepository {
              AND checked_at IS NULL
              AND deleted_at IS NULL
              AND selling_partner_id IS NOT NULL
-         RETURNING 1`.execute(trx),
-    );
-    return rows.length > 0;
+         RETURNING 1`.execute(trx);
+      if (rows.length === 0) return false;
+      await linkAdsProfiles(trx, ctx);
+      return true;
+    });
   }
 
   /**

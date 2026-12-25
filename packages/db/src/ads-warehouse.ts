@@ -402,6 +402,7 @@ export class AdsWarehouse {
   /** Amazon cannot build it: two reports of half the days. False for a single day, which failed. */
   split(ctx: TenantContext, report: AdsReport, at: Date): Promise<boolean> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
+      if ((await lockProfile(trx, ctx, report.profileId)) === undefined) return true;
       const days = (Date.parse(report.to) - Date.parse(report.from)) / 86_400_000 + 1;
       const middle = addDays(report.from, Math.ceil(days / 2) - 1);
       const { rows } = await sql`
@@ -432,6 +433,7 @@ export class AdsWarehouse {
   /** Amazon keeps no days as old as these: the history of this report ends here. */
   async endHistory(ctx: TenantContext, report: AdsReport): Promise<void> {
     await withTenantTransaction(this.#db, ctx, async (trx) => {
+      if ((await lockProfile(trx, ctx, report.profileId)) === undefined) return;
       await sql`
         DELETE FROM app.ads_reports
          WHERE workspace_id = ${ctx.workspaceId}::uuid AND profile_id = ${report.profileId}::uuid
@@ -443,7 +445,8 @@ export class AdsWarehouse {
   /**
    * ADS-4: replaces the report's days by what it holds, in one transaction, and queues the next
    * older days. Rows of a campaign that is not known yet are kept under its ID until the next list
-   * names it: spend is never left out. False when the report lost its place meanwhile.
+   * names it: spend is never left out. Undefined when the report lost its place meanwhile, or its
+   * profile was left out.
    */
   store(
     ctx: TenantContext,
@@ -453,6 +456,7 @@ export class AdsWarehouse {
     at: Date,
   ): Promise<{ stored: number; unnamed: number } | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
+      if ((await lockProfile(trx, ctx, report.profileId)) === undefined) return undefined;
       const { rows: mine } = await sql`
         DELETE FROM app.ads_reports
          WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${report.id}::uuid
@@ -486,6 +490,10 @@ interface Profile {
   channelAccountId: string;
 }
 
+/**
+ * A picked profile, first of all that a job writes for it: AdsAccountRepository.setProfiles takes it
+ * first too, so the two never wait for each other. Undefined when it was left out.
+ */
 async function lockProfile(
   trx: Trx,
   ctx: TenantContext,
