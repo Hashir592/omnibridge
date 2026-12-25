@@ -3,6 +3,8 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import {
   FileText,
   Globe,
+  ListChecks,
+  Megaphone,
   PoundSterling,
   Settings2,
   ShoppingCart,
@@ -23,6 +25,14 @@ import { ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { ConnectEvriDialog, LabelCostsDialog, ReauthoriseEvriDialog } from './carriers.tsx';
 import { BuyerMessages } from './amazon-messaging.tsx';
+import {
+  AdsFiguresLink,
+  AdsProfilesDialog,
+  AmazonAdsDetails,
+  ConnectAmazonAdsDialog,
+  useAdsConnection,
+} from './amazon-ads.tsx';
+import { adsAuthoriseLabel } from './amazon-ads-rules.ts';
 import { AmazonDetails, ConnectAmazonDialog, useAmazonConnection } from './amazon.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
@@ -71,6 +81,8 @@ function Connections() {
   const [dialog, setDialog] = useState<
     | { kind: 'connect-website' }
     | { kind: 'connect-amazon' }
+    | { kind: 'connect-ads' }
+    | { kind: 'ads-profiles'; c: Connection }
     | { kind: 'website'; c: Connection }
     | { kind: 'disconnect'; c: Connection }
     | null
@@ -135,7 +147,8 @@ function Connections() {
     },
   });
 
-  const items = list.data?.items ?? [];
+  const adsOn = session?.modules.advertising === true;
+  const items = (list.data?.items ?? []).filter((c) => adsOn || c.provider !== 'amazon_ads');
 
   return (
     // `relative` keeps the hidden labels inside: without it they stretch the window past its edge.
@@ -152,6 +165,17 @@ function Connections() {
               >
                 Connect Amazon
               </Button>
+              {/* ADS-1: nothing of Amazon Ads while the module is off. */}
+              {session?.modules.advertising && (
+                <Button
+                  icon={<Megaphone />}
+                  onClick={() => {
+                    setDialog({ kind: 'connect-ads' });
+                  }}
+                >
+                  Connect Amazon Ads
+                </Button>
+              )}
               {/* WEB-1: no website entry at all while the website connector is off. */}
               {session?.modules.website_connector && (
                 <Button
@@ -208,6 +232,9 @@ function Connections() {
                     return (
                       <AccountCard
                         key={c.id}
+                        onProfiles={() => {
+                          setDialog({ kind: 'ads-profiles', c });
+                        }}
                         onCertificate={() => void certificate({ id: c.id, name: c.display_name })}
                         c={c}
                         company={companyName(c.company_id)}
@@ -251,7 +278,7 @@ function Connections() {
                                 Website settings
                               </Button>
                             )}
-                            {kind === 'channel' && (
+                            {(kind === 'channel' || kind === 'ads') && (
                               <Button
                                 size="sm"
                                 icon={<FileText />}
@@ -300,6 +327,16 @@ function Connections() {
       )}
       {dialog?.kind === 'connect-website' && <ConnectWebsiteDialog onClose={closeDialog} />}
       {dialog?.kind === 'connect-amazon' && <ConnectAmazonDialog onClose={closeDialog} />}
+      {dialog?.kind === 'connect-ads' && <ConnectAmazonAdsDialog onClose={closeDialog} />}
+      {dialog?.kind === 'ads-profiles' && (
+        <ProfilesOf
+          c={dialog.c}
+          sellers={items.filter(
+            (x) => x.provider === 'amazon' && x.company_id === dialog.c.company_id,
+          )}
+          onClose={closeDialog}
+        />
+      )}
       {dialog?.kind === 'website' && <WebsiteSettingsDialog c={dialog.c} onClose={closeDialog} />}
       {dialog?.kind === 'disconnect' && <DisconnectDialog c={dialog.c} onClose={closeDialog} />}
       {costsFor && (
@@ -327,9 +364,14 @@ function Connections() {
  */
 export function AccountCard({
   onCertificate,
+  onProfiles,
   ...props
-}: ComponentProps<typeof ConnectionCard> & { onCertificate: () => void }) {
+}: ComponentProps<typeof ConnectionCard> & {
+  onCertificate: () => void;
+  onProfiles?: () => void;
+}) {
   const { c } = props;
+  const ads = useAdsConnection(c).data;
   const amazon = useAmazonConnection(c);
   const a = amazon.data;
   // A failed check shows in the account's status, which is the list's: read it with each look.
@@ -347,6 +389,30 @@ export function AccountCard({
     staleTime: 0,
   });
   const lastErrorCode = c.status === 'active' ? undefined : detail.data?.last_error?.code;
+  if (c.provider === 'amazon_ads') {
+    const inUse = ads?.deletion === null && ads.profiles.some((p) => p.picked);
+    return (
+      <ConnectionCard
+        {...props}
+        authoriseLabel={adsAuthoriseLabel(c, ads)}
+        actions={
+          <>
+            {inUse && (
+              <>
+                <Button size="sm" icon={<ListChecks />} onClick={() => onProfiles?.()}>
+                  Ads profiles
+                </Button>
+                <AdsFiguresLink />
+              </>
+            )}
+            {props.actions}
+          </>
+        }
+      >
+        {ads && <AmazonAdsDetails c={c} a={ads} onPick={() => onProfiles?.()} />}
+      </ConnectionCard>
+    );
+  }
   if (c.provider !== 'amazon') return <ConnectionCard {...props} />;
   return (
     <ConnectionCard {...props} authoriseLabel={amazonAuthoriseLabel(c, a?.deletion, lastErrorCode)}>
@@ -362,6 +428,12 @@ export function AccountCard({
       {!a?.deletion?.deleted_at && <BuyerMessages c={c} />}
     </ConnectionCard>
   );
+}
+
+/** The picker, with what Amazon listed last. */
+function ProfilesOf(props: { c: Connection; sellers: Connection[]; onClose: () => void }) {
+  const a = useAdsConnection(props.c).data;
+  return a ? <AdsProfilesDialog {...props} a={a} /> : null;
 }
 
 function DetailSheet({

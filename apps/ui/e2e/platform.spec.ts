@@ -246,3 +246,16 @@ test('[EBAY-11] [DEL-1] the eBay termination starts only after the typed phrase'
   await expect(panel.getByRole('button', { name: 'Start eBay termination' })).toHaveCount(0);
   await expectNoSeriousA11yIssues(page);
 });
+
+test('[ADS-1] the Amazon Ads module has a switch of its own and leaves the other one alone', async ({
+  page,
+}) => {
+  await openConsole(page);
+  const table = page.getByRole('table', { name: 'Workspaces' });
+  const ads = table.getByRole('checkbox', { name: /^Amazon Ads for / }).first();
+  const site = table.getByRole('checkbox', { name: /^Website connector for / }).first();
+  const [adsWas, siteWas] = [await ads.isChecked(), await site.isChecked()];
+  await ads.click();
+  await expect(ads).toBeChecked({ checked: !adsWas });
+  await expect(site).toBeChecked({ checked: siteWas });
+});

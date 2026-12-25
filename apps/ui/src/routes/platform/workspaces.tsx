@@ -20,6 +20,14 @@ import { allowedMoves, counted } from './rules.ts';
 
 export const WORKSPACES_KEY = [CONSOLE, 'workspaces'] as const;
 
+/** The parts of the app an operator switches per workspace (WEB-1, ADS-1). */
+type Module = keyof ConsoleWorkspace['modules'];
+const MODULE: Record<Module, string> = {
+  website_connector: 'Website connector',
+  advertising: 'Amazon Ads',
+};
+const MODULES: Module[] = ['website_connector', 'advertising'];
+
 /** Workspace names by id, for the sections that only carry an id (PLAT-3: names, not data). */
 export function useWorkspaceNames(): (id: string | null) => string {
   const list = useQuery({ queryKey: WORKSPACES_KEY, queryFn: platformApi.workspaces });
@@ -93,13 +101,14 @@ export function WorkspacesSection({ onSetUp }: { onSetUp: (target: string) => vo
   });
 
   const modules = useMutation({
-    mutationFn: (v: { ws: ConsoleWorkspace; on: boolean }) =>
-      platformApi.setModules(v.ws.id, { website_connector: v.on }),
+    // Only the module that changes goes: the other one stays as it is.
+    mutationFn: (v: { ws: ConsoleWorkspace; module: Module; on: boolean }) =>
+      platformApi.setModules(v.ws.id, { [v.module]: v.on }),
     onSuccess: (r, v) => {
       if (r.ok) {
         setError(undefined);
         toast({
-          title: v.on ? 'Website connector on' : 'Website connector off',
+          title: `${MODULE[v.module]} ${v.on ? 'on' : 'off'}`,
           description: v.ws.name,
           tone: 'success',
         });
@@ -161,6 +170,7 @@ export function WorkspacesSection({ onSetUp }: { onSetUp: (target: string) => vo
               { label: 'Channel accounts', align: 'right' },
               { label: 'Orders per day', align: 'right' },
               { label: 'Website connector' },
+              { label: 'Amazon Ads' },
               { label: 'Actions', align: 'right' },
             ]}
           >
@@ -206,23 +216,27 @@ export function WorkspacesSection({ onSetUp }: { onSetUp: (target: string) => vo
                       formatInt(ws.counts.orders_per_day)
                     )}
                   </Td>
-                  <Td>
-                    <label className="flex items-center gap-2 text-13">
-                      <input
-                        type="checkbox"
-                        className="size-4"
-                        checked={ws.modules.website_connector}
-                        disabled={ws.status === 'archived' || busy}
-                        onChange={(e) => {
-                          modules.mutate({ ws, on: e.target.checked });
-                        }}
-                      />
-                      <span>
-                        <span className="sr-only">Website connector for {ws.name}: </span>
-                        {ws.modules.website_connector ? 'On' : 'Off'}
-                      </span>
-                    </label>
-                  </Td>
+                  {MODULES.map((module) => (
+                    <Td key={module}>
+                      <label className="flex items-center gap-2 text-13">
+                        <input
+                          type="checkbox"
+                          className="size-4"
+                          checked={ws.modules[module]}
+                          disabled={ws.status === 'archived' || busy}
+                          onChange={(e) => {
+                            modules.mutate({ ws, module, on: e.target.checked });
+                          }}
+                        />
+                        <span>
+                          <span className="sr-only">
+                            {MODULE[module]} for {ws.name}:{' '}
+                          </span>
+                          {ws.modules[module] ? 'On' : 'Off'}
+                        </span>
+                      </label>
+                    </Td>
+                  ))}
                   <Td align="right">
                     <span className="inline-flex gap-2">
                       {moves.length === 0 ? (

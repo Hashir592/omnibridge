@@ -6,6 +6,7 @@ import type { Health } from '@omnibridge/contract/client';
 import type { CompanyEdit } from '../auth/api.ts';
 import { passthrough } from 'msw';
 import { HttpResponse, http } from 'msw/http';
+import { adsHandlers } from './adsApi.ts';
 import { authHandlers } from './auth.ts';
 import { catalogueHandlers } from './catalogue.ts';
 import { stockHandlers } from './stockApi.ts';
@@ -91,6 +92,7 @@ export const handlers = [
   ...stockHandlers,
   ...ordersHandlers,
   ...profitHandlers,
+  ...adsHandlers,
   ...forecastHandlers,
   ...homeHandlers,
   ...shippingHandlers,
