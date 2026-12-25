@@ -13,6 +13,7 @@ import {
 } from './ads-changes.ts';
 import { AdsRuleEngine } from './ads-rule-runs.ts';
 import { AdsRuleRepository, type AdsRuleInput } from './ads-rules.ts';
+import { AdsWarehouse } from './ads-warehouse.ts';
 import { FinanceRefused } from './finance-shared.ts';
 import { migrateMain } from './migrate.ts';
 import { OutboundWriteRepository } from './outbound.ts';
@@ -356,9 +357,11 @@ describe('Advertising rules (T-1903)', () => {
     company = randomUUID();
     by = { userId: user };
     await owner.query('UPDATE app.ads_profiles SET picked = false');
-    await owner.query(`INSERT INTO app.workspaces (id, name) VALUES ($1, 'Rules test')`, [
-      workspace,
-    ]);
+    await owner.query(
+      `INSERT INTO app.workspaces (id, name, modules)
+       VALUES ($1, 'Rules test', '{"advertising": true}')`,
+      [workspace],
+    );
     await owner.query(`INSERT INTO app.users (id, email, name) VALUES ($1, $2, 'Admin')`, [
       user,
       `${user}@example.test`,
@@ -551,7 +554,116 @@ describe('Advertising rules (T-1903)', () => {
     );
   });
 
+  it('[AD-3] a negative that somebody took away at Amazon does not come back within the 7 days', async () => {
+    const p = await profile();
+    const c = await campaign(p);
+    const g = await adGroup(p, c);
+    await termDay(p, g, 'Free Mug', { spend: 700, sales: 0, clicks: 12 });
+    const rule = await live(p, {
+      appliesTo: 'ad_groups',
+      action: { kind: 'add_negative_exact' },
+      conditions: [{ metric: 'spend', is: 'above', value: 100 }],
+      lookbackDays: 60,
+    });
+    await at(p, TOMORROW);
+    await amazon();
+    /** The morning's list, with its negative or without it. */
+    const list = async (negatives: boolean) => {
+      const [negative] = await rowsOf<{ id: string }>(
+        'SELECT amazon_target_id AS id FROM app.ads_targets WHERE profile_id = $1 AND negative',
+        [p.id],
+      );
+      await new AdsWarehouse(db).storeStructure(
+        ctx,
+        p.id,
+        {
+          campaigns: [
+            {
+              id: `C-${c}`,
+              name: 'Mugs',
+              adProduct: 'sponsored_products',
+              targeting: 'manual',
+              state: 'enabled',
+              budget: { period: 'daily', pence: 1_000 },
+              startDate: null,
+              endDate: null,
+              bidStrategy: null,
+            },
+          ],
+          adGroups: [
+            {
+              id: `G-${g.ad_group_id}`,
+              campaignId: `C-${c}`,
+              name: 'Group',
+              state: 'enabled',
+              defaultBidPence: 60,
+            },
+          ],
+          targets: negatives
+            ? [
+                {
+                  id: negative?.id ?? '',
+                  campaignId: `C-${c}`,
+                  adGroupId: `G-${g.ad_group_id}`,
+                  negative: true,
+                  kind: 'keyword',
+                  text: 'Free Mug',
+                  matchType: 'exact',
+                  state: 'enabled',
+                  bidPence: null,
+                },
+              ]
+            : [],
+        },
+        clock,
+      );
+    };
+    clock = new Date('2026-12-25T05:00:00.000Z');
+    await list(true);
+    clock = new Date('2026-12-26T05:00:00.000Z');
+    await list(false);
+    expect(await at(p, '2026-12-26T09:00:00.000Z')).toMatchObject([{ changes: 0 }]);
+    expect((await last(rule.id)).items).toMatchObject([{ skipped: 'changed_by_somebody' }]);
+    // On the eighth day the rule may judge it again.
+    expect(await at(p, '2027-01-01T09:00:00.000Z')).toMatchObject([{ changes: 0 }]);
+    expect(await at(p, '2027-01-02T09:00:00.000Z')).toMatchObject([{ changes: 1 }]);
+  });
+
   // ---- The guards (ADR-116 15) -------------------------------------------------------------------
+
+  it('[AD-3][PLAT-2] with the Advertising module off nothing runs or is sent, and the usual budgets go back', async () => {
+    const module = (on: boolean) =>
+      owner.query('SELECT app.workspace_set_module($1, $2, $3)', [
+        ctx.workspaceId,
+        'advertising',
+        on,
+      ]);
+    const { p, c, t } = await shop();
+    await live(p);
+    await live(p, {}, WEEKEND);
+    await at(p, DAY(18));
+    await amazon();
+    expect(await budgetOf(c)).toBe(1_500);
+    await at(p, DAY(18, 9));
+    const [cut] = (await made(p)).filter((m) => m.why === 'daily');
+    expect(cut).toMatchObject({ new: 90, problem: null });
+
+    await module(false);
+    expect(await at(p, DAY(19, 9))).toEqual([]);
+    const [{ id: ruleId } = { id: '' }] = await rules.list(ctx);
+    expect(await engine.run(ctx, ruleId)).toBeNull();
+    await engine.care(ctx);
+    await amazon();
+    expect(await bidOf(t)).toBe(100);
+    expect((await made(p)).filter((m) => m.why === 'daily')).toMatchObject([
+      { problem: 'rule_stopped' },
+    ]);
+    // Saturday is a day of the schedule, but the module is off.
+    expect(await budgetOf(c)).toBe(1_000);
+
+    await module(true);
+    expect(await at(p, DAY(19, 10))).toHaveLength(2);
+  });
 
   it('[AD-3] only a version that had a finished dry run can be switched on, and an edit switches it off', async () => {
     const { p } = await shop();
@@ -980,6 +1092,54 @@ describe('Advertising rules (T-1903)', () => {
       }
       expect([reversed, budgets]).toEqual([reversed, [1_300, 1_500, 1_000]]);
     }
+  });
+
+  it('[AD-3] the next day’s schedule that takes nothing over does not keep the budget of the one before', async () => {
+    const day = (amount: number, days: number[]): Partial<AdsRuleInput> => ({
+      action: { kind: 'set_budget', amountPence: amount },
+      schedule: { kind: 'budget_days', days },
+    });
+    await put('ads_settings', {
+      negative_min_spend_pence: 1_000,
+      negative_days: 30,
+      provisional_days: 14,
+      rule_wait_days: 7,
+      rule_max_changes: 100,
+      updated_at: NOW,
+    });
+    const saturday = async ({ amount = 1_500, late = false, most = 100 }) => {
+      await owner.query('UPDATE app.ads_profiles SET picked = false');
+      clock = NOW;
+      const p = await profile();
+      const c = await campaign(p);
+      await live(p, day(1_300, [5]), WEEKEND);
+      const next = await live(p, day(amount, [6]), WEEKEND);
+      await rules.switch(ctx, by, next.id, { on: false, expectedVersion: 1 });
+      await at(p, DAY(18));
+      await amazon();
+      expect(await budgetOf(c)).toBe(1_300);
+      if (late) clock = new Date(DAY(19));
+      await rules.switch(ctx, by, next.id, { on: true, expectedVersion: 1 });
+      await campaign(p, 'Bowls');
+      await owner.query(
+        'UPDATE app.ads_settings SET rule_max_changes = $2 WHERE workspace_id = $1',
+        [ctx.workspaceId, most],
+      );
+      await at(p, DAY(19));
+      await engine.care(ctx);
+      await amazon();
+      const now = await budgetOf(c);
+      await at(p, DAY(20));
+      await engine.care(ctx);
+      await amazon();
+      return [now, await budgetOf(c)];
+    };
+    // Switched on only on its own day: it begins the next time.
+    expect(await saturday({ late: true })).toEqual([1_000, 1_000]);
+    // Its run wants more changes than the setting allows.
+    expect(await saturday({ most: 1 })).toEqual([1_000, 1_000]);
+    // It wants the budget that is there already, so it holds that one.
+    expect(await saturday({ amount: 1_300 })).toEqual([1_300, 1_000]);
   });
 
   it('[AD-3] a budget that Amazon would not take back is tried once a day until it does', async () => {
