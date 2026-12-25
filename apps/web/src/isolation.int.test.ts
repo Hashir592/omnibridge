@@ -150,6 +150,26 @@ const websiteOrder = (marker: string) => ({
   },
 });
 
+/** M19: an edit and a rule the walker aims at B. */
+const adsEdit = (campaignId: string) => ({
+  kind: 'campaign_state',
+  campaign_id: campaignId,
+  from_state: 'enabled',
+  state: 'paused',
+});
+const adsRule = {
+  name: 'Walker',
+  applies_to: 'targets',
+  campaign_ids: null,
+  conditions: [{ metric: 'clicks', is: 'at_least', value: 10 }],
+  lookback_days: 14,
+  action: { kind: 'bid_down', percent_bp: 1000 },
+  schedule: { kind: 'daily', time: '06:00' },
+  max_change_bp: 2000,
+  min_bid_pence: 5,
+  max_bid_pence: 200,
+};
+
 describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => {
   let cluster: RoleCluster;
   let main: MainDbHandle;
@@ -825,6 +845,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       // M11: the website module on in both workspaces, so the walk reaches the website handlers.
       for (const ws of [A, B]) {
         await su.query(`SELECT app.workspace_set_module($1, 'website_connector', true)`, [ws]);
+        await su.query(`SELECT app.workspace_set_module($1, 'advertising', true)`, [ws]);
       }
       await su.query(
         `INSERT INTO app.users (id, email, name, platform_admin)
@@ -1528,6 +1549,68 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           },
         },
         amazonConnectCallback: { query: { state: MARKER, spapi_oauth_code: MARKER } },
+        // M19 Amazon Ads: nothing of B's profiles, campaigns, edits, settings or rules is read or
+        // changed from A. The routes answer 404 until T-1901 to T-1903; each adds B's own rows here.
+        connectAmazonAds: { body: { company_id: b.company, display_name: 'Walker adverts' } },
+        amazonAdsConnectCallback: { query: { state: MARKER, code: MARKER } },
+        getAmazonAdsConnection: { params: { accountId: b.account } },
+        refreshAmazonAdsProfiles: { params: { accountId: b.account } },
+        setAmazonAdsProfiles: {
+          params: { accountId: b.account },
+          body: { profiles: [{ amazon_profile_id: '87654321', amazon_account_id: b.amazon }] },
+        },
+        listAdsProfiles: { query: { company_id: b.company } },
+        getAdsSummary: { query: { company_id: b.company } },
+        listAdsCampaigns: { query: { company_id: b.company } },
+        getAdsCampaign: { params: { campaignId: b.account } },
+        listAdsAdGroups: { query: { company_id: b.company } },
+        listAdsTargets: { query: { company_id: b.company } },
+        listAdsNegatives: { query: { company_id: b.company } },
+        listAdsSearchTerms: { query: { company_id: b.company } },
+        listAdsProducts: { query: { company_id: b.company } },
+        previewAdsEdits: { body: { edits: [adsEdit(b.account)] } },
+        sendAdsEdits: { body: { edits: [adsEdit(b.account)], confirmed: true } },
+        listAdsChanges: { query: { company_id: b.company } },
+        listAdsListings: { query: { profile_id: b.account } },
+        createAdsCampaign: {
+          body: {
+            targeting: 'auto',
+            profile_id: b.account,
+            name: 'Walker',
+            daily_budget_pence: 100,
+            start_date: '2027-01-01',
+            ad_group_name: 'Walker',
+            default_bid_pence: 10,
+            listing_ids: [catalogueB.listing],
+            switch_on: false,
+          },
+        },
+        getAdsCampaignDraft: { params: { draftId: b.account } },
+        resumeAdsCampaignDraft: { params: { draftId: b.account } },
+        listAdsNegativeSuggestions: { query: { company_id: b.company } },
+        getAdsSettings: {},
+        putAdsSettings: {
+          body: {
+            negative_min_spend_pence: 1000,
+            negative_days: 30,
+            provisional_days: 14,
+            rule_wait_days: 7,
+            rule_max_changes: 100,
+            expected_version: 0,
+          },
+        },
+        importAdsReport: {
+          body: { company_id: b.company, report: 'campaigns', csv: 'Date', dry_run: true },
+        },
+        listAdsRules: { query: { company_id: b.company } },
+        createAdsRule: { body: { profile_id: b.account, ...adsRule } },
+        updateAdsRule: { params: { ruleId: b.account }, body: { ...adsRule, expected_version: 1 } },
+        deleteAdsRule: { params: { ruleId: b.account } },
+        orderAdsRules: { body: { profile_id: b.account, rule_ids: [b.account] } },
+        switchAdsRule: { params: { ruleId: b.account }, body: { on: true, expected_version: 1 } },
+        dryRunAdsRule: { params: { ruleId: b.account }, body: { expected_version: 1 } },
+        listAdsRuleRuns: { query: { company_id: b.company } },
+        getAdsRuleRun: { params: { runId: b.account } },
         // SAFE-1: a bulk write cannot name B's account, nor use a token A never got.
         previewBulkWrite: {
           body: { action: 'stock_push', channel_account_ids: [b.account, randomUUID()] },

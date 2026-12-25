@@ -56,6 +56,7 @@ import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
 import { forecastHandlers, type ForecastOptions } from './forecast.ts';
+import { advertisingHandlers } from './advertising.ts';
 import { homeHandlers, type HomeOptions } from './home.ts';
 import { profitHandlers, type ProfitOptions } from './profit.ts';
 import { toolHandlers, type ToolOptions } from './tools.ts';
@@ -377,6 +378,7 @@ export function buildWebApp({
     ...profitHandlers(profit),
     ...forecastHandlers(forecast),
     ...homeHandlers(home),
+    ...advertisingHandlers(),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

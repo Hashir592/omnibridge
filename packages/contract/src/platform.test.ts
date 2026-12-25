@@ -17,6 +17,7 @@ const CONSOLE_FIELDS = new Set([
   'created_at',
   'modules',
   'website_connector',
+  'advertising',
   'counts',
   'users',
   'channel_accounts',

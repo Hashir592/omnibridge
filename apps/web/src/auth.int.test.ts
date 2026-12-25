@@ -1031,14 +1031,14 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
         name: 'Workspace A',
         role: 'admin',
         companies: 1,
-        modules: { website_connector: false },
+        modules: { website_connector: false, advertising: false },
       },
       {
         id: B,
         name: 'Workspace B',
         role: 'admin',
         companies: 0,
-        modules: { website_connector: false },
+        modules: { website_connector: false, advertising: false },
       },
     ]);
     expect(
@@ -1384,7 +1384,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       next: 'mfa_code',
       platform: false,
       workspace: null,
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
       tabs: [],
       companies: [],
       channel_accounts: [],
@@ -1400,13 +1400,13 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     expect(await session(b)).toMatchObject({
       next: null,
       workspace: { id: A, name: 'Workspace A', role: 'admin' },
-      modules: { website_connector: true },
+      modules: { website_connector: true, advertising: false },
     });
     await b.send('POST', '/api/auth/workspace', { workspaceId: B });
     expect(await session(b)).toMatchObject({
       next: null,
       workspace: { id: B, name: 'Workspace B', role: 'admin' },
-      modules: { website_connector: false },
+      modules: { website_connector: false, advertising: false },
     });
     await setModule(A, false);
 
@@ -1715,6 +1715,15 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       website_connector: true,
     });
     expect(toggled.statusCode).toBe(200);
+    expect(toggled.json()).toEqual({ website_connector: true, advertising: false });
+    // ADS-1: only the module named changes, and naming none is refused.
+    const ads = await op.send('PUT', `/api/platform/workspaces/${B}/modules`, {
+      advertising: true,
+    });
+    expect(ads.json()).toEqual({ website_connector: true, advertising: true });
+    const none = await op.send('PUT', `/api/platform/workspaces/${B}/modules`, {});
+    expect(none.statusCode).toBe(400);
+    await op.send('PUT', `/api/platform/workspaces/${B}/modules`, { advertising: false });
     await setModule(B, false);
     const rows = await asRootRows<{ action: string; params: Record<string, unknown> }>(
       `SELECT action, params FROM app.platform_audit_events
@@ -1729,6 +1738,8 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
         'platform.incident_cleared',
         'platform.flag_changed',
         'platform.flag_changed',
+        'workspace.module_changed',
+        'workspace.module_changed',
         'workspace.module_changed',
       ].sort(),
     );

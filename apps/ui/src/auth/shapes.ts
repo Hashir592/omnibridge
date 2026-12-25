@@ -94,7 +94,7 @@ export interface WorkspaceChoice {
   role: 'admin' | 'member';
   companies: number;
   /** Module toggles of the workspace (PLAT-2, ADR-059); off unless the platform turned it on. */
-  modules: { website_connector: boolean };
+  modules: { website_connector: boolean; advertising: boolean };
 }
 
 /** GET /auth/workspaces → 200: the picker, and whether to offer the console (PS-034). */

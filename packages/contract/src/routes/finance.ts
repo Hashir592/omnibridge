@@ -74,6 +74,13 @@ export const ATTACHMENT_BODY_LIMIT = ATTACHMENT_MAX_BASE64 + 64 * 1024;
  */
 const CarrierInvoice = z.boolean();
 
+/**
+ * ADR-116 (11): Amazon's own invoice for adverts whose reports OmniBridge holds. Its VAT is claimed
+ * like any other; the P&L leaves its cost out from the first day of those reports, as `ad_spend` has
+ * it already. Label it "Amazon's invoice for these adverts". An expense has one mark at most.
+ */
+const AdInvoice = z.boolean();
+
 const ExpenseParams = z.object({ expenseId: z.uuid() });
 const AttachmentParams = z.object({ expenseId: z.uuid(), attachmentId: z.uuid() });
 const SupplierParams = z.object({ supplierId: z.uuid() });
@@ -288,6 +295,7 @@ export const ExpenseSchema = z
     paid_date: Day.nullable(),
     notes: z.string().nullable(),
     carrier_invoice: CarrierInvoice,
+    ad_invoice: AdInvoice,
     attachment_count: z.number().int().min(0),
     /** The recurring template that created it (REC-2), if any. */
     recurring_id: z.uuid().nullable(),
@@ -352,6 +360,7 @@ const expenseFields = {
   notes: OptionalText(2_000),
   /** Left out: false for a new expense, unchanged for an edited one. */
   carrier_invoice: CarrierInvoice.optional(),
+  ad_invoice: AdInvoice.optional(),
 };
 
 export const createExpense = defineRoute({
@@ -397,6 +406,7 @@ export const updateExpense = defineRoute({
       supplier_vat_number: expenseFields.supplier_vat_number,
       notes: expenseFields.notes,
       carrier_invoice: expenseFields.carrier_invoice,
+      ad_invoice: expenseFields.ad_invoice,
       status: ExpenseStatusSchema.optional(),
       paid_date: Day.nullable().optional(),
     })
@@ -622,6 +632,7 @@ export const RecurringExpenseSchema = z
     notes: z.string().nullable(),
     /** Every entry it makes gets the same mark. */
     carrier_invoice: CarrierInvoice,
+    ad_invoice: AdInvoice,
     frequency: RecurringFrequencySchema,
     start_date: Day,
     end_date: Day.nullable(),
@@ -658,6 +669,7 @@ const recurringFields = {
   supplier_vat_number: VatNumber.nullable().optional(),
   notes: OptionalText(2_000),
   carrier_invoice: CarrierInvoice.optional(),
+  ad_invoice: AdInvoice.optional(),
   frequency: RecurringFrequencySchema,
   end_date: Day.nullable().optional(),
   due_after_days: z.number().int().min(0).max(365).nullable().optional(),
@@ -698,6 +710,7 @@ export const updateRecurringExpense = defineRoute({
       supplier_vat_number: recurringFields.supplier_vat_number,
       notes: recurringFields.notes,
       carrier_invoice: recurringFields.carrier_invoice,
+      ad_invoice: recurringFields.ad_invoice,
       frequency: RecurringFrequencySchema.optional(),
       end_date: recurringFields.end_date,
       due_after_days: recurringFields.due_after_days,

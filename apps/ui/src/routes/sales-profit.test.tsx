@@ -360,6 +360,7 @@ describe('the Sales & Profit screen', () => {
       lines_without_cogs: 2,
       labels_without_cost: 3,
       lines_with_provisional_vat: 4,
+      ad_spend_provisional: false,
     });
     render();
     await ready();
@@ -376,6 +377,7 @@ describe('the Sales & Profit screen', () => {
       lines_without_cogs: 0,
       labels_without_cost: 0,
       lines_with_provisional_vat: 0,
+      ad_spend_provisional: false,
     });
     render();
     await ready();

@@ -61,7 +61,11 @@ export const ResetTokenInfoSchema = z
  * the module on; more modules join here later.
  */
 export const WorkspaceModulesSchema = z
-  .object({ website_connector: z.boolean() })
+  .object({
+    website_connector: z.boolean(),
+    /** ADS-1: the Advertising tab and Amazon Ads under Connections. Without it, show neither. */
+    advertising: z.boolean(),
+  })
   .meta({ id: 'WorkspaceModules' });
 
 /** The incident banner a platform admin set (PLAT-2): shown to every signed-in user. */

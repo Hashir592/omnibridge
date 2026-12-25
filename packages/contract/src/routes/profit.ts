@@ -109,7 +109,10 @@ const money = {
   output_vat_pence: SignedPence,
   /** Without the VAT that can be claimed back. */
   channel_fees_pence: SignedPence,
-  /** Null: not connected yet (M19). Say so, never 0. */
+  /**
+   * AD-6: from Amazon's reports, by the day of the click, without VAT. Spend with no SKU, as for
+   * Sponsored Brands, is in the row "Not linked to a SKU". Null: no Ads account. Say so, never 0.
+   */
   ad_spend_pence: SignedPence.nullable(),
   cogs_pence: SignedPence,
   label_cost_pence: SignedPence,
@@ -150,6 +153,8 @@ export const ProfitSignalsSchema = z
     labels_without_cost: Count,
     /** Unmapped lines, counted at the default VAT rate until they are mapped (VAT-6). */
     lines_with_provisional_vat: Count,
+    /** AD-5: ad spend of the last days, which Amazon still corrects: mark it Provisional. */
+    ad_spend_provisional: z.boolean(),
   })
   .meta({ id: 'ProfitSignals' });
 
@@ -339,6 +344,13 @@ export const OrderProfitSchema = z
     profit: OrderProfitLineSchema,
     /** Profit as a share of sales, both without VAT, in basis points. Null when nothing was kept. */
     margin_bp: z.number().int().nullable(),
+    /**
+     * AD-6: this order's share of what its SKUs' adverts cost that day, always labelled "Allocated
+     * estimate". Not in `profit`. Null: no Ads account, or not a channel it advertises on.
+     */
+    ad_spend_estimate: z
+      .object({ amount_pence: SignedPence, profit_after_pence: SignedPence })
+      .nullable(),
     signals: z.object({
       /** The VAT in the fees was worked out here: mark the fees and the profit Estimate. */
       fees_estimated: z.boolean(),

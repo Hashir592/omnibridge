@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { ApiError, providerDay, PROVIDERS, type TenantRunner } from '@omnibridge/core';
-import type { platformRoutes } from '@omnibridge/contract';
+import { MODULE_TOGGLES, type platformRoutes } from '@omnibridge/contract';
 import { Secret } from '@omnibridge/crypto';
 import {
   LWA_SECRET_LIFETIME_DAYS,
@@ -262,38 +262,46 @@ export function platformHandlers(
       const outcome = await p.tenancy.runWorkspace(
         { workspaceId: params.workspaceId },
         async (ctx) => {
-          const result = await p.console.setModule(
-            platform.userId,
-            params.workspaceId,
-            'website_connector',
-            body.website_connector,
-            ctx,
-          );
-          if (result !== 'ok') return result;
-          await p.audit.record(ctx, {
-            action: 'workspace.module_changed',
-            actor: { kind: 'platform', userId: platform.userId },
-            entityId: params.workspaceId,
-            after: { module: 'website_connector', enabled: body.website_connector },
-            ip: request.ip,
-          });
-          await p.console.audit(
-            platform.userId,
-            {
+          for (const module of MODULE_TOGGLES) {
+            const enabled = body[module];
+            if (enabled === undefined) continue;
+            const result = await p.console.setModule(
+              platform.userId,
+              params.workspaceId,
+              module,
+              enabled,
+              ctx,
+            );
+            if (result !== 'ok') return result;
+            await p.audit.record(ctx, {
               action: 'workspace.module_changed',
-              workspaceId: params.workspaceId,
-              params: { module: 'website_connector', enabled: body.website_connector },
+              actor: { kind: 'platform', userId: platform.userId },
+              entityId: params.workspaceId,
+              after: { module, enabled },
               ip: request.ip,
-            },
-            at,
-            ctx,
-          );
-          return result;
+            });
+            await p.console.audit(
+              platform.userId,
+              {
+                action: 'workspace.module_changed',
+                workspaceId: params.workspaceId,
+                params: { module, enabled },
+                ip: request.ip,
+              },
+              at,
+              ctx,
+            );
+          }
+          return 'ok' as const;
         },
       );
       if (outcome === 'not_found') throw notFound();
       if (outcome === 'archived') throw conflict('The workspace is archived');
-      return { status: 200, body: { website_connector: body.website_connector } };
+      const row = (await p.console.workspaces(platform.userId, at)).find(
+        (w) => w.id === params.workspaceId,
+      );
+      if (row === undefined) throw notFound();
+      return { status: 200, body: row.modules };
     },
 
     getPlatformFlags: async ({ platform }) => {

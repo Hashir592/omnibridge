@@ -28,7 +28,15 @@ export interface Workspace {
 }
 
 /** The module toggles a workspace can have (PLAT-2, ADR-059). */
-export type WorkspaceModule = 'website_connector';
+export type WorkspaceModule = 'website_connector' | 'advertising';
+
+/** Which modules are on; one that is absent is off. */
+export const workspaceModules = (
+  stored: Readonly<Record<string, unknown>>,
+): Record<WorkspaceModule, boolean> => ({
+  website_connector: stored.website_connector === true,
+  advertising: stored.advertising === true,
+});
 
 /**
  * Turns a module of a workspace on or off. Platform tooling only (the dev seed as ob_ops, the
