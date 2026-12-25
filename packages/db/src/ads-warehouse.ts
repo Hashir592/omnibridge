@@ -346,7 +346,7 @@ export class AdsWarehouse {
       }>`
         SELECT r.company_id, r.profile_id, r.channel_account_id, p.advertiser_account_id, r.kind,
                r.dataset, r.from_day::text AS from_day, r.to_day::text AS to_day,
-               r.amazon_report_id, r.asked_at, r.tries
+               r.amazon_report_id, r.asked_at, r.tries::integer AS tries
           FROM app.ads_reports r
           JOIN app.ads_profiles p ON p.workspace_id = r.workspace_id AND p.id = r.profile_id
          WHERE r.workspace_id = ${ctx.workspaceId}::uuid AND r.id = ${reportId}::uuid

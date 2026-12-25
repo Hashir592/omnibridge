@@ -865,8 +865,9 @@ async function readSettings(
     rule_max_changes: number;
     version: string;
   }>`
-    SELECT negative_min_spend_pence::text AS min_spend, negative_days, provisional_days,
-           rule_wait_days, rule_max_changes, version::text AS version
+    SELECT negative_min_spend_pence::text AS min_spend, negative_days::integer AS negative_days,
+           provisional_days::integer AS provisional_days, rule_wait_days::integer AS rule_wait_days,
+           rule_max_changes::integer AS rule_max_changes, version::text AS version
       FROM app.ads_settings WHERE workspace_id = ${ctx.workspaceId}::uuid ${suffix}`.execute(trx);
   const [row] = rows;
   if (row === undefined) return { ...ADS_DEFAULTS, version: 0 };

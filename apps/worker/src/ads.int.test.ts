@@ -228,7 +228,7 @@ describe('Amazon Ads in the worker (ADS-2 to ADS-4, ADS-6, AD-5)', () => {
   const slotRow = async () =>
     (
       await root.query<{ sent: number; holder: string | null; paused: Date | null }>(
-        'SELECT sent, holder, paused_until AS paused FROM app.ads_report_slot',
+        'SELECT sent::integer AS sent, holder, paused_until AS paused FROM app.ads_report_slot',
       )
     ).rows[0];
   const watch = () =>

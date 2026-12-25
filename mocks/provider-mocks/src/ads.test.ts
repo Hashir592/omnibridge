@@ -267,7 +267,7 @@ describe('the Amazon Ads mock (T-1901)', () => {
     return dig(body, 'campaigns', '0');
   };
 
-  it('[ADS-7] an update is seen in the next query, item by item, and moves the time', async () => {
+  it('[AD-2] an update is seen in the next query, item by item, and moves the time', async () => {
     const before = await one(ADS_CAMPAIGNS.auto);
     const { status, body } = await post('update/campaigns', {
       campaigns: [
@@ -303,7 +303,7 @@ describe('the Amazon Ads mock (T-1901)', () => {
     expect(dig(await one(ADS_CAMPAIGNS.auto), 'state')).toBe('ENABLED');
   });
 
-  it('[ADS-7] budgets keep the period of their campaign, and brands take 10 at a time', async () => {
+  it('[AD-2] budgets keep the period of their campaign, and brands take 10 at a time', async () => {
     const change = async (campaignId: string, sent: unknown) =>
       codes((await post('update/campaigns', { campaigns: [{ campaignId, budgets: sent }] })).body);
     const { brandLifetime, display } = ADS_CAMPAIGNS;
@@ -323,7 +323,7 @@ describe('the Amazon Ads mock (T-1901)', () => {
     expect((await post('update/campaigns', { campaigns })).status).toBe(400);
   });
 
-  it('[ADS-7] a whole campaign is made; a repeated name or keyword is refused', async () => {
+  it('[AD-2] a whole campaign is made; a repeated name or keyword is refused', async () => {
     const adProduct = 'SPONSORED_PRODUCTS';
     const campaign = {
       adProduct,
@@ -406,7 +406,7 @@ describe('the Amazon Ads mock (T-1901)', () => {
     ]);
   });
 
-  it('[ADS-7] a refused item, an item left out of the answer, and a lost answer', async () => {
+  it('[AD-2] a refused item, an item left out of the answer, and a lost answer', async () => {
     const { auto, manual } = ADS_CAMPAIGNS;
     const both = (state: string) =>
       post('update/campaigns', {
