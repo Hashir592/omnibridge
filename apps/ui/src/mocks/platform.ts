@@ -410,7 +410,11 @@ export const platformHandlers = [
     const ws = workspaces.find((w) => w.id === params.id);
     if (!ws) return problem(404, 'not_found', 'workspace');
     if (ws.status === 'archived') return problem(409, 'conflict', 'archived');
-    ws.modules = (await request.json()) as ConsoleWorkspace['modules'];
+    // As the server: only the modules named change.
+    ws.modules = {
+      ...ws.modules,
+      ...((await request.json()) as Partial<ConsoleWorkspace['modules']>),
+    };
     return HttpResponse.json(ws.modules);
   }),
 

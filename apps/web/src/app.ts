@@ -324,9 +324,9 @@ export function buildWebApp({
     crossOriginEmbedderPolicy: false,
   });
 
-  // AMZ-5: the Amazon login and return pages send no referrer, whatever they answer.
+  // AMZ-5, ADS-2: Amazon's login and return pages send no referrer, whatever they answer.
   app.addHook('onRequest', (request, reply, done) => {
-    if (request.url.startsWith('/connect/amazon/')) {
+    if (/^\/connect\/amazon(?:-ads)?\//.test(request.url)) {
       void reply.header('referrer-policy', 'no-referrer');
     }
     done();
