@@ -5,7 +5,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, useRouterState } from '@tanstack/react-router';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { isShown } from '../../app/nav.ts';
 import { useAppState } from '../../app/session.tsx';
 import {
   companiesApi,
@@ -47,51 +46,60 @@ import {
 
 export { InlineError };
 
-/** The Finance tab's parts; each has its own URL. VAT quarters and P&L come with M17. */
+/** The Finance tab's parts, each with its own address: the figures first, then what feeds them. */
+const SECTIONS = [
+  ['/finance', 'VAT'],
+  ['/finance/profit-and-loss', 'P&L'],
+  ['/finance/fees', 'Fees'],
+  ['/finance/payouts', 'Payouts'],
+  ['/finance/transfers', 'Transfers'],
+  ['/finance/expenses', 'Expenses'],
+  ['/finance/recurring', 'Recurring'],
+  ['/finance/suppliers', 'Suppliers'],
+  ['/finance/employees', 'Employees'],
+  ['/finance/payroll', 'Payroll'],
+  ['/finance/reports', 'Reports'],
+  ['/finance/settings', 'Settings'],
+] as const;
+
 export function FinanceNav() {
-  const here = useRouterState({
-    select: (s) => ({
-      path: s.location.pathname,
-      pnl: (s.location.search as { section?: string }).section === 'pnl',
-    }),
-  });
-  const link = (on: boolean) => ({
-    'aria-current': on ? ('page' as const) : undefined,
-    className: cn(sectionLinkClass, on && sectionLinkActiveClass),
-  });
-  const under = (path: string) => here.path.startsWith(path);
+  const path = useRouterState({ select: (s) => s.location.pathname });
   return (
     <nav aria-label="Finance" className={sectionNavClass}>
-      {isShown('finance-vat') && (
-        <Link to="/finance" {...link(here.path === '/finance' && !here.pnl)}>
-          VAT quarters
-        </Link>
-      )}
-      <Link to="/finance/expenses" {...link(under('/finance/expenses'))}>
-        Expenses
-      </Link>
-      <Link to="/finance/recurring" {...link(under('/finance/recurring'))}>
-        Recurring
-      </Link>
-      <Link to="/finance/suppliers" {...link(under('/finance/suppliers'))}>
-        Suppliers
-      </Link>
-      <Link to="/finance/employees" {...link(under('/finance/employees'))}>
-        Employees
-      </Link>
-      <Link to="/finance/payroll" {...link(under('/finance/payroll'))}>
-        Payroll
-      </Link>
-      {isShown('finance-pnl') && (
-        <Link
-          to="/finance"
-          search={{ section: 'pnl' }}
-          {...link(here.path === '/finance' && here.pnl)}
-        >
-          Profit and loss
-        </Link>
-      )}
+      {SECTIONS.map(([to, label]) => {
+        const on = to === '/finance' ? path === to : path.startsWith(to);
+        return (
+          <Link
+            key={to}
+            to={to}
+            aria-current={on ? 'page' : undefined}
+            className={cn(sectionLinkClass, on && sectionLinkActiveClass)}
+          >
+            {label}
+          </Link>
+        );
+      })}
     </nav>
+  );
+}
+
+/** A Finance page that reads from top to bottom: the same frame, with the page itself scrolling. */
+export function FinancePageShell({
+  actions,
+  children,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <TabGate tab="finance">
+      <div className="h-full overflow-y-auto">
+        <div className="px-4 pt-2 pb-12 lg:px-6">
+          <PageHeader title="Finance" nav={<FinanceNav />} actions={actions} />
+          <div className="mt-3 flex max-w-[1360px] flex-col gap-4">{children}</div>
+        </div>
+      </div>
+    </TabGate>
   );
 }
 
@@ -577,6 +585,7 @@ export function ReasonDialog({
   onConfirm,
   children,
   ready = true,
+  kept = 'It is kept in the expense’s history.',
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -589,6 +598,8 @@ export function ReasonDialog({
   /** Extra fields above the reason, for example the company to move to. */
   children?: ReactNode;
   ready?: boolean;
+  /** Where the reason is kept, as a sentence. */
+  kept?: string;
 }) {
   const [reason, setReason] = useState('');
   useEffect(() => {
@@ -630,7 +641,7 @@ export function ReasonDialog({
           value={reason}
           onChange={setReason}
           maxLength={500}
-          hint={`At least ${String(REASON_MIN)} characters. It is kept in the expense's history.`}
+          hint={`At least ${String(REASON_MIN)} characters. ${kept}`}
         />
         {refusal && <InlineError>{refusal}</InlineError>}
       </div>

@@ -47,9 +47,14 @@ describe('the production routes and the list of built screens (F-T0323-01)', () 
     expect(stray).toEqual([]);
   });
 
-  it('[NFR-8] /finance has a page of its own only once VAT quarters or P&L is built', () => {
-    const page = routes.find((r) => pathOf(r) === '/finance')?.options.component;
-    expect(page !== undefined).toBe(BUILT.has('finance-vat') || BUILT.has('finance-pnl'));
+  it('[VQ-1] [PL-1] VAT and the P&L have their page exactly when they are built', () => {
+    for (const [screen, path] of [
+      ['finance-vat', '/finance'],
+      ['finance-pnl', '/finance/profit-and-loss'],
+    ] as const) {
+      const page = routes.find((r) => pathOf(r) === path)?.options.component;
+      expect(page !== undefined, path).toBe(BUILT.has(screen));
+    }
   });
 
   it('[CS-1] [CS-6] [HLT-3] each part of a tab has its route exactly when it is built', () => {

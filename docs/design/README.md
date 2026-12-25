@@ -43,11 +43,20 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 
 ## Finance screens (T-0322)
 
-- **Tabs:** VAT quarters, Expenses, Recurring, Suppliers, Employees, Payroll, Profit and loss. Each is its own address under `/finance`; VAT quarters and Profit and loss still show mock data until their module.
+- **Tabs:** VAT, P&L, Fees, Payouts, Transfers, Expenses, Recurring, Suppliers, Employees, Payroll, Reports, Settings. Each is its own address under `/finance`.
 - **Supplier and category** are one box that suggests names used before and takes a new one (`kit/Autocomplete.tsx`). The list closes when nothing matches, because an open list hides the rest of the form from screen readers.
 - **Reasons:** booking a cost to a company other than the purchasing one, or moving it later, asks for a reason of at least 10 characters in its own dialog.
 - **Import:** paste or upload, then a preview grid. The check and the Remove button stay pinned on the left; each problem sits under the value it is about. Saving waits until no row has an error.
 - **Supplier bank details** are admin only, behind "Show", and are held only while the dialog is open.
+
+## Finance figures (T-0330)
+
+- **A figure opens its rows.** Every VAT and P&L amount is a quiet button (`FigureButton` in `components/Statement.tsx`) that opens the rows it is the sum of.
+- **Not known is not 0.** A line with no source says "Not connected" and that the profit leaves it out. Figures OmniBridge worked out itself carry a **Derived** tag; late rows say "Late: counts from DD/MM/YYYY".
+- **Left out** is a list under the P&L: each line has its amount and one sentence on where the cost counts instead (`leftOut` in `figures-rules.ts`). Add a line there, not a new block.
+- **Where the income went** is one bar by kind of cost, in greys with petrol for profit. It never splits by channel (EBAY-11) and is not drawn for a loss.
+- **Accounts that are not complete** fold into one line above the figures, with "Show why". A payout's minus signs stay ink: red would say that something is wrong.
+- **Filing** sends the key of the figures on screen. When they changed, the dialog shows old and new and asks again. The filed period stays on screen.
 
 ## Built screens and mock-ups (T-0323, ADR-103)
 
