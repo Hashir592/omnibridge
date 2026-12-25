@@ -1,16 +1,14 @@
 /** The rules and their run log (AD-3). Everybody with the tab reads them; only admins change them. */
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
-import type { ApiProblem, ApiReply } from '../../auth/api.ts';
 import { Card, SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { StatusLabel } from '../../kit/Badge.tsx';
 import { Button, IconButton } from '../../kit/Button.tsx';
 import { ConfirmDialog } from '../../kit/Dialog.tsx';
 import { Switch } from '../../kit/Switch.tsx';
 import { EmptyState } from '../../kit/states.tsx';
-import { useToast } from '../../kit/Toast.tsx';
 import { Pager } from '../../kit/table/Pager.tsx';
 import { formatDateTime, formatWhen } from '../../lib/format.ts';
 import { adsApi, type AdsProfile, type AdsRule, type AdsRuleRun } from './api.ts';
@@ -18,6 +16,7 @@ import { useCampaignNames } from './campaign-picker.tsx';
 import { Failed, useAdsSearch } from './parts.tsx';
 import { RuleDialog } from './rule-form.tsx';
 import { RunDialog } from './rule-run.tsx';
+import { useRuleAction } from './rule-action.ts';
 import { ruleLimits, ruleSentence, runText, switchBlocked } from './rules.ts';
 
 export function RulesSection({ isAdmin, profiles }: { isAdmin: boolean; profiles: AdsProfile[] }) {
@@ -120,33 +119,6 @@ export function RulesSection({ isAdmin, profiles }: { isAdmin: boolean; profiles
       )}
     </>
   );
-}
-
-/** Changes a rule on the server, and says so when it did not work. */
-export function useRuleAction() {
-  const qc = useQueryClient();
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const run = async <T,>(call: Promise<ApiReply<T>>, failed: string): Promise<T | undefined> => {
-    setBusy(true);
-    const r = await call.catch(() => undefined);
-    setBusy(false);
-    void qc.invalidateQueries({ queryKey: ['ads', 'rules'] });
-    if (r?.ok) return r.body as T;
-    const code = (r?.body as ApiProblem | undefined)?.code;
-    toast({
-      title: failed,
-      description:
-        code === 'version_conflict' || code === 'conflict'
-          ? 'Somebody else changed the rules. Look at them again and repeat it.'
-          : code === 'dry_run_needed'
-            ? 'This version of the rule needs a dry run first.'
-            : 'Try again in a few minutes.',
-      tone: 'error',
-    });
-    return undefined;
-  };
-  return { busy, run };
 }
 
 function ProfileRules({

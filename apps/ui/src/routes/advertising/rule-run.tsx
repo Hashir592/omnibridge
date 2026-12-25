@@ -24,7 +24,7 @@ import {
   STOPPED,
   targetText,
 } from './rules.ts';
-import { useRuleAction } from './rules-list.tsx';
+import { useRuleAction } from './rule-action.ts';
 
 /** One run: every item with its old and new value, or why it was left alone (AD-3). */
 export function RunDialog({
