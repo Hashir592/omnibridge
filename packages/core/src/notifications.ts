@@ -301,6 +301,15 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'platform',
     'AMZ-10',
   ),
+  // T-1704: without eBay's signing key no eBay fee or payout is read.
+  t(
+    'platform.ebay_signing_key_ends',
+    'eBay signing key ends soon: make a new one',
+    ['critical'],
+    ['derived'],
+    'platform',
+    'EBAY-6',
+  ),
   // AMZ-12: platform admins learn of a revoked Amazon account too (the record is its ID only).
   t(
     'platform.amazon_reauth_needed',

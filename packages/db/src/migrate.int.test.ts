@@ -166,6 +166,7 @@ describe('db-main roles and migrations', () => {
       '0106_filed_bills_carrier_invoices',
       '0107_sales_profit',
       '0108_sales_profit_indexes',
+      '0109_signing_key_claim',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

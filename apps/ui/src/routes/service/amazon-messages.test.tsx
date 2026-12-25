@@ -294,7 +294,7 @@ describe('an Amazon conversation', () => {
     expect(screen.getByText(/The text is deleted on 21\/01\/2027/)).toBeTruthy();
     cleanup();
     await open(gone());
-    expect(screen.getByText('The text was deleted under the 30-day rule')).toBeTruthy();
+    expect(screen.getByText('The text of this conversation was deleted')).toBeTruthy();
     expect(screen.getByText(/the order stay here\. If the buyer writes again/)).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
   });

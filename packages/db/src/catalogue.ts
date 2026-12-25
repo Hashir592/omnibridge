@@ -70,6 +70,8 @@ export interface SkuListingRef {
   externalSku: string;
   externalId: string;
   title: string | null;
+  /** When a scan last saw it (EBAY-10). */
+  lastSeenAt: Date;
 }
 
 export interface CogsEntry {
@@ -1088,9 +1090,10 @@ export class CatalogueRepository {
       external_sku: string;
       external_id: string;
       title: string | null;
+      last_seen_at: Date;
     }>`
       SELECT l.id, l.channel_account_id, a.display_name AS account_name, l.provider,
-             l.external_sku, l.external_id, l.title
+             l.external_sku, l.external_id, l.title, l.last_seen_at
         FROM app.listings l
         LEFT JOIN app.channel_accounts a
           ON a.workspace_id = l.workspace_id AND a.id = l.channel_account_id
@@ -1129,6 +1132,7 @@ export class CatalogueRepository {
         externalSku: l.external_sku,
         externalId: l.external_id,
         title: l.title,
+        lastSeenAt: l.last_seen_at,
       })),
       createdAt: row.created_at,
     };

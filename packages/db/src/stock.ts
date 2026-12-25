@@ -2207,8 +2207,11 @@ interface StockRowSql {
 }
 
 /** One row per Master SKU with its (or its component's) numbers and listing counts. */
-/** EBAY-10: listing data older than this shows its age. */
-const EBAY_FRESH_MS = 6 * 60 * 60 * 1000;
+/**
+ * HOME-1 (ADR-116 3): eBay listings are read once a day, so one older than this missed a read. Its
+ * age is on the screen from 6 hours (EBAY-10).
+ */
+const EBAY_OLD_MS = 30 * 60 * 60 * 1000;
 
 export interface StockListFilter {
   q?: string;
@@ -2230,7 +2233,8 @@ function stockWhere(ctx: TenantContext, { q, filter }: StockListFilter, now: Dat
       SELECT 1 FROM app.listings x
        WHERE x.workspace_id = ${ctx.workspaceId}::uuid AND x.master_sku_id = r.sku_id
          AND x.provider = 'ebay' AND x.ended_at IS NULL
-         AND x.last_seen_at < ${new Date(now.getTime() - EBAY_FRESH_MS)})`);
+         AND (x.last_seen_at < ${new Date(now.getTime() - EBAY_OLD_MS)}
+              OR x.revision_hold_until > ${now}))`);
   }
   return sql.join(conditions, sql` AND `);
 }

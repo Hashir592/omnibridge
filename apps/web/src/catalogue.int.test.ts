@@ -254,7 +254,7 @@ describe('catalogue routes (T-0801)', () => {
     await server.close();
   });
 
-  it('[CAT-5] [CAT-6] map, refuse a second SKU, remap by CSV, export; each change raises the mapped event', async () => {
+  it('[CAT-5] [CAT-6] [EBAY-10] map, refuse a second SKU, remap by CSV, export; each change raises the mapped event', async () => {
     const server = app();
     const one = String((await call(server, 'POST', '/catalogue/skus', sku('MAP-1'))).body.id);
     const other = String((await call(server, 'POST', '/catalogue/skus', sku('MAP-2'))).body.id);
@@ -290,6 +290,11 @@ describe('catalogue routes (T-0801)', () => {
     expect(mapped.body.master_sku).toEqual({ id: one, sku: 'MAP-1' });
     // ARCHITECTURE 6.1: the account's name, for a user who can see its company.
     expect(mapped.body.channel_account_name).toBe('eBay main');
+    // EBAY-10: the SKU's page can show how old the listing's data is.
+    const detail = await call(server, 'GET', `/catalogue/skus/${one}`);
+    expect(detail.body.listings).toEqual([
+      expect.objectContaining({ id: listingId, channel_read_at: NOW.toISOString() }),
+    ]);
     const twice = await call(server, 'PUT', `/catalogue/listings/${listingId}/mapping`, {
       master_sku_id: other,
     });

@@ -125,6 +125,23 @@ describe('eBay finances (FEE-1, FEE-4, ADR-112)', () => {
     expect(setAside.map((s) => s.reason)).toEqual(['not_gbp', 'unreadable']);
   });
 
+  it('[FIN-4][SEC-5][INT-5] an ID with white space or an @ is set aside and counted, never kept', () => {
+    const lines = [{ lineItemId: 'Jane Example', marketplaceFees: [] }];
+    const { entries, setAside } = read(
+      { ...sale, transactionId: 'Jane Example 1 High St' },
+      { ...sale, orderId: 'jane@example.test' },
+      { ...sale, payoutId: 'P 1' },
+      { ...sale, orderLineItems: lines },
+    );
+    expect(entries).toEqual([]);
+    expect(setAside.map((s) => s.reason)).toEqual(Array(4).fill('unreadable'));
+    const payout = { payoutId: 'P\t1', payoutStatus: 'SUCCEEDED', amount: gbp('1.00') };
+    expect(parseEbayPayouts({ payouts: [payout], total: 1 })).toMatchObject({
+      payouts: [],
+      setAside: [{ reason: 'unreadable' }],
+    });
+  });
+
   it('[FEE-4] a payout has its state, and a day only once it is paid', () => {
     const state = (payoutStatus: string) =>
       parseEbayPayouts({

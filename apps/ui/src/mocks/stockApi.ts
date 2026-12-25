@@ -17,7 +17,6 @@ import type {
   StockListing,
   StockRow,
 } from '../auth/api.ts';
-import { listingDataAge } from '../lib/format.ts';
 import { accountNameFor, catalogueState, type CatalogueSku } from './catalogue.ts';
 import { channelAccounts, companies, orders } from './data.ts';
 import { uid } from './ids.ts';
@@ -266,6 +265,11 @@ function toListing(s: CatalogueSku, l: ReturnType<typeof listingsOf>[number]): S
 
 /** EBAY-9: the first eBay listing has made 240 revisions today, so it waits for eBay's reset. */
 const heldListing = () => catalogueState().listings.find((l) => l.provider === 'ebay')?.id;
+/** HOME-1 (ADR-116 3): eBay data that needs a look, as the server's `ebay_stale` filter. */
+const isOldEbay = (l: { id: string; provider: string; channel_read_at: string | null }) =>
+  l.provider === 'ebay' &&
+  (l.id === heldListing() ||
+    (l.channel_read_at !== null && Date.now() - Date.parse(l.channel_read_at) > 30 * 3_600_000));
 function revisionHold(): NonNullable<StockListing['revision_hold']> {
   // eBay's day ends at midnight US Pacific: 08:00 UTC in winter (summer time not modelled).
   const until = new Date();
@@ -435,8 +439,8 @@ export const stockHandlers = [
           !f ||
           (f === 'oversold' && r.oversold) ||
           (f === 'sync_failed' && r.sync_failed) ||
-          // EBAY-10: read over 6 hours ago.
-          (f === 'ebay_stale' && listingsOf(r.sku_id).some((l) => listingDataAge(l) !== null)) ||
+          // HOME-1: held by the revision limit, or not read for over 30 hours.
+          (f === 'ebay_stale' && listingsOf(r.sku_id).some(isOldEbay)) ||
           (f === 'manual' && r.sync_mode !== 'auto') ||
           (f === 'bundles' && r.bundle !== null),
       );

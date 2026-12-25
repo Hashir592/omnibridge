@@ -6,6 +6,7 @@ export {
   AMAZON_KEEPALIVE_DAYS,
   AMAZON_SECRET_DAYS,
   AMAZON_SECRET_REMINDER_DAYS,
+  EBAY_SIGNING_KEY_REMINDER_DAYS,
   amazonDeleteAt,
   amazonReauthoriseBy,
   amazonSecretExpiresAt,

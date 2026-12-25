@@ -68,7 +68,7 @@ export function Thread({ id, onClose }: { id: string; onClose: () => void }) {
               if (r.status !== 409) return replyRefusal(r);
               toast({
                 title: 'The reply was not sent',
-                description: 'The text of this conversation was deleted under the 30-day rule.',
+                description: 'The text of this conversation was deleted.',
                 tone: 'error',
               });
               void q.refetch();

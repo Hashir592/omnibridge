@@ -190,7 +190,7 @@ export const listStock = defineRoute({
   summary: 'List stock by Master SKU',
   query: pageQuery.extend({
     q: z.string().trim().min(1).max(100).optional(),
-    /** `ebay_stale`: with an eBay listing that was last read over 6 hours ago (EBAY-10). */
+    /** `ebay_stale`: with an eBay listing held by the revision limit or not read for over 30 hours. */
     filter: z.enum(['oversold', 'sync_failed', 'manual', 'bundles', 'ebay_stale']).optional(),
   }),
   responses: { 200: pagedOf(StockRowSchema) },

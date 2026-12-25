@@ -121,6 +121,7 @@ describe('CI workflow and gate', () => {
 
   it('[SEC-4] docs that tests read run the full gate', () => {
     expect(isDocsOnly(['docs/ops/secrets-register.md'])).toBe(false);
+    expect(isDocsOnly(['docs/STATE.md', 'docs/private/a.md'])).toBe(false);
     expect(isDocsOnly(['docs/design/reference/order-detail-linux.png'])).toBe(false);
     expect(isDocsOnly(['docs/ops/runbook.md', 'docs/design/README.md'])).toBe(true);
   });

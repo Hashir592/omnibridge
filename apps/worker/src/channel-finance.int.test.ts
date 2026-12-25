@@ -26,7 +26,12 @@ import { EbayGovernor } from '@omnibridge/governor-ebay';
 import { createLogger } from '@omnibridge/logger';
 import { createAmazonAdapter } from '@omnibridge/provider-amazon';
 import { createEbayAdapter } from '@omnibridge/provider-ebay';
-import { AccessTokenCache, ProviderHttp, type SyncPorts } from '@omnibridge/provider-kit';
+import {
+  AccessTokenCache,
+  AuthFailed,
+  ProviderHttp,
+  type SyncPorts,
+} from '@omnibridge/provider-kit';
 import { buildMockServer, ScenarioStore } from '@omnibridge/provider-mocks';
 import { GovernorWait } from '@omnibridge/queue';
 import {
@@ -38,7 +43,12 @@ import {
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { gateAmazonAccounts } from './amazon.ts';
-import { financeReadHandler, makeEbaySigningKey } from './channel-finance.ts';
+import {
+  financeReadHandler,
+  makeEbaySigningKey,
+  watchEbaySigningKey,
+  type FinanceReadDeps,
+} from './channel-finance.ts';
 
 const HOUR_MS = 3_600_000;
 const lines: string[] = [];
@@ -89,7 +99,7 @@ describe('channel fees and payouts in the worker (FEE-1, FEE-4, EBAY-6)', () => 
   };
   const ebay = () => Promise.resolve(createEbayAdapter({ http, ...app, pageSize: 2 }));
 
-  const read = (id: string) => {
+  const read = (id: string, other: Partial<FinanceReadDeps> = {}) => {
     const handler = financeReadHandler({
       ports,
       amazon: () => Promise.resolve(createAmazonAdapter({ http, ...app })),
@@ -102,6 +112,7 @@ describe('channel fees and payouts in the worker (FEE-1, FEE-4, EBAY-6)', () => 
         slept.push(ms);
         return Promise.resolve();
       },
+      ...other,
     });
     return handler
       .prepare({
@@ -307,6 +318,118 @@ describe('channel fees and payouts in the worker (FEE-1, FEE-4, EBAY-6)', () => 
     expect((await secrets.get('ebay.signing_key'))?.reveal()).toBe(key?.reveal());
   });
 
+  it('[EBAY-6][EBAY-8] two runs at once have eBay make one key; a run that died is taken over', async () => {
+    const reserved = () =>
+      root
+        .query<{ calls: string }>(
+          "SELECT calls FROM app.ebay_budget_daily WHERE api = 'developer.key_management'",
+        )
+        .then((r) => Number(r.rows[0]?.calls));
+    const before = await reserved();
+    expect(await webKeys.request(operator, randomUUID(), clock, null)).toBe(true);
+    expect((await Promise.all([makeKey(), makeKey()])).sort()).toEqual(['made', 'none']);
+    expect(await reserved()).toBe(before + 1);
+
+    // A worker takes the request and dies: another one gets it after 10 minutes, not before.
+    expect(await webKeys.request(operator, randomUUID(), clock, null)).toBe(true);
+    const claimed = await keys.claim(clock);
+    expect(claimed).toBeDefined();
+    clock = new Date(clock.getTime() + 9 * 60_000);
+    expect(await makeKey()).toBe('none');
+    clock = new Date(clock.getTime() + 60_000);
+    expect(await makeKey()).toBe('made');
+    expect((await webKeys.status(operator)).request?.state).toBe('made');
+  });
+
+  it('[EBAY-6][NTF-1] admins are reminded 30, 15 and 7 days before the key ends, until a new one is in use', async () => {
+    const end = (await webKeys.status(operator)).current?.expiresAt.getTime() ?? 0;
+    const open = async () =>
+      (
+        await root.query<{ record_id: string }>(
+          `SELECT record_id FROM app.platform_notifications
+            WHERE type = 'platform.ebay_signing_key_ends' AND resolved_at IS NULL
+            ORDER BY record_id`,
+        )
+      ).rows.map((r) => r.record_id);
+    const watch = (daysBefore: number) =>
+      watchEbaySigningKey({
+        keys,
+        notifier: ports.notifier as Notifier,
+        now: new Date(end - daysBefore * 24 * HOUR_MS),
+      });
+    expect(await watch(31)).toEqual({ reminders: 0 });
+    expect(await open()).toEqual([]);
+    await watch(30);
+    await watch(29);
+    expect(await open()).toEqual(['30']);
+    await watch(-1);
+    expect(await open()).toEqual(['15', '30', '7']);
+    // The next key, promoted, has 3 years again.
+    expect(await webSecrets.promote(operator, 'ebay.signing_key', clock, null)).toBe(true);
+    await watch(400);
+    expect(await open()).toEqual([]);
+  });
+
+  it('[EBAY-6][INT-4] a disabled keyset is “eBay refused”, not wrong app keys', async () => {
+    expect(await webKeys.request(operator, randomUUID(), clock, null)).toBe(true);
+    const forbidden = createEbayAdapter({
+      http: {
+        base: () => new URL('https://apiz.ebay.com/'),
+        request: () => Promise.resolve(new Response('{}', { status: 403 })),
+      } as unknown as ProviderHttp,
+      ...app,
+    });
+    expect(
+      await makeEbaySigningKey({
+        keys,
+        ebay: async () => ({
+          ...(await ebay()),
+          createSigningKey: (token) => forbidden.createSigningKey(token),
+        }),
+        reserve: () => Promise.resolve(true),
+        logger,
+        now: () => clock,
+      }),
+    ).toBe('failed');
+    expect((await webKeys.status(operator)).request).toMatchObject({
+      state: 'failed',
+      errorCode: 'ebay_refused',
+    });
+  });
+
+  it('[FEE-1][INT-4] a key that cannot be opened shows as failing, and is no fault of the account', async () => {
+    const { id } = await connect('ebay');
+    for (const signingKey of [
+      () => Promise.resolve(new Secret('not a key')),
+      () => Promise.reject(new Error('the seal does not open')),
+    ]) {
+      expect(await read(id, { signingKey })).toBeInstanceOf(Error);
+      expect(await source(id)).toMatchObject({ failing: true, reconnect: false, lastReadAt: null });
+    }
+    expect(calls).toEqual([]);
+    expect(await read(id)).toMatchObject({ added: 5 });
+    expect(await source(id)).toMatchObject({ failing: false });
+  });
+
+  it('[FEE-1][INT-4] a 401 for a token eBay has just given is no sign-in failure, whatever its words', async () => {
+    const { id } = await connect('ebay');
+    const says401 = async () => ({
+      ...(await ebay()),
+      financeTransactions: () => Promise.reject(new AuthFailed('ebay', false)),
+    });
+    for (let i = 0; i < 4; i += 1)
+      expect(await read(id, { ebay: says401 })).toMatchObject({ code: 'signed_call_refused' });
+    expect(await source(id)).toMatchObject({ failing: true, reconnect: false });
+    // A token eBay will not give is still a sign-in failure: three in an hour ask to connect again.
+    ports.tokens.invalidate(id);
+    const noToken = async () => ({
+      ...(await ebay()),
+      authenticate: () => Promise.reject(new AuthFailed('ebay', false)),
+    });
+    for (let i = 0; i < 3; i += 1) await read(id, { ebay: noToken });
+    expect(await source(id)).toMatchObject({ reconnect: true });
+  });
+
   it('[FEE-1][FEE-4][FIN-4] both channels: every fee and payout once, however often it is read', async () => {
     const one = await connect('ebay');
     const two = await connect('amazon');
@@ -408,7 +531,7 @@ describe('channel fees and payouts in the worker (FEE-1, FEE-4, EBAY-6)', () => 
 
   it('[EBAY-6][INT-4] an ended signing key is no key: nothing is asked of eBay', async () => {
     const { id } = await connect('ebay');
-    expect([await webKeys.ready(clock), await keys.waiting()]).toEqual([true, undefined]);
+    expect([await webKeys.ready(clock), await keys.claim(clock)]).toEqual([true, undefined]);
     const today = clock;
     clock = new Date(today.getTime() + 4 * 365 * 24 * HOUR_MS);
     const before = calls.length;

@@ -20,7 +20,10 @@ import { z } from 'zod';
 
 const At = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
 const Code = z.string().regex(/^[A-Za-z][A-Za-z0-9 _-]{0,79}$/);
-const Ref = z.string().min(1).max(200);
+/** An ID, never words: with white space or an @ it could be a name or an address (DP-5). */
+const Ref = z.string().regex(/^[^\s@]{1,200}$/);
+/** The two related IDs that are stored; the others are not looked at. */
+const STORED_IDS = ['ORDER_ID', 'FINANCIAL_EVENT_GROUP_ID'];
 const Money = z
   .object({ currencyCode: z.literal('GBP'), currencyAmount: GbpNumber })
   .transform((m) => m.currencyAmount);
@@ -49,10 +52,16 @@ const TransactionV1 = defineParser(
     totalAmount: Money,
     relatedIdentifiers: z
       .array(
-        z.object({
-          relatedIdentifierName: z.string().max(100),
-          relatedIdentifierValue: z.string().max(200),
-        }),
+        z
+          .object({
+            relatedIdentifierName: z.string().max(100),
+            relatedIdentifierValue: z.string().max(200),
+          })
+          .refine(
+            (r) =>
+              !STORED_IDS.includes(r.relatedIdentifierName) ||
+              Ref.safeParse(r.relatedIdentifierValue).success,
+          ),
       )
       .nullish(),
     breakdowns: z.array(BreakdownSchema).nullish(),

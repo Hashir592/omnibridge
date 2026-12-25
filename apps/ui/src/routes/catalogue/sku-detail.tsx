@@ -13,7 +13,7 @@ import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatUkDate, todayLondon } from '../../lib/dates.ts';
-import { formatInt, formatPence } from '../../lib/format.ts';
+import { formatInt, formatPence, listingDataAge } from '../../lib/format.ts';
 import { CogsDialog, EditSkuSheet, VatChangeDialog } from './forms.tsx';
 import { AccountCell, InlineError } from './parts.tsx';
 import { VAT_NAME, currentOf, formatRate, ratesOn, refusalText, vatLabel } from './rules.ts';
@@ -231,6 +231,11 @@ export function Detail({ sku }: { sku: MasterSku }) {
                       <span className="block truncate text-xs text-ink-muted">
                         {l.title ?? 'No title'} · <span className="ref">{l.external_id}</span>
                       </span>
+                      {listingDataAge(l) !== null && (
+                        <span className="num block text-xs text-ink-muted">
+                          {listingDataAge(l)}
+                        </span>
+                      )}
                       <span className="mt-1 block">
                         <AccountCell listing={l} />
                       </span>

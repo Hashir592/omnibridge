@@ -75,7 +75,7 @@ const ALERT: Record<HomeAlertKind, AlertText> = {
   ebay_stale: {
     one: 'SKU with old eBay listing data',
     many: 'SKUs with old eBay listing data',
-    detail: 'eBay was last read over 6 hours ago for these.',
+    detail: 'A listing is held by eBay’s daily change limit, or was not read for over 30 hours.',
     action: 'View stock',
     target: { to: '/stock', search: { view: 'ebay_stale' } },
   },

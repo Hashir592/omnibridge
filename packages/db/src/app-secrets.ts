@@ -183,11 +183,21 @@ export class EbaySigningKeyStore {
     return rows[0]?.ok === true;
   }
 
-  /** The request the worker has to do (ob_worker). */
-  async waiting(): Promise<string | undefined> {
+  /**
+   * The request the worker has to do, for this run alone (ob_worker): a second run finds none. One
+   * whose worker died is given out again after 10 minutes.
+   */
+  async claim(now: Date): Promise<string | undefined> {
     const { rows } = await sql<{ id: string | null }>`
-      SELECT app.ebay_signing_key_waiting() AS id`.execute(this.#db);
+      SELECT app.ebay_signing_key_claim(${now}) AS id`.execute(this.#db);
     return rows[0]?.id ?? undefined;
+  }
+
+  /** When eBay ends the key in use; undefined without one (ob_worker: the reminders). */
+  async expiresAt(): Promise<Date | undefined> {
+    const { rows } = await sql<{ at: Date | null }>`
+      SELECT app.ebay_signing_key_expires() AS at`.execute(this.#db);
+    return rows[0]?.at ?? undefined;
   }
 
   /** Seals the new key: in use at once when there is none, else as the next one. */

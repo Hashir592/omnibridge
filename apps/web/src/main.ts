@@ -80,7 +80,7 @@ import { queueNotifier } from './auth/notifier.ts';
 import { Passwords } from './auth/passwords.ts';
 import { PlatformKeys } from './auth/platform-keys.ts';
 import { AuthService } from './auth/service.ts';
-import { createEvriFlow, createOAuthFlows } from './oauth-exchange.ts';
+import { createEvriFlow, createOAuthFlows, missingConnectSettings } from './oauth-exchange.ts';
 import { loadSpa } from './spa.ts';
 import { renderTransferRecord } from './transfer-pdf.ts';
 import { ebayWebhookFromEnv } from './webhooks/ebay.ts';
@@ -218,6 +218,12 @@ const app = buildWebApp({
   // Connections and the OAuth connect flow (T-0701: INT-2, INT-3, INT-4).
   connections: (() => {
     const mode = providerModeFrom(process.env.PROVIDER_MODE);
+    for (const setting of missingConnectSettings(mode, process.env)) {
+      logger.warn(
+        { event: 'provider.setting_missing', setting },
+        'a setting is missing: sellers cannot connect this channel',
+      );
+    }
     const secrets = new AppSecretStore(main.db, new PlatformKeys(authStore, secretsKeyring));
     const connections = new ConnectionRepository(main.db, { environment: mode });
     return {

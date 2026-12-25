@@ -20,6 +20,7 @@ OmniBridge reads orders and listings from Amazon UK, sends stock and tracking, a
    Not requested: Buyer Communication (buyer messages go by Amazon's email relay, CS-6), Tax Invoicing and Tax Remittance. See the verify-live list for the one condition on Tax Invoicing.
 3. **Login and redirect pages (AMZ-5).** Register `https://app.omnibridge.co.uk/connect/amazon/login` and `https://app.omnibridge.co.uk/connect/amazon/callback` in the app. Both are HTTPS and send `Referrer-Policy: no-referrer`.
 4. **App credentials.** A platform admin enters the LWA client ID and secret in the console as `amazon.lwa_client_id` and `amazon.lwa_client_secret` (`docs/ops/secrets-register.md`). They are never written in the repo, a ticket, a log or chat.
+5. **The app's ID.** Put the app's ID from the Solution Provider Portal (it starts with `amzn1.sp.solution.`) in the deploy settings as `AMAZON_APPLICATION_ID`. It is public, and it is not the LWA client ID. Without it, Connect Amazon answers "not available here yet", and web names the missing setting in its log at the start (`provider.setting_missing`).
 
 ## The LWA client secret (AMZ-10)
 
@@ -146,3 +147,4 @@ Check each item against the live Amazon sandbox or production before go-live, th
     6. A `Transfer` transaction is the payout itself, so OmniBridge leaves it out of the rows.
     7. `BeginningBalance` is in the payout and in none of its transactions.
     8. The line "not explained" is £0.00 for a paid payout.
+    9. Codes and IDs hold no words (S5's V1, DP-5). List every distinct code: `SELECT DISTINCT code FROM app.channel_entries WHERE channel_account_id = '…'`. Each is one of Amazon's own words, never a name. Amazon's words may hold spaces; if on a real account none does, make its `Code` pattern as strict as eBay's (`packages/providers/amazon/src/finances.ts`). An ID with white space or an @ is refused: the notice "Fees or payouts set aside" says how many.

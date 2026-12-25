@@ -122,6 +122,7 @@ function detail(s: SkuDetail) {
       external_sku: l.externalSku,
       external_id: l.externalId,
       title: l.title,
+      channel_read_at: l.lastSeenAt.toISOString(),
     })),
     created_at: s.createdAt.toISOString(),
   };

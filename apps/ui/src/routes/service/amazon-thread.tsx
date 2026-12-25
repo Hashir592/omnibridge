@@ -56,7 +56,7 @@ export function AmazonThreadView({ id, onClose }: { id: string; onClose: () => v
     if (data?.conversation.content === 'deleted')
       toast({
         title: 'The reply was not sent',
-        description: 'The text of this conversation was deleted under the 30-day rule.',
+        description: 'The text of this conversation was deleted.',
         tone: 'error',
       });
   };

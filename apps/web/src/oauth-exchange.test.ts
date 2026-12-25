@@ -1,6 +1,34 @@
 import { Secret } from '@omnibridge/crypto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createEvriFlow, type SecretReader } from './oauth-exchange.ts';
+import { readFileSync } from 'node:fs';
+import { createEvriFlow, missingConnectSettings, type SecretReader } from './oauth-exchange.ts';
+
+describe('the settings connecting a seller needs (F-M18-messages-01)', () => {
+  it('[AMZ-5][AMZ-6][EBAY-3] in live mode a missing or empty one is named; the mocks need none', () => {
+    const both = ['AMAZON_APPLICATION_ID', 'EBAY_RUNAME'];
+    expect(missingConnectSettings('live', {})).toEqual(both);
+    expect(missingConnectSettings('live', { AMAZON_APPLICATION_ID: ' ', EBAY_RUNAME: '' })).toEqual(
+      both,
+    );
+    const set = { AMAZON_APPLICATION_ID: 'amzn1.sp.solution.example', EBAY_RUNAME: 'Example-Ru' };
+    expect(missingConnectSettings('live', { ...set, EBAY_RUNAME: undefined })).toEqual([
+      'EBAY_RUNAME',
+    ]);
+    expect(missingConnectSettings('live', set)).toEqual([]);
+    expect(missingConnectSettings('mock', {})).toEqual([]);
+  });
+
+  it('[AMZ-6][EBAY-3] the deploy file gives web both, and each runbook names its own', () => {
+    const file = (path: string) =>
+      readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8');
+    const web =
+      /\n {2}web:\n[\s\S]*?\n\n {2}\S/.exec(file('infra/compose/compose.yaml'))?.[0] ?? '';
+    expect(web).toContain('AMAZON_APPLICATION_ID: ${AMAZON_APPLICATION_ID:-}');
+    expect(web).toContain('EBAY_RUNAME: ${EBAY_RUNAME:-}');
+    expect(file('docs/ops/runbooks/amazon.md')).toContain('`AMAZON_APPLICATION_ID`');
+    expect(file('docs/ops/runbooks/ebay.md')).toContain('`EBAY_RUNAME`');
+  });
+});
 
 describe('the Evri code flow reads its settings (EVRI-1)', () => {
   afterEach(() => vi.unstubAllGlobals());

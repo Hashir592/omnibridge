@@ -69,11 +69,11 @@ Evidence (read in the code; only live mode needs them, so neither the stack nor 
 - web reads `AMAZON_APPLICATION_ID` and `EBAY_RUNAME` (`apps/web/src/main.ts:241-244`). Neither name is in `infra/`, `docs/ops/` or `docs/ARCHITECTURE.md`.
 - Without the first, Connect Amazon answers 409 "Connecting this provider is not available here yet" (`apps/web/src/oauth-exchange.ts`, `consent`). Without the second, the seller is sent to eBay with our plain address in place of the RuName, and nothing here says so.
 Required fix: with the server set-up (M22): pass both to web from the deploy settings, name them in the runbook, and let web name a missing one in its log at the start in live mode.
-Resolution:
+Resolution: fixed in 6843963. Both reach web through `infra/compose/compose.yaml` and stand in `amazon.md` and `ebay.md`; in live mode web logs `provider.setting_missing` with the name. Tests: `apps/web/src/oauth-exchange.test.ts` "[AMZ-5][AMZ-6][EBAY-3] in live mode a missing or empty one is named; the mocks need none" and the one after it.
 
 ## F-M18-messages-02 — Minor — After an erasure the list says "Text deleted after 30 days"
 
 Area: Correctness of what the user reads. IDs: CS-6, CS-2, DEL-4.
 Evidence: a conversation erased on the day it came in reads "Text deleted after 30 days" in the list and "deleted under the 30-day rule" in the thread. `apps/ui/src/routes/service/amazon-messages.tsx:176`, `amazon-thread.tsx:59`, `thread-parts.tsx:209`; the eBay inbox has the same words (`ebay-messages.tsx:162`).
 Required fix: words that are true in both cases, for example "Text deleted". Trivial lane.
-Resolution:
+Resolution: fixed in 6843963. Both inboxes say "Text deleted", and the thread "The text of this conversation was deleted". Tests: `apps/ui/src/routes/service/amazon-messages.test.tsx` and `ebay-service.test.tsx`.

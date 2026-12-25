@@ -21,9 +21,10 @@ describe('notification types', () => {
     // T-1501's order cancelled after dispatch (ADR-090 6); 40 with its revision alert at 200 (EBAY-9); 41 with the 30-day token warning (EBAY-5); 42 with the too-large eBay deletion notice; 43 with T-1503's
     // overdue eBay termination (EBAY-11); 44 with T-1801's Amazon re-authorisation notice for
     // platform admins (AMZ-12); 46 with T-1803's new Amazon message, and one not shown (CS-6).
-    // 47 with T-1701's money rows that could not be stored (INT-5).
-    expect(NOTIFICATION_TYPES).toHaveLength(47);
-    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(47);
+    // 47 with T-1701's money rows that could not be stored (INT-5); 48 with the end of eBay's
+    // signing key (T-1704).
+    expect(NOTIFICATION_TYPES).toHaveLength(48);
+    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(48);
     expect(NOTIFICATION_TYPES.map((t) => t.code)).toEqual(
       expect.arrayContaining([
         'inventory.allocation_used_up',
@@ -56,6 +57,7 @@ describe('notification types', () => {
       'platform.amazon_auth_limit',
       'platform.amazon_reauth_needed',
       'platform.amazon_secret_rotation',
+      'platform.ebay_signing_key_ends',
       'platform.report_failure',
       'security.canary_read',
       'security.platform_account_locked',

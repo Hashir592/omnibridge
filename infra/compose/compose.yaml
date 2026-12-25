@@ -189,6 +189,10 @@ services:
       # The only origins allowed on state-changing requests (SEC-1). Dev default: the dev edge;
       # production sets the app's own origin (M22).
       APP_ORIGINS: ${APP_ORIGINS:-https://localhost:8443}
+      # Public values of our apps at Amazon and eBay, needed to connect a seller (AMZ-6, EBAY-3;
+      # docs/ops/runbooks). Empty is fine with the mocks; web logs an empty one in live mode.
+      AMAZON_APPLICATION_ID: ${AMAZON_APPLICATION_ID:-}
+      EBAY_RUNAME: ${EBAY_RUNAME:-}
       # WWW-7: the legal version users must accept; the date on the site's legal pages.
       TERMS_VERSION: ${TERMS_VERSION:-2026-11-15}
       # Believe X-Forwarded-For only from private-network peers: web sits on Docker's private

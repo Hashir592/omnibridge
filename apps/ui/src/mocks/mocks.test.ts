@@ -151,18 +151,26 @@ describe('the filters of the lists Home opens', () => {
     expect(rows).toHaveLength(ebay.items.length);
   });
 
-  it('[HOME-2] [EBAY-10] stock: SKUs with an eBay listing last read over 6 hours ago', async () => {
+  it('[HOME-1] [HOME-2] stock: SKUs with an eBay listing held, or last read over 30 hours ago', async () => {
     const all = await list('/api/stock');
     const stale = await list('/api/stock?filter=ebay_stale');
     expect(stale.total).toBeGreaterThan(0);
     expect(stale.total).toBeLessThan(all.total);
     const { body } = await get(`/api/stock/${stale.items[0]?.sku_id ?? ''}`);
     const { listings } = body as {
-      listings: Array<{ provider: string; channel_read_at: string | null }>;
+      listings: Array<{
+        provider: string;
+        channel_read_at: string | null;
+        revision_hold: object | null;
+      }>;
     };
-    const old = Date.now() - 6 * 3_600_000;
+    const old = Date.now() - 30 * 3_600_000;
     expect(
-      listings.some((l) => l.provider === 'ebay' && Date.parse(l.channel_read_at ?? '') < old),
+      listings.some(
+        (l) =>
+          l.provider === 'ebay' &&
+          (l.revision_hold !== null || Date.parse(l.channel_read_at ?? '') < old),
+      ),
     ).toBe(true);
   });
 

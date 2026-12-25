@@ -272,7 +272,7 @@ describe('an eBay conversation', () => {
         delete_after: null,
       }),
     );
-    expect(screen.getByText('The text was deleted under the 30-day rule')).toBeTruthy();
+    expect(screen.getByText('The text of this conversation was deleted')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 

@@ -89,7 +89,7 @@ import {
 import { VaultClient } from '@omnibridge/vault-client';
 import { amazonFirstCallHandler, amazonKeepaliveHandler, gateAmazonAccounts } from './amazon.ts';
 import { auditRetentionHandler } from './audit-retention.ts';
-import { financeReadHandler, makeEbaySigningKey } from './channel-finance.ts';
+import { financeReadHandler, makeEbaySigningKey, watchEbaySigningKey } from './channel-finance.ts';
 import {
   listingMappedHandler,
   listingsDiscoverAccountsHandler,
@@ -755,14 +755,25 @@ const closePlatformJobs = await startPlatformJobs({
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
   watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
-  // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily.
-  watchAmazonApp: () =>
-    watchAmazonApp({
-      secrets: appSecrets,
-      count: new AmazonAppCount(handlerDb.db),
-      notifier,
-      now: new Date(),
-    }),
+  // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily; and the
+  // reminders of eBay's signing key (T-1704).
+  watchAmazonApp: async () => {
+    const now = new Date();
+    const keys = new EbaySigningKeyStore(handlerDb.db, platformKeys);
+    // One channel's failure never keeps the other's reminders back; the job still fails and retries.
+    const [amazon, ebay] = await Promise.allSettled([
+      watchAmazonApp({
+        secrets: appSecrets,
+        count: new AmazonAppCount(handlerDb.db),
+        notifier,
+        now,
+      }),
+      watchEbaySigningKey({ keys, notifier, now }),
+    ]);
+    if (amazon.status === 'rejected') throw amazon.reason;
+    if (ebay.status === 'rejected') throw ebay.reason;
+    return amazon.value;
+  },
   // T-1701 (ADR-108 5): the eBay signing key a platform admin asked for.
   makeSigningKey: () =>
     makeEbaySigningKey({
