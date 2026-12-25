@@ -1568,7 +1568,8 @@
                   "channel_fee",
                   "channel_invoice",
                   "transfer",
-                  "label"
+                  "label",
+                  "ad_campaign"
                 ]
               },
               "id": {
@@ -12574,7 +12575,8 @@
                   "channel_fee",
                   "channel_invoice",
                   "transfer",
-                  "label"
+                  "label",
+                  "ad_campaign"
                 ]
               },
               "id": {

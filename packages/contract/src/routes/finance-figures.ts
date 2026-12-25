@@ -70,6 +70,8 @@ export const FigureRowSchema = z
         'channel_invoice',
         'transfer',
         'label',
+        /** A day of a campaign's spend (AD-6); `id` is the campaign. */
+        'ad_campaign',
       ]),
       id: z.uuid(),
     }),
