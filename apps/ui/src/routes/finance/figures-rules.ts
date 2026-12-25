@@ -346,6 +346,8 @@ export const PNL_LINE: Record<PnlRowsLine, string> = {
   stock_recharge_income: 'Stock recharged to our other companies',
   stock_recharge_expense: 'Stock recharged by our other companies',
   carrier_invoices: 'Carrier invoices for labels',
+  ad_payout_charges: 'Advert charges in payouts',
+  ad_invoices: 'Amazon’s invoices for adverts',
 };
 export const figureKey = (f: Pick<PnlFigure, 'line' | 'channel_account_id' | 'category'>): string =>
   `${f.line}|${f.channel_account_id ?? f.category?.id ?? ''}`;
@@ -364,6 +366,7 @@ export const XERO_LINE: Record<XeroLine, string> = {
   sales: 'Sales',
   refunds: 'Refunds',
   channel_fees: 'Channel fees',
+  ad_spend: 'Advertising',
   cogs: 'Cost of goods sold',
   stock: 'Stock',
   labels: 'Shipping labels',
@@ -394,6 +397,7 @@ export interface LeftOut {
 }
 const WHY_RECHARGE =
   'A stock recharge moves stock between companies. Its cost counts when the items are sold.';
+const WHY_ADS = 'What the adverts cost counts already, under Advertising.';
 /** Every amount a P&L leaves out, each with where the cost is counted instead. Add a line here. */
 export function leftOut(d: ProfitAndLoss): LeftOut[] {
   const lines: LeftOut[] = [
@@ -424,6 +428,20 @@ export function leftOut(d: ProfitAndLoss): LeftOut[] {
       label: PNL_LINE.carrier_invoices,
       why: 'The price of each label counts already, under Shipping labels.',
       pence: d.carrier_invoices_left_out_pence,
+    },
+    {
+      key: 'ad-charges',
+      line: 'ad_payout_charges',
+      label: PNL_LINE.ad_payout_charges,
+      why: WHY_ADS,
+      pence: d.ad_payout_charges_left_out_pence,
+    },
+    {
+      key: 'ad-invoices',
+      line: 'ad_invoices',
+      label: PNL_LINE.ad_invoices,
+      why: WHY_ADS,
+      pence: d.ad_invoices_left_out_pence,
     },
     {
       key: 'transfers',

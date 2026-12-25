@@ -959,6 +959,8 @@ export const financeFigureHandlers = [
         expense_pence: left('stock_recharge_expense'),
       },
       carrier_invoices_left_out_pence: left('carrier_invoices'),
+      ad_payout_charges_left_out_pence: 0,
+      ad_invoices_left_out_pence: 0,
       lines_without_cogs: cogs && rows.length > 0 && ids.includes('co_1') ? 3 : 0,
     });
   }),
