@@ -85,6 +85,8 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
   /** Creates and updates the mock got, such as `create/campaigns`. */
   const reached: string[] = [];
   let onReached: (what: string) => Promise<void> = () => Promise.resolve();
+  /** The same for a look, such as `query/campaigns`. */
+  let onLook: (what: string) => Promise<void> = () => Promise.resolve();
   /** Writes whose job waits, in order. */
   const jobs: { writeId: string; account: string }[] = [];
 
@@ -318,8 +320,12 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     tenancy = new Tenancy(db.db);
     ads = new AdsAccountRepository(db.db);
     mock.addHook('onRequest', async (request) => {
-      const what = /\/adsApi\/v1\/((?:create|update)\/\w+)/.exec(request.url)?.[1];
+      const what = /\/adsApi\/v1\/((?:create|update|query)\/\w+)/.exec(request.url)?.[1];
       if (what === undefined) return;
+      if (what.startsWith('query/')) {
+        await onLook(what);
+        return;
+      }
       reached.push(what);
       await onReached(what);
     });
@@ -384,6 +390,7 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     reached.length = 0;
     scenarios.clear();
     onReached = () => Promise.resolve();
+    onLook = () => Promise.resolve();
     // The mock's profile is one company's at a time (ADS-2): the last test's is gone.
     await root.query('UPDATE app.ads_profiles SET picked = false, amazon_account_id = NULL');
   });
@@ -586,6 +593,50 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     await workAll();
     expect(reached).toEqual(['update/campaigns']);
     expect((await results(batchId)).map((r) => r.slice(1))).toEqual([['done', null]]);
+  });
+
+  it('[AD-2][SAFE-2] a switch turned on while Amazon is looked at stops the edit before it is sent', async () => {
+    const s = await shop();
+    const c = await campaignOf(s, ADS_CAMPAIGNS.manual);
+    const g = await adGroupOf(s, ADS_CAMPAIGNS.manual);
+    onLook = () => inA((x) => connections.setPaused(x, s.account, true, clock));
+    for (const edit of [budget(c, c.budget + 100), keyword(g, 'late mug')]) {
+      const { batchId } = await send([edit]);
+      expect(await work()).toEqual({ deferred: 'pending' });
+      expect(await work()).toEqual({ paused: 'kill_switch' });
+      expect(reached).toEqual([]);
+      expect((await results(batchId)).map((r) => r.slice(1))).toEqual([['waiting', null]]);
+      await inA((x) => connections.setPaused(x, s.account, false, clock));
+    }
+    onLook = () => Promise.resolve();
+    await inA((x) => outbound.resumeAccount(x, s.account));
+    await workAll();
+    expect(reached.sort()).toEqual(['create/targets', 'update/campaigns']);
+  });
+
+  it('[AD-2] a bid that was taken away at Amazon is gone here too, and can be set again', async () => {
+    const s = await shop();
+    const g = await adGroupOf(s, ADS_CAMPAIGNS.manual);
+    await send([keyword(g, 'bidless mug')]);
+    await workAll();
+    const { id } = await one<{ id: string }>(
+      `UPDATE app.ads_targets SET bid_pence = 40 WHERE profile_id = $1 AND text = 'bidless mug'
+        RETURNING id`,
+      [s.profile],
+    );
+    const bid = (from: number | null): AdsEdit => ({
+      kind: 'target_bid',
+      id,
+      from: { pence: from, word: null },
+      to: money(50),
+      text: null,
+    });
+    const stale = await send([bid(40)]);
+    await workAll();
+    expect((await results(stale.batchId)).map((r) => r[2])).toEqual(['changed_at_amazon']);
+    const again = await send([bid(null)]);
+    await workAll();
+    expect((await results(again.batchId)).map((r) => r[1])).toEqual(['done']);
   });
 
   // ---- New campaigns ---------------------------------------------------------------------------
