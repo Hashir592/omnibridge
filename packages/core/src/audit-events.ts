@@ -46,6 +46,7 @@ const FINANCE_FIELDS = [
   'paid_date',
   'notes',
   'carrier_invoice',
+  'ad_invoice',
   'attachment',
 ] as const;
 
@@ -72,6 +73,7 @@ const RECURRING_FIELDS = [
   'supplier_vat_number',
   'notes',
   'carrier_invoice',
+  'ad_invoice',
   'frequency',
   'start_date',
   'end_date',
@@ -303,6 +305,16 @@ export const AUDIT_EVENTS = {
   'deletion.run': spec('deletion_request', ['kind', 'row_count']),
   // Amazon Ads changes (M15).
   'ads.changed': spec('ad_entity', ['kind', 'state', 'bid_pence', 'budget_pence']),
+  // T-1901 (ADS-2): Amazon's IDs of the profiles an Ads account is read for.
+  'advertising.profiles_changed': spec('channel_account', ['profile_ids']),
+  // T-1901 (AD-4, AD-5): the workspace's advertising settings.
+  'advertising.settings_changed': spec('workspace', [
+    'negative_min_spend_pence',
+    'negative_days',
+    'provisional_days',
+    'rule_wait_days',
+    'rule_max_changes',
+  ]),
 } as const satisfies Record<string, AuditEventSpec>;
 
 export type AuditAction = keyof typeof AUDIT_EVENTS;

@@ -4,7 +4,7 @@ import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
 /**
- * PRD 7.3 (AMZ-13, EBAY-11): deletes everything db-main holds of an account that is to be deleted,
+ * PRD 7.3 (AMZ-13, EBAY-11, AD-5): deletes everything db-main holds of an account that is to be deleted,
  * but the statutory finance subset, and records the counts for its certificate (DEL-3). Answers the
  * rows deleted per store. What goes and what stays is one rule, app.account_data_purge; each
  * channel's own function checks first that the account is to be deleted. As ob_worker. It is one
@@ -14,7 +14,7 @@ import { withTenantTransaction } from './tenant.ts';
 export async function purgeAccountData(
   db: Kysely<MainDb>,
   ctx: TenantContext,
-  purge: 'amazon_account_purge' | 'ebay_account_purge',
+  purge: 'amazon_account_purge' | 'ebay_account_purge' | 'ads_account_purge',
   channelAccountId: string,
   at: Date,
 ): Promise<Record<string, number>> {

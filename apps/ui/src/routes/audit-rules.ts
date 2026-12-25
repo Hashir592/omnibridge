@@ -110,6 +110,8 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'audit_log.exported': 'Audit log exported',
   'deletion.run': 'Deletion run',
   'ads.changed': 'Ad changed',
+  'advertising.profiles_changed': 'Amazon Ads profiles changed',
+  'advertising.settings_changed': 'Advertising settings changed',
 };
 
 export const RECORD_LABEL: Record<AuditEntityType, string> = {

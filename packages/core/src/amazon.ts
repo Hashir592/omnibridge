@@ -28,10 +28,19 @@ export const AMAZON_KEEPALIVE_DAYS = 7;
 /** Amazon's public ID of a seller, as it arrives on the consent return. */
 export const SELLING_PARTNER_ID = /^[A-Z0-9]{8,32}$/;
 
+/** AD-5, ADR-116 (13): Amazon ends an Ads consent after a year; admins are asked 30 days before. */
+export const ADS_CONSENT_DAYS = 365;
+export const ADS_CONSENT_WARNING_DAYS = 30;
+
 const after = (from: Date, days: number) => new Date(from.getTime() + days * DAY_MS);
 
 export const amazonReauthoriseBy = (authorisedAt: Date): Date =>
   after(authorisedAt, AMAZON_REAUTHORISE_DAYS);
+
+export const adsConsentEndsAt = (authorisedAt: Date): Date => after(authorisedAt, ADS_CONSENT_DAYS);
+
+export const adsConsentWarnAt = (authorisedAt: Date): Date =>
+  after(authorisedAt, ADS_CONSENT_DAYS - ADS_CONSENT_WARNING_DAYS);
 
 export const amazonDeleteAt = (startedAt: Date): Date => after(startedAt, AMAZON_DELETE_DAY);
 

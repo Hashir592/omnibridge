@@ -33,6 +33,22 @@ export { Tenancy, withTenantTransaction } from './tenant.ts';
 export { JobLeaseRepository } from './job-leases.ts';
 export { FileRepository } from './files.ts';
 export {
+  AdsAccountRepository,
+  AdsRefused,
+  endAllAds,
+  type AdsAccount,
+  type AdsPickedProfile,
+  type AdsProfileChoice,
+  type AdsWatchedAccount,
+} from './ads-accounts.ts';
+export {
+  AdsReportSlot,
+  AdsWarehouse,
+  type AdsDayRow,
+  type AdsReport,
+  type AdsStructure,
+} from './ads-warehouse.ts';
+export {
   AmazonAccountRepository,
   AmazonAppCount,
   SellerAlreadyConnected,
@@ -423,6 +439,31 @@ export {
   type ProfitSignals,
   type ProfitSummary,
 } from './profit.ts';
+export {
+  AdsFigureRepository,
+  readFreshness,
+  type AdProduct,
+  type AdsAdGroupRow,
+  type AdsCampaign,
+  type AdsCampaignRow,
+  type AdsFigures,
+  type AdsFreshness,
+  type AdsList,
+  type AdsListAsked,
+  type AdsMatchType,
+  type AdsNegativeRow,
+  type AdsPeriod,
+  type AdsPoint,
+  type AdsProductRow,
+  type AdsProfileRow,
+  type AdsScope,
+  type AdsSearchTermRow,
+  type AdsSort,
+  type AdsState,
+  type AdsSummary,
+  type AdsTargetRow,
+  type StoredAdsSettings,
+} from './ads-figures.ts';
 export { ForecastRepository, type ForecastRow } from './forecast.ts';
 export {
   NoteRepository,

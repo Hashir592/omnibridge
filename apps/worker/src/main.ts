@@ -10,6 +10,9 @@ import { loadKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AdsAccountRepository,
+  AdsReportSlot,
+  AdsWarehouse,
   AmazonAccountRepository,
   AmazonHealthRepository,
   AmazonInboxRepository,
@@ -70,6 +73,7 @@ import { Mailer } from '@omnibridge/mail';
 import { EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { AmazonGovernor } from '@omnibridge/governor-amazon';
 import { EbayGovernor } from '@omnibridge/governor-ebay';
+import { createAdsAdapter } from '@omnibridge/provider-ads';
 import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-amazon';
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
@@ -142,6 +146,14 @@ import {
 } from './amazon-replies.ts';
 import { amazonReportHandler } from './amazon-reports.ts';
 import { amazonReviewHandler } from './amazon-reviews.ts';
+import {
+  adsProfilesHandler,
+  adsReportHandler,
+  adsReportsPerDay,
+  adsStructureHandler,
+  sendNextAdsReport,
+} from './ads.ts';
+import { adsWatchHandler, sweepAdsWatch } from './ads-watch.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import {
@@ -301,6 +313,18 @@ const amazonAdapter = async () =>
     clientSecret: await appSecret('amazon.lwa_client_secret'),
   });
 const amazonAccounts = new AmazonAccountRepository(handlerDb.db, { environment: providerMode });
+// T-1901: Amazon Ads. ADS-4: the reports a day Amazon allows the platform, for all sellers together.
+const adsAdapter = async () =>
+  createAdsAdapter({
+    http: providerHttp,
+    clientId: await appSecret('ads.client_id'),
+    clientSecret: await appSecret('ads.client_secret'),
+  });
+const adsAccounts = new AdsAccountRepository(handlerDb.db);
+const adsWarehouse = new AdsWarehouse(handlerDb.db);
+const adsSlot = new AdsReportSlot(handlerDb.db, {
+  perDay: adsReportsPerDay(process.env.ADS_REPORTS_PER_DAY),
+});
 const syncPorts = {
   governor: providerGovernor,
   tenancy: new Tenancy(handlerDb.db),
@@ -611,6 +635,36 @@ await registerHandlers(queue, {
     queue,
     logger: log,
   }),
+  // T-1901 (ADS-2 to ADS-4, AD-5): the profiles, the campaigns, the one report, and the 10 days.
+  'ads.profiles': adsProfilesHandler({
+    ports: syncPorts,
+    adapter: adsAdapter,
+    ads: adsAccounts,
+    logger: log,
+  }),
+  'ads.structure': adsStructureHandler({
+    ports: syncPorts,
+    adapter: adsAdapter,
+    ads: adsAccounts,
+    warehouse: adsWarehouse,
+    logger: log,
+  }),
+  'ads.report': adsReportHandler({
+    ports: syncPorts,
+    adapter: adsAdapter,
+    slot: adsSlot,
+    warehouse: adsWarehouse,
+    notifier,
+    logger: log,
+  }),
+  'ads.watch': adsWatchHandler({
+    ads: adsAccounts,
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    audit: new AuditLog(handlerDb.db),
+    notifier,
+    queue,
+    logger: log,
+  }),
   'outbound.recover': outboundRecoverHandler({
     outbound,
     maintenance: (ctx) => connections.maintenance(ctx),
@@ -755,6 +809,8 @@ const closePlatformJobs = await startPlatformJobs({
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
   watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
+  watchAds: (directory) => sweepAdsWatch({ directory, queue }),
+  askNextAdsReport: () => sendNextAdsReport({ slot: adsSlot, queue }),
   // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily; and the
   // reminders of eBay's signing key (T-1704).
   watchAmazonApp: async () => {

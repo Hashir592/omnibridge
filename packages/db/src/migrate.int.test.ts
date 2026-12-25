@@ -169,6 +169,8 @@ describe('db-main roles and migrations', () => {
       '0109_signing_key_claim',
       '0110_advertising_module',
       '0111_invoice_total_stays',
+      '0112_amazon_ads',
+      '0113_validate_one_mark',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

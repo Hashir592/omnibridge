@@ -44,6 +44,10 @@ export const ERROR_CODES = [
   'account_codes_missing',
   // EBAY-1, AMZ-2 (M18): OmniBridge's own keys for this channel are not saved yet.
   'not_set_up',
+  // ADS-2 (M19): this Ads profile belongs to a company already, here or in another workspace.
+  'already_connected',
+  // ADS-2 (M19): the change deletes data at once; ask the user first, then send it confirmed.
+  'confirmation_required',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
