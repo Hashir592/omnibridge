@@ -22,7 +22,7 @@ import { Select } from '../../kit/Select.tsx';
 import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { EmptyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatDate, formatDateTime, formatInt } from '../../lib/format.ts';
@@ -189,6 +189,19 @@ function FeedbackList() {
   return (
     <>
       <ListToolbar
+        phoneChips={
+          account
+            ? [
+                {
+                  key: 'account',
+                  label: accounts.find((a) => a.id === account)?.name ?? 'One account',
+                  onRemove: () => {
+                    setSearch({ account: undefined });
+                  },
+                },
+              ]
+            : []
+        }
         views={
           <ViewTabs<EbayFeedbackRating | 'all'>
             label="Rating"
@@ -273,6 +286,7 @@ function FeedbackList() {
         }
       />
       <Pager
+        status={pagerStatus(q)}
         page={page}
         size={size}
         total={total}

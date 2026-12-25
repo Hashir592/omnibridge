@@ -82,9 +82,11 @@ test('[FEE-2] a decided fee type leaves the list of types to decide', async ({ p
 test('[ICT-1] [ICT-4] a transfer is confirmed, then opens with its history', async ({ page }) => {
   await page.goto('/finance/transfers');
   const table = page.getByRole('table', { name: 'Transfers' });
-  await expect(table.getByText('Posted')).toHaveCount(3);
+  const historic = table.getByRole('row').filter({ hasText: /Storage for \d{4}-\d{2}/ });
+  await expect(historic.getByText('Posted')).toHaveCount(6);
+  await expect(table.getByText('Posted')).toHaveCount(6 + 3);
   await page.getByRole('button', { name: /^Confirm/ }).click();
-  await expect(table.getByText('Posted')).toHaveCount(4);
+  await expect(table.getByText('Posted')).toHaveCount(6 + 4);
   await page.getByRole('link', { name: 'Rent and electricity, shared unit' }).click();
   await expect(page.getByRole('list', { name: 'History' })).toBeVisible();
   await expectNoSeriousA11yIssues(page);

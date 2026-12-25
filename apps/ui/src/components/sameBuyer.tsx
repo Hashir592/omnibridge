@@ -1,6 +1,6 @@
 import { Menu } from '@base-ui/react/menu';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, TriangleAlert, Users } from 'lucide-react';
+import { TriangleAlert, Users } from 'lucide-react';
 import { useState } from 'react';
 import { ordersApi } from '../auth/api.ts';
 import { Button } from '../kit/Button.tsx';
@@ -76,7 +76,7 @@ export function GroupPosition({ group }: { group: RowGroup }) {
   );
 }
 
-/** "Same buyer · 3 orders": opens the group's members, warnings and actions. */
+/** "Same buyer · 3": opens the group's members, warnings and actions. */
 export function GroupChip({
   group,
   onShipTogether,
@@ -96,12 +96,13 @@ export function GroupChip({
     <Menu.Root>
       <Menu.Trigger
         aria-label={`Same buyer, ${String(group.size)} orders${warnings.length ? ', with warnings' : ''}. Open group actions`}
-        className="inline-flex h-5 max-w-full shrink-0 items-center gap-1 rounded-full border border-brand-600/40 bg-card px-1.5 text-[11px] leading-none font-medium whitespace-nowrap text-brand-900 hover:bg-brand-50"
+        className="inline-flex h-5 max-w-full shrink-0 items-center justify-center gap-0.5 rounded-full max-sm:px-0.5 max-sm:text-[10px] border border-brand-600/40 bg-card px-1 text-[11px] leading-none font-medium whitespace-nowrap text-brand-900 hover:bg-brand-50"
       >
         <Users className="size-3" aria-hidden />
-        Same buyer · {group.size} orders
-        {warnings.length > 0 && <TriangleAlert className="size-3 text-warning" aria-hidden />}
-        <ChevronDown className="size-3 text-ink-muted" aria-hidden />
+        Same buyer · {group.size}
+        {warnings.length > 0 && (
+          <TriangleAlert className="size-3 text-warning max-sm:hidden" aria-hidden />
+        )}
       </Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner align="start" sideOffset={4} className="z-50">

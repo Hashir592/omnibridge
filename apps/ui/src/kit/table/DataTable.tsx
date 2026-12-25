@@ -11,6 +11,7 @@ import {
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Dialog } from '../Dialog.tsx';
 import { cn } from '../../lib/cn.ts';
 
 /** One row height on every screen (Hashir, 19/10/2026; ADR-041): value plus 12 px subtext. */
@@ -100,6 +101,7 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
     rowAccent,
     rowTone,
   } = props;
+  const [detail, setDetail] = useState<{ heading: string; text: string } | null>(null);
   const selectable = !!selected && !!onSelectedChange;
 
   const defs = useMemo<Array<ColumnDef<typeof features, T>>>(
@@ -161,6 +163,7 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
     return {
       rowAccent,
       rowTone,
+      setDetail,
       visible,
       pinnedIds,
       lefts,
@@ -168,7 +171,13 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
       selectable,
       grid: [
         ...(selectable ? [`${String(SELECT_WIDTH)}px`] : []),
-        ...visible.map((c) => track(c.width)),
+        ...visible.map((c, i) => {
+          const width = track(c.width);
+          // The pin is measured against the visible table, not the wide grid inside it.
+          if (i !== 0 || !pinnedIds.has(c.id)) return width;
+          if (typeof c.width !== 'number') return `var(--phone-pin, ${width})`;
+          return `min(${width}, var(--phone-pin, ${width}))`;
+        }),
       ].join(' '),
     };
     // columnVisibility drives getVisibleLeafColumns, so it stands in for the table here.
@@ -200,12 +209,22 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
   }, [modelRows, rowSelection]);
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-border bg-card shadow-card">
+    <div
+      className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-border bg-card shadow-card"
+      style={
+        status === 'ready' && rows.length > 0
+          ? { maxHeight: 42 + rows.length * ROW_HEIGHT }
+          : undefined
+      }
+    >
       <div
         ref={setScroller}
         // Focusable, so the table can be scrolled with the arrow keys even with no links in it (WCAG 2.1.1).
         tabIndex={0}
-        className="h-full overflow-auto focus-visible:outline-offset-[-2px]"
+        className={cn(
+          '@container h-full overflow-auto focus-visible:outline-offset-[-2px]',
+          selectable ? 'max-sm:[--phone-pin:calc(50cqw-40px)]' : 'max-sm:[--phone-pin:50cqw]',
+        )}
         role="table"
         aria-label={label}
         aria-rowcount={(totalRows ?? rows.length) + 1}
@@ -269,6 +288,17 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
         <div className="absolute inset-x-0 top-[40px] bottom-0 grid place-items-center overflow-auto bg-card">
           {status === 'error' ? error : empty}
         </div>
+      )}
+      {detail && (
+        <Dialog
+          open
+          title={detail.heading}
+          onOpenChange={(open) => {
+            if (!open) setDetail(null);
+          }}
+        >
+          <p className="whitespace-pre-line wrap-anywhere">{detail.text}</p>
+        </Dialog>
       )}
       <DelayedSkeleton show={status === 'loading' && rows.length === 0} />
     </div>
@@ -335,6 +365,7 @@ function TableBodyImpl<T extends RowData>({
 const TableBody = memo(TableBodyImpl) as typeof TableBodyImpl;
 
 interface Layout<T> {
+  setDetail: (detail: { heading: string; text: string }) => void;
   rowAccent: ((row: T) => ReactNode) | undefined;
   rowTone: ((row: T) => string | undefined) | undefined;
   visible: Array<DataColumn<T>>;
@@ -348,7 +379,11 @@ interface Layout<T> {
 function stickyClass(layout: Layout<unknown>, id: string) {
   return (
     layout.pinnedIds.has(id) &&
-    cn('sticky z-10', id === layout.lastPinned && 'border-r border-divider')
+    cn(
+      'sticky z-10',
+      id === layout.lastPinned && 'border-r border-divider',
+      id !== layout.visible[0]?.id && 'max-sm:static max-sm:z-auto',
+    )
   );
 }
 
@@ -417,10 +452,26 @@ function TableRowImpl<T>({
               c.align === 'right' && 'items-end text-right',
               stickyClass(layout as Layout<unknown>, c.id),
               pin && pinBg,
+              pin &&
+                c === layout.visible[0] &&
+                'max-sm:overflow-hidden max-sm:px-1.5 [&:has(a,button:not([data-detail]),input,select,textarea)>[data-detail]]:hidden max-sm:[&>*:not(button)]:truncate',
             )}
             style={pin ? { left: layout.lefts.get(c.id) } : undefined}
           >
             {c.cell(original)}
+            {/* Links and actions already open their own record. Plain labels need a touch and keyboard alternative to hover. */}
+            {pin && c === layout.visible[0] && (
+              <button
+                type="button"
+                data-detail=""
+                aria-label={`Show full ${c.header}`}
+                className="absolute inset-0 cursor-pointer focus-visible:-outline-offset-2 sm:hidden"
+                onClick={(e) => {
+                  const text = e.currentTarget.parentElement?.innerText;
+                  if (text) layout.setDetail({ heading: c.header, text });
+                }}
+              />
+            )}
           </div>
         );
       })}

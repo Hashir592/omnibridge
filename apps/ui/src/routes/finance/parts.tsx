@@ -18,7 +18,7 @@ import {
   PageHeader,
   sectionLinkActiveClass,
   sectionLinkClass,
-  sectionNavClass,
+  SectionLinks,
 } from '../../components/Card.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
 import { Autocomplete } from '../../kit/Autocomplete.tsx';
@@ -65,13 +65,14 @@ const SECTIONS = [
 export function FinanceNav() {
   const path = useRouterState({ select: (s) => s.location.pathname });
   return (
-    <nav aria-label="Finance" className={sectionNavClass}>
+    <SectionLinks label="Finance">
       {SECTIONS.map(([to, label]) => {
         const on = to === '/finance' ? path === to : path.startsWith(to);
         return (
           <Link
             key={to}
             to={to}
+            activeOptions={{ exact: to === '/finance', includeSearch: false }}
             aria-current={on ? 'page' : undefined}
             className={cn(sectionLinkClass, on && sectionLinkActiveClass)}
           >
@@ -79,7 +80,7 @@ export function FinanceNav() {
           </Link>
         );
       })}
-    </nav>
+    </SectionLinks>
   );
 }
 

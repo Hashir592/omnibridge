@@ -15,7 +15,7 @@ import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { EmptyCell, MoneyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import { FilterChips, ListToolbar, type Chip } from '../../kit/table/Toolbar.tsx';
 import { formatUkDate, todayLondon } from '../../lib/dates.ts';
 import type { PageSize } from '../../lib/paging.ts';
@@ -236,7 +236,22 @@ function PayrollList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
 
   return (
     <>
-      <ListToolbar>
+      <ListToolbar
+        filterCount={chips.length}
+        phoneChips={
+          search.month
+            ? [
+                {
+                  key: 'month',
+                  label: months.find((m) => m.value === search.month)?.label ?? search.month,
+                  onRemove: () => {
+                    setSearch({ month: undefined });
+                  },
+                },
+              ]
+            : []
+        }
+      >
         <div className="w-48">
           <Select
             label="Month"
@@ -290,6 +305,7 @@ function PayrollList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
         }
       />
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}

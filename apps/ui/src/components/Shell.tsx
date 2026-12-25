@@ -64,7 +64,7 @@ export function Shell() {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 lg:px-6">
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-card px-4 max-lg:[&>button]:min-w-10 max-sm:gap-1.5 max-sm:px-2 lg:px-6">
           <button
             className="grid size-10 place-items-center rounded-ctl text-ink-muted hover:bg-hover lg:hidden"
             aria-label="Open menu"
@@ -79,10 +79,12 @@ export function Shell() {
             onClick={() => {
               setPalette(true);
             }}
-            className="mx-auto flex h-9 w-full max-w-[460px] items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-ink-muted hover:border-[#c8cdd5]"
+            className="mx-auto flex h-9 w-full max-w-[460px] max-lg:min-w-0 max-sm:mx-0 max-sm:ml-auto max-sm:size-10 max-sm:shrink-0 max-sm:justify-center max-sm:px-0 items-center gap-2 rounded-full border border-border bg-surface px-3.5 text-left text-ink-muted hover:border-[#c8cdd5]"
           >
             <Search className="size-4 shrink-0" aria-hidden />
-            <span className="flex-1 truncate text-13">Search orders, SKUs and pages</span>
+            <span className="flex-1 truncate text-13 max-sm:sr-only">
+              Search orders, SKUs and pages
+            </span>
             <kbd className="hidden rounded-full border border-border bg-card px-2 py-px font-sans text-xs text-ink-muted sm:inline">
               Ctrl K
             </kbd>
@@ -231,7 +233,7 @@ function CompanySwitcher() {
   const current = companyId === 'all' ? undefined : company(companyId);
   return (
     <Menu.Root>
-      <Menu.Trigger className="flex h-9 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-sm hover:bg-hover">
+      <Menu.Trigger className="flex h-9 shrink-0 items-center gap-2 rounded-full border border-border bg-card px-3 text-sm hover:bg-hover max-sm:max-w-[calc(100%-138px)] max-sm:gap-1.5 max-sm:px-2">
         <span className="sr-only">Company:</span>
         {current ? (
           <>
@@ -240,12 +242,12 @@ function CompanySwitcher() {
           </>
         ) : (
           <>
-            <span aria-hidden className="flex gap-0.5">
+            <span aria-hidden className="flex gap-0.5 max-lg:max-w-9 max-lg:overflow-hidden">
               {session.companies.map((c) => (
                 <CompanySwatch key={c.id} company={c} />
               ))}
             </span>
-            <span className="font-medium">Combined</span>
+            <span className="truncate font-medium">Combined</span>
             <span className="hidden text-ink-muted sm:inline">
               {session.companies.length} companies
             </span>

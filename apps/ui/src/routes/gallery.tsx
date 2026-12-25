@@ -299,6 +299,7 @@ function ListDemo() {
         ]}
       />
       <ListToolbar
+        filterCount={words.length + (q ? 1 : 0)}
         bulk={
           selected.size > 0 && (
             <BulkBar

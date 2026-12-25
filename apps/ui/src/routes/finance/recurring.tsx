@@ -24,7 +24,7 @@ import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { EmptyCell, MoneyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { formatUkDate, todayLondon } from '../../lib/dates.ts';
 import type { PageSize } from '../../lib/paging.ts';
@@ -342,6 +342,7 @@ function RecurringList({
         }
       />
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}

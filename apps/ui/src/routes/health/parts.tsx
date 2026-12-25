@@ -9,7 +9,7 @@ import {
   PageHeader,
   sectionLinkActiveClass,
   sectionLinkClass,
-  sectionNavClass,
+  SectionLinks,
 } from '../../components/Card.tsx';
 import { CompanySwatch } from '../../components/badges.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
@@ -63,14 +63,14 @@ export function HealthShell({ actions, children }: { actions?: ReactNode; childr
           <PageHeader
             title="Account Health"
             nav={
-              <nav aria-label="Account Health" className={sectionNavClass}>
+              <SectionLinks label="Account Health">
                 <Link to="/account-health" {...link}>
                   Amazon
                 </Link>
                 <Link to="/account-health/ebay" {...link}>
                   eBay
                 </Link>
-              </nav>
+              </SectionLinks>
             }
             actions={actions}
           />

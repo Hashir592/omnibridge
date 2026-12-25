@@ -12,8 +12,8 @@ import { DatePicker } from '../kit/DatePicker.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { DateCell, EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
-import { Pager } from '../kit/table/Pager.tsx';
-import { FilterMenu, ListToolbar } from '../kit/table/Toolbar.tsx';
+import { Pager, pagerStatus } from '../kit/table/Pager.tsx';
+import { dayChips, FilterMenu, ListToolbar } from '../kit/table/Toolbar.tsx';
 import { formatUkDate } from '../lib/dates.ts';
 import { formatPence } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
@@ -210,7 +210,24 @@ function Returns() {
         title="Returns and refunds"
         sub="Refunds from every channel and Amazon returns, newest first."
       />
-      <ListToolbar>
+      <ListToolbar
+        phoneChips={[
+          ...(search.channel
+            ? [
+                {
+                  key: 'channel',
+                  label:
+                    session?.channelAccounts.find((a) => a.id === search.channel)?.name ??
+                    'One channel',
+                  onRemove: () => {
+                    setSearch({ channel: undefined });
+                  },
+                },
+              ]
+            : []),
+          ...dayChips(search, setSearch),
+        ]}
+      >
         <FilterMenu
           label="Channel"
           options={(session?.channelAccounts ?? []).map((a) => ({ value: a.id, label: a.name }))}
@@ -264,6 +281,7 @@ function Returns() {
         }
       />
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}

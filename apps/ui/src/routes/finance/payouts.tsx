@@ -8,8 +8,8 @@ import { StatusLabel } from '../../kit/Badge.tsx';
 import { EmptyState } from '../../kit/states.tsx';
 import { Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
-import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
+import { dayChips, ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatUkDate } from '../../lib/dates.ts';
 import { formatPence } from '../../lib/format.ts';
@@ -25,6 +25,7 @@ import {
   OrderLink,
   SourceNotes,
   useAccountChoice,
+  useAccounts,
   useFinance,
 } from './figures-parts.tsx';
 import { PAYOUT_KIND, PAYOUT_STATE } from './figures-rules.ts';
@@ -172,6 +173,7 @@ function PayoutList() {
       search: (prev: PayoutsSearch) => ({ ...prev, page: undefined, ...patch }),
       replace: !('page' in patch),
     });
+  const { account } = useAccounts();
   const accountId = useAccountChoice(search.account);
   const query = {
     company_id: company,
@@ -189,7 +191,22 @@ function PayoutList() {
   const filtered = !!accountId || !!search.from || !!search.to;
   return (
     <>
-      <ListToolbar>
+      <ListToolbar
+        phoneChips={[
+          ...(accountId
+            ? [
+                {
+                  key: 'account',
+                  label: account(accountId)?.name ?? 'One account',
+                  onRemove: () => {
+                    set({ account: undefined });
+                  },
+                },
+              ]
+            : []),
+          ...dayChips(search, set),
+        ]}
+      >
         <AccountFilter
           value={search.account}
           onChange={(id) => {
@@ -229,6 +246,7 @@ function PayoutList() {
         error={<LoadFailed what="Payouts" retry={() => void q.refetch()} />}
       />
       <Pager
+        status={pagerStatus(q)}
         page={page}
         size={size}
         total={q.data?.total ?? 0}
@@ -389,6 +407,7 @@ export function PayoutDetailPage() {
               )}
               <div className="border-t border-divider px-5">
                 <Pager
+                  status={pagerStatus(q)}
                   page={page}
                   size={size}
                   total={d.rows.total}

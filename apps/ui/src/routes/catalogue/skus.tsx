@@ -12,7 +12,7 @@ import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { DateCell, EmptyCell, MoneyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import {
   FilterChips,
   ListToolbar,
@@ -299,6 +299,7 @@ function SkuList() {
       />
 
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}

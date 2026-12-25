@@ -20,7 +20,7 @@ import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { DateCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import { FilterChips, ListToolbar, type Chip } from '../../kit/table/Toolbar.tsx';
 import { cn } from '../../lib/cn.ts';
 import { formatUkDate } from '../../lib/dates.ts';
@@ -235,7 +235,7 @@ function Movements() {
         }
       />
 
-      <ListToolbar>
+      <ListToolbar filterCount={chips.length}>
         <div className="w-48 shrink-0">
           <Select
             label="Kind"
@@ -309,6 +309,7 @@ function Movements() {
         }
       />
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}
