@@ -26,6 +26,8 @@ import { platformHandlers } from './platform.ts';
 import { previewHandlers } from './preview-handlers.ts';
 import { channelOn, currentSession } from './session.ts';
 import type { OrderRow } from './types.ts';
+// Last: demo IDs are given out in the order the files load, and tests name the first SKU's.
+import { adsHandlers } from './adsApi.ts';
 
 /** Mock of the ORD-5 audit: every full PII view is recorded (user, order, time). */
 export const piiViewLog: Array<{ user: string; orderId: string; at: string }> = [];
@@ -91,6 +93,7 @@ export const handlers = [
   ...stockHandlers,
   ...ordersHandlers,
   ...profitHandlers,
+  ...adsHandlers,
   ...forecastHandlers,
   ...homeHandlers,
   ...shippingHandlers,

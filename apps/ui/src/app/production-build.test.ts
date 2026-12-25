@@ -59,10 +59,14 @@ describe('the files of a production build', () => {
   });
 
   it('[NFR-8] leave out the code of every screen that is not built', () => {
-    const screens = /^(advertising|gallery)-[\w-]+\.js$/;
+    const screens = /^gallery-[\w-]+\.js$/;
     expect([...files.keys()].filter((n) => screens.test(n))).toEqual([]);
-    // Text only those screens have, in case their code lands in another file.
-    expect(holding('Budget / day')).toEqual([]);
+  });
+
+  it('[ADS-2] [AD-1] hold the Advertising screens in a file of their own', () => {
+    const own = holding('Search terms that sold nothing');
+    expect(own.length).toBe(1);
+    expect(holding('In plain words')).toEqual(own);
   });
 
   it('[VQ-1] [PL-1] hold the VAT and the P&L screen, each in a file of its own', () => {

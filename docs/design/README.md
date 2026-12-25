@@ -63,6 +63,16 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - **Accounts that are not complete** fold into one line above the figures, with "Show why". A payout's minus signs stay ink: red would say that something is wrong.
 - **Filing** sends the key of the figures on screen. When they changed, the dialog shows old and new and asks again. The filed period stays on screen.
 
+## Amazon Ads (T-0333)
+
+- The code is in `apps/ui/src/routes/advertising/`, the mock server in `mocks/adsApi.ts`. It follows the T-1901 contract.
+- What was spent and what it earned are the two big figures, with one sentence that joins them. The rest is small and says what it was before. When the figures were read, what is Provisional and how far history is stay under them on every screen.
+- A ratio without sales, spend, clicks or views is a dash. The chart shades the Provisional days, and the same days can be read as a table.
+- An edit goes through one path (`edits.tsx`): preview, a question when it needs one, send, then watch it. The row says it waits, and says when the last one was not done.
+- A rule is shown as one sentence, also while it is being made. Its switch works only after a dry run of that version, and the reason stands beside it.
+- The wizard keeps its draft in the address (`draft`), a run its ID (`run`), so a reload finds both again.
+- Demo: an edit in "Competitor targets" is refused, and a campaign with "stop" in its name stops half way.
+
 ## Built screens and mock-ups (T-0323, ADR-103)
 
 - **One list:** `BUILT` in `apps/ui/src/app/nav.ts`. The menu, the search box, the routes, the page after sign-in, notification links and the Finance sections all follow it. When a module builds its screen, add its key there and move its route out of `mockupRoutes()` in `router.tsx`.
