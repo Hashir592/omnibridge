@@ -18,6 +18,7 @@ describe('the private folder of docs (ADR-074, ADR-116 4)', () => {
     const paths = [...list.matchAll(/^ *'''(.+)''',$/gm)].map((m) => m[1]);
     // The whole list, so that no wider path (all of the private folder, say) gets in unseen. Each
     // starts at a slash or the start: `dir` scans see absolute paths, `git` scans relative ones.
+    // The specs are left out at the root only, which `dir` scans see as /repo (scripts/gitleaks.sh).
     expect(paths).toEqual([
       '(^|/)node_modules/',
       '(^|/)dist/',
@@ -27,8 +28,15 @@ describe('the private folder of docs (ADR-074, ADR-116 4)', () => {
       '(^|/)test-results/',
       String.raw`(^|/)infra/compose/\.secrets/`,
       String.raw`(^|/)infra/compose/\.local/`,
-      '(^|/)docs/private/specs/',
+      '^(/repo/)?docs/private/specs/',
       String.raw`(^|/)infra/secrets/dev\.age\.key$`,
     ]);
+    const specs = /^(\/repo\/)?docs\/private\/specs\//;
+    expect(paths).toContain(specs.source.replaceAll('\\/', '/'));
+    for (const base of ['', '/repo/']) {
+      expect(specs.test(`${base}docs/private/specs/a.ts`)).toBe(true);
+      expect(specs.test(`${base}docs/private/a.md`)).toBe(false);
+      expect(specs.test(`${base}packages/x/docs/private/specs/a.ts`)).toBe(false);
+    }
   });
 });

@@ -524,7 +524,7 @@ async function byAccount(
 interface SkuSums {
   sums: Sums;
   units: Map<string | null, number>;
-  allocated: Set<string>;
+  allocated: Set<string | null>;
 }
 
 async function bySku(trx: Trx, now: FigureScope, then: FigureScope): Promise<ProfitBreakdownRow[]> {
@@ -556,7 +556,7 @@ async function bySku(trx: Trx, now: FigureScope, then: FigureScope): Promise<Pro
           units,
           figures,
           beforeContribution: old.contributionProfit,
-          allocated: id !== null && current.allocated.has(id),
+          allocated: current.allocated.has(id),
         },
       ];
     })
@@ -662,13 +662,13 @@ async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
     SELECT r.sku_id, true, '0', '0', '0', '0', sum(r.net)::text, false
       FROM ${profitRows(scope, ['cogs'])} GROUP BY r.sku_id`.execute(trx);
   const sums = new Sums();
-  const allocated = new Set<string>();
+  const allocated = new Set<string | null>();
   for (const r of rows) {
     sums.add(r.sku_id, r.sale ? 'sales' : 'refunds', BigInt(r.net), BigInt(r.vat));
     sums.add(r.sku_id, 'channel_fees', BigInt(r.fees), 0n);
     sums.add(r.sku_id, 'labels', BigInt(r.labels), 0n);
     sums.add(r.sku_id, 'cogs', BigInt(r.cogs), 0n);
-    if (r.allocated && r.sku_id !== null) allocated.add(r.sku_id);
+    if (r.allocated) allocated.add(r.sku_id);
   }
   const { rows: units } = await sql<{ sku_id: string | null; units: string }>`
     SELECT l.master_sku_id AS sku_id, sum(l.quantity)::text AS units
