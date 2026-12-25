@@ -279,20 +279,23 @@ export function AdsProfilesDialog({
 }) {
   const qc = useQueryClient();
   const toast = useToast();
-  const [picks, setPicks] = useState<ProfilePick[]>(() =>
-    a.profiles.map((p) => ({
-      id: p.amazon_profile_id,
-      // The only profile there is needs no hunting for: it starts ticked.
-      on: p.picked || a.profiles.length === 1,
-      account: p.amazon_account_id,
-    })),
-  );
+  const again = useRefreshProfiles(c.id);
+  const reading = again.busy || a.profiles_state === 'reading';
+  // What was changed here, over what Amazon listed last: reading the list again may add profiles.
+  const [changed, setChanged] = useState<Record<string, Partial<ProfilePick>>>({});
+  const picks = a.profiles.map((p): ProfilePick => ({
+    id: p.amazon_profile_id,
+    // The only profile there is needs no hunting for: it starts ticked.
+    on: p.picked || a.profiles.length === 1,
+    account: p.amazon_account_id,
+    ...changed[p.amazon_profile_id],
+  }));
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const removed = removedProfiles(a.profiles, picks);
   const change = (id: string, patch: Partial<ProfilePick>) => {
-    setPicks((all) => all.map((p) => (p.id === id ? { ...p, ...patch } : p)));
+    setChanged((all) => ({ ...all, [id]: { ...all[id], ...patch } }));
   };
 
   const save = async (delete_removed: boolean) => {
@@ -357,7 +360,12 @@ export function AdsProfilesDialog({
         ) : (
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" busy={busy} onClick={() => void save(false)}>
+            <Button
+              variant="primary"
+              busy={busy}
+              disabled={reading}
+              onClick={() => void save(false)}
+            >
               Save profiles
             </Button>
           </>
@@ -418,6 +426,18 @@ export function AdsProfilesDialog({
               );
             })}
           </ul>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <Button size="sm" icon={<RefreshCw />} busy={reading} onClick={() => void again.go()}>
+              Read profiles again
+            </Button>
+            <span className="text-13 text-ink-muted" role="status">
+              {reading
+                ? 'Asking Amazon for the list. This takes up to a minute.'
+                : a.profiles_state === 'failed'
+                  ? 'Amazon did not give the list. Try again in a few minutes.'
+                  : 'For a profile that is new at Amazon.'}
+            </span>
+          </div>
           <p className="mt-3 text-xs text-ink-muted">
             The seller account is suggested from Amazon’s seller ID. Without one, the spend counts
             for the company and not for an account.

@@ -207,3 +207,89 @@ test('[ADS-2] picking Ads profiles asks before it deletes the figures of one', a
   await shot(page, 'desktop-profiles');
   await expectNoSeriousA11yIssues(page);
 });
+
+test('[AD-1] a profile filter of another company does not empty the lists', async ({ page }) => {
+  await open(page, '?profile=0c0a1e9d-0000-4000-8000-0000000fffff');
+  await expect(page).not.toHaveURL(/profile=/);
+  await expect(page.getByRole('table', { name: 'Campaigns' })).toBeVisible();
+});
+
+test('[AD-4] an edit that finishes does not take away what is typed in Settings', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('switch', { name: 'Chopping boards is on' }).click();
+  await page.getByRole('main').getByRole('button', { name: 'Settings' }).click();
+  const days = page.getByLabel('Negative finder: days');
+  await days.fill('45');
+  await expect(page.getByText('Amazon has your change').first()).toBeAttached({ timeout: 20_000 });
+  await expect(days).toHaveValue('45');
+});
+
+test('[AD-2] a lost answer is not called "nothing was made"', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'New campaign' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Lost answer');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('listitem').getByRole('checkbox').first().check();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await page.evaluate(() => {
+    window.fetch = () => Promise.reject(new TypeError('network'));
+  });
+  await dialog.getByRole('button', { name: 'Make the campaign' }).click();
+  await expect(dialog).toContainText('may have been made');
+});
+
+test('[AD-2] a campaign that stops after its window was closed is offered again', async ({
+  page,
+}) => {
+  await open(page);
+  await page.getByRole('button', { name: 'New campaign' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Name').fill('Closed early, stop');
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('listitem').getByRole('checkbox').first().check();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('button', { name: 'Continue' }).click();
+  await dialog.getByRole('button', { name: 'Make the campaign' }).click();
+  await expect(dialog).toContainText('You can close this');
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+  await page.getByRole('button', { name: 'See why and go on' }).click({ timeout: 20_000 });
+  await dialog.getByRole('button', { name: 'Go on from here' }).click();
+  await expect(dialog.getByRole('button', { name: 'Open the campaign' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await dialog.getByRole('button', { name: 'Close' }).first().click();
+  await expect(page.getByRole('list', { name: 'New campaigns that are not done' })).toHaveCount(0);
+});
+
+test('[AD-4] a term over the limits of Amazon does not stop the others', async ({ page }) => {
+  await open(page, '?section=negatives');
+  const table = page.getByRole('table', { name: 'Search terms that sold nothing' });
+  await expect(table.getByText('Too long').first()).toBeVisible();
+  await expect(table.getByRole('checkbox', { name: /left out all winter/ }).first()).toBeDisabled();
+  await page.getByLabel('Pick every row of this page').check();
+  await expect(page.getByLabel('Pick every row of this page')).toBeChecked();
+  await expect(
+    table.getByRole('checkbox', { name: /left out all winter/ }).first(),
+  ).not.toBeChecked();
+  await shot(page, 'desktop-negatives-long');
+  await page.getByRole('button', { name: /^Add \d+ negatives$/ }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /^Send/ }).click();
+  await expect(page.getByText('on the way to Amazon').first()).toBeVisible();
+});
+
+test('[ADS-2] a profile made since is found, and what was ticked stays', async ({ page }) => {
+  await page.goto('/connections');
+  await page.getByRole('button', { name: 'Ads profiles' }).first().click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('checkbox', { name: /Northfield outlet UK/ }).check();
+  await dialog.getByRole('button', { name: 'Read profiles again' }).click();
+  await dialog.getByRole('checkbox', { name: /Northfield gifts UK/ }).check({ timeout: 20_000 });
+  await expect(dialog.getByRole('checkbox', { name: /Northfield outlet UK/ })).toBeChecked();
+  await shot(page, 'desktop-profiles-again');
+  await dialog.getByRole('button', { name: 'Save profiles' }).click();
+  await expect(page.getByText('Ads profiles saved').first()).toBeVisible();
+});

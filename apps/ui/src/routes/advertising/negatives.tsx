@@ -14,7 +14,7 @@ import { counted } from '../sales-profit-rules.ts';
 import { adsApi, type AdsEdit, type AdsNegativeSuggestion } from './api.ts';
 import { useEdits } from './edits.tsx';
 import { Failed, Freshness, useAdsSearch } from './parts.tsx';
-import { money } from './rules.ts';
+import { keywordProblem, money } from './rules.ts';
 
 const idOf = (s: AdsNegativeSuggestion) => `${s.campaign.id}|${s.ad_group.id}|${s.term}`;
 
@@ -47,9 +47,11 @@ export function NegativeFinder({
   });
   const d = list.data;
   const rows = d?.items ?? [];
-  const chosen = rows.filter((s) => picked.has(idOf(s)));
+  // One term over Amazon's limits would have the whole request refused.
+  const fits = rows.filter((s) => keywordProblem(s.term) === null);
+  const chosen = fits.filter((s) => picked.has(idOf(s)));
   const wasted = chosen.reduce((n, s) => n + s.metrics.spend_pence, 0);
-  const all = rows.length > 0 && chosen.length === rows.length;
+  const all = fits.length > 0 && chosen.length === fits.length;
   const flip = (from: ReadonlySet<string>, ids: string[], on: boolean) => {
     const next = new Set(from);
     for (const id of ids)
@@ -136,12 +138,14 @@ export function NegativeFinder({
               >
                 {rows.map((s) => {
                   const id = idOf(s);
+                  const fit = keywordProblem(s.term) === null;
                   return (
                     <Tr key={id}>
                       {editable && (
                         <Td className="w-12">
                           <input
                             type="checkbox"
+                            disabled={!fit}
                             className="block size-4"
                             aria-label={`Pick ${s.term} in ${s.campaign.name}`}
                             checked={picked.has(id)}
@@ -162,7 +166,11 @@ export function NegativeFinder({
                       <Td align="right">{formatInt(s.metrics.orders)}</Td>
                       {editable && (
                         <Td className="min-w-32">
-                          {s.phrase_allowed ? (
+                          {!fit ? (
+                            <span className="text-ink-muted">
+                              Too long: Amazon takes 80 characters and 10 words
+                            </span>
+                          ) : s.phrase_allowed ? (
                             <Select
                               label={`Match for ${s.term} in ${s.campaign.name}`}
                               options={[
@@ -190,8 +198,9 @@ export function NegativeFinder({
                       type="checkbox"
                       className="size-4"
                       checked={all}
+                      disabled={fits.length === 0}
                       onChange={(e) => {
-                        setPicked(flip(picked, rows.map(idOf), e.target.checked));
+                        setPicked(flip(picked, fits.map(idOf), e.target.checked));
                       }}
                     />
                     Pick every row of this page

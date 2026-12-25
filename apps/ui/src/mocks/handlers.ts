@@ -6,7 +6,6 @@ import type { Health } from '@omnibridge/contract/client';
 import type { CompanyEdit } from '../auth/api.ts';
 import { passthrough } from 'msw';
 import { HttpResponse, http } from 'msw/http';
-import { adsHandlers } from './adsApi.ts';
 import { authHandlers } from './auth.ts';
 import { catalogueHandlers } from './catalogue.ts';
 import { stockHandlers } from './stockApi.ts';
@@ -27,6 +26,8 @@ import { platformHandlers } from './platform.ts';
 import { previewHandlers } from './preview-handlers.ts';
 import { channelOn, currentSession } from './session.ts';
 import type { OrderRow } from './types.ts';
+// Last: demo IDs are given out in the order the files load, and tests name the first SKU's.
+import { adsHandlers } from './adsApi.ts';
 
 /** Mock of the ORD-5 audit: every full PII view is recorded (user, order, time). */
 export const piiViewLog: Array<{ user: string; orderId: string; at: string }> = [];

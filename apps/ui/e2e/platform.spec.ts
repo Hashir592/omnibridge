@@ -140,7 +140,8 @@ test('[PLAT-2] status moves ask first; archive is final; counts only', async ({ 
   const second = table.getByRole('row', { name: /Second demo workspace/ });
   await expect(second).toContainText('Archived');
   await expect(second).toContainText('Final');
-  await expect(second.getByRole('checkbox')).toBeDisabled();
+  await expect(second.getByRole('checkbox', { name: /^Website connector for / })).toBeDisabled();
+  await expect(second.getByRole('checkbox', { name: /^Amazon Ads for / })).toBeDisabled();
 });
 
 test('[PLAT-2] a dead letter is redriven after asking', async ({ page }) => {

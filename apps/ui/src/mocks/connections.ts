@@ -116,7 +116,22 @@ const ADS_READ_MS = 4_000;
 /** Amazon's list of profiles comes a few seconds after a consent. */
 function readProfiles(s: Seed): void {
   if (!s.ads) return;
-  const { profiles } = s.ads.profiles.length > 0 ? s.ads : adsOf(0, false);
+  const had = s.ads.profiles;
+  const fresh: (typeof had)[number] = {
+    amazon_profile_id: '1000200030004003',
+    name: 'Northfield gifts UK',
+    can_edit: true,
+    picked: false,
+    amazon_account_id: 'ca_1',
+    freshness: null,
+  };
+  // Asked again, Amazon has one more: a profile that was made since.
+  const profiles =
+    had.length === 0
+      ? adsOf(0, false).profiles
+      : had.some((p) => p.amazon_profile_id === fresh.amazon_profile_id)
+        ? had
+        : [...had, fresh];
   s.ads = { ...s.ads, profiles_state: 'reading' };
   setTimeout(() => {
     if (s.ads) s.ads = { ...s.ads, profiles_state: 'ready', profiles };

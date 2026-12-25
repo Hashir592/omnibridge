@@ -88,9 +88,11 @@ function Form({
       setFailure(
         (r?.body as ApiProblem | undefined)?.code === 'edit_refused'
           ? 'This Ads profile can only be read, so no campaign can be made in it.'
-          : r?.status === 400
-            ? 'Amazon’s limits do not allow one of these values. Go back and look at the budget, the bids and the keywords.'
-            : 'Nothing was made. Try again in a few minutes.',
+          : !r || r.status >= 500
+            ? 'No clear answer came, so the campaign may have been made. Look for it in the list before you try again.'
+            : r.status === 400
+              ? 'Amazon’s limits do not allow one of these values. Go back and look at the budget, the bids and the keywords.'
+              : 'Nothing was made. Try again in a few minutes.',
       );
       return;
     }

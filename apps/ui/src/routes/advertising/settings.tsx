@@ -13,8 +13,9 @@ import { amount, pounds } from './rules.ts';
 /** AD-4, AD-5 and the two brakes on the rules. Admins only. */
 export function AdsSettingsDialog({ onClose }: { onClose: () => void }) {
   const q = useQuery({ queryKey: ['ads', 'settings'], queryFn: adsApi.settings, staleTime: 0 });
-  // The form starts from a fresh read, never from an older one the cache still holds.
-  if (q.data && !q.isFetching) return <Form s={q.data} onClose={onClose} />;
+  // The form starts from a fresh read, never from an older one the cache still holds. A later read,
+  // as after an edit, must not take away what is typed.
+  if (q.data && q.isFetchedAfterMount) return <Form s={q.data} onClose={onClose} />;
   return (
     <Dialog
       open

@@ -52,11 +52,16 @@ export function EditsProvider({ children }: { children: ReactNode }) {
       const r = await adsApi.send(edits, confirmed).catch(() => undefined);
       if (!r?.ok) {
         toast({
-          title: 'Nothing was sent to Amazon',
+          title:
+            !r || r.status >= 500
+              ? 'It is not clear whether the change was sent'
+              : 'Nothing was sent to Amazon',
           description:
-            (r?.body as ApiProblem | undefined)?.code === 'edit_refused'
-              ? 'A value changed in the meantime. Look again and try once more.'
-              : 'Try again in a few minutes.',
+            !r || r.status >= 500
+              ? 'No clear answer came. Look at Changes before you try again.'
+              : (r.body as ApiProblem | undefined)?.code === 'edit_refused'
+                ? 'A value changed in the meantime. Look again and try once more.'
+                : 'Try again in a few minutes.',
           tone: 'error',
         });
         void qc.invalidateQueries({ queryKey: ['ads'] });

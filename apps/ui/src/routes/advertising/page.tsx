@@ -1,7 +1,7 @@
 /** Advertising (T-0333; ADS-1 to ADS-5, AD-1 to AD-5): Amazon Ads on the M19 routes. */
 import { Link } from '@tanstack/react-router';
 import { FileUp, Megaphone, Plus, Settings2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import {
   Card,
@@ -23,6 +23,7 @@ import { CampaignView } from './campaign.tsx';
 import { ChangesCard } from './changes.tsx';
 import { ImportReportDialog } from './csv.tsx';
 import { EditsProvider } from './edits.tsx';
+import { OpenDrafts, useOpenDrafts } from './drafts.tsx';
 import { AdsFigures } from './figures.tsx';
 import { AddTermButton } from './keywords.tsx';
 import { NegativeFinder } from './negatives.tsx';
@@ -77,10 +78,20 @@ function Advertising() {
   const { search, set } = useAdsSearch();
   const profiles = useProfiles();
   const [open, setOpen] = useState<Open>(null);
+  const drafts = useOpenDrafts();
   const isAdmin = session?.user.isAdmin === true;
   const section = search.section ?? 'campaigns';
   const all = profiles.data;
   const editable = (all ?? []).filter((p) => p.can_edit);
+  // Another company has other profiles: a filter on one that is not here would only empty the lists.
+  const gone =
+    search.profile !== undefined &&
+    all !== undefined &&
+    !profiles.isPlaceholderData &&
+    !all.some((p) => p.id === search.profile);
+  useEffect(() => {
+    if (gone) set({ profile: undefined });
+  }, [gone, set]);
   const range = rangeQuery(search, companyId === 'all' ? undefined : companyId);
   const problem = rangeProblem(search);
   const close = () => {
@@ -145,6 +156,12 @@ function Advertising() {
           />
         ) : (
           <>
+            <OpenDrafts
+              shown={search.draft}
+              onOpen={(draft) => {
+                set({ draft });
+              }}
+            />
             {(figures || search.campaign) && (
               <PeriodBar
                 search={search}
@@ -206,10 +223,13 @@ function Advertising() {
           profiles={editable}
           draftId={search.draft}
           onDraft={(draft) => {
+            drafts.keep(draft);
             set({ draft });
           }}
           onClose={() => {
             close();
+            // One found by its address, after a reload, is kept too: done ones drop out by themselves.
+            if (search.draft) drafts.keep(search.draft);
             set({ draft: undefined });
           }}
         />

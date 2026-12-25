@@ -165,7 +165,8 @@ const WASTED = [
   'free chopping board',
   'tea set for kids toy',
   'plant pot plastic bulk',
-  'copper mug antique',
+  // Longer than Amazon takes as a negative.
+  'how do you clean an old copper mug that was left out all winter',
   'round tablecloth 3m',
 ];
 const AUTO = ['close_match', 'loose_match', 'substitutes', 'complements'];
@@ -866,13 +867,11 @@ function moveDraft(d: (typeof drafts)[number], now: number): void {
     });
   for (const n of d.body.negatives)
     negatives.push({ id: crypto.randomUUID(), campaign: c, group: g, ...n });
-  Object.assign(d, {
-    state: 'done',
-    step: 'switch_on',
-    problem: null,
-    switched_on: d.body.switch_on,
-    campaign_id: c.id,
-  });
+  d.state = 'done';
+  d.step = 'switch_on';
+  d.problem = null;
+  d.switched_on = d.body.switch_on;
+  d.campaign_id = c.id;
 }
 const draftView = (d: (typeof drafts)[number]): AdsCampaignDraft => ({
   id: d.id,
