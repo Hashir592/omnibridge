@@ -9,6 +9,7 @@ import {
   ChannelAccountRepository,
   CompanyRepository,
   createMainDb,
+  endAllAds,
   InviteRepository,
   MemberAccessRepository,
   MembershipRepository,
@@ -66,6 +67,7 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     const out: string[] = [];
     const code = await operatorCommand(argv, {
       accounts: new OperatorAccounts(ownerDb.db),
+      endAllAds: (at) => endAllAds(ownerDb.db, at),
       appOrigin: ORIGIN,
       now: () => clock,
       print: (line) => out.push(line),
@@ -551,6 +553,20 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     expect(
       (await op.b.send('POST', `/platform/workspaces/${randomUUID()}/invites/revoke`)).statusCode,
     ).toBe(404);
+  });
+
+  it('[AD-5] the command that ends all Amazon Ads accounts runs only with its yes', async () => {
+    for (const argv of [
+      ['ads-delete-all'],
+      ['ads-delete-all', '--yes', '--email', 'x@example.test'],
+    ]) {
+      const refused = await operator(...argv);
+      expect(refused.code).not.toBe(0);
+      expect(refused.text).toContain('ads-delete-all --yes');
+    }
+    const done = await operator('ads-delete-all', '--yes');
+    expect(done.code).toBe(0);
+    expect(done.text).toContain('Amazon Ads accounts ended: 0');
   });
 
   it('[PLAT-1] the dev seed’s operator has no workspace, and seeding twice changes nothing', async () => {

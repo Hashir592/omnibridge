@@ -6,6 +6,7 @@
  */
 import type { OAuthProvider, ProviderMode } from '@omnibridge/core';
 import type { Secret } from '@omnibridge/crypto';
+import { ADS_CONSENT, createAdsAdapter } from '@omnibridge/provider-ads';
 import { createAmazonAdapter } from '@omnibridge/provider-amazon';
 import { createEbayAdapter, EBAY_USER_SCOPES } from '@omnibridge/provider-ebay';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
@@ -27,6 +28,8 @@ export type SecretReader = (
     | 'ebay.client_secret'
     | 'amazon.lwa_client_id'
     | 'amazon.lwa_client_secret'
+    | 'ads.client_id'
+    | 'ads.client_secret'
     | 'evri.client_id'
     | 'evri.client_secret',
 ) => Promise<Secret | undefined>;
@@ -120,6 +123,11 @@ export function createOAuthFlows(options: {
         page.searchParams.set('redirect_uri', ebayRedirect(redirectUri));
         page.searchParams.set('response_type', 'code');
         page.searchParams.set('scope', EBAY_USER_SCOPES.join(' '));
+      } else if (provider === 'amazon_ads') {
+        await need('ads.client_secret');
+        page.searchParams.set('client_id', (await need('ads.client_id')).reveal());
+        page.searchParams.set('redirect_uri', redirectUri);
+        for (const [name, value] of Object.entries(ADS_CONSENT)) page.searchParams.set(name, value);
       } else {
         const applicationId =
           options.mode === 'mock' ? 'mock-amazon-application' : options.amazonApplicationId;
@@ -152,7 +160,11 @@ export function createOAuthFlows(options: {
           clientSecret: await need('amazon.lwa_client_secret'),
         }).exchangeCode(code);
       }
-      throw new OAuthNotConfigured();
+      return createAdsAdapter({
+        http,
+        clientId: await need('ads.client_id'),
+        clientSecret: await need('ads.client_secret'),
+      }).exchangeCode(code, redirectUri);
     },
   };
 }

@@ -56,7 +56,8 @@ import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
 import { forecastHandlers, type ForecastOptions } from './forecast.ts';
-import { advertisingHandlers } from './advertising.ts';
+import { adsConnectHandlers } from './ads-connect.ts';
+import { advertisingHandlers, type AdvertisingOptions } from './advertising.ts';
 import { homeHandlers, type HomeOptions } from './home.ts';
 import { profitHandlers, type ProfitOptions } from './profit.ts';
 import { toolHandlers, type ToolOptions } from './tools.ts';
@@ -180,6 +181,8 @@ export interface WebAppOptions {
   financeFigures?: FinanceFigureOptions;
   /** Sales & Profit (T-2001). Off without it. */
   profit?: ProfitOptions;
+  /** Amazon Ads figures and settings (T-1901). */
+  advertising?: AdvertisingOptions;
   /** M20 Forecasting and Home (T-2002); without them those routes answer 404. */
   forecast?: ForecastOptions;
   home?: HomeOptions;
@@ -291,6 +294,7 @@ export function buildWebApp({
   financeSources,
   financeFigures,
   profit,
+  advertising,
   forecast,
   home,
   tools,
@@ -378,7 +382,10 @@ export function buildWebApp({
     ...profitHandlers(profit),
     ...forecastHandlers(forecast),
     ...homeHandlers(home),
-    ...advertisingHandlers(),
+    ...advertisingHandlers(advertising),
+    ...adsConnectHandlers(
+      connections?.ads === undefined ? undefined : { ...connections, ads: connections.ads },
+    ),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

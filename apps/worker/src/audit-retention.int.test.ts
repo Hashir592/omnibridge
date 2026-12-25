@@ -211,6 +211,8 @@ describe('audit retention job (AUD-3)', () => {
         'forecast.daily-sweep': () => Promise.resolve(),
         'amazon.watch-sweep': () => Promise.resolve(),
         'amazon.app-watch': () => Promise.resolve(),
+        'ads.watch-sweep': () => Promise.resolve(),
+        'ads.queue': () => Promise.resolve(),
         'amazon.mail-poll': () => Promise.resolve(),
         'queue.release-failed': () => Promise.resolve(),
       },
@@ -242,6 +244,9 @@ describe('audit retention job (AUD-3)', () => {
         expect.objectContaining({ name: 'amazon.watch-sweep', cron: '23 * * * *' }),
         expect.objectContaining({ name: 'amazon.app-watch', cron: '45 7 * * *' }),
         expect.objectContaining({ name: 'amazon.mail-poll', cron: '*/2 * * * *' }),
+        // T-1901: the Ads accounts' hourly watch (AD-5), and the one report queue (ADS-4).
+        expect.objectContaining({ name: 'ads.watch-sweep', cron: '41 * * * *' }),
+        expect.objectContaining({ name: 'ads.queue', cron: '* * * * *' }),
         // T-2203: jobs pg-boss itself failed let go of their account within a minute.
         expect.objectContaining({ name: 'queue.release-failed', cron: '* * * * *' }),
         // T-1701: a signing key a platform admin asked for (EBAY-6), within two minutes.

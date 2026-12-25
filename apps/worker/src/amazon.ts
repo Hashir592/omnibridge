@@ -212,13 +212,29 @@ export function amazonFirstCallHandler(deps: {
   };
 }
 
+type AccountJob = {
+  envelope: { workspace_id: string; channel_account_id?: string | undefined };
+};
+interface SessionDeps<A> {
+  ports: Omit<SyncPorts, 'cursors'>;
+  adapter: () => Promise<A>;
+}
+
 /**
  * One Amazon account's call session for a job, or undefined when the account is not in use: with
  * the gated ports that is a disconnected, unconfirmed, revoked or deleted one.
  */
-export async function openAmazonSession<A extends Pick<AmazonAdapter, 'authenticate'>>(
-  deps: { ports: Omit<SyncPorts, 'cursors'>; adapter: () => Promise<A> },
-  job: { envelope: { workspace_id: string; channel_account_id?: string | undefined } },
+export const openAmazonSession = <A extends Pick<AmazonAdapter, 'authenticate'>>(
+  deps: SessionDeps<A>,
+  job: AccountJob,
+) => openAccountSession(deps, job, 'amazon', AMAZON_APIS.lwa);
+
+/** The same for a seller account and an Ads account. */
+export async function openAccountSession<A extends Pick<AmazonAdapter, 'authenticate'>>(
+  deps: SessionDeps<A>,
+  job: AccountJob,
+  provider: 'amazon' | 'amazon_ads',
+  authApi: string,
 ) {
   const now = deps.ports.now ?? (() => new Date());
   const channelAccountId = job.envelope.channel_account_id;
@@ -226,8 +242,8 @@ export async function openAmazonSession<A extends Pick<AmazonAdapter, 'authentic
   const workspaceId = job.envelope.workspace_id;
   const start = await deps.ports.tenancy.runWorkspace({ workspaceId }, async (ctx) => {
     const account = await deps.ports.accounts.get(ctx, channelAccountId, now());
-    if (account?.provider !== 'amazon' || account.status === 'disconnected') return undefined;
-    const credential = await deps.ports.credentials.read(ctx, channelAccountId, 'amazon');
+    if (account?.provider !== provider || account.status === 'disconnected') return undefined;
+    const credential = await deps.ports.credentials.read(ctx, channelAccountId, provider);
     return credential === undefined ? undefined : { companyId: account.companyId, credential };
   });
   if (start === undefined) return undefined;
@@ -236,8 +252,8 @@ export async function openAmazonSession<A extends Pick<AmazonAdapter, 'authentic
     workspaceId,
     channelAccountId,
     companyId: start.companyId,
-    provider: 'amazon',
-    authApi: AMAZON_APIS.lwa,
+    provider,
+    authApi,
     credential: start.credential,
     authenticate: (credential) => adapter.authenticate(credential),
   });

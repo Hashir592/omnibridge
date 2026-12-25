@@ -5,13 +5,15 @@ import { z } from 'zod';
 /**
  * The operator command (T-2203: PLAT-1, ADR-107), run by hand on the server as its own one-off
  * container; no route reaches it. It makes the first operator of an empty database, gives an
- * operator a new link, and takes the console away from somebody who leaves.
+ * operator a new link, and takes the console away from somebody who leaves. And, when Amazon asks for
+ * it, it ends every Amazon Ads account of the platform (ADR-116 8, docs/ops/runbooks/amazon-ads.md).
  *
  * The link it prints is a way into the console. It goes to the terminal of whoever runs the
  * command and nowhere else: never through the logger, and the container keeps no log of its own.
  */
 export interface OperatorCommandDeps {
   accounts: Pick<OperatorAccounts, 'add' | 'newLink' | 'remove'>;
+  endAllAds(at: Date): Promise<number>;
   /** The app's address, https://app.example: the link points at it. */
   appOrigin: string;
   now: () => Date;
@@ -24,6 +26,7 @@ const USAGE = [
   '  operator new-link --email <email>              a new link for an operator',
   '      --reset-two-step                           also clears a lost phone and the old password',
   '  operator remove --email <email>                takes the console away and signs them out',
+  '  operator ads-delete-all --yes                  deletes all Amazon Ads data, for good',
 ].join('\n');
 
 const REFUSED = {
@@ -48,6 +51,12 @@ export async function operatorCommand(
   }
   const { accounts, print } = deps;
   const now = deps.now();
+  if (asked.verb === 'ads-delete-all') {
+    const ended = await deps.endAllAds(now);
+    print(`Amazon Ads accounts ended: ${String(ended)}. Nothing more is read from Amazon.`);
+    print('Their data is deleted within the next hour. Check it as the runbook says.');
+    return 0;
+  }
   try {
     switch (asked.verb) {
       case 'add': {
@@ -92,11 +101,13 @@ function printLink(link: OperatorLink, { appOrigin, now, print }: OperatorComman
 type Asked =
   | { verb: 'add'; email: string; name: string }
   | { verb: 'new-link'; email: string; resetSignIn: boolean }
-  | { verb: 'remove'; email: string };
+  | { verb: 'remove'; email: string }
+  | { verb: 'ads-delete-all' };
 
-/** The words typed; undefined unless they are exactly what one of the three commands takes. */
+/** The words typed; undefined unless they are exactly what one of the commands takes. */
 function read(argv: readonly string[]): Asked | undefined {
   const [verb, ...rest] = argv;
+  if (verb === 'ads-delete-all') return rest.join(' ') === '--yes' ? { verb } : undefined;
   const values = words(rest);
   const email = Email.safeParse(values?.email);
   if (values === undefined || !email.success) return undefined;

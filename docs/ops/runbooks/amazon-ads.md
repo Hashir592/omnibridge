@@ -1,0 +1,190 @@
+# Amazon Ads runbook (ADS-1 to ADS-6, AD-5, T-1901)
+
+For Hashir and for whoever is on call. OmniBridge reads a seller's campaigns and daily advertising reports from Amazon Ads, shows what adverts cost and earn, and counts that cost in profit once. Only the worker calls Amazon Ads; web calls it only to finish a sign-in (invariant 17). Development and CI call only the mock (`mocks/provider-mocks`). Amazon's own documents are kept out of git.
+
+**Never put a client secret, a token or a download link of a report in chat, a ticket or a file.** A download link opens the seller's report for anyone who has it.
+
+## 1. Before the first real connect
+
+All of these must be true. The order matters.
+
+1. **Amazon has approved our Ads application** (`docs/ops/external-checklist.md`, item 6), and the approval is given to our own Login with Amazon app for Ads. That is not the app we use for orders. We have one app for all sellers: a second one to get round a limit is not allowed (ADR-116).
+2. **The privacy address** in that app is `https://omnibridge.co.uk/privacy` (ADS-1).
+3. **The return address** is on that app's list of allowed return addresses, letter for letter: `https://app.omnibridge.co.uk/connect/amazon-ads/callback`. There is no `/api` in it. On another server, only the host name changes.
+4. **The app's two values** are saved in the platform console under App secrets, by a platform admin: `ads.client_id` and `ads.client_secret`. They go from Amazon's page straight into the console. Without them, Connect answers that it is not set up.
+5. **The confidentiality terms are signed** by everyone in the dev team who will see live Ads data (ADS-6, external checklist item 21).
+6. **The Advertising module is on** for the seller's workspace (platform console). While it is off, the whole module answers "not found".
+
+## 2. Connecting an account
+
+An admin of the workspace does this. Best on a call the first time.
+
+1. Connections, then Connect Amazon Ads. Choose the company and a name.
+2. Sign in at Amazon with the user that manages the adverts, and agree. Amazon may offer a choice of accounts: the UK one must be among them. OmniBridge can do only what that user may do.
+3. Back in OmniBridge, the list of **UK profiles** appears, usually within a minute. A profile is Amazon's word for one seller account's adverts in one country.
+4. Tick the profiles of this company. For each, choose the Amazon seller account it belongs to. OmniBridge suggests one by the seller ID. This link matters: it tells OmniBridge which payouts hold the charges for these adverts.
+5. Save.
+
+| It says | What it means | What to do |
+|---|---|---|
+| No UK profile | This sign-in has no UK adverts, or the UK account was not chosen at Amazon | Check in Amazon's advertising console that the account has at least one campaign, then connect again and choose it |
+| Already connected | Another company has this profile. It never says which | One profile belongs to one company. If that is wrong, find out who connected it |
+| The list could not be read | Amazon did not answer | Read the profiles again; if it stays, see section 4 |
+
+**Taking a tick away deletes that profile's Ads data at once, for good.** The screen asks first.
+
+### What happens then
+
+1. The campaigns, ad groups and targets are read.
+2. The last 60 days come in, up to yesterday: four reports (campaigns, products, targets, search terms).
+3. Older days follow, newest first, back to 24 months: about 24 more reports.
+4. Every day the last 14 days are read again, because Amazon still corrects them. They are marked Provisional. On Sundays it is the last 60 days.
+
+From the first day OmniBridge holds, the P&L and Sales & Profit count the advertising cost from these reports. The same charges in the payouts, and expenses marked as Amazon's invoice for these adverts, are then shown under "Left out". That first day moves back while history comes in, so **the profit of old months can move between sources until the history is done**.
+
+### How long it takes
+
+Amazon lets our app make one report at a time, and about 100 a day, for **all sellers together**. OmniBridge stops at 90 a day (`ADS_REPORTS_PER_DAY`, a setting of the worker). The day starts at midnight UTC. Daily reports always go before history.
+
+| Profiles connected | Daily reports | Left for history | One new seller's history |
+|---|---|---|---|
+| 1 | 4 | 86 | Within a day |
+| 10 | 40 | 50 | About half a day |
+| 20 | 80 | 10 | 2 to 3 days |
+
+- Amazon can take about 15 minutes for one report. The first 60 days are therefore there within an hour or so when nothing else waits.
+- Connect new sellers on different days if you can.
+- **At 12 profiles,** ask Amazon for a higher limit (S1, ADR-116). Raise `ADS_REPORTS_PER_DAY` only after Amazon has said yes in writing.
+
+## 3. Verify live, on the first day
+
+Amazon's guides disagree with each other in places, so some of what the code expects is our best reading. Check each point with the first real account, then correct the code and this list. S3 does the code changes. The names and values are in one file, `packages/providers/ads/src/names.ts`.
+
+First look at the queue (section 4 has the command). A report that Amazon refused has a code there.
+
+1. **The names of the report fields.** Do this first: a wrong name means no figures at all, or a wrong figure.
+
+   | What | Our name | Another guide says | Name in `names.ts` |
+   |---|---|---|---|
+   | Target ID | `adGroupTarget.id` | `target.value` | `targetId` |
+   | Target words | `targeting.value` | (may not work for every kind of advert) | `targetText` |
+   | Match type | `targetingMatchType.value` | `target.matchType` | `matchType` |
+   | Seller's SKU | `advertisedProductSku.value` | `advertisedProduct.sku` | `sellerSku` |
+   | Currency | `budgetCurrency.value` | `campaign.currencyCode` | `currency` |
+   | Ad group ID | `adGroup.id` | (seen in examples only) | `adGroupId` |
+   | Ad ID | `ad.id` | (seen in examples only) | `adId` |
+
+   How to check:
+   1. All four reports of the first 60 days are stored. If only `targets` and `search_terms` fail, suspect the first three rows; if only `products` fails, the SKU and the ad ID; if all four fail, the currency.
+   2. Choose one campaign and one finished week, at least 3 weeks ago. Compare impressions, clicks, spend, orders, units and sales with Amazon's console, to the penny. Do it for one keyword, one search term and one product too.
+   3. Do it for a Sponsored Brands or Display campaign if there is one. There, orders and sales may include people who only saw the advert.
+
+   What to change: the name in `FIELD`. If the target words or the match type are refused, take them out of `REPORT_FIELDS`: the target list has them already.
+2. **Where finished reports are downloaded.** The host in `packages/providers/kit/src/http.ts` (`amazon_ads`, `documents`) is a guess. If it is wrong, every report is built and none is stored, and the worker's log says that Amazon Ads may not reach a host, with the name of that host. Check that the host is Amazon's own, then put it there. Add only the exact name, never a pattern.
+3. **The consent page.** Connect must open Amazon's page at `https://eu.account.amazon.com/ap/oa` and come back to OmniBridge. If Amazon shows an error about the address, check point 3 of section 1 first. The page address is in `http.ts` (`CONSENT`); what is asked for is `ADS_CONSENT` in `names.ts`. Press Cancel once too: it must come back with a plain message.
+4. **The account that reports are asked for.** Reports use another account number than profiles do, and OmniBridge matches the two. Check that the picked profile got one (`advertiser_account_id` in `app.ads_profiles` is not empty). If it is empty, Amazon does not count this seller as a global account, and no report can be asked for: tell S3 (`packages/providers/ads/src/accounts.ts`).
+5. **The header with our app's ID.** Amazon's guides use two names for it. If every call but the profile list is refused, change `CLIENT_ID_HEADER` in `names.ts`.
+6. **An archived campaign.** Archive an old test campaign at Amazon. After the next daily read it must show as archived here and keep its figures. It is asked for by name (`STATES`). A state that OmniBridge does not know stops the whole list on purpose.
+7. **Pounds only.** A seller's account can cover other countries. Check that no campaign of another country shows, and that spend is right when the seller also advertises in Germany or France. Rows not in GBP are dropped and counted (`report-file.ts`).
+8. **The day.** Compare one day around midnight, and one day in summer time, with Amazon's console. A day must be the London day. The date in the file must look like `2026-12-25`: any other form is refused (`report-file.ts`).
+9. **The report limit.** Check in the first week that Amazon does not refuse a report before the 90th, and whether the limit is for our whole app or for each seller. If it is for each seller, tell S1: the queue can then be much faster.
+10. **How far back.** Check that history ends near 24 months and shows as done. Amazon may keep less for some kinds of advert.
+11. **Budgets.** Check that a daily budget shows as daily and a Sponsored Brands lifetime budget as lifetime, in pounds (`BUDGET_PERIODS`). An unknown period shows no budget.
+12. **Targets.** Compare the number of keywords, products and negatives of one campaign, the ones at campaign level too. An automatic campaign's own targets must show as automatic (`TARGET_KINDS`).
+13. **A report without rows.** For a profile without adverts on those days, the days must show as read, with zeros, and not as failed.
+14. **Provisional days.** After a month, compare a week that was read 3 weeks ago with Amazon's console. If it still moved after day 14, raise the setting for Provisional days.
+15. **The size.** Look at the largest seller's search term report. A file that is too large is asked for again in two halves by itself.
+
+## 4. When reports are late or fail
+
+**What the seller sees.** Beside every figure: when it was last read, from which day the figures are Provisional, and how far back the history is. When yesterday is not there although it should be, the screen says that the figures are late. Old figures stay, and nothing is shown as 0 because it is missing.
+
+**What to look at,** on the server. This shows numbers, days and codes only:
+
+```bash
+docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
+  -c "SELECT day, sent, refreshes, holder, held_until, paused_until FROM app.ads_report_slot" \
+  -c "SELECT profile_id, kind, dataset, state, error, tries, from_day, to_day, not_before FROM app.ads_reports ORDER BY kind DESC, not_before LIMIT 50"
+```
+
+- `sent` is today's count. At 90, everything waits for midnight UTC. That is normal while history comes in.
+- `holder` is the one report that runs. If its job died, the place is free again by itself after `held_until`, 15 minutes at most.
+- `paused_until` in the future: Amazon asked us to wait. Leave it.
+- A report that was stored has no line any more. A `waiting` line with a code is tried again by itself, after 10 minutes at first and after 12 hours at most.
+
+| Code in `error` | What it means | What to do |
+|---|---|---|
+| `ads_too_large` | Amazon cannot build it, or the file is too big for us | Nothing: it is asked for again in two halves. If a report of **one day** says `failed`, tell S3 |
+| `ads_too_far_back` | Amazon keeps no days that old | Nothing: the history ends there and is done |
+| `ads_no_access` | Amazon refuses the reports of this account, though the sign-in works | The seller checks that the user who connected may still see the adverts and reports, then Re-authorise |
+| `ads_no_account` | Amazon names no advertiser account for this profile, so no report can be asked for. It is tried again a day later | Section 3, point 4 |
+| `ads_report_failed` | Amazon could not build it this time | Nothing: it is asked for again |
+| `ads_stale` | Amazon had not built it after 3 hours | Nothing: it is asked for again |
+| `ads_day_full`, `ads_place_lost` | The day's reports were used up, or the job had stopped for more than 15 minutes | Nothing: it is asked for again |
+| `disconnected` | The account needs its consent again, or is being deleted | The admin re-authorises |
+| `ads_blanked` | The report came with figures left out, as that user may not see them. It is never stored as 0 | Give the user full rights at Amazon, or connect with another user |
+| `ads_unknown_report` | Amazon does not know the report any more | Nothing: it is asked for again |
+| `ads_refused`, `http_400` | Amazon refused our request. On the first day: a wrong field name | Section 3, point 1. Tell S3 |
+| Anything about the download host | The file is somewhere else than we expect | Section 3, point 2 |
+| A parser failed | The file or list looks different from what we expect. Nothing of it was stored | Tell S3, with the parser's name and field from the log |
+| Amazon is unavailable | Amazon's side, or our network | Nothing for a few hours. If other Amazon calls fail too, look at the server |
+
+**"Too many requests" (429).** Amazon tells us to slow down. OmniBridge stops asking for the time Amazon gives and goes on by itself. A few a day are normal. If they come all day: check that no second copy of OmniBridge uses the same app (staging must use the mock), then lower `ADS_REPORTS_PER_DAY` and restart the worker. Never make a second app at Amazon.
+
+**Failed jobs** are in the platform console under Jobs. Fix the cause, then re-send. Reading a day twice changes nothing: a day is replaced, never added.
+
+## 5. Consent, Disconnect and deletion (AD-5, ADR-116)
+
+Amazon ends every consent **365 days** after the seller agreed. The seller must agree again each year.
+
+1. **30 days before,** the admins get a notice. They open the account and choose Re-authorise. Nothing is lost.
+2. **If the consent ends or is taken back,** the account shows Needs re-authorisation and a 10-day clock starts. Amazon sends no message about it: we notice when the next sign-in is refused.
+3. **Days 1, 5 and 9:** the admins are warned.
+4. **Day 10:** all data of the Ads account is deleted.
+
+Re-authorising before day 10 stops the clock. **Disconnect** starts the same 10 days, and Re-authorise does not stop that one: the seller connects again as a new account.
+
+**What is deleted:** the profiles, campaigns, ad groups, targets, all daily figures and search terms, waiting reports, unsent edits, notices about the account, and the sign-in. Nothing of it must be kept by law. What stays is the entry of the archived account, the audit log and the deletion certificate, which an admin can download. Backups keep 14 days, so the last copy is gone by day 24.
+
+**What happens to profit.** The advertising charges in the seller's payouts, and the expenses marked as Amazon's invoice for adverts, count again by themselves from that moment. No cost is lost and nobody has to change anything. The cost per SKU is gone, as payouts do not name one.
+
+## 6. When Amazon asks us to delete everything
+
+Amazon can ask for all Ads data of all sellers to go. We have **72 hours** from the request. Start the same day.
+
+1. Write down when the request came, from whom, and when the 72 hours end. Check that it really is from Amazon: call or write to our contact there, not to an address in the email.
+2. Tell Hashir and S1. Only Hashir says "go": this cannot be undone.
+3. Switch the Advertising module off for every workspace (platform console), so that nobody connects or uploads in between.
+4. On the server, from the OmniBridge folder, the way `first-operator.md` runs its command:
+
+   ```bash
+   docker compose -f infra/compose/compose.yaml --profile ops run --rm operator ads-delete-all --yes
+   ```
+
+   It says how many accounts it ended. It ends every Ads account of the platform at once, without the 10 days. Nothing more is read from Amazon.
+5. The data goes with the next hourly run. After 2 hours, check that nothing is left. All three numbers must be 0:
+
+   ```bash
+   docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
+     -c "SELECT (SELECT count(*) FROM app.ads_accounts WHERE deleted_at IS NULL) AS accounts, (SELECT count(*) FROM app.ads_profiles) AS profiles, (SELECT count(*) FROM app.ads_campaign_days) AS days"
+   ```
+
+   If a number is not 0, look for failed jobs in the console. Profiles filled by uploaded files (`source` is `csv`) also count here: ask S1 whether the request covers them.
+6. Download the deletion certificates.
+7. **Backups still hold the data for up to 14 days.** Ask S1 before you answer Amazon whether the request covers them, and say in the answer how it is.
+8. Answer Amazon with the time it was done. Tell the sellers that their advertising figures are gone and that the payouts' charges count again.
+
+### A security incident with Ads data
+
+If somebody may have seen or taken Ads data, a token or the app's secret, write to `3p-security@amazon.com` **within 24 hours** of finding out, even when not everything is known yet. Say what happened, when, and which data. Then replace the app's secret at Amazon and in the console. This comes on top of the other steps of the incident plan.
+
+## 7. After a restore
+
+A copy from before a deletion still holds the deleted Ads account. Step 5 of `restore.md` applies every account deletion again, before any app starts. Never skip it.
+
+Then check:
+
+1. The accounts that were deleted are still deleted.
+2. For the others, the missing days come in with the next daily reports, by themselves.
+3. An account that was connected after the copy was made is not there any more. The seller connects it again.
+4. A profile that an admin had left out after the copy was made is back and is read again. The admin leaves it out once more.
