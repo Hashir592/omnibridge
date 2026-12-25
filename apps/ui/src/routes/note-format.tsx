@@ -1,0 +1,104 @@
+import type { ReactNode } from 'react';
+
+const marker = /^(?:- |(\d{1,3})\. )/;
+
+// Pair exact runs of two stars within this line. A longer run is ordinary text.
+function inline(line: string) {
+  const parts: ReactNode[] = [];
+  let from = 0;
+  let open: number | undefined;
+  for (const mark of line.matchAll(/\*+/g)) {
+    if (mark[0] !== '**') continue;
+    if (open === undefined) {
+      open = mark.index;
+    } else {
+      parts.push(
+        line.slice(from, open),
+        <strong key={open}>{line.slice(open + 2, mark.index)}</strong>,
+      );
+      from = mark.index + 2;
+      open = undefined;
+    }
+  }
+  parts.push(line.slice(from));
+  return parts;
+}
+
+export function NoteBody({ body }: { body: string }) {
+  const lines = body.split(/\r\n?|\n/);
+  const blocks: ReactNode[] = [];
+  for (let i = 0; i < lines.length;) {
+    const first = i;
+    const line = lines[i] ?? '';
+    const prefix = marker.exec(line);
+    if (!prefix) {
+      blocks.push(
+        <p key={i} className="min-h-lh">
+          {inline(line)}
+        </p>,
+      );
+      i++;
+      continue;
+    }
+    const numbered = prefix[1] !== undefined;
+    const items: ReactNode[] = [];
+    while (i < lines.length) {
+      const item = lines[i] ?? '';
+      const match = marker.exec(item);
+      if (!match || (match[1] !== undefined) !== numbered) break;
+      items.push(<li key={i}>{inline(item.slice(match[0].length))}</li>);
+      i++;
+    }
+    blocks.push(
+      numbered ? (
+        <ol key={first} start={Number(prefix[1])} className="list-decimal pl-10">
+          {items}
+        </ol>
+      ) : (
+        <ul key={first} className="list-disc pl-6">
+          {items}
+        </ul>
+      ),
+    );
+  }
+  return (
+    <div className="min-h-48 text-sm leading-6 whitespace-pre-wrap wrap-anywhere">{blocks}</div>
+  );
+}
+
+export type Format = 'bold' | 'bullet' | 'number';
+
+// Keep offsets in textarea coordinates. A selection ending just after a newline
+// doesn't include the first character of the next line.
+export function formatSelection(body: string, start: number, end: number, format: Format) {
+  const left = body.slice(0, start).lastIndexOf('\n') + 1;
+  const trailing = end > start && body[end - 1] === '\n';
+  const right = trailing ? end - 1 : body.indexOf('\n', end);
+  const stop = right < 0 ? body.length : right;
+  const lines = body.slice(left, stop).split('\n');
+  let pos = left;
+  let nextStart = start;
+  let nextEnd = end;
+  const changed = lines.map((line, index) => {
+    const old = marker.exec(line)?.[0] ?? '';
+    const a = Math.max(old.length, start === end ? 0 : start - pos);
+    const b = start === end ? line.length : Math.min(line.length, end - pos);
+    pos += line.length + 1;
+    if (format === 'bold') {
+      if (b < a || (b === a && start !== end)) return line;
+      if (index === 0) nextStart = start === end ? left + a + 2 : start + 2;
+      if (start === end) nextEnd = left + b + 2;
+      else nextEnd += index === lines.length - 1 && !trailing ? 2 : 4;
+      return line.slice(0, a) + '**' + line.slice(a, b) + '**' + line.slice(b);
+    }
+    const prefix = format === 'bullet' ? '- ' : String(index + 1) + '. ';
+    if (index === 0) nextStart = left + prefix.length + Math.max(0, start - left - old.length);
+    nextEnd += prefix.length - old.length;
+    return prefix + line.slice(old.length);
+  });
+  return {
+    body: body.slice(0, left) + changed.join('\n') + body.slice(stop),
+    start: nextStart,
+    end: Math.max(nextStart, nextEnd),
+  };
+}

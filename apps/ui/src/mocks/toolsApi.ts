@@ -136,7 +136,11 @@ const reminderHandlers = [
     const items = shownReminders()
       .filter((r) => (r.completed_at !== null) === done)
       .filter((r) => !dueToday || londonDayKey(new Date(r.due_at)) <= todayLondon())
-      .sort((a, b) => a.due_at.localeCompare(b.due_at));
+      .sort((a, b) =>
+        a.completed_at && b.completed_at
+          ? b.completed_at.localeCompare(a.completed_at)
+          : a.due_at.localeCompare(b.due_at),
+      );
     return HttpResponse.json(pageOf(items, request));
   }),
   http.get('*/api/reminder-assignees', () =>
@@ -255,7 +259,7 @@ let notes: Note[] = [
     true,
     2 * HOUR,
     'Packing rules for glass items',
-    'Two layers of bubble wrap.\nUse the double-wall box for anything over 1 kg.\nWrite FRAGILE on two sides.',
+    '**Before sealing the box**\n1. Use two layers of bubble wrap.\n2. Use the double-wall box for anything over 1 kg.\n3. Write **FRAGILE** on two sides.',
   ),
   noteSeed(
     'note_2',

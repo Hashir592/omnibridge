@@ -38,7 +38,11 @@ vi.mock('../app/session.tsx', () => ({
 }));
 
 /** The address: which note is open. */
-const url = vi.hoisted(() => ({ n: undefined as string | undefined, changed: () => {} }));
+const url = vi.hoisted(() => ({
+  n: undefined as string | undefined,
+  page: undefined as number | undefined,
+  changed: () => {},
+}));
 vi.mock('../components/TabGate.tsx', () => ({
   TabGate: ({ children }: { children: ReactNode }) => children,
 }));
@@ -50,10 +54,11 @@ vi.mock('@tanstack/react-router', async (real) => {
       useSearch: () => {
         const [, again] = useReducer((x: number) => x + 1, 0);
         url.changed = again;
-        return url.n === undefined ? {} : { n: url.n };
+        return { n: url.n, page: url.page };
       },
     }),
-    useNavigate: () => (to: { search: { n?: string } }) => {
+    useNavigate: () => (to: { search: { n?: string; page?: number } }) => {
+      url.page = to.search.page;
       url.n = to.search.n;
       url.changed();
       return Promise.resolve();
@@ -73,6 +78,12 @@ const type = (label: string, value: string) => {
     screen.getByLabelText((text) => text.startsWith(label)),
     { target: { value } },
   );
+};
+const tab = async (name: string) => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('tab', { name }));
+    await Promise.resolve();
+  });
 };
 const press = async (name: string) => {
   await act(async () => {
@@ -115,6 +126,7 @@ const looksLike: [string, string][] = [
 
 beforeEach(() => {
   url.n = undefined;
+  url.page = undefined;
   api.reminderAssignees.mockResolvedValue([{ id: 'u-1', name: 'Sam' }]);
 });
 afterEach(() => {
@@ -157,6 +169,7 @@ describe('reminders and notes on the screen (T-1401)', () => {
     async (what, text) => {
       api.updateNote.mockResolvedValue(ok({ ...note, body: text, version: 5 }));
       await render(<NoteEditor note={note} onDirty={vi.fn()} onGo={vi.fn()} />);
+      await tab('Write');
       type('Note', text);
       await press('Save note');
       expect(screen.getByRole('alert').textContent).toContain(what);
@@ -187,6 +200,7 @@ describe('reminders and notes on the screen (T-1401)', () => {
     api.updateNote.mockResolvedValue(no(409, { code: 'version_conflict' }));
     const onReload = vi.fn();
     await render(<NoteEditor note={note} onDirty={vi.fn()} onGo={vi.fn()} onReload={onReload} />);
+    await tab('Write');
     type('Note', 'Three layers.');
     await press('Save note');
     expect(screen.getByRole('alert').textContent).toContain('nothing was saved');
@@ -213,7 +227,9 @@ describe('reminders and notes on the screen (T-1401)', () => {
     const theirs = { ...note, shared: true, can_edit: false, author: { id: 'u-2', name: null } };
     await render(<NoteEditor note={theirs} onDirty={vi.fn()} onGo={vi.fn()} />);
     expect(screen.getByLabelText<HTMLInputElement>(/^Title/).readOnly).toBe(true);
-    expect(screen.getByLabelText<HTMLTextAreaElement>(/^Note/).readOnly).toBe(true);
+    expect(screen.queryByRole('textbox', { name: 'Note' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Write' })).toBeNull();
+    expect(screen.getByText(note.body)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Save note' })).toBeNull();
     expect(screen.getByText('(only Former user can change this note)')).toBeTruthy();
     await press('Delete');
@@ -243,6 +259,8 @@ describe('reminders and notes on the screen (T-1401)', () => {
     );
     api.note.mockImplementation((id: string) => Promise.resolve({ ...note, id }));
     await render(<NotesPage />);
+    await screen.findByRole('tab', { name: 'Write' });
+    await tab('Write');
     await waitFor(() => screen.getByLabelText(/^Note/, { selector: 'textarea' }));
     fireEvent.change(screen.getByLabelText(/^Note/, { selector: 'textarea' }), {
       target: { value: 'Typed and not saved' },
@@ -253,6 +271,35 @@ describe('reminders and notes on the screen (T-1401)', () => {
       screen.getByLabelText<HTMLTextAreaElement>(/^Note/, { selector: 'textarea' }).value,
     ).toBe('Typed and not saved');
     expect(url.n).toBe('p1-0');
+  });
+
+  it('[TOOL-2] opening, saving and deleting keep page two until the last note goes', async () => {
+    const second = { ...note, id: 'second', title: 'Second' };
+    let left = [second, { ...note, id: 'third', title: 'Third' }];
+    url.page = 2;
+    api.notes.mockImplementation(paged({ ...note, title: 'First page' }, () => left));
+    api.note.mockImplementation((id: string) => Promise.resolve({ ...note, id }));
+    api.updateNote.mockResolvedValue(ok(second));
+    api.deleteNote.mockImplementation((id: string) => {
+      left = left.filter((n) => n.id !== id);
+      return Promise.resolve(ok(null, 204));
+    });
+    await render(<NotesPage />);
+    await screen.findByRole('tab', { name: 'Read' });
+    expect(url.n).toBe('second');
+    expect(url.page).toBe(2);
+    await press('Save note');
+    expect(api.updateNote).toHaveBeenCalledTimes(1);
+    expect(url.page).toBe(2);
+    for (const id of ['third', 'p1-0']) {
+      await screen.findByRole('button', { name: 'Delete' });
+      await press('Delete');
+      await press('Delete note');
+      await waitFor(() => {
+        expect(url.n).toBe(id);
+      });
+      expect(url.page).toBe(id === 'third' ? 2 : undefined);
+    }
   });
 
   it('[TOOL-1] completing the only reminder of the last page goes back to the page before', async () => {
@@ -287,4 +334,58 @@ describe('reminders and notes on the screen (T-1401)', () => {
     expect(screen.getByRole('alert').textContent).toBe('This person cannot get reminders.');
     expect(onClose).not.toHaveBeenCalled();
   });
+});
+
+it('[TOOL-1] only the maker can delete Done, with confirmation, refusal and a refreshed list', async () => {
+  const done = { ...reminder, completed_at: '2026-12-24T00:00:00Z' };
+  const other = { ...done, id: 'other', title: 'Assigned to me', can_edit: false };
+  api.reminders.mockImplementation(({ state }: { state: string }) =>
+    Promise.resolve(
+      state === 'done' ? { items: [done, other], total: 134 } : { items: [reminder], total: 1 },
+    ),
+  );
+  api.deleteReminder.mockResolvedValue(no(403, {}));
+  await render(<RemindersPage />);
+  expect(await screen.findByText('Last 20 of 134')).toBeTruthy();
+  expect(api.reminders).toHaveBeenCalledWith({ state: 'done', limit: 20 });
+  expect(screen.getAllByRole('button', { name: /Delete/ })).toHaveLength(1);
+  await press('Delete Count the shelf');
+  expect(screen.getByText(/cannot be brought back/)).toBeTruthy();
+  expect(api.deleteReminder).not.toHaveBeenCalled();
+  await press('Delete reminder');
+  expect(api.deleteReminder).toHaveBeenCalledWith('r-1');
+  expect(
+    await screen.findByText('Only the person who made this reminder can do that.'),
+  ).toBeTruthy();
+  await waitFor(() => {
+    expect(api.reminders).toHaveBeenCalledTimes(4);
+  });
+});
+
+it('[TOOL-2] Read formats a saved note, Write keeps its marks and opens on a body error', async () => {
+  await render(
+    <NoteEditor note={{ ...note, body: '**Pack**' }} onDirty={vi.fn()} onGo={vi.fn()} />,
+  );
+  expect(screen.getByText('Pack').tagName).toBe('STRONG');
+  await tab('Write');
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' }).value).toBe('**Pack**');
+  type('Note', 'a'.repeat(20001));
+  await tab('Read');
+  await press('Save note');
+  expect(screen.getByRole('tab', { name: 'Write' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByText(/At most 20,000/)).toBeTruthy();
+  expect(api.updateNote).not.toHaveBeenCalled();
+});
+
+it('[TOOL-3] a partly bold phone number still warns, and the second save sends the original marks', async () => {
+  const body = 'PIIMARK-077**00** 900123';
+  api.createNote.mockResolvedValue(ok(note, 201));
+  await render(<NoteEditor onDirty={vi.fn()} onGo={vi.fn()} />);
+  type('Title', 'Test');
+  type('Note', body);
+  await press('Save note');
+  expect(screen.getByRole('alert').textContent).toContain('phone number');
+  expect(api.createNote).not.toHaveBeenCalled();
+  await press('Save note');
+  expect(api.createNote).toHaveBeenCalledWith({ title: 'Test', body, shared: false });
 });
