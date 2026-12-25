@@ -289,6 +289,7 @@ A rule changes bids, budgets, states or negatives by itself, on the figures of t
 
 **Budgets by day of the week.** On its days, from midnight London time, the rule sets its budget. After them, and when it is switched off, changed or deleted, the usual budget goes back. If Amazon does not take that, it is tried again each day.
 
+- **The Advertising module is off for the workspace:** no rule runs, what a rule asked for and is not sent is not sent any more, and the usual budgets go back within about an hour. The rules stay on: they go on when the module is on again.
 - Somebody changed the budget on one of those days: the rule leaves it, and that amount is the usual one from then on.
 - **After Disconnect or lost rights OmniBridge cannot put a budget back.** Tell the seller to look at the campaigns below in Amazon's console.
 

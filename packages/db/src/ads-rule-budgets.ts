@@ -6,7 +6,7 @@ import {
   type TenantContext,
 } from '@omnibridge/core';
 import { sql } from 'kysely';
-import type { AdsChangeRepository } from './ads-changes.ts';
+import { ADS_MODULE_ON, type AdsChangeRepository } from './ads-changes.ts';
 import {
   insertRun,
   NO_ITEMS,
@@ -150,8 +150,8 @@ export const budgetEdit = (id: string, from: number, to: number): AdsEdit => ({
 });
 
 /**
- * Puts back the usual budget of every campaign that no schedule holds today: its day is over, or its
- * rule is off, changed or deleted. Never held up by a rule's own limits. One that Amazon does not
+ * Puts back the usual budget of every campaign that no schedule holds today: its day is over, its
+ * rule is off, changed or deleted, or the workspace has lost the module. Never held up by a rule's own limits. One that Amazon does not
  * take is tried again the next day. Answers with the runs it wrote. The profile is locked.
  */
 export async function putBudgetsBack(
@@ -174,12 +174,20 @@ export async function putBudgetsBack(
     ctx,
     sql`r.profile_id = ${profile.id}::uuid AND (r.is_on OR r.id = ANY (${ids}::uuid[]))`,
   );
+  const { rows: module } = await sql<{ on: boolean }>`SELECT ${ADS_MODULE_ON(ctx)} AS on`.execute(
+    trx,
+  );
+  const moduleOn = module[0]?.on === true;
   const back: HeldBudget[] = [];
   for (const h of [...held.values()]) {
-    // Another schedule that begins today takes it over in its own run.
-    const wanted = rules.some(
-      (r) => schedules(r, h.campaignId, today) && (r.id === h.ruleId || !h.leftAlone),
-    );
+    // Another schedule that begins today can take it over in its own run, until it has had that.
+    const wanted =
+      moduleOn &&
+      rules.some(
+        (r) =>
+          schedules(r, h.campaignId, today) &&
+          (r.id === h.ruleId || (!h.leftAlone && r.nextRunAt !== null && r.nextRunAt <= at)),
+      );
     if (wanted || h.changeId !== null) continue;
     if (h.leftAlone || h.now === h.usual) held.delete(h.campaignId);
     else if (h.restoredOn !== today) back.push(h);

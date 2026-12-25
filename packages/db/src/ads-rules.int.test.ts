@@ -639,11 +639,11 @@ describe('Advertising rules (T-1903)', () => {
         on,
       ]);
     const { p, c, t } = await shop();
-    await live(p);
     await live(p, {}, WEEKEND);
     await at(p, DAY(18));
     await amazon();
     expect(await budgetOf(c)).toBe(1_500);
+    await live(p);
     await at(p, DAY(18, 9));
     const [cut] = (await made(p)).filter((m) => m.why === 'daily');
     expect(cut).toMatchObject({ new: 90, problem: null });
@@ -800,7 +800,10 @@ describe('Advertising rules (T-1903)', () => {
     const { p, g } = await shop(Array.from({ length: 100 }, () => DEAR));
     await live(p);
     expect(await at(p, TOMORROW)).toMatchObject([{ changes: 100, stopped: null }]);
-    await owner.query('UPDATE app.ads_changes SET done_at = $1', [clock]);
+    await owner.query('UPDATE app.ads_changes SET done_at = $1 WHERE profile_id = $2', [
+      clock,
+      p.id,
+    ]);
     for (let i = 0; i < 101; i += 1) await targetDay(p, g, await target(p, g), DEAR, '2026-12-15');
     expect(await at(p, '2026-12-17T09:00:00.000Z')).toMatchObject([
       { changes: 0, stopped: 'too_many_changes' },

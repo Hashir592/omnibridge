@@ -264,7 +264,8 @@ export class AdsWarehouse {
       );
       for (const table of ['ads_campaigns', 'ads_ad_groups', 'ads_targets']) {
         await sql`
-          UPDATE ${sql.table(`app.${table}`)} SET state = 'archived'
+          UPDATE ${sql.table(`app.${table}`)}
+             SET state = 'archived', changed_outside_at = ${at}
            WHERE workspace_id = ${ctx.workspaceId}::uuid AND profile_id = ${profileId}::uuid
              AND state <> 'archived' AND read_at < ${at}`.execute(trx);
       }

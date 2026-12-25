@@ -388,6 +388,7 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     await tenancy.run({ workspaceId: A, companyIds: [] }, (c) =>
       new WorkspaceRepository(db.db).create(c, { name: 'Ads edits test' }),
     );
+    await root.query(`SELECT app.workspace_set_module($1, 'advertising', true)`, [A]);
     await root.query(
       `INSERT INTO app.users (id, email, name) VALUES ($1, 'ads@example.test', 'Ad Editor')`,
       [user],

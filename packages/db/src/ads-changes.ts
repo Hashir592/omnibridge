@@ -180,6 +180,11 @@ export const WRITABLE = sql`(p.source = 'amazon' AND p.picked AND p.can_edit AND
    WHERE x.workspace_id = p.workspace_id AND x.channel_account_id = p.channel_account_id
      AND x.deletion_started_at IS NULL))`;
 
+/** PLAT-2: whether the workspace has the module. Without it no rule runs, and none of its edits go. */
+export const ADS_MODULE_ON = (ctx: TenantContext) => sql`EXISTS (
+  SELECT 1 FROM app.workspaces w
+   WHERE w.id = ${ctx.workspaceId}::uuid AND (w.modules ->> 'advertising')::boolean)`;
+
 /** What a change is about: the row itself, or where an addition goes. */
 export const ADS_CHANGE_ITEM = (alias: string) =>
   sql`coalesce(${sql.ref(`${alias}.target_id`)}, ${sql.ref(`${alias}.ad_group_id`)},
@@ -361,7 +366,8 @@ export class AdsChangeRepository {
 
   /**
    * What of a write is still to be made; undefined when nothing is. A rule's edit that waited past
-   * its time, behind a switch for example, is not made any more: its figures are old.
+   * its time, behind a switch for example, is not made any more: its figures are old. Nor is one
+   * whose workspace has lost the module.
    */
   open(ctx: TenantContext, writeId: string): Promise<AdsOpenWrite | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
@@ -369,9 +375,10 @@ export class AdsChangeRepository {
       await withdrawRuleEdits(
         trx,
         ctx,
-        sql`h.write_id = ${writeId}::uuid AND h.created_at < CASE h.rule_why
-              WHEN 'budget_days' THEN ${londonInstant(londonDate(at), '00:00')}::timestamptz
-              ELSE ${new Date(at.getTime() - RULE_EDIT_MS)}::timestamptz END`,
+        sql`h.write_id = ${writeId}::uuid AND (NOT ${ADS_MODULE_ON(ctx)}
+              OR h.created_at < CASE h.rule_why
+                WHEN 'budget_days' THEN ${londonInstant(londonDate(at), '00:00')}::timestamptz
+                ELSE ${new Date(at.getTime() - RULE_EDIT_MS)}::timestamptz END)`,
       );
       const { rows } = await sql<{
         id: string;

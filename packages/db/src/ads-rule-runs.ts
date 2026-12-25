@@ -20,11 +20,12 @@ import {
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import {
   ADS_CHANGE_ITEM,
+  ADS_MODULE_ON,
   withdrawRuleEdits,
   type AdsChangeRepository,
   type AdsRuleWhy,
 } from './ads-changes.ts';
-import { readNegatives, readSettings } from './ads-figures.ts';
+import { readNegatives, readSettings, type AdsMatchType } from './ads-figures.ts';
 import {
   budgetEdit,
   putBudgetsBack,
@@ -97,6 +98,8 @@ interface Plan {
   capped: boolean;
   skipped: AdsRuleSkip | null;
   edit: AdsEdit | null;
+  /** Another schedule's budget is the one that this rule wants, so this rule holds it now. */
+  takesOver?: true;
 }
 interface Evaluation {
   stopped: AdsRuleStop | null;
@@ -148,7 +151,7 @@ export class AdsRuleEngine {
         SELECT r.id AS rule, p.channel_account_id AS account, r.next_run_at AS due
           FROM app.ads_rules r
           JOIN app.ads_profiles p ON p.workspace_id = r.workspace_id AND p.id = r.profile_id
-         WHERE r.workspace_id = ${ctx.workspaceId}::uuid AND r.is_on
+         WHERE r.workspace_id = ${ctx.workspaceId}::uuid AND r.is_on AND ${ADS_MODULE_ON(ctx)}
            AND r.next_run_at <= ${this.#now()} AND p.channel_account_id IS NOT NULL
          ORDER BY r.next_run_at, r.position, r.id`.execute(trx);
       return rows.map((r) => ({ ruleId: r.rule, channelAccountId: r.account, dueAt: r.due }));
@@ -283,7 +286,13 @@ export class AdsRuleEngine {
     return withBoundTenant(this.#db, ctx, async (trx, own) => {
       const at = this.#now();
       const read = async () =>
-        (await readRules(trx, own, sql`r.id = ${ruleId}::uuid AND r.next_run_at <= ${at}`))[0];
+        (
+          await readRules(
+            trx,
+            own,
+            sql`r.id = ${ruleId}::uuid AND r.next_run_at <= ${at} AND ${ADS_MODULE_ON(own)}`,
+          )
+        )[0];
       const seen = await read();
       if (seen === undefined) return null;
       const profile = await lockRuleProfile(trx, own, seen.profileId);
@@ -740,6 +749,9 @@ async function planBudgets(
     // Within the cap nothing is left of it: the usual budget then, also after another schedule.
     const to = 'pence' in move ? move.pence : usual;
     if (item.pence === null || to === null || to === item.pence) {
+      if (held !== undefined && held.ruleId !== rule.id && !held.leftAlone && 'pence' in move) {
+        plan.takesOver = true;
+      }
       return leave(plan, 'skipped' in move ? move.skipped : 'no_change');
     }
     plan.new = to;
@@ -768,10 +780,22 @@ async function planNegatives(
        AND h.kind = 'negative_add' AND h.rule_why = 'daily' AND h.created_at >= ${since(now)}
        AND (h.problem IS NULL OR h.problem = 'not_confirmed')`.execute(trx);
   const recent = new Set(rows.map((r) => `${r.place} ${adsKeywordKey(r.text)}`));
+  const { rows: gone } = await sql<{ place: string; text: string; matchType: AdsMatchType | null }>`
+    SELECT coalesce(t.ad_group_id, t.campaign_id) AS place, t.text, t.match_type AS "matchType"
+      FROM app.ads_targets t
+     WHERE t.workspace_id = ${ctx.workspaceId}::uuid AND t.profile_id = ${rule.profileId}::uuid
+       AND t.negative AND t.state = 'archived' AND t.changed_outside_at >= ${since(now)}`.execute(
+    trx,
+  );
+  const removed = Map.groupBy(gone, (r) => r.place);
   return words.map((item) => {
     const plan = planOf(item, 'negative', null);
     const near = [...(there.get(item.id) ?? []), ...(there.get(item.campaignId) ?? [])];
     if (adsCoveredBy(item.label, near)) return leave(plan, 'no_change');
+    // Somebody wanted adverts for it again.
+    if (adsCoveredBy(item.label, removed.get(item.id) ?? [])) {
+      return leave(plan, 'changed_by_somebody');
+    }
     if (recent.has(`${item.id} ${adsKeywordKey(item.label)}`)) {
       return leave(plan, 'changed_recently');
     }
@@ -847,6 +871,10 @@ async function hold(
       restoredOn: null,
       stored: item.pence,
     });
+  }
+  for (const { item, takesOver } of found.stopped === null ? found.plans : []) {
+    const before = now.held.get(item.id);
+    if (takesOver && before !== undefined) before.ruleId = rule.id;
   }
   await storeHeld(trx, ctx, now.profile, [...now.held.values()]);
 }
