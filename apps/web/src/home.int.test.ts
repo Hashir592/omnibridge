@@ -288,11 +288,11 @@ describe('Home and Forecasting routes (T-2002)', () => {
         );
       }
     }
-    // One SKU with an eBay listing last read 7 hours ago, one read 5 hours ago, one ended.
+    // One SKU with an eBay listing last read 31 hours ago, one read 7 hours ago, one ended.
     for (const [i, seen, ended] of [
-      [0, hoursAgo(7), null],
-      [1, hoursAgo(5), null],
-      [2, hoursAgo(9), hoursAgo(8)],
+      [0, hoursAgo(31), null],
+      [1, hoursAgo(7), null],
+      [2, hoursAgo(40), hoursAgo(39)],
     ] as const) {
       await root.query(
         `INSERT INTO app.listings (workspace_id, id, channel_account_id, origin, provider,
@@ -550,6 +550,34 @@ describe('Home and Forecasting routes (T-2002)', () => {
     });
     expect(await total(W.admin, '/reminders?due=today')).toBe(2);
     expect(await total(W.admin, '/reminders')).toBe(3);
+  });
+
+  it('[HOME-1][EBAY-10] old eBay data: held by the revision limit, or not read for over 30 hours', async () => {
+    const root = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
+    const skusOf = async () =>
+      (await get<{ items: { sku_id: string }[] }>(W.admin, '/stock?filter=ebay_stale')).items
+        .length;
+    const tile = async () =>
+      (await get<HomeBody>(W.admin, '/home')).alerts.find((a) => a.kind === 'ebay_stale')?.count
+        .total;
+    const hold = (until: Date | null) =>
+      root.query(
+        `UPDATE app.listings SET revision_hold_until = $2
+          WHERE workspace_id = $1 AND external_sku = 'L-1'`,
+        [W.id, until],
+      );
+    // Read 7 hours ago: its age is on the screen, and it raises no alert.
+    expect([await skusOf(), await tile()]).toEqual([1, 1]);
+    try {
+      await hold(new Date(NOW.getTime() + 3_600_000));
+      expect([await skusOf(), await tile()]).toEqual([2, 2]);
+      // eBay's day has ended since: nothing holds it any more.
+      await hold(new Date(NOW.getTime() - 1_000));
+      expect([await skusOf(), await tile()]).toEqual([1, 1]);
+    } finally {
+      await hold(null);
+      await root.end();
+    }
   });
 
   it("[HOME-1][HLT-4] Amazon's own account status counts, whatever the figures say", async () => {

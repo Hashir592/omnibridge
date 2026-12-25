@@ -173,7 +173,7 @@ function ConversationRow({
         <span className="flex w-full items-center gap-3 text-xs text-ink-muted">
           <span className="min-w-0 flex-1 truncate">
             {c.content === 'deleted' ? (
-              'Text deleted after 30 days'
+              'Text deleted'
             ) : c.buyer_masked === null ? (
               'Buyer not shown'
             ) : (

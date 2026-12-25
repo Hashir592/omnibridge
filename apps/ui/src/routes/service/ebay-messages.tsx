@@ -158,9 +158,7 @@ function ConversationRow({
         <span className="flex w-full items-center gap-3 text-xs text-ink-muted">
           <span className="min-w-0 flex-1 truncate">
             <span className="ref">
-              {c.content === 'deleted'
-                ? 'Text deleted after 30 days'
-                : (c.buyer_masked ?? 'Buyer not shown')}
+              {c.content === 'deleted' ? 'Text deleted' : (c.buyer_masked ?? 'Buyer not shown')}
             </span>
             {c.order && <span className="ref"> · Order {c.order.order_ref}</span>}
           </span>

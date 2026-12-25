@@ -94,6 +94,26 @@ describe('Amazon finances (FEE-1, FEE-4, ADR-112)', () => {
     ]);
   });
 
+  it('[FIN-4][SEC-5][INT-5] an ID with white space or an @ is set aside and counted, never kept', () => {
+    const related = (relatedIdentifierName: string, relatedIdentifierValue: string) => ({
+      ...shipment,
+      relatedIdentifiers: [{ relatedIdentifierName, relatedIdentifierValue }],
+    });
+    const { items, setAside } = read(
+      { ...shipment, transactionId: 'Jane Example' },
+      related('ORDER_ID', 'jane@example.test'),
+      related('FINANCIAL_EVENT_GROUP_ID', 'G 1'),
+    );
+    expect(items).toEqual([]);
+    expect(setAside.map((s) => s.reason)).toEqual(Array(3).fill('unreadable'));
+    // An ID that is not stored is not looked at.
+    expect(read(related('SHIPMENT_NOTE', 'two words')).setAside).toEqual([]);
+    const group = { FinancialEventGroupId: 'G 1', ProcessingStatus: 'Closed' };
+    expect(
+      parseAmazonPayouts({ payload: { FinancialEventGroupList: [group] } }).setAside,
+    ).toHaveLength(1);
+  });
+
   it('[FEE-1] an empty page can have a next one', () => {
     expect(parseAmazonTransactions({ payload: { nextToken: 'n', transactions: [] } })).toEqual({
       items: [],

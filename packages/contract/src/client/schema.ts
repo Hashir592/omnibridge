@@ -9145,6 +9145,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       channel_account_name: string | null;
+      channel_read_at: string | null;
       external_id: string;
       external_sku: string;
       /** Format: uuid */
@@ -9156,6 +9157,7 @@ export interface components {
       /** Format: uuid */
       channel_account_id: string;
       channel_account_name: string | null;
+      channel_read_at: string | null;
       external_id: string;
       external_sku: string;
       /** Format: uuid */

@@ -32,7 +32,8 @@ export const EBAY_FINANCE_MAX = 5_000;
 
 const At = z.iso.datetime({ offset: true }).transform((v) => new Date(v));
 const Code = z.string().regex(/^[A-Za-z][A-Za-z0-9_]{0,79}$/);
-const Ref = z.string().min(1).max(100);
+/** An ID, never words: with white space or an @ it could be a name or an address (DP-5). */
+const Ref = z.string().regex(/^[^\s@]{1,100}$/);
 
 const TransactionV1 = defineParser(
   'ebay',
@@ -251,7 +252,8 @@ export function ebayFinances(
       throw new ProviderRejected('ebay', 'http_403');
     }
     // A 401 about OmniBridge's own signature says nothing about the seller's token. eBay's words
-    // are only looked at, never kept.
+    // are only looked at, never kept. The worker also tells the two apart without them: a 401 with
+    // a token eBay has just given is no sign-in failure (channel-finance.ts).
     if (res.status === 401) {
       const aboutSignature = /signature|signing/i.test(await res.text());
       throw aboutSignature

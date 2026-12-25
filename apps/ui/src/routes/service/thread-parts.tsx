@@ -206,10 +206,10 @@ export function TextDeleted({ next }: { next: string }) {
         <span className="mb-1 grid size-10 place-items-center rounded-full bg-surface text-ink-muted">
           <Trash2 className="size-5" aria-hidden />
         </span>
-        <p className="text-sm font-medium">The text was deleted under the 30-day rule</p>
+        <p className="text-sm font-medium">The text of this conversation was deleted</p>
         <p className="max-w-md text-13 text-ink-muted">
-          Messages are kept for 30 days after the last activity. The dates and the order stay here.{' '}
-          {next}
+          Text goes 30 days after the last activity, or sooner when a buyer’s data has to be
+          deleted. The dates and the order stay here. {next}
         </p>
       </div>
     </div>

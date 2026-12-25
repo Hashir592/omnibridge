@@ -72,6 +72,18 @@ export class OAuthNotConfigured extends Error {
   }
 }
 
+/**
+ * F-M18-messages-01: the deploy settings without which a seller cannot connect at a real channel.
+ * The mocks need neither.
+ */
+export function missingConnectSettings(
+  mode: ProviderMode,
+  env: Readonly<Record<string, string | undefined>>,
+): string[] {
+  if (mode === 'mock') return [];
+  return ['AMAZON_APPLICATION_ID', 'EBAY_RUNAME'].filter((name) => !env[name]?.trim());
+}
+
 export function createOAuthFlows(options: {
   mode: ProviderMode;
   mocksUrl?: string;

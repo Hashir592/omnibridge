@@ -115,6 +115,12 @@ export function ebaySigningKeys(http: ProviderHttp): EbaySigningKeyApi {
         headers: { ...bearer(app), 'content-type': 'application/json' },
         body: JSON.stringify({ signingKeyCipher: 'ED25519' }),
       });
+      // The client ID and secret worked a moment ago: a 403 here is the keyset (disabled, for
+      // example), not the credentials.
+      if (res.status === 403) {
+        await res.body?.cancel();
+        throw new ProviderRejected('ebay', 'http_403');
+      }
       const key = SigningKeyV1.parse(await ebayJson(res));
       const expiresAt = new Date(key.expirationTime * 1000);
       const secret = new Secret(

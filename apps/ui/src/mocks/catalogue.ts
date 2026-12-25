@@ -107,7 +107,8 @@ export function resetCatalogueMock(): void {
       updatedAt: s.lastMovementAt,
     });
     for (const l of d.listings) {
-      // EBAY-10: every fourth eBay listing was last read 9 hours ago, so its age shows.
+      // EBAY-10: every fourth eBay listing was last read 9 hours ago, so its age shows; every
+      // eighth 31 hours ago, so it missed its daily read (HOME-1).
       if (l.channel === 'ebay') ebaySeen += 1;
       listings.push({
         id: uid(l.id),
@@ -123,7 +124,9 @@ export function resetCatalogueMock(): void {
         mapped_at: ago(30 * DAY),
         discovered_at: ago(60 * DAY),
         channel_read_at:
-          l.channel === 'ebay' && ebaySeen % 4 === 0 ? ago((DAY * 3) / 8) : ago(DAY / 8),
+          l.channel === 'ebay' && ebaySeen % 4 === 0
+            ? ago(ebaySeen % 8 === 0 ? (DAY * 31) / 24 : (DAY * 3) / 8)
+            : ago(DAY / 8),
       });
     }
   }
@@ -258,6 +261,7 @@ function detail(s: CatalogueSku): MasterSku {
         external_sku: l.external_sku,
         external_id: l.external_id,
         title: l.title,
+        channel_read_at: l.channel_read_at,
       })),
     created_at: s.createdAt,
   };

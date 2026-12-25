@@ -5,7 +5,11 @@
  * however often it is read. eBay's calls are signed: until a platform admin has had the signing key
  * made, eBay's money is not read (ADR-108 5).
  */
-import type { Notifier, TenantContext } from '@omnibridge/core';
+import {
+  EBAY_SIGNING_KEY_REMINDER_DAYS,
+  type Notifier,
+  type TenantContext,
+} from '@omnibridge/core';
 import type { Secret } from '@omnibridge/crypto';
 import type { ChannelFinanceRepository, FinanceAccount } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
@@ -163,15 +167,47 @@ export function financeReadHandler(
       };
     }
     if (provider !== 'ebay') return 'disconnected';
-    const secret = await deps.signingKey();
-    if (secret === undefined) return 'no_signing_key';
-    const key = EbaySigningKey.open(secret);
-    // eBay refuses every call signed with a key it has ended: that is no account's fault.
-    if (key.expiresAt <= now()) return 'no_signing_key';
     const opened = await openEbaySession({ ports, adapter: deps.ebay }, job);
     if (opened === undefined) return 'disconnected';
     const { adapter, session, account } = opened;
-    const call = <T>(fn: (a: AccessToken) => Promise<T>) => session.call(EBAY_APIS.finances, fn);
+    let key: EbaySigningKey;
+    try {
+      const secret = await deps.signingKey();
+      if (secret === undefined) return 'no_signing_key';
+      key = EbaySigningKey.open(secret);
+    } catch (err) {
+      // It is there and cannot be opened: the Finance tab says the reading fails, and so does the
+      // job. The cause is ours alone, so nothing counts against the account.
+      await ports.tenancy.runWorkspace({ workspaceId }, async (ctx) => {
+        await finance.position(ctx, { ...account, provider }, now(), BACKFILL_MS);
+        await finance.ran(ctx, account.channelAccountId, false, now());
+      });
+      throw err;
+    }
+    // eBay refuses every call signed with a key it has ended: that is no account's fault.
+    if (key.expiresAt <= now()) return 'no_signing_key';
+    /**
+     * The session asks again with a new token after a 401. One that eBay then refuses too says
+     * nothing about the seller's consent, whatever its words: this call was refused (INT-4). A
+     * token eBay will not give is still a sign-in failure: that error does not come from here.
+     */
+    const call = async <T>(fn: (a: AccessToken) => Promise<T>): Promise<T> => {
+      let refused: unknown;
+      try {
+        return await session.call(EBAY_APIS.finances, async (a) => {
+          try {
+            return await fn(a);
+          } catch (err) {
+            refused = err;
+            throw err;
+          }
+        });
+      } catch (err) {
+        if (err === refused && err instanceof AuthFailed && !err.revoked)
+          throw new ProviderRejected('ebay', 'signed_call_refused');
+        throw err;
+      }
+    };
     return {
       session,
       account: { ...account, provider },
@@ -328,7 +364,7 @@ export function financeReadHandler(
  */
 export async function makeEbaySigningKey(deps: {
   keys: {
-    waiting(): Promise<string | undefined>;
+    claim(now: Date): Promise<string | undefined>;
     made(id: string, key: { secret: Secret; expiresAt: Date }, now: Date): Promise<boolean>;
     failed(id: string, code: string, now: Date): Promise<void>;
   };
@@ -339,7 +375,8 @@ export async function makeEbaySigningKey(deps: {
   now?: () => Date;
 }): Promise<'none' | 'made' | 'failed'> {
   const now = deps.now ?? (() => new Date());
-  const id = await deps.keys.waiting();
+  // Claimed before eBay is asked, so two workers never have two keys made.
+  const id = await deps.keys.claim(now());
   if (id === undefined) return 'none';
   try {
     const adapter = await deps.ebay();
@@ -349,7 +386,14 @@ export async function makeEbaySigningKey(deps: {
       return 'failed';
     }
     const key = await adapter.createSigningKey(await adapter.appToken());
-    await deps.keys.made(id, key, now());
+    if (!(await deps.keys.made(id, key, now()))) {
+      // Another run finished this request while this one was away: its key is the one in use.
+      deps.logger.warn(
+        { event: 'ebay.signing_key_unused' },
+        'an eBay signing key was made and not kept: the request was done already',
+      );
+      return 'none';
+    }
     deps.logger.info({ event: 'ebay.signing_key_made' }, 'eBay signing key made and sealed');
     return 'made';
   } catch (err) {
@@ -365,4 +409,33 @@ export async function makeEbaySigningKey(deps: {
     deps.logger.error({ event: 'ebay.signing_key_failed', code }, 'eBay signing key not made');
     return 'failed';
   }
+}
+
+/**
+ * eBay ends its signing key after 3 years. Platform admins are reminded 30, 15 and 7 days before, as
+ * for Amazon's secret (AMZ-10): each reminder is its own notice, and a promoted key resolves them.
+ */
+export async function watchEbaySigningKey(deps: {
+  keys: { expiresAt(): Promise<Date | undefined> };
+  notifier: Pick<Notifier, 'raisePlatform' | 'resolvePlatform'>;
+  now: Date;
+}): Promise<{ reminders: number }> {
+  const end = await deps.keys.expiresAt();
+  const left =
+    end === undefined ? Number.POSITIVE_INFINITY : (end.getTime() - deps.now.getTime()) / DAY_MS;
+  let reminders = 0;
+  for (const days of EBAY_SIGNING_KEY_REMINDER_DAYS) {
+    const record = { kind: 'ebay_signing_key', id: String(days) };
+    if (left <= days) {
+      reminders += 1;
+      await deps.notifier.raisePlatform(null, {
+        type: 'platform.ebay_signing_key_ends',
+        record,
+        params: { days },
+      });
+    } else {
+      await deps.notifier.resolvePlatform(null, 'platform.ebay_signing_key_ends', record);
+    }
+  }
+  return { reminders };
 }

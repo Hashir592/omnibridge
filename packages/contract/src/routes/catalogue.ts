@@ -103,6 +103,8 @@ export const SkuListingSchema = z
     external_sku: z.string(),
     external_id: z.string(),
     title: z.string().nullable(),
+    /** EBAY-10: when the channel's data for this listing was last read; show its age past 6 h. */
+    channel_read_at: At.nullable(),
   })
   .meta({ id: 'SkuListing' });
 

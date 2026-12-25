@@ -2,6 +2,13 @@
 
 For the platform admin and the devops person. The account deletion endpoint is in `early-deploy.md`.
 
+## The redirect name (EBAY-3)
+
+eBay sends a seller back through a RuName, a name for our two addresses.
+
+1. In eBay's developer portal, under User Tokens, make a RuName with the display title "OmniBridge", the privacy policy `https://omnibridge.co.uk/privacy`, the accept address `https://app.omnibridge.co.uk/connect/ebay/callback` and the decline address `https://app.omnibridge.co.uk/connect/ebay/declined`.
+2. Put the RuName in the deploy settings as `EBAY_RUNAME`. It is public. Without it, eBay refuses the consent page, and web names the missing setting in its log at the start (`provider.setting_missing`).
+
 ## The signing key (ADR-108 5)
 
 eBay wants every call for a UK or EU seller's money signed. Without a signing key, OmniBridge reads no eBay fees or payouts, and the Finance tab says so.
@@ -20,11 +27,11 @@ If it fails, the row says why:
 |---|---|
 | Set the client ID and client secret first | Step 1 |
 | eBay refused the client ID or client secret | Check both in eBay's developer portal |
-| eBay refused to make a key | Check that the keyset is not disabled at eBay |
+| eBay refused to make a key | Check that the keyset is not disabled at eBay, and that it has the Key Management API |
 | Today's eBay call limit is reached | Try again tomorrow |
 | eBay did not answer | Try again |
 
-**Every 3 years.** eBay ends a key after 3 years. The console's credential calendar shows the date.
+**Every 3 years.** eBay ends a key after 3 years. The console's credential calendar shows the date, and platform admins are reminded 30, 15 and 7 days before (`platform.ebay_signing_key_ends`).
 
 1. Choose **Make a new key**. It waits under Next.
 2. Choose **Promote next**. The next read uses the new key, and the old one is deleted here. eBay lets the old key end by itself.
@@ -50,3 +57,4 @@ With one real account:
 7. **Many rows.** eBay pages through at most 5,000 rows of one question (`offset` plus `limit`). OmniBridge asks for shorter times above that.
 8. **A payout adds up.** The line "not explained" is £0.00 for a paid payout.
 9. **The key's end.** `expirationTime` is 3 years after the key was made.
+10. **Codes and IDs hold no words (S5's V1, DP-5).** List every distinct code: `SELECT DISTINCT code FROM app.channel_entries WHERE channel_account_id = '…'`. Each is one of eBay's own words, never a name. An ID with white space or an @ is refused by the reader: the notice "Fees or payouts set aside" says how many. If there are any, look at the shape of the IDs in eBay's answer before the reader is changed.
