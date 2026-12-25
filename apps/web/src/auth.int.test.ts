@@ -1747,10 +1747,11 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       severity: 'warning',
       length: 28,
     });
-    expect(rows.find((r) => r.action === 'workspace.module_changed')?.params).toEqual({
-      module: 'website_connector',
-      enabled: true,
-    });
+    // The clock stands still here, so these three have no order of their own.
+    const modules = rows.filter((r) => r.action === 'workspace.module_changed');
+    expect(
+      modules.map((r) => `${String(r.params.module)}:${String(r.params.enabled)}`).sort(),
+    ).toEqual(['advertising:false', 'advertising:true', 'website_connector:true']);
     await server.close();
   });
 
