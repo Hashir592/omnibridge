@@ -114,6 +114,9 @@ const NOT_ITS_DATA: Readonly<Record<string, string>> = {
   ads_product_days: 'an Amazon Ads account only',
   ads_coverage: 'an Amazon Ads account only',
   ads_reports: 'an Amazon Ads account only',
+  ads_changes: 'an Amazon Ads account only',
+  ads_campaign_drafts: 'an Amazon Ads account only',
+  ads_draft_parts: 'an Amazon Ads account only',
   carrier_service_costs: 'a carrier account only',
   shipping_rules: 'a carrier account only',
 };

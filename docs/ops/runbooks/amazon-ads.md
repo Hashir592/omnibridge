@@ -1,4 +1,4 @@
-# Amazon Ads runbook (ADS-1 to ADS-6, AD-5, T-1901)
+# Amazon Ads runbook (ADS-1 to ADS-6, AD-2, AD-5, T-1901, T-1902)
 
 For Hashir and for whoever is on call. OmniBridge reads a seller's campaigns and daily advertising reports from Amazon Ads, shows what adverts cost and earn, and counts that cost in profit once. Only the worker calls Amazon Ads; web calls it only to finish a sign-in (invariant 17). Development and CI call only the mock (`mocks/provider-mocks`). Amazon's own documents are kept out of git.
 
@@ -95,6 +95,16 @@ First look at the queue (section 4 has the command). A report that Amazon refuse
 14. **Provisional days.** After a month, compare a week that was read 3 weeks ago with Amazon's console. If it still moved after day 14, raise the setting for Provisional days.
 15. **The size.** Look at the largest seller's search term report. A file that is too large is asked for again in two halves by itself.
 
+**Edits (T-1902).** Use a paused test campaign with a budget of £1.00. The code is in `packages/providers/ads/src/` (`edits.ts`, `lookups.ts`, `names.ts`).
+
+16. **A campaign is found by its exact name.** Make a new campaign here, then look for it at Amazon: one campaign, with our reference `(OB-…)` in its name. A lost answer is repaired by a search for that name, capitals included (`EXACT_NAME`). If the search finds nothing, a new campaign stops and says so; it never makes a second one.
+17. **The SKUs of a new campaign.** The product must be the right one at Amazon, in the UK only. The SKU goes as `PRODUCT_AD` with a SKU, for a single marketplace.
+18. **Something that is there already.** Add the same negative here and at Amazon's console. It must show "already there", not "refused" (the codes in `names.ts`).
+19. **An item that is gone.** Archive a keyword at Amazon, then change its bid here. It must show "not found".
+20. **How many at once.** Send 100 bids in one go, and 10 or more state changes of Sponsored Brands. We send 100 and 10 a time; pages of adverts are read in the same way.
+21. **The start day.** Make a campaign that starts today, once in the morning and once after 23:00. Amazon must accept it, and show the London day.
+22. **Negatives of the whole campaign.** A campaign's own negatives must not mix with those of its ad groups.
+
 ## 4. When reports are late or fail
 
 **What the seller sees.** Beside every figure: when it was last read, from which day the figures are Provisional, and how far back the history is. When yesterday is not there although it should be, the screen says that the figures are late. Old figures stay, and nothing is shown as 0 because it is missing.
@@ -189,3 +199,69 @@ Then check:
 2. For the others, the missing days come in with the next daily reports, by themselves.
 3. An account that was connected after the copy was made is not there any more. The seller connects it again.
 4. A profile that an admin had left out after the copy was made is back and is read again. The admin leaves it out once more.
+
+## 8. Edits and new campaigns (AD-2, T-1902)
+
+**How an edit travels.** Nothing goes to Amazon straight from a click. Every edit is a row in `app.ads_changes`, and up to 100 of them (10 for Sponsored Brands) travel together as one write in `app.outbound_writes`:
+
+- `amazon_ads.changes`: states, budgets, bids, new keywords and new negatives.
+- `amazon_ads.campaign_create`: one new campaign. It is made paused, part by part, and switched on last, if that was asked for.
+
+**The kill switch and the maintenance switch hold both.** While one is on, writes wait with no attempt spent, and go by themselves once it is off. A campaign that is half made stops before its next part. An edit that is at Amazon already is not taken back.
+
+Just before it sends, OmniBridge reads what Amazon has now. If Amazon does not answer, the write is tried 6 times over about half an hour, and then given up.
+
+**What to look at,** on the server. This shows IDs, times and codes only:
+
+```bash
+docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
+  -c "SELECT id, operation, state, paused_reason, attempts, next_attempt_at, last_error_code FROM app.outbound_writes WHERE operation LIKE 'amazon_ads.%' ORDER BY created_at DESC LIMIT 20" \
+  -c "SELECT created_at, kind, campaign_id, sent_at, problem, write_id FROM app.ads_changes WHERE done_at IS NULL ORDER BY created_at DESC LIMIT 50"
+```
+
+- A write that says `sent` is finished, but an edit in it can still have failed. The result of each edit is in `app.ads_changes`.
+- `done_at` is set: done. `problem` is set: failed. Neither: it waits, or is being sent.
+- `paused_reason` names the switch that holds the write.
+
+**A failed edit is never sent again by itself,** and nobody should send it again from the database. Look at Amazon's console first, then make the edit again in OmniBridge.
+
+| `problem` | What it means | What to do |
+|---|---|---|
+| `changed_at_amazon` | Amazon had another value than the person saw, so somebody changed it there. Nothing was overwritten, and the screen shows Amazon's value now | Look at the new value. If the edit is still wanted, make it again |
+| `refused_by_amazon` | Amazon said no to this one. Others in the same write can be done | Try it in Amazon's console, which says why. Correct it and make the edit again. If Amazon takes there what it refused from us, tell S3 |
+| `not_confirmed` | Amazon never said what became of it, or could not be reached. **It may have been done** | Look at Amazon. If it is not there, make the edit again. A new keyword can take a while to show |
+| `read_only` | The connection has ended, or its user may not edit adverts any more | The seller checks that user's rights at Amazon, then Re-authorise. Then make the edit again |
+| `not_found` | The campaign, ad group or keyword is archived or gone at Amazon | Nothing: it cannot be changed any more |
+| `already_there` | Somebody else had added the same keyword or negative | Nothing |
+| `out_of_range` | Amazon does not allow this amount here | Make the edit again with another amount |
+
+`not_supported` and `no_change` are said on the screen before anything is sent. They should not be in this table: if one is, tell S3.
+
+### A new campaign that stopped
+
+It has the same codes, on its `campaign_create` row. What was made **stays paused at Amazon**, so it spends nothing. **One exception:** with `not_confirmed` at the very last step, switching on, the campaign may be on. Look at Amazon the same day.
+
+**Resume** goes on from the part where it stopped. It first looks for what Amazon has already, so nothing is made twice. Do not rename the campaign at Amazon before it is done: OmniBridge finds it by its name, which ends in `(OB-` and a reference.
+
+- After `not_confirmed`: wait a few minutes, then Resume.
+- After `read_only`: Re-authorise first, then Resume.
+- After `refused_by_amazon` or `out_of_range`: Resume sends the same part again, so it helps only when the cause is gone at Amazon. If not, finish the campaign in Amazon's console, or archive it there and make a new one.
+- After `changed_at_amazon`: somebody changed its budget before it was switched on. Resume stops again while the budget is different. Put the budget back at Amazon and Resume, or keep the new budget and switch the campaign on as a normal edit.
+
+## 9. Uploaded reports (ADS-5)
+
+A company without an Ads connection can upload the daily reports of Amazon's console as CSV.
+
+- **One set per company.** All its files go into one profile (`source` is `csv` in `app.ads_profiles`), also when it has several seller accounts.
+- **A file replaces days, it never adds to them.** Every day from its first to its last is replaced, for that kind of report. The same file twice changes nothing. A day between them that is missing in the file is empty afterwards.
+- **All or nothing.** One bad line, or a day after today, and nothing of the file is stored. The screen names the line and the column.
+- **With a connection, uploads are refused** (`ads_connected`). The files from before do not count while an Ads connection of the company has a picked profile. They are kept, and count again by themselves when no profile is picked any more.
+
+**Profit.** Only the campaign report counts as advertising cost. An advert charge in a payout is left out only when an uploaded day lies in the 14 days up to that charge. Otherwise the charge counts as before. An expense marked as Amazon's invoice for adverts follows the same rule, by its invoice date.
+
+One uploaded day is enough to leave a charge out. So **upload whole months without holes**: with days missing, the advertising cost is too low. If a seller says that the cost is wrong, compare the days first:
+
+```bash
+docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
+  -c "SELECT p.company_id, date_trunc('month', d.day)::date AS month, count(DISTINCT d.day) AS days, min(d.day), max(d.day) FROM app.ads_campaign_days d JOIN app.ads_profiles p ON p.workspace_id = d.workspace_id AND p.id = d.profile_id WHERE p.source = 'csv' GROUP BY 1, 2 ORDER BY 1, 2"
+```

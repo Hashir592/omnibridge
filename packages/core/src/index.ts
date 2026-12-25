@@ -5,6 +5,21 @@ export {
   type AdsSettings,
   type AdsSums,
 } from './ads.ts';
+export {
+  ADS_BULK_FROM,
+  ADS_LIMITS,
+  adsCoveredBy,
+  adsEditProblem,
+  adsKeywordKey,
+  adsMoreThanDouble,
+  adsPhraseAllowed,
+  adsTermAllowed,
+  isAdsAddition,
+  type AdsEdit,
+  type AdsEditKind,
+  type AdsEditPlace,
+  type AdsEditProblem,
+} from './ads-edits.ts';
 export { readAdsCsv, type AdsCsvReading, type AdsCsvReport, type AdsCsvRow } from './ads-csv.ts';
 export {
   ADS_CONSENT_DAYS,

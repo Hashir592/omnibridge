@@ -44,7 +44,9 @@
               "account_codes_missing",
               "not_set_up",
               "already_connected",
-              "confirmation_required"
+              "confirmation_required",
+              "edit_refused",
+              "ads_connected"
             ]
           },
           "detail": { "type": "string" },
@@ -11026,7 +11028,9 @@
               "account_codes_missing",
               "not_set_up",
               "already_connected",
-              "confirmation_required"
+              "confirmation_required",
+              "edit_refused",
+              "ads_connected"
             ]
           },
           "detail": { "type": "string" },
@@ -22917,6 +22921,7 @@
                 "deletion.run",
                 "ads.changed",
                 "advertising.profiles_changed",
+                "advertising.report_imported",
                 "advertising.settings_changed"
               ]
             },
@@ -23148,6 +23153,7 @@
                 "deletion.run",
                 "ads.changed",
                 "advertising.profiles_changed",
+                "advertising.report_imported",
                 "advertising.settings_changed"
               ]
             },

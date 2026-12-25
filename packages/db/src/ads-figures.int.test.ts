@@ -3,6 +3,9 @@ import {
   addDays,
   ADS_DEFAULTS,
   adsMetrics,
+  readAdsCsv,
+  type AdsCsvReport,
+  type AdsEdit,
   type AdsMetrics,
   type AdsSums,
   type DayRange,
@@ -12,9 +15,13 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AdsChangeRepository, AdsEditRefused } from './ads-changes.ts';
+import { AdsDraftRepository } from './ads-drafts.ts';
 import { AdsFigureRepository, readFreshness, type AdsListAsked } from './ads-figures.ts';
+import { AdsImportRepository } from './ads-import.ts';
 import { FinanceRefused } from './finance-shared.ts';
 import { migrateMain } from './migrate.ts';
+import { OutboundWriteRepository } from './outbound.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -704,10 +711,22 @@ describe('Amazon Ads figures (T-1901)', () => {
   });
 
   it('[ADS-3][AD-5] says how far the reports of each profile are, and a list has the least fresh', async () => {
+    const none = { lastReadAt: null, from: null, to: null, provisionalFrom: null };
+    const csv = await uploaded(second);
+    await profile({ company: second, name: 'Not picked', picked: false });
+    expect(await ads.profiles(ctx)).toEqual([
+      {
+        id: csv.id,
+        companyId: second,
+        name: 'Uploaded reports',
+        source: 'csv',
+        canEdit: false,
+        freshness: { ...none, history: 'none', late: false },
+      },
+    ]);
+    // Its uploads count no more once the company has a profile that Amazon fills (ADS-5).
     const [p, q] = [await profile({ name: null }), await profile({ company: second, name: 'B' })];
     await profile({ name: 'Not picked', picked: false });
-    const csv = await uploaded(second);
-    const none = { lastReadAt: null, from: null, to: null, provisionalFrom: null };
     expect(await ads.profiles(ctx)).toEqual([
       {
         id: p.id,
@@ -725,19 +744,8 @@ describe('Amazon Ads figures (T-1901)', () => {
         canEdit: true,
         freshness: { ...none, history: 'reading', late: true },
       },
-      {
-        id: csv.id,
-        companyId: second,
-        name: 'Uploaded reports',
-        source: 'csv',
-        canEdit: false,
-        freshness: { ...none, history: 'none', late: false },
-      },
     ]);
-    expect((await ads.profiles(ctx, { companyId: second })).map((x) => x.id)).toEqual([
-      q.id,
-      csv.id,
-    ]);
+    expect((await ads.profiles(ctx, { companyId: second })).map((x) => x.id)).toEqual([q.id]);
 
     const fresh = async (x: Profile) =>
       (await ads.profiles(ctx)).find((row) => row.id === x.id)?.freshness;
@@ -758,7 +766,10 @@ describe('Amazon Ads figures (T-1901)', () => {
       [p.id],
     );
     expect(await fresh(p)).toMatchObject({ history: 'reading' });
+    const pick = (picked: boolean) =>
+      owner.query('UPDATE app.ads_profiles SET picked = $1 WHERE id = $2', [picked, q.id]);
     await held(csv, '2026-10-01', '2026-10-31');
+    await pick(false);
     expect(await fresh(csv)).toMatchObject({ to: '2026-10-31', history: 'none', late: false });
 
     const least = async (over: object = {}) => {
@@ -770,6 +781,8 @@ describe('Amazon Ads figures (T-1901)', () => {
     // A late one comes before an upload that is older.
     expect(await least()).toMatchObject({ to: '2026-12-12', late: true });
     expect(await least({ companyId: second })).toMatchObject({ to: '2026-10-31', late: false });
+    await pick(true);
+    expect(await least({ companyId: second })).toMatchObject({ to: '2026-12-14', late: false });
     expect(await least({ profileId: q.id })).toMatchObject({ to: '2026-12-14', late: false });
   });
 
@@ -831,5 +844,276 @@ describe('Amazon Ads figures (T-1901)', () => {
         after: { negative_min_spend_pence: 2_500 },
       },
     ]);
+  });
+
+  // ---- T-1902 ----------------------------------------------------------------------------------
+
+  const editsOf = () => {
+    const changes = new AdsChangeRepository(db, {
+      enqueue: (c, write) => new OutboundWriteRepository(db).insert(c, write, NOW),
+      now: () => NOW,
+    });
+    return { changes, drafts: new AdsDraftRepository(db, { changes, now: () => NOW }) };
+  };
+  const adsRefusal = (p: Promise<unknown>) =>
+    p.then(
+      () => 'done',
+      (err: unknown) => (err instanceof AdsEditRefused ? err.code : String(err)),
+    );
+  const negative = (id: string, text: string): AdsEdit => ({
+    kind: 'negative_add',
+    id,
+    from: { pence: null, word: null },
+    to: { pence: null, word: 'exact' },
+    text,
+  });
+  const PAGE = { offset: 0, limit: 50 };
+  const suggested = async (c = ctx) =>
+    (await ads.negativeSuggestions(c, { page: PAGE })).items.map((i) => [i.term, i.metrics.spend]);
+
+  it('[AD-4] a term with one order, or below the spend, is never suggested; the days and the limit are the settings', async () => {
+    const p = await profile();
+    await held(p, OCT.from);
+    const id = await campaign(p);
+    const at = { campaign_id: id, ad_group_id: await adGroup(p, id, 'Group') };
+    const spend = (term: string, amount: bigint, day: string, orders = 0, where = at) =>
+      typed(p, where, null, term, { spend: amount, orders }, day);
+    // £10.00 over the 30 days up to yesterday, 15 November to 14 December.
+    await spend('red mug', 600n, '2026-11-15');
+    await spend('Red Mug', 400n, '2026-12-14');
+    await spend('a penny short', 999n, '2026-12-01');
+    await spend('sold once', 5_000n, '2026-12-01');
+    await spend('sold once', 1n, '2026-12-02', 1);
+    await spend('too old', 900n, '2026-11-14');
+    await spend('too old', 900n, '2026-11-15');
+    await spend('today', 5_000n, TODAY);
+    await spend('b0abcdefgh', 5_000n, '2026-12-01');
+    // The same words in another ad group are a term of their own.
+    const twin = { campaign_id: id, ad_group_id: await adGroup(p, id, 'Twin') };
+    await spend('sold once', 1_000n, '2026-12-01', 0, twin);
+    // Nothing runs here any more, and Sponsored Brands takes no edits of this kind.
+    for (const over of [{ state: 'archived' }, { ad_product: 'sponsored_brands' }]) {
+      const other = await campaign(p, 'Other', over);
+      const there = { campaign_id: other, ad_group_id: await adGroup(p, other, 'Group') };
+      await spend('elsewhere', 5_000n, '2026-12-01', 0, there);
+    }
+    expect((await suggested()).sort()).toEqual([
+      ['red mug', 1_000n],
+      ['sold once', 1_000n],
+    ]);
+    expect(await ads.negativeSuggestions(ctx, { page: PAGE })).toMatchObject({
+      total: 2,
+      range: { from: '2026-11-15', to: '2026-12-14' },
+      minSpend: 1_000n,
+    });
+    await ads.saveSettings(ctx, by, {
+      ...ADS_DEFAULTS,
+      negativeMinSpend: 999n,
+      negativeDays: 31,
+      expectedVersion: 0,
+    });
+    expect((await suggested()).map(([term]) => term).sort()).toEqual([
+      'a penny short',
+      'red mug',
+      'sold once',
+      'too old',
+    ]);
+  });
+
+  it('[AD-4] a term that a negative covers, one that waits included, is not suggested again', async () => {
+    const p = await profile();
+    await held(p, OCT.from);
+    const id = await campaign(p);
+    const at = { campaign_id: id, ad_group_id: await adGroup(p, id, 'Group') };
+    for (const term of ['free red mug', 'mug repair', 'blue mug', 'green mug']) {
+      await typed(p, at, null, term, { spend: 2_000n }, '2026-12-01');
+    }
+    await target(p, at, 'free red', { negative: true, match_type: 'phrase' });
+    await target(p, { ...at, ad_group_id: null }, 'Mug  Repair', { negative: true });
+    await target(p, at, 'blue mug', { negative: true, state: 'archived' });
+    expect((await suggested()).map(([term]) => term).sort()).toEqual(['blue mug', 'green mug']);
+    const { changes } = editsOf();
+    const send = (edits: AdsEdit[], confirmed = true) =>
+      changes.send(ctx, by.actor, edits, { confirmed });
+    const both = [negative(at.ad_group_id, 'blue mug'), negative(at.ad_group_id, 'green mug')];
+    expect(await adsRefusal(send(both, false))).toBe('confirmation_required');
+    await send(both);
+    expect(await suggested()).toEqual([]);
+  });
+
+  it('[ADS-5] a report is uploaded into the same figures; the same file again changes nothing, and a newer one replaces its days', async () => {
+    const imports = new AdsImportRepository(db, { now: () => NOW });
+    const HEAD =
+      'Date,Currency,Campaign Name,Impressions,Clicks,Spend,14 Day Total Orders (#),14 Day Total Sales\n';
+    const file = (...rows: string[]) => HEAD + rows.join('\n');
+    const upload = (csv: string, over: { apply?: boolean; companyId?: string } = {}) => {
+      const read = readAdsCsv(csv, { today: TODAY });
+      expect(read.errors).toEqual([]);
+      return imports.run(ctx, by, {
+        companyId: over.companyId ?? first,
+        report: read.report ?? 'campaigns',
+        rows: read.rows,
+        apply: over.apply ?? true,
+      });
+    };
+    const november = file(
+      '2026-11-01,GBP,Mugs,100,10,£5.00,1,£20.00',
+      '2026-11-03,GBP,Mugs,50,5,£2.50,0,£0.00',
+      '2026-11-03,GBP,Bowls,10,1,£0.40,0,£0.00',
+    );
+    const figures = async () => {
+      const { items, totals } = await ads.campaigns(ctx, { ...ASKED, companyId: first });
+      return [items.map((c) => [c.name, c.metrics.spend]), totals.metrics.spend];
+    };
+    expect(await upload(november, { apply: false })).toMatchObject({
+      range: { from: '2026-11-01', to: '2026-11-03' },
+      daysReplaced: 0,
+      totals: { spend: 790n, sales: 2_000n, orders: 1, clicks: 16 },
+    });
+    expect(await figures()).toEqual([[], 0n]);
+
+    await upload(november);
+    const stored = [
+      [
+        ['Mugs', 750n],
+        ['Bowls', 40n],
+      ],
+      790n,
+    ];
+    expect(await figures()).toEqual(stored);
+    expect(await upload(november)).toMatchObject({ daysReplaced: 2 });
+    expect(await figures()).toEqual(stored);
+
+    // Every day from the first to the last of a file is the file's; the others stay.
+    await upload(
+      file('2026-11-02,GBP,Mugs,1,1,£1.00,0,£0.00', '2026-11-03,GBP,Mugs,1,1,£2.00,0,£0.00'),
+    );
+    expect(await figures()).toEqual([
+      [
+        ['Mugs', 800n],
+        ['Bowls', 0n],
+      ],
+      800n,
+    ]);
+    expect((await ads.profiles(ctx, { companyId: first })).map((x) => x.source)).toEqual(['csv']);
+    // The one seller account of the company is the one whose adverts these are.
+    const { rows } = await owner.query(
+      `SELECT amazon_account_id AS seller FROM app.ads_profiles WHERE company_id = $1`,
+      [first],
+    );
+    expect(rows).toEqual([{ seller: amazon }]);
+    const { rows: audited } = await owner.query<{ after: unknown }>(
+      `SELECT after FROM app.audit_events
+        WHERE workspace_id = $1 AND action = 'advertising.report_imported' ORDER BY occurred_at, id`,
+      [ctx.workspaceId],
+    );
+    expect(audited).toHaveLength(3);
+    expect(audited[0]?.after).toEqual({
+      report: 'campaigns',
+      from: '2026-11-01',
+      to: '2026-11-03',
+      row_count: 3,
+    });
+  });
+
+  it('[ADS-5] all four reports, by the names in the file', async () => {
+    const imports = new AdsImportRepository(db, { now: () => NOW });
+    const figures = '9,3,£1.50,1,£9.00';
+    const cols = 'Impressions,Clicks,Spend,7 Day Total Orders (#),7 Day Total Sales';
+    const files: [AdsCsvReport, string][] = [
+      ['campaigns', `Date,Currency,Campaign Name,${cols}\n2026-11-10,GBP,Mugs,${figures}`],
+      [
+        'targets',
+        `Date,Currency,Campaign Name,Ad Group Name,Targeting,Match Type,${cols}
+2026-11-10,GBP,Mugs,Group,red mug,EXACT,${figures}
+2026-11-10,GBP,Mugs,Group,red mug,BROAD,${figures}`,
+      ],
+      [
+        'search_terms',
+        `Date,Currency,Campaign Name,Ad Group Name,Targeting,Match Type,Customer Search Term,${cols}
+2026-11-10,GBP,Mugs,Group,red mug,BROAD,big red mug,${figures}`,
+      ],
+      [
+        'products',
+        `Date,Currency,Campaign Name,Ad Group Name,Advertised ASIN,Advertised SKU,${cols}
+2026-11-10,GBP,Mugs,Group,B0MUG00001,AD-MUG,${figures}`,
+      ],
+    ];
+    await listing('AD-MUG', mug);
+    for (const round of [1, 2]) {
+      for (const [report, csv] of files) {
+        const read = readAdsCsv(csv, { today: TODAY });
+        expect([read.report, read.errors]).toEqual([report, []]);
+        await imports.run(ctx, by, { companyId: first, report, rows: read.rows, apply: true });
+      }
+      expect((await ads.campaigns(ctx, ASKED)).totals.metrics.spend, String(round)).toBe(150n);
+      const targets = await ads.targets(ctx, ASKED);
+      expect(targets.items.map((t) => [t.text, t.matchType]).sort()).toEqual([
+        ['red mug', 'broad'],
+        ['red mug', 'exact'],
+      ]);
+      expect(await ads.searchTerms(ctx, ASKED)).toMatchObject({
+        total: 1,
+        items: [{ term: 'big red mug', campaign: { name: 'Mugs' }, adGroup: { name: 'Group' } }],
+      });
+      expect(await ads.products(ctx, ASKED)).toMatchObject({
+        total: 1,
+        items: [{ sellerSku: 'AD-MUG', masterSku: { sku: 'MUG' } }],
+      });
+    }
+  });
+
+  it('[ADS-5] no file is taken for a company with a connection, and older uploads then count no more', async () => {
+    const p = await uploaded(first);
+    await held(p, NOV.from, NOV.to);
+    await ran(p, await campaign(p, 'Uploaded'), DAY, { spend: 700n });
+    expect(await names({})).toEqual(['Uploaded']);
+    const live = await profile({ picked: false });
+    const imports = new AdsImportRepository(db);
+    const run = (companyId: string, c = ctx) =>
+      adsRefusal(imports.run(c, by, { companyId, report: 'campaigns', rows: [], apply: true }));
+    expect(await run(first)).toBe('ads_connected');
+    expect(await run(second)).toBe('done');
+    // Until a profile is picked there is nothing else to show.
+    expect(await names({})).toEqual(['Uploaded']);
+    await owner.query('UPDATE app.ads_profiles SET picked = true WHERE id = $1', [live.id]);
+    await held(live, NOV.from);
+    await ran(live, await campaign(live, 'Read'), DAY, { spend: 300n });
+    expect(await names({})).toEqual(['Read']);
+    expect((await ads.summary(ctx, { range: NOV, before: OCT })).metrics.spend).toBe(300n);
+  });
+
+  it('[AD-2][AD-4][ADS-5] a user without the company, or of another workspace, can edit, see and upload nothing of it', async () => {
+    const p = await profile();
+    await held(p, OCT.from);
+    const id = await campaign(p);
+    const at = { campaign_id: id, ad_group_id: await adGroup(p, id, 'Group') };
+    await typed(p, at, null, 'red mug', { spend: 5_000n }, '2026-12-01');
+    const { changes, drafts } = editsOf();
+    const imports = new AdsImportRepository(db);
+    const { batchId } = await changes.send(ctx, by.actor, [negative(id, 'free')], {
+      confirmed: false,
+    });
+    expect((await changes.list(ctx, { page: PAGE })).total).toBe(1);
+    expect(await suggested()).toHaveLength(1);
+
+    for (const c of [only(second), only(), { ...ctx, workspaceId: randomUUID() }]) {
+      expect(await suggested(c)).toEqual([]);
+      for (const scope of [{}, { batchId }, { profileId: p.id }, { campaignId: id }]) {
+        const list = await changes.list(c, { ...scope, page: PAGE });
+        expect(list).toEqual({ items: [], total: 0 });
+      }
+      const mine = negative(id, 'other');
+      expect(await adsRefusal(changes.preview(c, [mine]))).toBe('not_found');
+      expect(await adsRefusal(changes.send(c, by.actor, [mine], { confirmed: true }))).toBe(
+        'not_found',
+      );
+      const listed = drafts.listings(c, { profileId: p.id, page: PAGE });
+      expect(await adsRefusal(listed)).toBe('not_found');
+      expect(await adsRefusal(drafts.get(c, randomUUID()))).toBe('not_found');
+      const input = { companyId: first, report: 'campaigns' as const, rows: [], apply: true };
+      expect(await adsRefusal(imports.run(c, by, input))).toBe('not_found');
+    }
+    expect((await changes.list(ctx, { page: PAGE })).total).toBe(1);
   });
 });

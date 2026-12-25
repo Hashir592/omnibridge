@@ -48,6 +48,10 @@ export const ERROR_CODES = [
   'already_connected',
   // ADS-2 (M19): the change deletes data at once; ask the user first, then send it confirmed.
   'confirmation_required',
+  // AD-2 (M19): one of the edits cannot be sent, so none was; the preview says which and why.
+  'edit_refused',
+  // ADS-5 (M19): this company's advertising figures come from Amazon, so no file is taken.
+  'ads_connected',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];

@@ -303,10 +303,19 @@ export const AUDIT_EVENTS = {
   ]),
   // Deletions run by the deletion service (invariant 8).
   'deletion.run': spec('deletion_request', ['kind', 'row_count']),
-  // Amazon Ads changes (M15).
-  'ads.changed': spec('ad_entity', ['kind', 'state', 'bid_pence', 'budget_pence']),
+  // T-1902 (AD-2): one edit, as it was asked for; its own row in app.ads_changes has the result.
+  'ads.changed': spec('ad_entity', [
+    'kind',
+    'campaign_id',
+    'state',
+    'match_type',
+    'bid_pence',
+    'budget_pence',
+  ]),
   // T-1901 (ADS-2): Amazon's IDs of the profiles an Ads account is read for.
   'advertising.profiles_changed': spec('channel_account', ['profile_ids']),
+  // T-1902 (ADS-5): a console report uploaded for a company; its days and rows, no figures.
+  'advertising.report_imported': spec('company', ['report', 'from', 'to', 'row_count']),
   // T-1901 (AD-4, AD-5): the workspace's advertising settings.
   'advertising.settings_changed': spec('workspace', [
     'negative_min_spend_pence',

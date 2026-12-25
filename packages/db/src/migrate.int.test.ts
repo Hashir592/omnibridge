@@ -171,6 +171,7 @@ describe('db-main roles and migrations', () => {
       '0111_invoice_total_stays',
       '0112_amazon_ads',
       '0113_validate_one_mark',
+      '0114_ads_changes',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

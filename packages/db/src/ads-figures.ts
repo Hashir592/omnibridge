@@ -1,7 +1,9 @@
 import {
   addDays,
   ADS_DEFAULTS,
+  adsCoveredBy,
   adsMetrics,
+  adsTermAllowed,
   londonDate,
   type AdsMetrics,
   type AdsSettings,
@@ -10,7 +12,9 @@ import {
   type TenantContext,
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
+import { readWaiting } from './ads-changes.ts';
 import { AuditLog } from './audit.ts';
+import { ADS_COUNTS } from './figure-rows.ts';
 import {
   FinanceRefused,
   one,
@@ -151,6 +155,14 @@ export interface AdsProductRow {
   masterSku: { id: string; sku: string; title: string } | null;
 }
 
+/** AD-4: a term that cost money and sold nothing. */
+export interface AdsNegativeSuggestion {
+  campaign: Named;
+  adGroup: Named;
+  term: string;
+  metrics: AdsMetrics;
+}
+
 /** An unknown profile, campaign or ad group has nothing; an unknown company is refused. */
 export interface AdsScope {
   companyId?: string;
@@ -202,8 +214,21 @@ const contains = (column: RawBuilder<unknown>, typed: string) =>
 const each = (of: (metric: (typeof METRICS)[number]) => RawBuilder<unknown>[]) =>
   sql.join(METRICS.flatMap(of));
 
-/** T-1902 brings the edits; until then nothing waits. */
-const waitingOf = (): Waiting => ({ waitingChanges: 0, lastChangeFailed: false });
+const NONE_WAITING: Waiting = { waitingChanges: 0, lastChangeFailed: false };
+/** AD-2: the rows of a page with what waits for each of them. */
+async function withWaiting<T extends { id: string }>(
+  trx: Trx,
+  ctx: TenantContext,
+  list: AdsList<T>,
+): Promise<AdsList<T & Waiting>> {
+  const waiting = await readWaiting(
+    trx,
+    ctx,
+    list.items.map((i) => i.id),
+  );
+  const items = list.items.map((i) => ({ ...i, ...(waiting.get(i.id) ?? NONE_WAITING) }));
+  return { ...list, items };
+}
 
 const metricsOf = (s: Sums): AdsMetrics =>
   adsMetrics({
@@ -313,7 +338,7 @@ export class AdsFigureRepository {
            AND ${when(asked.adProduct, (p) => sql`c.ad_product = ${p}`)}
            AND ${asked.state === undefined ? listed('c') : sql`c.state = ${asked.state}`}
            AND ${when(asked.q, (q) => contains(sql`c.name`, q))}`;
-      return listOf(trx, found, asked, rows, campaignOf);
+      return withWaiting(trx, ctx, await listOf(trx, found, asked, rows, campaignOf));
     });
   }
 
@@ -337,8 +362,10 @@ export class AdsFigureRepository {
          WHERE c.workspace_id = ${ctx.workspaceId}::uuid AND c.id = ${id}::uuid`.execute(trx);
       const [row] = rows;
       if (row === undefined) throw new FinanceRefused('not_found');
+      const waiting = await readWaiting(trx, ctx, [row.id]);
       return {
         ...campaignOf(row),
+        ...(waiting.get(row.id) ?? NONE_WAITING),
         startDate: row.start_date,
         endDate: row.end_date,
         bidStrategy: row.bid_strategy,
@@ -363,14 +390,14 @@ export class AdsFigureRepository {
            AND ${when(asked.campaignId, (id) => sql`g.campaign_id = ${id}::uuid`)}
            AND ${when(asked.adGroupId, (id) => sql`g.id = ${id}::uuid`)}
            AND ${when(asked.q, (q) => contains(sql`g.name`, q))}`;
-      return listOf(trx, found, asked, rows, (r): AdsAdGroupRow => ({
+      const list = await listOf(trx, found, asked, rows, (r) => ({
         id: r.id,
         campaign: { id: r.campaign_id, name: r.campaign },
         name: r.name,
         state: r.state,
         defaultBid: r.bid === null ? null : BigInt(r.bid),
-        ...waitingOf(),
       }));
+      return withWaiting(trx, ctx, list);
     });
   }
 
@@ -394,7 +421,7 @@ export class AdsFigureRepository {
            AND f.target_id = t.id
          WHERE ${inProfiles(found, 't')} AND NOT t.negative AND ${listed('t')}
            AND ${inside(asked, 't')} AND ${when(asked.q, (q) => contains(sql`t.text`, q))}`;
-      return listOf(trx, found, asked, rows, (r): AdsTargetRow => ({
+      const list = await listOf(trx, found, asked, rows, (r) => ({
         id: r.id,
         ...parentsOf(r),
         kind: r.kind,
@@ -402,8 +429,8 @@ export class AdsFigureRepository {
         matchType: r.match_type,
         state: r.state,
         bid: r.bid === null ? null : BigInt(r.bid),
-        ...waitingOf(),
       }));
+      return withWaiting(trx, ctx, list);
     });
   }
 
@@ -513,6 +540,89 @@ export class AdsFigureRepository {
     });
   }
 
+  /**
+   * AD-4: the terms of an ad group that cost at least the set amount and brought no order over the
+   * set days, the dearest first. Left out: what is a negative there or on its way, what cannot be
+   * one, and what is archived.
+   */
+  negativeSuggestions(
+    ctx: TenantContext,
+    asked: Omit<AdsScope, 'adGroupId'> & { page: PageSlice },
+  ): Promise<{
+    items: AdsNegativeSuggestion[];
+    total: number;
+    range: DayRange;
+    minSpend: bigint;
+    freshness: AdsFreshness | null;
+  }> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { negativeDays, negativeMinSpend: minSpend } = await readSettings(trx, ctx);
+      const yesterday = addDays(londonDate(this.#now()), -1);
+      const range = { from: addDays(yesterday, 1 - negativeDays), to: yesterday };
+      const found = await this.#find(trx, ctx, { ...asked, range, before: range }, 'search_terms');
+      const sums = sql.join(METRICS.map((m) => sql`sum(${sql.ref(`d.${m}`)}) AS ${sql.id(m)}`));
+      const { rows } = await sql<
+        Sums & {
+          term: string;
+          campaign_id: string;
+          campaign: string;
+          ad_group_id: string;
+          ad_group: string;
+        }
+      >`
+        SELECT f.*, c.name AS campaign, g.name AS ad_group
+          FROM (SELECT d.workspace_id, d.profile_id, d.campaign_id, d.ad_group_id,
+                       min(d.term) AS term, ${sums}
+                  FROM app.ads_term_days d
+                 WHERE ${inProfiles(found, 'd')} AND ${inRange(range)} AND ${inside(asked, 'd')}
+                 GROUP BY d.workspace_id, d.profile_id, d.campaign_id, d.ad_group_id, lower(d.term)
+                HAVING sum(d.orders) = 0 AND sum(d.spend_pence) >= ${minSpend}) f
+          ${campaignJoin('f')} ${adGroupJoin('f')}
+         WHERE c.state <> 'archived' AND g.state <> 'archived'
+           AND c.ad_product = 'sponsored_products'
+         ORDER BY f.spend_pence DESC, lower(f.term), g.id`.execute(trx);
+      const { rows: negatives } = await sql<{
+        campaign_id: string;
+        ad_group_id: string | null;
+        text: string;
+        match_type: AdsMatchType | null;
+      }>`
+        SELECT t.campaign_id, t.ad_group_id, t.text, t.match_type FROM app.ads_targets t
+         WHERE t.workspace_id = ${ctx.workspaceId}::uuid AND t.negative AND t.state <> 'archived'
+           AND t.campaign_id = ANY (${rows.map((r) => r.campaign_id)}::uuid[])
+         UNION ALL
+        SELECT h.campaign_id, h.ad_group_id, h.text, h.new_word FROM app.ads_changes h
+         WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.kind = 'negative_add'
+           AND h.done_at IS NULL AND h.problem IS NULL
+           AND h.campaign_id = ANY (${rows.map((r) => r.campaign_id)}::uuid[])`.execute(trx);
+      const by = Map.groupBy(negatives, (n) => n.ad_group_id ?? n.campaign_id);
+      const left = rows.filter(
+        (r) =>
+          adsTermAllowed(r.term) &&
+          !adsCoveredBy(
+            r.term,
+            [...(by.get(r.ad_group_id) ?? []), ...(by.get(r.campaign_id) ?? [])].map((n) => ({
+              text: n.text,
+              matchType: n.match_type,
+            })),
+          ),
+      );
+      const { offset, limit } = asked.page;
+      return {
+        items: left.slice(offset, offset + limit).map((r) => ({
+          campaign: { id: r.campaign_id, name: r.campaign },
+          adGroup: { id: r.ad_group_id, name: r.ad_group },
+          term: r.term,
+          metrics: metricsOf(r),
+        })),
+        total: left.length,
+        range,
+        minSpend,
+        freshness: found.freshness,
+      };
+    });
+  }
+
   // ---- Settings (AD-4, AD-5) -------------------------------------------------------------------
 
   /** Version 0: nobody has saved them yet. */
@@ -586,7 +696,7 @@ export class AdsFigureRepository {
 // ---- Profiles and how fresh they are (ADS-4, AD-5) -------------------------------------------------
 
 const inUse = (ctx: TenantContext, { companyId }: { companyId?: string }) =>
-  sql`p.workspace_id = ${ctx.workspaceId}::uuid AND (p.picked OR p.source = 'csv')
+  sql`p.workspace_id = ${ctx.workspaceId}::uuid AND (p.picked OR p.source = 'csv') AND ${ADS_COUNTS}
     AND ${when(companyId, (id) => sql`p.company_id = ${id}::uuid`)}`;
 
 async function profilesIn(trx: Trx, ctx: TenantContext, asked: AdsScope): Promise<string[]> {
@@ -719,7 +829,7 @@ interface CampaignColumns {
 }
 const CAMPAIGN = sql`c.id, c.name, c.profile_id, c.company_id, c.amazon_campaign_id, c.ad_product,
   c.targeting, c.state, c.budget_period, c.budget_pence::text AS budget`;
-const campaignOf = (r: CampaignColumns): AdsCampaignRow => ({
+const campaignOf = (r: CampaignColumns): Omit<AdsCampaignRow, keyof Waiting> => ({
   id: r.id,
   profileId: r.profile_id,
   companyId: r.company_id,
@@ -732,7 +842,6 @@ const campaignOf = (r: CampaignColumns): AdsCampaignRow => ({
     r.budget_period === null || r.budget === null
       ? null
       : { period: r.budget_period, amount: BigInt(r.budget) },
-  ...waitingOf(),
 });
 
 interface InCampaign {

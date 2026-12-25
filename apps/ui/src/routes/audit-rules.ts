@@ -111,6 +111,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'deletion.run': 'Deletion run',
   'ads.changed': 'Ad changed',
   'advertising.profiles_changed': 'Amazon Ads profiles changed',
+  'advertising.report_imported': 'Amazon Ads report uploaded',
   'advertising.settings_changed': 'Advertising settings changed',
 };
 

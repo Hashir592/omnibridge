@@ -47,6 +47,8 @@ export interface AdsDayRow extends Figures {
   searchTerm: string | null;
   asin: string | null;
   sellerSku: string | null;
+  /** Of an uploaded report, which gives names and no IDs (ADS-5). Amazon's list names the rest. */
+  names?: { campaign: string; adGroup: string | null };
 }
 
 type State = 'enabled' | 'paused' | 'archived';
@@ -613,12 +615,14 @@ async function upsert(
   for (let i = 0; i < once.length; i += CHUNK) {
     const part = once.slice(i, i + CHUNK).map((r) => ({ id: randomUUID(), ...r }));
     await sql`
-      INSERT INTO ${sql.table(`app.${table}`)} (id, ${sql.join(columns.map((c) => sql.ref(c)))})
+      INSERT INTO ${sql.table(`app.${table}`)} AS t (id, ${sql.join(columns.map((c) => sql.ref(c)))})
       SELECT x.id, ${sql.join(columns.map((c) => sql.ref(`x.${c}`)))}
         FROM jsonb_populate_recordset(NULL::${sql.table(`app.${table}`)},
                                       ${JSON.stringify(part)}::jsonb) x
       ON CONFLICT (workspace_id, profile_id, ${sql.ref(key)}) DO UPDATE
-         SET ${sql.join(set.map((c) => sql`${sql.ref(c)} = ${sql.ref(`excluded.${c}`)}`))}`.execute(
+         SET ${sql.join(set.map((c) => sql`${sql.ref(c)} = ${sql.ref(`excluded.${c}`)}`))}
+       -- An edit or a new campaign made while the list was read is newer than the list (AD-2).
+       WHERE t.read_at IS NULL OR t.read_at <= excluded.read_at OR t.state = 'archived'`.execute(
       trx,
     );
   }
@@ -657,7 +661,8 @@ const DAYS = {
   products: 'ads_product_days',
 } as const;
 
-async function replaceDays(
+/** The days of one report, whole: what the range held before is gone. */
+export async function replaceDays(
   trx: Trx,
   ctx: TenantContext,
   profile: { id: string; companyId: string },
@@ -670,6 +675,8 @@ async function replaceDays(
     company_id: profile.companyId,
     profile_id: profile.id,
   };
+  // What Amazon does not list any more is archived. An upload does not say; it was running then.
+  const stateOf = (r: AdsDayRow) => (r.names === undefined ? 'archived' : 'enabled');
   const known = (
     table: 'ads_campaigns' | 'ads_ad_groups' | 'ads_targets',
     key: string,
@@ -683,9 +690,9 @@ async function replaceDays(
       r.campaignId,
       {
         ...own,
-        name: `Campaign ${r.campaignId}`,
+        name: cut(r.names?.campaign ?? `Campaign ${r.campaignId}`, 500),
         ad_product: 'sponsored_products',
-        state: 'archived',
+        state: stateOf(r),
         read_at: at,
       },
     ]),
@@ -707,8 +714,8 @@ async function replaceDays(
                 {
                   ...own,
                   campaign_id: campaign(r),
-                  name: `Ad group ${r.adGroupId}`,
-                  state: 'archived',
+                  name: cut(r.names?.adGroup ?? `Ad group ${r.adGroupId}`, 500),
+                  state: stateOf(r),
                 },
               ] as const,
             ],
@@ -736,7 +743,7 @@ async function replaceDays(
                   kind: r.matchType === null ? 'other' : 'keyword',
                   text: cut(r.targetText ?? `Target ${r.targetId}`, 1_000),
                   match_type: r.matchType,
-                  state: 'archived',
+                  state: stateOf(r),
                 },
               ] as const,
             ],

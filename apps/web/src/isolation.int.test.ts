@@ -13,7 +13,10 @@ import {
   AccessReviewRepository,
   AccountCredentials,
   AdsAccountRepository,
+  AdsChangeRepository,
+  AdsDraftRepository,
   AdsFigureRepository,
+  AdsImportRepository,
   AdsWarehouse,
   AmazonAccountRepository,
   AmazonHealthRepository,
@@ -257,6 +260,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   const channelMoney = () => new ChannelFinanceRepository(main.db);
   const figures = () => new FinanceFigureRepository(main.db);
   const profit = () => new ProfitRepository(main.db);
+  const adsEnqueue = () => Promise.reject(new Error('an Ads edit in the isolation walk'));
   const transfers = () =>
     new TransferRepository(main.db, { render: () => Promise.resolve(Buffer.from('%PDF-1.7')) });
 
@@ -1240,7 +1244,15 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         logger,
       },
       modules: r.workspaces,
-      advertising: { figures: new AdsFigureRepository(main.db) },
+      advertising: {
+        figures: new AdsFigureRepository(main.db),
+        changes: new AdsChangeRepository(main.db, { enqueue: adsEnqueue }),
+        drafts: new AdsDraftRepository(main.db, {
+          changes: new AdsChangeRepository(main.db),
+          enqueue: adsEnqueue,
+        }),
+        imports: new AdsImportRepository(main.db),
+      },
       // T-1802: the real health and feedback handlers.
       amazonHealth: {
         health: new AmazonHealthRepository(main.db),
@@ -1638,7 +1650,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         },
         amazonConnectCallback: { query: { state: MARKER, spapi_oauth_code: MARKER } },
         // M19 Amazon Ads: nothing of B's profiles, campaigns, edits, settings or rules is read or
-        // changed from A. Edits and rules answer 404 until T-1902 and T-1903.
+        // changed from A. Rules answer 404 until T-1903.
         connectAmazonAds: { body: { company_id: b.company, display_name: 'Walker adverts' } },
         amazonAdsConnectCallback: { query: { state: MARKER, code: MARKER } },
         getAmazonAdsConnection: { params: { accountId: b.ads } },

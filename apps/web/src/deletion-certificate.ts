@@ -53,6 +53,9 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['ads_product_days', 'Daily advertised product figures'],
   ['ads_coverage', 'Which advertising days are held'],
   ['ads_reports', 'Advertising reports still to read'],
+  ['ads_changes', 'Advertising edits and their results'],
+  ['ads_campaign_drafts', 'New campaigns made in OmniBridge'],
+  ['ads_draft_parts', 'Products and keywords of those new campaigns'],
   ['credentials', 'Access tokens'],
 ];
 /** What the same store also holds for an eBay account (CS-1, CS-3). */

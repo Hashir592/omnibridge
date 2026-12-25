@@ -1,3 +1,4 @@
+import { ADS_BULK_FROM, ADS_LIMITS } from '@omnibridge/core';
 import { z } from 'zod';
 import { pagedOf, pageQuery } from '../pages.ts';
 import { defineRoute } from '../route.ts';
@@ -42,19 +43,9 @@ const adsTab = {
 } as const;
 const adsAdmin = { ...adsTab, adminOnly: true } as const;
 
-/** Amazon's UK limits, in pence. The server checks them again before it sends. */
-export const ADS_LIMITS = {
-  bid_min_pence: 2,
-  bid_max_pence: 100_000,
-  daily_budget_min_pence: 100,
-  daily_budget_max_pence: 100_000_000,
-  lifetime_budget_min_pence: 10_000,
-  lifetime_budget_max_pence: 2_000_000_000,
-} as const;
+export { ADS_BULK_FROM, ADS_LIMITS };
 /** Edits one request may hold (AD-2). */
 export const ADS_CHANGES_MAX = 500;
-/** From this many edits in one request, a confirmation is asked (AD-2). */
-export const ADS_BULK_FROM = 2;
 /** A console report as CSV text (ADS-5). */
 export const ADS_CSV_MAX = 5_000_000;
 

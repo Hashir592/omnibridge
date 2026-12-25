@@ -15,6 +15,7 @@ import { sql, type Kysely, type RawBuilder } from 'kysely';
 import { AuditLog } from './audit.ts';
 import { pgCode } from './errors.ts';
 import {
+  ADS_COUNTS,
   adsProvisional,
   holdsAds,
   marketplaceSetting,
@@ -721,6 +722,8 @@ async function adSpendBySku(
     WITH campaign AS (
       SELECT d.workspace_id, d.profile_id, d.day, d.campaign_id, d.spend_pence
         FROM app.ads_campaign_days d
+        JOIN app.ads_profiles p ON p.workspace_id = d.workspace_id AND p.id = d.profile_id
+         AND ${ADS_COUNTS}
        WHERE d.workspace_id = ${scope.ctx.workspaceId}::uuid
          AND ${scope.companyId === undefined ? sql`true` : sql`d.company_id = ${scope.companyId}::uuid`}
          AND d.day BETWEEN ${scope.range.from}::date AND ${scope.range.to}::date
@@ -758,6 +761,7 @@ async function adEstimate(trx: Trx, ctx: TenantContext, orderId: string): Promis
              JOIN app.ads_coverage c ON c.workspace_id = p.workspace_id AND c.profile_id = p.id
               AND c.dataset = 'products'
             WHERE p.workspace_id = o.workspace_id AND p.amazon_account_id = o.channel_account_id
+              AND ${ADS_COUNTS}
               AND o.tax_point_date BETWEEN c.from_day AND c.to_day)
     ), sold AS (
       SELECT l.master_sku_id AS sku_id, sum(l.quantity) AS units,
@@ -775,7 +779,7 @@ async function adEstimate(trx: Trx, ctx: TenantContext, orderId: string): Promis
           AND own.amazon_account_id = x.channel_account_id
         JOIN app.ads_product_days d ON d.workspace_id = own.workspace_id
           AND d.profile_id = own.id AND d.day = x.day
-        ${PRODUCT_SKU}
+        ${PRODUCT_SKU} AND ${ADS_COUNTS}
        GROUP BY i.master_sku_id
     )
     SELECT round(coalesce((SELECT sum(s.spend * t.here / t.units)

@@ -961,6 +961,44 @@ describe('Sales & Profit (T-2001)', () => {
     expect((await summary()).current).toMatchObject({ adSpend: null, channelFees: 1_290n });
   });
 
+  it('[ADS-5][AD-6][PRF-2] uploaded reports count once too: a charge steps aside only for days that were uploaded, and all of them for a connection', async () => {
+    const id = randomUUID();
+    await owner.query(
+      `INSERT INTO app.ads_profiles (workspace_id, id, company_id, source, amazon_account_id,
+         created_at, updated_at) VALUES ($1, $2, $3, 'csv', $4, now(), now())`,
+      [ctx.workspaceId, id, first, amazon],
+    );
+    const p = { id, account: randomUUID(), company: first };
+    await adCharge(700, '2026-11-15');
+    await adCharge(500, '2026-11-30');
+    await bill(900, '2026-11-15', { ads: true });
+    const c = await campaign(p);
+    await held(p, '2026-11-01', '2026-11-14');
+    await spent(p, c, '2026-11-14', 650);
+    // Nothing was uploaded for the two weeks before the 30th: its charge stays a cost.
+    expect(await adLines()).toMatchObject({
+      adSpend: 650n,
+      fees: 500n,
+      charges: 700n,
+      invoices: 900n,
+    });
+    expect((await summary()).current).toMatchObject({ adSpend: 650n, channelFees: 500n });
+
+    const live = await adsProfile();
+    expect(await adLines()).toMatchObject({ adSpend: null, fees: 1_200n, charges: 0n });
+    expect((await summary()).current).toMatchObject({ adSpend: null, channelFees: 1_200n });
+    await held(live, '2026-11-20');
+    await spent(live, await campaign(live), '2026-11-20', 480);
+    expect(await adLines()).toMatchObject({ adSpend: 480n, fees: 700n, charges: 500n });
+    for (const what of BY) {
+      const rows = await breakdown(what);
+      expect(
+        rows.reduce((n, r) => n + (r.figures.adSpend ?? 0n), 0n),
+        what,
+      ).toBe(480n);
+    }
+  });
+
   it('[AD-6][PRF-2] a payout charge of the profile’s own seller counts once, also where nobody linked the two', async () => {
     const sellerId = `A${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
     const p = await adsProfile(null);

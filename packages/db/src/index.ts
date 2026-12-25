@@ -42,6 +42,31 @@ export {
   type AdsWatchedAccount,
 } from './ads-accounts.ts';
 export {
+  AdsChangeRepository,
+  adsEditLevel,
+  AdsEditRefused,
+  type AdsChange,
+  type AdsChangeResult,
+  type AdsChangeState,
+  type AdsEditCheck,
+  type AdsEditor,
+  type AdsEditRefusal,
+  type AdsEnqueue,
+  type AdsOpenChange,
+  type AdsOpenWrite,
+  type AdsSeen,
+} from './ads-changes.ts';
+export {
+  AdsDraftRepository,
+  type AdsDraft,
+  type AdsDraftPart,
+  type AdsListing,
+  type AdsNewCampaignInput,
+  type AdsOpenDraft,
+  type AdsPartKind,
+} from './ads-drafts.ts';
+export { AdsImportRepository, type AdsImportSummary } from './ads-import.ts';
+export {
   AdsReportSlot,
   AdsWarehouse,
   type AdsDayRow,
@@ -452,6 +477,7 @@ export {
   type AdsListAsked,
   type AdsMatchType,
   type AdsNegativeRow,
+  type AdsNegativeSuggestion,
   type AdsPeriod,
   type AdsPoint,
   type AdsProductRow,
