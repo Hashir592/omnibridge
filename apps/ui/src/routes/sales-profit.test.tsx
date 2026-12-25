@@ -330,8 +330,9 @@ describe('the Sales & Profit screen', () => {
     expect(within(t).getByRole('columnheader', { name: 'Units' })).toBeTruthy();
     expect(within(t).getAllByText('Allocated estimate').length).toBeGreaterThan(0);
     const rest = within(t).getAllByRole('row').at(-1);
+    // It holds a share of split fees here, as the SKUs do.
     expect(rest?.textContent).toContain('Not linked to a SKU');
-    expect(rest?.textContent).not.toContain('Allocated estimate');
+    expect(rest?.textContent).toContain('Allocated estimate');
   });
 
   it('[PRF-3] by cluster: names, the rest row, and no cluster button without an admin', async () => {
@@ -339,6 +340,7 @@ describe('the Sales & Profit screen', () => {
     render();
     const t = await table();
     expect(within(t).getAllByRole('row').at(-1)?.textContent).toContain('Not in a cluster');
+    expect(within(t).queryByText('Allocated estimate')).toBeNull();
     expect(screen.queryByRole('button', { name: /cluster/i })).toBeNull();
   });
 
