@@ -41,16 +41,20 @@ If the task cannot be done inside these limits, do the part that can be done, le
 
 ## Checks in your container
 
-Your container has no Docker, so the integration tests, the stack tests and gitleaks cannot run there. GitHub CI runs them all on your pull request. Run what works:
+GitHub CI runs the full gate on your pull request. In your container, before each pull request with code:
 
 ```bash
-scripts/verify.sh --quick
-scripts/verify.sh --only=depcruise,names,coverage,build
+bash scripts/verify.sh --quick
+bash scripts/verify.sh --only=depcruise,names,coverage,build
 ```
+
+Docker answers in your container (access test, 25 Dec 2026), but the network may not let it fetch images. Leave the integration and stack tests to CI.
+
+Your environment's own browser helper must not stay in the checkout: `.verify/` is git-ignored, but ESLint reads it and fails. Keep it outside the repository.
 
 Run the Playwright tests of the screens you change if a browser is installed: `corepack pnpm exec playwright test --project=ui <file>`.
 
-`LEFTHOOK_EXCLUDE=gitleaks` is set in your environment, for this one reason and this one hook. Never skip another hook, and never use `--no-verify`.
+The gitleaks commit hook needs a Docker image. If `bash scripts/gitleaks.sh staged` runs, use the hook as it is. If its image cannot be fetched, commit with `LEFTHOOK_EXCLUDE=gitleaks` and say so in your report: this one reason, this one hook. Never skip another hook, and never use `--no-verify`.
 
 Say honestly what ran, what failed and what could not run. "Not run" is a fine answer; a guess is not.
 
