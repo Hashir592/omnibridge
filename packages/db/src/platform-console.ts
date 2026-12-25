@@ -3,6 +3,7 @@ import { sql, type Kysely } from 'kysely';
 import type { MainDbDeletion } from './deletion.ts';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
+import { workspaceModules, type WorkspaceModule } from './workspaces.ts';
 
 /**
  * The platform console's reads and writes (T-0504: PLAT-1, PLAT-2, PLAT-3; migration 0033).
@@ -20,7 +21,7 @@ export interface ConsoleWorkspace {
   status: WorkspaceStatus;
   statusChangedAt: Date | null;
   createdAt: Date;
-  modules: { website_connector: boolean };
+  modules: Record<WorkspaceModule, boolean>;
   users: number;
   channelAccounts: number;
   companies: number;
@@ -133,7 +134,7 @@ export class PlatformConsole {
       status: r.status,
       statusChangedAt: r.status_changed_at,
       createdAt: r.created_at,
-      modules: { website_connector: r.modules.website_connector === true },
+      modules: workspaceModules(r.modules),
       users: num(r.users),
       channelAccounts: num(r.channel_accounts),
       companies: num(r.companies),
@@ -165,7 +166,7 @@ export class PlatformConsole {
   async setModule(
     userId: string,
     workspaceId: string,
-    module: 'website_connector',
+    module: WorkspaceModule,
     on: boolean,
     within?: TenantContext,
   ): Promise<'ok' | 'not_found' | 'archived'> {

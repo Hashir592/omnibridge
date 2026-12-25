@@ -52,4 +52,4 @@ Evidence: `app.channel_invoice_vat_period()` (`packages/db/migrations/0102_finan
 
 Moved to an open month, that VAT would be claimed a second time. The app cannot do this: `setInvoiceVat` only adds a total, changes its amount or deletes it, and all three are refused in a filed period. So no figure is wrong today, but ADR-112's promise that the database itself refuses it does not hold here. The other direction, into a filed month, is refused.
 Required fix: a new migration in which the trigger refuses an UPDATE of `month`, `company_id` or `channel_account_id`, or checks the old row as well as the new one. Add both statements to the [AT-17][VQ-3] test, seen red first.
-Resolution:
+Resolution: fixed with migration `0111_invoice_total_stays.sql`: the database refuses every UPDATE that moves an invoice total to another month, company or account, in filed and open periods alike. Test: `packages/db/src/finance-figures.int.test.ts` "[AT-17][VQ-3] nothing dated in a filed quarter is created, edited or deleted", seen red first.

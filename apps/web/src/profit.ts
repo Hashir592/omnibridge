@@ -208,6 +208,7 @@ export function profitHandlers(options?: ProfitOptions): Handlers<typeof profitR
             lines_without_cogs: s.signals.linesWithoutCogs,
             labels_without_cost: s.signals.labelsWithoutCost,
             lines_with_provisional_vat: s.signals.linesWithProvisionalVat,
+            ad_spend_provisional: false,
           },
         },
       };
@@ -292,6 +293,7 @@ export function profitHandlers(options?: ProfitOptions): Handlers<typeof profitR
           cogs: p.cogs && cardLine(p.cogs),
           profit: cardLine(p.profit),
           margin_bp: p.marginBp,
+          ad_spend_estimate: null,
           signals: {
             fees_estimated: p.signals.feesEstimated,
             fees_missing: p.signals.feesMissing,

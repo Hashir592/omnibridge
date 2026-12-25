@@ -428,14 +428,14 @@ describe('auth store behind definer functions (USR-2 to USR-7)', () => {
         name: 'Workspace A',
         role: 'admin',
         companies: 1,
-        modules: { website_connector: false },
+        modules: { website_connector: false, advertising: false },
       },
       {
         id: B,
         name: 'Workspace B',
         role: 'member',
         companies: 0,
-        modules: { website_connector: false },
+        modules: { website_connector: false, advertising: false },
       },
     ]);
     expect(await store.userWorkspaces(randomUUID())).toEqual([]);
@@ -457,14 +457,24 @@ describe('auth store behind definer functions (USR-2 to USR-7)', () => {
         false,
       );
       await expect(
-        ops.query('SELECT app.workspace_set_module($1, $2, $3)', [A, 'advertising', true]),
+        ops.query('SELECT app.workspace_set_module($1, $2, $3)', [A, 'no_such_module', true]),
       ).rejects.toThrow(/unknown module/);
       expect((await store.userWorkspaces(user)).map((w) => [w.id, w.modules])).toEqual([
-        [A, { website_connector: true }],
-        [B, { website_connector: false }],
+        [A, { website_connector: true, advertising: false }],
+        [B, { website_connector: false, advertising: false }],
       ]);
+      // ADS-1: each module is switched on its own.
+      expect(await setWorkspaceModule(opsDb.db, B, 'advertising', true)).toBe(true);
+      expect((await store.userWorkspaces(user))[1]?.modules).toEqual({
+        website_connector: false,
+        advertising: true,
+      });
+      expect(await setWorkspaceModule(opsDb.db, B, 'advertising', false)).toBe(true);
       expect(await setWorkspaceModule(opsDb.db, A, 'website_connector', false)).toBe(true);
-      expect((await store.userWorkspaces(user))[0]?.modules).toEqual({ website_connector: false });
+      expect((await store.userWorkspaces(user))[0]?.modules).toEqual({
+        website_connector: false,
+        advertising: false,
+      });
     } finally {
       await opsDb.destroy();
     }

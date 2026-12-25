@@ -7,7 +7,7 @@ const info: SessionInfo = {
   next: null,
   platform: false,
   workspace: { id: 'w1', name: 'Example workspace', role: 'member' },
-  modules: { website_connector: true },
+  modules: { website_connector: true, advertising: false },
   tabs: ['orders', 'finance'],
   companies: [{ id: 'c1', trading_name: 'Example One', badge_colour: '#4f5bb5' }],
   channel_accounts: [

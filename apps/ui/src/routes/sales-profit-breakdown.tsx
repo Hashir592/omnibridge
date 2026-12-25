@@ -1,6 +1,5 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import type { Channel } from '../app/types.ts';
 import { useAppState } from '../app/session.tsx';
 import { ChannelMark, CompanySwatch } from '../components/badges.tsx';
 import { SimpleTable, Stack, Td, Tr } from '../components/Card.tsx';
@@ -16,7 +15,7 @@ import {
   type ProfitBreakdownRow,
   type ProfitQuery,
 } from './sales-profit-api.ts';
-import { counted, percent } from './sales-profit-rules.ts';
+import { counted, isChannel, percent } from './sales-profit-rules.ts';
 
 const NOUN: Record<ProfitBreakdownBy, string> = {
   company: 'companies',
@@ -24,9 +23,6 @@ const NOUN: Record<ProfitBreakdownBy, string> = {
   sku: 'Master SKUs',
   cluster: 'clusters',
 };
-
-const isChannel = (provider: string): provider is Channel =>
-  provider === 'amazon' || provider === 'ebay' || provider === 'website';
 
 /**
  * PRF-3, PRF-4, EBAY-11: money and margin in the order the server gives. Nothing here compares
@@ -83,6 +79,7 @@ export function ProfitBreakdown({
     <>
       <SimpleTable
         label="Profit breakdown"
+        keyboardScroll
         className={cn(list.isPlaceholderData && 'opacity-60')}
         head={[
           { label: 'Name' },

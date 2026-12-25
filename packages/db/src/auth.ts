@@ -3,6 +3,7 @@ import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
 import type { MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
+import { workspaceModules, type WorkspaceModule } from './workspaces.ts';
 
 /**
  * Sign-in, MFA, lockout, sessions and password resets (T-0203, migration 0011).
@@ -77,7 +78,7 @@ export interface WorkspaceChoiceRow {
   role: 'admin' | 'member';
   companies: number;
   /** Module toggles (PLAT-2, ADR-059): a module the workspace has no setting for is off. */
-  modules: { website_connector: boolean };
+  modules: Record<WorkspaceModule, boolean>;
 }
 
 export interface PlatformKeyRow {
@@ -526,7 +527,7 @@ export class AuthStore {
       name: r.name,
       role: r.role,
       companies: Number(r.companies),
-      modules: { website_connector: r.modules.website_connector === true },
+      modules: workspaceModules(r.modules),
     }));
   }
 

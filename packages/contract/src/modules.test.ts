@@ -14,8 +14,11 @@ const choice = {
 describe('workspace module toggles in the contract (PS-024)', () => {
   it('[PLAT-2][WEB-1] every workspace in the picker response carries modules.website_connector', () => {
     expect(
-      WorkspaceChoiceSchema.parse({ ...choice, modules: { website_connector: false } }).modules,
-    ).toEqual({ website_connector: false });
+      WorkspaceChoiceSchema.parse({
+        ...choice,
+        modules: { website_connector: false, advertising: false },
+      }).modules,
+    ).toEqual({ website_connector: false, advertising: false });
     expect(WorkspaceChoiceSchema.safeParse(choice).success).toBe(false);
     expect(
       WorkspaceChoiceSchema.safeParse({ ...choice, modules: { website_connector: 'yes' } }).success,

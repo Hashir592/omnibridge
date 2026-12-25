@@ -15,7 +15,7 @@ You build screens and do read-only checks, so that OmniBridge is finished sooner
 
 - change `apps/web`, `apps/worker`, `apps/pii-vault`, `apps/site`, `packages/`, `mocks/`, `infra/`, `scripts/`, `tests/config/`, `.github/`, lint, format, type or test settings, `package.json` files or the lockfile
 - change `docs/STATE.md`, `docs/backlog.json`, `docs/DECISIONS.md`, the PRD, ARCHITECTURE, MODULES, `CLAUDE.md`, `AGENTS.md` or a rule file. S1 updates those for you.
-- change a design token, the app shell or a shared component. If your task needs it, stop at that point and say so.
+- change a design token, the app shell or a shared component, unless S1's message names that part. If your task needs another one, stop at that point and say so.
 - add a package
 - take a second task, or tidy code next to your task
 
@@ -25,7 +25,7 @@ If the task cannot be done inside these limits, do the part that can be done, le
 
 1. `CLAUDE.md`, then this file
 2. `docs/STATE.md`: the part "Now"
-3. Your task in `docs/backlog.json`, and every file that Hashir's message names
+3. Your task in `docs/backlog.json` (its `session` must be S6; if an open pull request already does the task, stop and say so), and every file that Hashir's message names
 4. The PRD sections of the IDs in `prd_ids` and `supports` (`docs/plan/requirements-index.md` says where)
 5. For screens: "UI rules" in `docs/sessions/S2-frontend.md`, `docs/design/DIRECTION.md` and `docs/design/README.md`
 6. The screens and tests next to the ones you change. Copy how they do things; do not bring a new pattern.

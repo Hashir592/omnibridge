@@ -3,7 +3,7 @@
 Reviewed: M14 T-1401 (#281, #283), T-0902 (#284), M20 T-2001 (#292) and T-2002 (#293), T-0330 (#300), T-0331 (#301), T-1704 (#298), at **`4f17b6b`** (merge of #298, 25 Dec 2026). verify.sh: PASS (CI full gate green on `main` at `4f17b6b`). Most of the probes ran on `c6bfad4`, one merge earlier: #298 changes no file they test, except the shared migrations list.
 Acceptance re-run: 22/23 PASS. The other, T-2001's speed on this PC, is not proven (see "Speed"); S1 set such limits aside in point 9.
 
-**Verdict: APPROVED. The newest commit approved for the release tag is `4f17b6b`.** No Blocker or Major is open. The three Minors below do not block the tag. F-M17-T1702-01 is still open there: ADR-118 wants it fixed before the first tag, so S1 decides whether the tag waits for that fix.
+**Verdict: APPROVED. The newest commit approved for the release tag is `4f17b6b`.** No Blocker or Major is open. The three Minors below do not block the tag. F-M17-T1702-01, which ADR-118 wants fixed before the first tag, is not fixed in `4f17b6b`. Its fix (#305) came later and holds: see "Waivers and earlier findings".
 
 ## S1's points
 
@@ -38,7 +38,7 @@ Acceptance re-run: 22/23 PASS. The other, T-2001's speed on this PC, is not prov
 
 ## Waivers and earlier findings
 
-No `squawk-ignore` in 0103 to 0109. Of the earlier findings, only F-M17-T1702-01 is open.
+No `squawk-ignore` in 0103 to 0109. Of the earlier findings, only F-M17-T1702-01 is open at `4f17b6b`. Its fix (0111, #305) is on `main` from `c455744`: read, and its [AT-17] test passes; the database refuses all four ways to move an invoice total. `c455744` also holds #303 and the Amazon Ads contract (#304), which are not part of this review.
 
 ## Fault runs (ADR-085; each planted alone, then reverted): 14 of 14 caught
 
@@ -75,7 +75,7 @@ Resolution:
 ## F-M20-02 — Minor — On a phone's width the keyboard cannot scroll the profit table
 
 Area: Accessibility. IDs: NFR-8.
-Evidence: axe at 375 px on `/sales-profit`: `scrollable-region-focusable` (serious) on the `overflow-x-auto` box of `apps/ui/src/components/Statement.tsx`. At 1440 px there is none, and none on the other eight pages checked.
+Evidence: axe at 375 px on `/sales-profit`: `scrollable-region-focusable` (serious) on the `overflow-x-auto` box of `apps/ui/src/components/Statement.tsx`. At 1440 px there is none, and none on the other eight pages checked. `78f8027` (#303) fixes the breakdown table, not this one.
 Required fix: make the box focusable, with a name, when it has no control inside.
 Resolution:
 

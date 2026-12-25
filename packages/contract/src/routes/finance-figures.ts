@@ -70,6 +70,8 @@ export const FigureRowSchema = z
         'channel_invoice',
         'transfer',
         'label',
+        /** A day of a campaign's spend (AD-6); `id` is the campaign. */
+        'ad_campaign',
       ]),
       id: z.uuid(),
     }),
@@ -337,6 +339,8 @@ export const PNL_LEFT_OUT_LINES = [
   'stock_recharge_income',
   'stock_recharge_expense',
   'carrier_invoices',
+  'ad_payout_charges',
+  'ad_invoices',
 ] as const;
 export const PnlRowsLineSchema = z
   .enum([...PnlLineSchema.options, ...PNL_LEFT_OUT_LINES])
@@ -405,6 +409,14 @@ export const ProfitAndLossSchema = z
      * price of each label is in `labels`. Rows: `carrier_invoices`.
      */
     carrier_invoices_left_out_pence: SignedPence,
+    /**
+     * ADR-116 (11): the ad spend of a day counts once. From the first day OmniBridge holds an Ads
+     * account's reports, `ad_spend` comes from them, and these two are left out: the ad charges in
+     * the linked Amazon account's payouts, and expenses marked as Amazon's invoice for the adverts
+     * (`ad_invoice`). Their VAT is claimed as always. Rows: `ad_payout_charges`, `ad_invoices`.
+     */
+    ad_payout_charges_left_out_pence: SignedPence,
+    ad_invoices_left_out_pence: SignedPence,
     /** Order lines sold without a COGS on that day: their cost counts as 0. */
     lines_without_cogs: z.number().int().min(0),
   })
@@ -496,6 +508,7 @@ export const XeroLineSchema = z
     'sales',
     'refunds',
     'channel_fees',
+    'ad_spend',
     'cogs',
     'stock',
     'labels',

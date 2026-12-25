@@ -56,6 +56,7 @@ import { financeHandlers, type FinanceOptions } from './finance.ts';
 import { financeFigureHandlers, type FinanceFigureOptions } from './finance-figures.ts';
 import { financeSourceHandlers, type FinanceSourceOptions } from './finance-sources.ts';
 import { forecastHandlers, type ForecastOptions } from './forecast.ts';
+import { advertisingHandlers } from './advertising.ts';
 import { homeHandlers, type HomeOptions } from './home.ts';
 import { profitHandlers, type ProfitOptions } from './profit.ts';
 import { toolHandlers, type ToolOptions } from './tools.ts';
@@ -323,9 +324,9 @@ export function buildWebApp({
     crossOriginEmbedderPolicy: false,
   });
 
-  // AMZ-5: the Amazon login and return pages send no referrer, whatever they answer.
+  // AMZ-5, ADS-2: Amazon's login and return pages send no referrer, whatever they answer.
   app.addHook('onRequest', (request, reply, done) => {
-    if (request.url.startsWith('/connect/amazon/')) {
+    if (/^\/connect\/amazon(?:-ads)?\//.test(request.url)) {
       void reply.header('referrer-policy', 'no-referrer');
     }
     done();
@@ -377,6 +378,7 @@ export function buildWebApp({
     ...profitHandlers(profit),
     ...forecastHandlers(forecast),
     ...homeHandlers(home),
+    ...advertisingHandlers(),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
       const healthy = dbMain === 'ok' && dbPii === 'ok';

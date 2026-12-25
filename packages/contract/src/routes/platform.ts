@@ -94,14 +94,21 @@ export const archiveWorkspace = defineRoute({
   ...platformConsole,
 });
 
-/** Turns a workspace's modules on or off (PLAT-2, WEB-1); audited. 409 for an archived workspace. */
+/**
+ * Turns a workspace's modules on or off (PLAT-2, WEB-1, ADS-1): only the ones named change, and the
+ * answer has them all. Audited. 409 for an archived workspace.
+ */
 export const setWorkspaceModules = defineRoute({
   id: 'setWorkspaceModules',
   method: 'PUT',
   path: '/platform/workspaces/:workspaceId/modules',
   summary: "Set a workspace's module toggles",
   params: WorkspaceParams,
-  body: WorkspaceModulesSchema.strict(),
+  body: WorkspaceModulesSchema.partial()
+    .strict()
+    .refine((m) => Object.values(m).some((on) => on !== undefined), {
+      message: 'must name a module',
+    }),
   responses: { 200: WorkspaceModulesSchema },
   ...platformConsole,
 });

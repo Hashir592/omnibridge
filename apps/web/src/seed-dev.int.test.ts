@@ -136,11 +136,13 @@ describe('DEV ONLY seed [USR-4]', () => {
     // Before the module step it is off, like every workspace.
     expect((await store.userWorkspaces(DEV_ONLY_DEMO_USER.id))[0]?.modules).toEqual({
       website_connector: false,
+      advertising: false,
     });
     await seedLaunchModules(main.db);
     await seedLaunchModules(main.db); // a re-run changes nothing
     expect((await store.userWorkspaces(DEV_ONLY_DEMO_USER.id))[0]?.modules).toEqual({
       website_connector: true,
+      advertising: false,
     });
   });
 

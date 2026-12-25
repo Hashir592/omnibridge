@@ -34,9 +34,9 @@ interface ClusterBody {
   expected_version?: number;
 }
 
-const problem = (status: number, code: string) =>
+const problem = (status: number, code: string, detail?: string) =>
   HttpResponse.json(
-    { type: 'about:blank', title: 'Error', status, code },
+    { type: 'about:blank', title: 'Error', status, code, ...(detail ? { detail } : {}) },
     { status, headers: { 'content-type': 'application/problem+json' } },
   );
 const notFound = () => problem(404, 'not_found');
@@ -194,6 +194,7 @@ function summary(p: URLSearchParams): ProfitSummary {
       lines_without_cogs: 3,
       labels_without_cost: 0,
       lines_with_provisional_vat: 2,
+      ad_spend_provisional: false,
     },
   };
 }
@@ -308,12 +309,17 @@ interface StoredCluster {
   version: number;
 }
 // The website's account is in none, so the breakdown has its "Not in a cluster" row.
-let clusters: StoredCluster[] = CLUSTERS.slice(0, 2).map((c) => ({
-  id: uid(`profit_cluster_${c.id}`),
-  name: c.name,
-  accounts: c.accounts,
-  version: 1,
-}));
+const seeded = (): StoredCluster[] =>
+  CLUSTERS.slice(0, 2).map((c) => ({
+    id: uid(`profit_cluster_${c.id}`),
+    name: c.name,
+    accounts: c.accounts,
+    version: 1,
+  }));
+let clusters = seeded();
+export function resetProfitClusters(): void {
+  clusters = seeded();
+}
 
 function clusterView(c: StoredCluster): ProfitCluster {
   return {
@@ -332,14 +338,15 @@ const visibleClusters = () =>
     .filter((c) => c.channel_accounts.length > 0)
     .sort((a, b) => a.name.localeCompare(b.name));
 
-/** A taken name, or an account that is in another cluster. */
-const clashes = (b: ClusterBody, id?: string) =>
-  clusters.some(
-    (c) =>
-      c.id !== id &&
-      (c.name.toLowerCase() === b.name.trim().toLowerCase() ||
-        c.accounts.some((a) => b.channel_account_ids.includes(a))),
-  );
+/** A taken name, or an account that is in another cluster, in the server's own words. */
+function clash(b: ClusterBody, id?: string) {
+  const others = clusters.filter((c) => c.id !== id);
+  if (others.some((c) => c.name.toLowerCase() === b.name.trim().toLowerCase()))
+    return problem(409, 'conflict', 'A cluster with that name already exists.');
+  if (others.some((c) => c.accounts.some((a) => b.channel_account_ids.includes(a))))
+    return problem(409, 'conflict', 'One of these channel accounts is in another cluster already.');
+  return null;
+}
 const unknown = (b: ClusterBody) =>
   !b.channel_account_ids.every((id) => accounts(null).some((a) => a.id === id));
 
@@ -380,6 +387,7 @@ function orderProfit(o: OrderRow): OrderProfit {
       sales.ex_vat_pence > 0
         ? Math.round((profit.ex_vat_pence * 10_000) / sales.ex_vat_pence)
         : null,
+    ad_spend_estimate: null,
     signals: {
       fees_estimated: !missing && o.channel === 'ebay',
       fees_missing: missing,
@@ -444,7 +452,8 @@ export const profitHandlers = [
     if (no) return no;
     const b = (await request.json()) as ClusterBody;
     if (unknown(b)) return notFound();
-    if (clashes(b)) return problem(409, 'conflict');
+    const taken = clash(b);
+    if (taken) return taken;
     const c: StoredCluster = {
       id: uid(`profit_cluster_new_${b.name}_${String(Date.now())}`),
       name: b.name.trim(),
@@ -460,7 +469,10 @@ export const profitHandlers = [
     const c = clusters.find((x) => x.id === params.clusterId);
     const b = (await request.json()) as ClusterBody;
     if (!c || unknown(b)) return notFound();
-    if (b.expected_version !== c.version || clashes(b, c.id)) return problem(409, 'conflict');
+    if (b.expected_version !== c.version)
+      return problem(409, 'version_conflict', 'Somebody else changed this first. Load it again.');
+    const taken = clash(b, c.id);
+    if (taken) return taken;
     Object.assign(c, {
       name: b.name.trim(),
       accounts: b.channel_account_ids,

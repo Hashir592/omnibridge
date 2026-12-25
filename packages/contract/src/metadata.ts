@@ -50,7 +50,7 @@ export const TABS = [...TICKABLE_TABS, ...ADMIN_ONLY_TABS, 'none'] as const;
 export type Tab = (typeof TABS)[number];
 
 /** Per-workspace module toggles (PLAT-2, ADR-059). */
-export const MODULE_TOGGLES = ['website_connector'] as const;
+export const MODULE_TOGGLES = ['website_connector', 'advertising'] as const;
 export type ModuleToggle = (typeof MODULE_TOGGLES)[number];
 
 export interface RouteMetadata {

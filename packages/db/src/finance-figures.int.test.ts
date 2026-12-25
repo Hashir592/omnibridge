@@ -440,6 +440,20 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
         VALUES (${ctx.workspaceId}::uuid, ${amazon}::uuid, '2026-01-01',
                 'marketplace_accounts_for_vat', now())`),
     ).toBe('OBF01');
+    // F-M17-T1702-01: an invoice total never moves, out of a filed month or company or anywhere.
+    await fees.setInvoiceVat(ctx, by, { channelAccountId: amazon, month: '2026-11', vat: 5n });
+    const total = (month: string) =>
+      sql`WHERE channel_account_id = ${amazon}::uuid AND month = ${month}::date`;
+    const moves = [
+      sql`UPDATE app.channel_invoice_vat SET month = '2026-12-01' ${total('2026-08-01')}`,
+      sql`UPDATE app.channel_invoice_vat SET company_id = ${second}::uuid ${total('2026-08-01')}`,
+      sql`UPDATE app.channel_invoice_vat SET channel_account_id = ${ebay}::uuid
+          ${total('2026-08-01')}`,
+      sql`UPDATE app.channel_invoice_vat SET month = '2026-12-01' ${total('2026-11-01')}`,
+    ];
+    const answers: unknown[] = [];
+    for (const statement of moves) answers.push(await raw(statement));
+    expect(answers).toEqual(['23514', '23514', '23514', '23514']);
     expect(await raw(sql`UPDATE app.vat_filings SET settlement_pence = 0`)).toBe('23514');
     expect(await raw(sql`DELETE FROM app.vat_filings`)).toBe('42501');
     // The other company has not filed, and the quarter after is open.

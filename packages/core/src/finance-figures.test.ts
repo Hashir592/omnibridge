@@ -35,6 +35,7 @@ const PNL_LINES: readonly PnlLine[] = [
   'cogs',
   'stock_purchases',
   'channel_fees',
+  'ad_spend',
   'labels',
   'expenses',
   'payroll',
@@ -97,13 +98,16 @@ describe('Xero journals (XP-2)', () => {
   const figures = (): JournalFigure[] =>
     Array.from({ length: 1 + Math.floor(next() * 25) }, () => {
       const line = pick([...PNL_LINES, ...PNL_LEFT_OUT_LINES]);
-      const withVat = !['cogs', 'labels', 'payroll'].includes(line);
+      const withVat = !['cogs', 'ad_spend', 'labels', 'payroll'].includes(line);
       return {
         month: pick(['2026-11', '2026-12']),
         line,
         account: line === 'sales' || line === 'refunds' ? pick(['Amazon', 'eBay']) : null,
         category:
-          line === 'expenses' || line === 'stock_purchases' || line === 'carrier_invoices'
+          line === 'expenses' ||
+          line === 'stock_purchases' ||
+          line === 'carrier_invoices' ||
+          line === 'ad_invoices'
             ? pick([
                 { id: 'c1', name: 'Rent' },
                 { id: 'c2', name: 'Stock purchases' },

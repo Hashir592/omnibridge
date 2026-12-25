@@ -1,3 +1,4 @@
+import { advertisingRoutes } from './routes/advertising.ts';
 import { exportAuditEvents, listAuditEvents } from './routes/audit.ts';
 import { amazonHealthRoutes } from './routes/amazon-health.ts';
 import { amazonRoutes } from './routes/amazon.ts';
@@ -72,6 +73,7 @@ export const contractRoutes = [
   ...profitRoutes,
   ...forecastRoutes,
   ...homeRoutes,
+  ...advertisingRoutes,
   ...reminderRoutes,
   ...noteRoutes,
   ...amazonRoutes,

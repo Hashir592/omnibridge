@@ -35,7 +35,7 @@ const workspace = (over: Partial<ConsoleWorkspace> = {}): ConsoleWorkspace => ({
   status: 'active',
   status_changed_at: null,
   created_at: '2026-12-01T09:00:00.000Z',
-  modules: { website_connector: false },
+  modules: { website_connector: false, advertising: false },
   counts: { users: 0, channel_accounts: 0, companies: 0, open_invites: 0, orders_per_day: null },
   ...over,
 });
