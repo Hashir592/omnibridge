@@ -9,6 +9,7 @@ import {
   AdsDraftRepository,
   AdsFigureRepository,
   AdsImportRepository,
+  AdsRuleRepository,
   type AdsEnqueue,
   AmazonAccountRepository,
   AmazonHealthRepository,
@@ -76,12 +77,14 @@ import {
   QUEUE_SCHEMA,
   listingMappedJob,
   adsProfilesJob,
+  adsRuleDryJob,
   adsStructureJob,
   amazonFirstCallJob,
   listingsDiscoverJob,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
+import type { AdvertisingOptions } from './advertising.ts';
 import { buildWebApp } from './app.ts';
 import { parseIpAllowlist } from './auth/ip-allowlist.ts';
 import { queueNotifier } from './auth/notifier.ts';
@@ -540,7 +543,7 @@ const app = buildWebApp({
   },
   profit: { repo: new ProfitRepository(main.db), audit: new AuditLog(main.db) },
   // T-1902 (AD-2): an edit is queued in the request, and the worker sends it.
-  advertising: (() => {
+  advertising: ((): AdvertisingOptions => {
     const outbound = new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) });
     const enqueue: AdsEnqueue = (ctx, write) => outbound.enqueue(ctx, write);
     const changes = new AdsChangeRepository(main.db, { enqueue });
@@ -549,6 +552,16 @@ const app = buildWebApp({
       changes,
       drafts: new AdsDraftRepository(main.db, { changes, enqueue }),
       imports: new AdsImportRepository(main.db),
+      // T-1903 (AD-3): the worker works a dry run out, with the code of a real run.
+      rules: new AdsRuleRepository(main.db, { changes }),
+      tryRule: async (ctx, run) => {
+        await queue.send(adsRuleDryJob, {
+          ctx,
+          channelAccountId: run.channelAccountId,
+          idempotencyKey: `ads.rule_dry:${run.id}`,
+          payload: { run_id: run.id },
+        });
+      },
     };
   })(),
   forecast: { repo: new ForecastRepository(main.db), audit: new AuditLog(main.db) },

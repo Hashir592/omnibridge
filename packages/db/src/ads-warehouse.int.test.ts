@@ -975,6 +975,46 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
       );
     };
 
+    /** AD-3: a rule for one campaign that ran and holds its budget. */
+    const withRule = async (s: Seller) => {
+      const own = [s.ws, randomUUID(), s.company, s.profile];
+      const { rows } = await root.query<{ id: string }>(
+        'SELECT id FROM app.ads_campaigns WHERE profile_id = $1 ORDER BY id LIMIT 1',
+        [s.profile],
+      );
+      const inCampaign = [...own, rows[0]?.id];
+      await root.query(
+        `INSERT INTO app.ads_rules (workspace_id, id, company_id, profile_id, name, applies_to,
+           all_campaigns, conditions, lookback_days, action, schedule, max_change_bp, min_bid_pence,
+           max_bid_pence, position, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, 'Weekend', 'campaigns', false, '[]', 7,
+           '{"kind":"set_budget","amountPence":900}', '{"kind":"budget_days","days":[6]}', 1000, 2,
+           100, 1, now(), now())`,
+        own,
+      );
+      await root.query(
+        `INSERT INTO app.ads_rule_campaigns (workspace_id, rule_id, company_id, profile_id,
+           campaign_id) VALUES ($1, $2, $3, $4, $5)`,
+        inCampaign,
+      );
+      await root.query(
+        `INSERT INTO app.ads_rule_runs (workspace_id, id, company_id, profile_id, rule_id,
+           rule_name, rule_version, dry, state, started_at)
+         VALUES ($1, $2, $3, $4, $2, 'Weekend', 1, true, 'running', now())`,
+        own,
+      );
+      await root.query(
+        `INSERT INTO app.ads_rule_run_items (workspace_id, run_id, position, company_id, profile_id,
+           label, campaign_id, action, capped) VALUES ($1, $2, 0, $3, $4, 'Mugs', $5, 'budget', false)`,
+        inCampaign,
+      );
+      await root.query(
+        `INSERT INTO app.ads_rule_budgets (workspace_id, rule_id, company_id, profile_id,
+           campaign_id, usual_pence, now_pence, set_pence) VALUES ($1, $2, $3, $4, $5, 500, 900, 900)`,
+        inCampaign,
+      );
+    };
+
     it('[AD-5][DEL-1][DEL-2] day 10 empties every table that holds a profile’s data, only that account’s, and a restore deletes it again', async () => {
       const [gone, left] = [await seller(), await seller()];
       for (const s of [gone, left]) {
@@ -984,6 +1024,7 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
       for (const s of [gone, left]) {
         await inWs(s.ws, (c) => warehouse.storeStructure(c, s.profile, structure, NOW));
         await makingCampaign(s);
+        await withRule(s);
       }
       // Every table with a profile in it, also one that a later migration adds.
       const { rows: tables } = await root.query<{ name: string }>(

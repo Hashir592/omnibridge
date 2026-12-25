@@ -65,6 +65,14 @@ export {
   type AdsOpenDraft,
   type AdsPartKind,
 } from './ads-drafts.ts';
+export { AdsRuleEngine, type AdsRuleNotice, type AdsRuleOutcome } from './ads-rule-runs.ts';
+export {
+  AdsRuleRepository,
+  type AdsRule,
+  type AdsRuleInput,
+  type AdsRuleRun,
+  type AdsRuleRunItem,
+} from './ads-rules.ts';
 export { AdsImportRepository, type AdsImportSummary } from './ads-import.ts';
 export {
   AdsReportSlot,

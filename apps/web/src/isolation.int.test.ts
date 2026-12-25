@@ -17,6 +17,7 @@ import {
   AdsDraftRepository,
   AdsFigureRepository,
   AdsImportRepository,
+  AdsRuleRepository,
   AdsWarehouse,
   AmazonAccountRepository,
   AmazonHealthRepository,
@@ -1252,6 +1253,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           enqueue: adsEnqueue,
         }),
         imports: new AdsImportRepository(main.db),
+        rules: new AdsRuleRepository(main.db, { changes: new AdsChangeRepository(main.db) }),
+        tryRule: () => Promise.reject(new Error('a dry run in the isolation walk')),
       },
       // T-1802: the real health and feedback handlers.
       amazonHealth: {

@@ -264,7 +264,8 @@ export class AdsWarehouse {
       );
       for (const table of ['ads_campaigns', 'ads_ad_groups', 'ads_targets']) {
         await sql`
-          UPDATE ${sql.table(`app.${table}`)} SET state = 'archived'
+          UPDATE ${sql.table(`app.${table}`)}
+             SET state = 'archived', changed_outside_at = ${at}
            WHERE workspace_id = ${ctx.workspaceId}::uuid AND profile_id = ${profileId}::uuid
              AND state <> 'archived' AND read_at < ${at}`.execute(trx);
       }
@@ -599,10 +600,20 @@ async function cover(trx: Trx, ctx: TenantContext, r: AdsReport, at: Date): Prom
 
 type Row = Record<string, unknown>;
 
-/** Inserts or updates by Amazon's own ID; the row keeps ours. */
+/** The money of a row that an edit can change (AD-2). */
+const MONEY = {
+  ads_campaigns: 'budget_pence',
+  ads_ad_groups: 'default_bid_pence',
+  ads_targets: 'bid_pence',
+} as const;
+
+/**
+ * Inserts or updates by Amazon's own ID; the row keeps ours. Another state or amount than the one
+ * held was set at Amazon, as our own edits are held already: rules leave such a row alone (AD-3).
+ */
 async function upsert(
   trx: Trx,
-  table: 'ads_campaigns' | 'ads_ad_groups' | 'ads_targets',
+  table: keyof typeof MONEY,
   key: string,
   rows: readonly Row[],
 ): Promise<void> {
@@ -620,7 +631,12 @@ async function upsert(
         FROM jsonb_populate_recordset(NULL::${sql.table(`app.${table}`)},
                                       ${JSON.stringify(part)}::jsonb) x
       ON CONFLICT (workspace_id, profile_id, ${sql.ref(key)}) DO UPDATE
-         SET ${sql.join(set.map((c) => sql`${sql.ref(c)} = ${sql.ref(`excluded.${c}`)}`))}
+         SET ${sql.join(set.map((c) => sql`${sql.ref(c)} = ${sql.ref(`excluded.${c}`)}`))},
+             changed_outside_at = CASE
+               WHEN t.read_at IS NOT NULL
+                    AND (t.state <> excluded.state OR ${sql.ref(`t.${MONEY[table]}`)}
+                         IS DISTINCT FROM ${sql.ref(`excluded.${MONEY[table]}`)})
+               THEN excluded.read_at ELSE t.changed_outside_at END
        -- An edit or a new campaign made while the list was read is newer than the list (AD-2).
        WHERE t.read_at IS NULL OR t.read_at <= excluded.read_at OR t.state = 'archived'`.execute(
       trx,

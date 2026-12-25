@@ -14,6 +14,7 @@ import {
   AdsChangeRepository,
   AdsDraftRepository,
   AdsReportSlot,
+  AdsRuleEngine,
   AdsWarehouse,
   AmazonAccountRepository,
   AmazonHealthRepository,
@@ -156,6 +157,12 @@ import {
   sendNextAdsReport,
 } from './ads.ts';
 import { adsEditOperations } from './ads-edits.ts';
+import {
+  adsRuleCareHandler,
+  adsRuleDryHandler,
+  adsRuleRunHandler,
+  sweepAdsRules,
+} from './ads-rules.ts';
 import { adsWatchHandler, sweepAdsWatch } from './ads-watch.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
@@ -325,7 +332,6 @@ const adsAdapter = async () =>
   });
 const adsAccounts = new AdsAccountRepository(handlerDb.db);
 const adsWarehouse = new AdsWarehouse(handlerDb.db);
-const adsChanges = new AdsChangeRepository(handlerDb.db);
 const adsSlot = new AdsReportSlot(handlerDb.db, {
   perDay: adsReportsPerDay(process.env.ADS_REPORTS_PER_DAY),
 });
@@ -346,6 +352,11 @@ const syncPorts = {
 // Every automated provider write goes through one send path (T-0702, invariant 20).
 const outboundWrites = new OutboundWriteRepository(handlerDb.db);
 const outbound = new OutboundQueue({ queue, writes: outboundWrites });
+// T-1902, T-1903: the edits at Amazon Ads; a rule queues its own in its run's transaction.
+const adsChanges = new AdsChangeRepository(handlerDb.db, {
+  enqueue: (ctx, write) => outbound.enqueue(ctx, write),
+});
+const adsRules = new AdsRuleEngine(handlerDb.db, { changes: adsChanges });
 // The stock engine (T-0901): movements, targets and pushes through the outbound path above. CAT-6
 // back-fill reads the order lines stored while a listing was unmapped (M10).
 const stockEngine: StockEngine = new StockEngine(handlerDb.db, {
@@ -678,6 +689,10 @@ await registerHandlers(queue, {
     queue,
     logger: log,
   }),
+  // T-1903 (AD-3): the runs of the advertising rules, their dry runs, and what they left open.
+  'ads.rule_run': adsRuleRunHandler({ rules: adsRules, notifier }),
+  'ads.rule_dry': adsRuleDryHandler({ rules: adsRules }),
+  'ads.rule_care': adsRuleCareHandler({ rules: adsRules, notifier }),
   'outbound.recover': outboundRecoverHandler({
     outbound,
     maintenance: (ctx) => connections.maintenance(ctx),
@@ -823,6 +838,14 @@ const closePlatformJobs = await startPlatformJobs({
   // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
   watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
   watchAds: (directory) => sweepAdsWatch({ directory, queue }),
+  // T-1903 (AD-3): the rules that are due, every five minutes.
+  runAdsRules: (directory) =>
+    sweepAdsRules({
+      directory,
+      tenancy: new Tenancy(bookkeepingDb.db),
+      rules: new AdsRuleEngine(bookkeepingDb.db, { changes: adsChanges }),
+      queue,
+    }),
   askNextAdsReport: () => sendNextAdsReport({ slot: adsSlot, queue }),
   // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily; and the
   // reminders of eBay's signing key (T-1704).

@@ -56,6 +56,11 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['ads_changes', 'Advertising edits and their results'],
   ['ads_campaign_drafts', 'New campaigns made in OmniBridge'],
   ['ads_draft_parts', 'Products and keywords of those new campaigns'],
+  ['ads_rules', 'Advertising rules'],
+  ['ads_rule_campaigns', 'Campaigns those rules are for'],
+  ['ads_rule_runs', 'Runs of those rules'],
+  ['ads_rule_run_items', 'What each run looked at and changed'],
+  ['ads_rule_budgets', 'Usual budgets to put back'],
   ['credentials', 'Access tokens'],
 ];
 /** What the same store also holds for an eBay account (CS-1, CS-3). */

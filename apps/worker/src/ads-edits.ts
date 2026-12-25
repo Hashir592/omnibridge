@@ -124,6 +124,7 @@ interface Run {
   write: OutboundSend;
   open: AdsOpenWrite;
   settle: (results: AdsChangeResult[], seen?: AdsSeen) => Promise<void>;
+  /** Goes back to the queue when one of them was withdrawn since it was read. */
   markSent: (changes: readonly AdsOpenChange[], sent: boolean) => Promise<void>;
   /** Just before a write: goes on only while both switches are off. */
   mayGoOn: () => Promise<void>;
@@ -220,14 +221,19 @@ async function changeValues(run: Run): Promise<void> {
       results.push(problemOf(change, 'changed_at_amazon'));
     } else toSend.push(change);
   }
-  const seen = (rows: ReadonlyMap<string, Current>): AdsSeen => ({
+  const seen = (rows: ReadonlyMap<string, Current>, ours: (rowId: string) => boolean): AdsSeen => ({
     level: levelOf(open) === 'addition' ? 'target' : (levelOf(open) as AdsSeen['level']),
     rows: [...new Map(open.changes.map((c) => [c.rowId, c.amazonId]))].flatMap(([id, amazonId]) => {
       const row = rows.get(amazonId);
-      return row === undefined ? [] : [{ id, state: row.state, pence: row.pence }];
+      return row === undefined ? [] : [{ id, state: row.state, pence: row.pence, ours: ours(id) }];
     }),
   });
-  await run.settle(results, seen(now));
+  // An edit that was sent before may be what Amazon has now.
+  const sentBefore = new Set(open.changes.flatMap((c) => (c.sent ? [c.rowId] : [])));
+  await run.settle(
+    results,
+    seen(now, (id) => sentBefore.has(id)),
+  );
   if (toSend.length === 0) return;
 
   // A row's state and its money go as one item.
@@ -293,7 +299,7 @@ async function changeValues(run: Run): Promise<void> {
   });
   await run.settle(
     said.results.map((r) => (r.done ? { id: r.id, done: true } : r)),
-    seen(changed),
+    seen(changed, () => true),
   );
   await run.markSent(said.notDone, false);
   if (!said.complete) throw notSure();
@@ -643,14 +649,13 @@ export function adsEditOperations(
         write,
         open,
         settle,
-        markSent: (list, sent) =>
-          inWorkspace((ctx) =>
-            deps.changes.markSent(
-              ctx,
-              list.map((c) => c.id),
-              sent ? now() : null,
-            ),
-          ),
+        markSent: async (list, sent) => {
+          const ids = list.map((c) => c.id);
+          const marked = await inWorkspace((ctx) =>
+            deps.changes.markSent(ctx, ids, sent ? now() : null),
+          );
+          if (!marked) throw new ProviderPending('amazon_ads', now(), {});
+        },
         mayGoOn: switchesOff(write),
       };
       try {

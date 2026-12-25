@@ -285,6 +285,8 @@ export const NOTIFICATION_TYPES: readonly NotificationType[] = [
     'INT-5',
   ),
   t('ads.rule_changes', 'Ads rule run made changes', ['info'], ['derived'], 'advertising', 'AD-3'),
+  // T-1903 (ADR-116 15): old data, too many changes, a switch, or an edit that Amazon refused.
+  t('ads.rule_stopped', 'Ads rule did not run', ['warning'], ['derived'], 'advertising', 'AD-3'),
   t(
     'platform.report_failure',
     'Report or parser failure',

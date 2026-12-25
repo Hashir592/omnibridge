@@ -1,5 +1,10 @@
 import { pageOffset, pageResult } from '@omnibridge/contract';
-import type { AdsEditSchema, advertisingRoutes } from '@omnibridge/contract';
+import type {
+  AdsEditSchema,
+  AdsRuleActionSchema,
+  AdsRuleSchema,
+  advertisingRoutes,
+} from '@omnibridge/contract';
 import {
   addDays,
   adsPhraseAllowed,
@@ -9,8 +14,10 @@ import {
   readAdsCsv,
   type AdsEdit,
   type AdsMetrics,
+  type AdsRuleAction,
   type DayRange,
   type ProfitCompare,
+  type TenantContext,
 } from '@omnibridge/core';
 import {
   AdsEditRefused,
@@ -19,6 +26,11 @@ import {
   type AdsDraft,
   type AdsDraftRepository,
   type AdsImportRepository,
+  type AdsRule,
+  type AdsRuleInput,
+  type AdsRuleRepository,
+  type AdsRuleRun,
+  type AdsRuleRunItem,
 } from '@omnibridge/db';
 import type {
   AdsCampaignRow,
@@ -37,7 +49,7 @@ import { given, refused } from './finance.ts';
 
 /*
  * M19 Amazon Ads (ADR-116). The figures and the settings (T-1901), the edits, new campaigns, the
- * negative keyword finder and uploads (T-1902); T-1903 brings the rules.
+ * negative keyword finder and uploads (T-1902), the rules and their run log (T-1903).
  * Company scope is row-level security, as in Finance; a day is a London day.
  */
 
@@ -46,6 +58,9 @@ export interface AdvertisingOptions {
   changes: AdsChangeRepository;
   drafts: AdsDraftRepository;
   imports: AdsImportRepository;
+  rules: AdsRuleRepository;
+  /** Queues the working out of a dry run, in the request's transaction. */
+  tryRule: (ctx: TenantContext, run: { id: string; channelAccountId: string }) => Promise<void>;
   now?: () => Date;
 }
 
@@ -107,6 +122,95 @@ const settings = (s: StoredAdsSettings) => ({
   rule_wait_days: s.ruleWaitDays,
   rule_max_changes: s.ruleMaxChanges,
   version: s.version,
+});
+
+// ---- Rules (AD-3) ------------------------------------------------------------------------------
+
+type RuleWords = Omit<
+  z.output<typeof AdsRuleSchema>,
+  | 'id'
+  | 'profile_id'
+  | 'company_id'
+  | 'position'
+  | 'on'
+  | 'version'
+  | 'dry_run'
+  | 'next_run_at'
+  | 'last_run'
+>;
+
+function actionOf(a: z.output<typeof AdsRuleActionSchema>): AdsRuleAction {
+  if (a.kind === 'set_budget') return { kind: a.kind, amountPence: a.amount_pence };
+  return 'percent_bp' in a ? { kind: a.kind, percentBp: a.percent_bp } : { kind: a.kind };
+}
+function actionBody(a: AdsRuleAction): z.input<typeof AdsRuleActionSchema> {
+  if (a.kind === 'set_budget') return { kind: a.kind, amount_pence: a.amountPence };
+  return 'percentBp' in a ? { kind: a.kind, percent_bp: a.percentBp } : { kind: a.kind };
+}
+const ruleInput = (r: RuleWords): AdsRuleInput => ({
+  name: r.name,
+  appliesTo: r.applies_to,
+  campaignIds: r.campaign_ids,
+  conditions: r.conditions,
+  lookbackDays: r.lookback_days,
+  action: actionOf(r.action),
+  schedule: r.schedule,
+  maxChangeBp: r.max_change_bp,
+  minBidPence: r.min_bid_pence,
+  maxBidPence: r.max_bid_pence,
+});
+const ruleBody = (r: AdsRule) => ({
+  id: r.id,
+  profile_id: r.profileId,
+  company_id: r.companyId,
+  name: r.name,
+  applies_to: r.appliesTo,
+  campaign_ids: r.campaignIds,
+  conditions: r.conditions,
+  lookback_days: r.lookbackDays,
+  action: actionBody(r.action),
+  schedule: r.schedule,
+  max_change_bp: r.maxChangeBp,
+  min_bid_pence: r.minBidPence,
+  max_bid_pence: r.maxBidPence,
+  position: r.position,
+  on: r.on,
+  version: r.version,
+  dry_run: r.dryRun && { run_id: r.dryRun.runId, at: r.dryRun.at.toISOString() },
+  next_run_at: r.nextRunAt?.toISOString() ?? null,
+  last_run: r.lastRun && {
+    id: r.lastRun.id,
+    at: r.lastRun.at.toISOString(),
+    state: r.lastRun.state,
+  },
+});
+const runBody = (r: AdsRuleRun) => ({
+  id: r.id,
+  rule_id: r.ruleId,
+  rule_name: r.ruleName,
+  rule_version: r.ruleVersion,
+  dry: r.dry,
+  state: r.state,
+  stopped: r.stopped,
+  range: r.range,
+  items_checked: r.itemsChecked,
+  items_matched: r.itemsMatched,
+  changes: r.changes,
+  started_at: r.startedAt.toISOString(),
+  finished_at: r.finishedAt?.toISOString() ?? null,
+});
+const runItem = (i: AdsRuleRunItem) => ({
+  label: i.label,
+  campaign: i.campaign,
+  action: i.action,
+  old_value: i.old,
+  new_value: i.new,
+  metrics: i.metrics && metrics(i.metrics),
+  capped: i.capped,
+  skipped: i.skipped,
+  change_id: i.changeId,
+  state: i.state,
+  problem: i.problem,
 });
 
 /** The contract's edit as the rules know it: what it is about, what was seen, what it becomes. */
@@ -208,6 +312,21 @@ const REFUSALS = {
     code: 'conflict',
     detail: 'This campaign has not stopped, so there is nothing to go on with.',
   },
+  dry_run_needed: {
+    status: 409,
+    code: 'dry_run_needed',
+    detail: 'Try this rule first. Every change to a rule needs a new dry run.',
+  },
+  too_many_rules: {
+    status: 409,
+    code: 'conflict',
+    detail: 'This profile has as many rules as it can have. Delete one first.',
+  },
+  rules_changed: {
+    status: 409,
+    code: 'conflict',
+    detail: 'The list of rules has changed. Read it again.',
+  },
   ads_connected: {
     status: 409,
     code: 'ads_connected',
@@ -308,7 +427,7 @@ export function advertisingHandlers(
     getAdsRuleRun: notFound,
   };
   if (options === undefined) return unbuilt;
-  const { figures, changes, drafts, imports, now = () => new Date() } = options;
+  const { figures, changes, drafts, imports, rules, tryRule, now = () => new Date() } = options;
 
   const period = (q: PeriodQuery) => {
     const yesterday = addDays(londonDate(now()), -1);
@@ -585,6 +704,70 @@ export function advertisingHandlers(
           min_spend_pence: Number(found.minSpend),
           freshness: found.freshness && freshness(found.freshness),
         },
+      };
+    },
+    listAdsRules: async ({ tenant, query }) => {
+      const items = await rules.list(tenant, placed(query)).catch(adsRefused);
+      return { status: 200, body: { items: items.map(ruleBody) } };
+    },
+    createAdsRule: async ({ tenant, session, request, body }) => {
+      const by = { userId: session.userId, ip: request.ip };
+      const made = await rules
+        .create(tenant, by, body.profile_id, ruleInput(body))
+        .catch(adsRefused);
+      return { status: 201, body: ruleBody(made) };
+    },
+    updateAdsRule: async ({ tenant, session, request, params, body }) => {
+      const by = { userId: session.userId, ip: request.ip };
+      const saved = await rules
+        .update(tenant, by, params.ruleId, ruleInput(body), body.expected_version)
+        .catch(adsRefused);
+      return { status: 200, body: ruleBody(saved) };
+    },
+    deleteAdsRule: async ({ tenant, session, request, params }) => {
+      const by = { userId: session.userId, ip: request.ip };
+      await rules.remove(tenant, by, params.ruleId).catch(adsRefused);
+      return { status: 204, body: null };
+    },
+    orderAdsRules: async ({ tenant, session, request, body }) => {
+      const by = { userId: session.userId, ip: request.ip };
+      const items = await rules.order(tenant, by, body.profile_id, body.rule_ids).catch(adsRefused);
+      return { status: 200, body: { items: items.map(ruleBody) } };
+    },
+    switchAdsRule: async ({ tenant, session, request, params, body }) => {
+      const by = { userId: session.userId, ip: request.ip };
+      const saved = await rules
+        .switch(tenant, by, params.ruleId, {
+          on: body.on,
+          expectedVersion: body.expected_version,
+        })
+        .catch(adsRefused);
+      return { status: 200, body: ruleBody(saved) };
+    },
+    dryRunAdsRule: async ({ tenant, params, body }) => {
+      const { run, channelAccountId } = await rules
+        .dryRun(tenant, params.ruleId, body.expected_version)
+        .catch(adsRefused);
+      await tryRule(tenant, { id: run.id, channelAccountId });
+      return { status: 202, body: runBody(run) };
+    },
+    listAdsRuleRuns: async ({ tenant, query }) => {
+      const { items, total } = await rules
+        .runs(tenant, {
+          ...placed(query),
+          ...given({ ruleId: query.rule_id, dry: query.dry }),
+          page: { offset: pageOffset(query), limit: query.limit },
+        })
+        .catch(adsRefused);
+      return { status: 200, body: await pageOf(items.map(runBody), total, query) };
+    },
+    getAdsRuleRun: async ({ tenant, params, query }) => {
+      const { run, items, total } = await rules
+        .run(tenant, params.runId, { offset: pageOffset(query), limit: query.limit })
+        .catch(adsRefused);
+      return {
+        status: 200,
+        body: { run: runBody(run), items: await pageOf(items.map(runItem), total, query) },
       };
     },
     importAdsReport: async ({ tenant, session, request, body }) => {

@@ -20,6 +20,20 @@ export {
   type AdsEditPlace,
   type AdsEditProblem,
 } from './ads-edits.ts';
+export {
+  adsBudgetDay,
+  adsRuleMatches,
+  adsRuleMove,
+  adsRuleNextRun,
+  adsRuleRange,
+  adsRuleWinner,
+  type AdsRuleAction,
+  type AdsRuleCaps,
+  type AdsRuleCondition,
+  type AdsRuleMetric,
+  type AdsRuleMove,
+  type AdsRuleSchedule,
+} from './ads-rules.ts';
 export { readAdsCsv, type AdsCsvReading, type AdsCsvReport, type AdsCsvRow } from './ads-csv.ts';
 export {
   ADS_CONSENT_DAYS,

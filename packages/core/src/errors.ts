@@ -52,6 +52,8 @@ export const ERROR_CODES = [
   'edit_refused',
   // ADS-5 (M19): this company's advertising figures come from Amazon, so no file is taken.
   'ads_connected',
+  // AD-3 (M19): only the version of an advertising rule that was tried can be switched on.
+  'dry_run_needed',
 ] as const;
 
 export type ErrorCode = (typeof ERROR_CODES)[number];
