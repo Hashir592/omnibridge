@@ -441,6 +441,7 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
                 'marketplace_accounts_for_vat', now())`),
     ).toBe('OBF01');
     // F-M17-T1702-01: an invoice total never moves, out of a filed month or company or anywhere.
+    await fees.setInvoiceVat(ctx, by, { channelAccountId: amazon, month: '2026-11', vat: 5n });
     const total = (month: string) =>
       sql`WHERE channel_account_id = ${amazon}::uuid AND month = ${month}::date`;
     const moves = [
