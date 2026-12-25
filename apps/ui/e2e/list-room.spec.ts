@@ -6,6 +6,7 @@ test.use({ viewport: { width: 1745, height: 800 } });
 
 const lists = [
   { path: '/finance/expenses', table: 'Expenses', min: 580 },
+  { path: '/finance/transfers', table: 'Transfers', min: 580 },
   { path: '/finance/employees', table: 'Employees', min: 580 },
   { path: '/finance/payroll', table: 'Payroll', min: 580 },
   { path: '/stock', table: 'Stock by SKU', min: 580 },

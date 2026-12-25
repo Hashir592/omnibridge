@@ -22,22 +22,33 @@ function files(dir: string): string[] {
 /** Runtime imports (not `import type`) of a module, as paths relative to SRC or package names. */
 const IMPORT = /^import\s+([^;]*?)\s*from\s+['"]([^'"]+)['"]/gms;
 
+/** What each module imports at runtime: read once, because every app module starts a search. */
+const imports = new Map<string, string[]>();
+function runtimeImports(file: string): string[] {
+  let found = imports.get(file);
+  if (!found) {
+    let text = '';
+    try {
+      text = readFileSync(join(SRC, file), 'utf8');
+    } catch {
+      // Not a file of ours, so nothing to follow.
+    }
+    // `import type` disappears at build time, so it never pulls a module in.
+    found = [...text.matchAll(IMPORT)]
+      .filter((m) => !/^type\b/.test(m[1] ?? ''))
+      .map((m) => m[2] ?? '');
+    imports.set(file, found);
+  }
+  return found;
+}
+
 /** The chain from `start` to a module that imports msw, following runtime imports; null if none. */
 function mswChain(start: string): string[] | null {
   const seen = new Map<string, string | null>([[start, null]]);
   const queue = [start];
   while (queue.length > 0) {
     const file = queue.shift() as string;
-    let text = '';
-    try {
-      text = readFileSync(join(SRC, file), 'utf8');
-    } catch {
-      continue;
-    }
-    for (const m of text.matchAll(IMPORT)) {
-      // `import type` disappears at build time, so it never pulls a module in.
-      if (/^type\b/.test(m[1] ?? '')) continue;
-      const target = m[2] ?? '';
+    for (const target of runtimeImports(file)) {
       if (/^msw(\/|$)/.test(target)) {
         const chain = [file];
         let p = seen.get(file) ?? null;

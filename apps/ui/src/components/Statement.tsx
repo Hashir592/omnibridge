@@ -4,8 +4,12 @@ import { formatPence } from '../lib/format.ts';
 
 export interface StatementLine {
   label: ReactNode;
-  /** Integer pence per column; null shows a dash. */
+  /** Integer pence per column; null shows a dash, or `missing`. */
   values?: Array<number | null>;
+  /** What a null means, for example "Not connected". */
+  missing?: string;
+  /** Opens the rows behind the figure of a column (FIN-2); the figure is then a button. */
+  onOpen?: (column: number) => void;
   /** heading: a group title; line: an entry; subtotal and total: sums (total is the result). */
   kind?: 'heading' | 'line' | 'subtotal' | 'total';
   /** Shown under the label, for example where a figure comes from. */
@@ -14,6 +18,29 @@ export interface StatementLine {
   signal?: ReactNode;
   /** Right-hand text column, for example "+8.2%". */
   extra?: ReactNode;
+}
+
+/** A figure that opens the rows it is made of (FIN-2). */
+export function FigureButton({
+  pence,
+  of,
+  onClick,
+}: {
+  pence: number;
+  /** What the figure is, for the accessible name. */
+  of: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`${formatPence(pence)}, ${of}: show the rows`}
+      onClick={onClick}
+      className="num -mx-1.5 rounded-[4px] px-1.5 py-0.5 underline decoration-border decoration-1 underline-offset-4 outline-none hover:text-brand-600 hover:decoration-brand-600 focus-visible:outline-2 focus-visible:outline-brand-600"
+    >
+      {formatPence(pence)}
+    </button>
+  );
 }
 
 /**
@@ -108,7 +135,23 @@ export function Statement({
                       kind === 'total' && v !== null && v < 0 && 'text-danger',
                     )}
                   >
-                    {v === null ? <span className="text-ink-faint">-</span> : formatPence(v)}
+                    {v === null ? (
+                      l.missing ? (
+                        <span className="text-ink-muted">{l.missing}</span>
+                      ) : (
+                        <span className="text-ink-faint">-</span>
+                      )
+                    ) : l.onOpen ? (
+                      <FigureButton
+                        pence={v}
+                        of={`${typeof l.label === 'string' ? l.label : ''}${columns.length > 1 ? `, ${columns[j] ?? ''}` : ''}`}
+                        onClick={() => {
+                          l.onOpen?.(j);
+                        }}
+                      />
+                    ) : (
+                      formatPence(v)
+                    )}
                   </td>
                 ))}
                 {extraHeader !== undefined && (

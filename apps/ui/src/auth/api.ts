@@ -36,7 +36,7 @@ export interface ApiProblem {
 // browser (component tests).
 // fetch is looked up on each call, not captured here: in browsers that refuse service workers the
 // mock-ups replace window.fetch after this module has loaded (mocks/browser.ts).
-const api = createApiClient({
+export const api = createApiClient({
   baseUrl: globalThis.location.origin,
   fetch: (input) => globalThis.fetch(input),
 });
@@ -53,13 +53,13 @@ function csrfToken(): string | undefined {
 }
 
 /** The CSRF header for a state-changing call; asks the server for the cookie first if needed. */
-async function csrfHeaders(): Promise<Record<string, string>> {
+export async function csrfHeaders(): Promise<Record<string, string>> {
   if (csrfToken() === undefined) await api.GET('/auth/csrf');
   const token = csrfToken();
   return token === undefined ? {} : { 'x-csrf-token': token };
 }
 
-async function reply<T>(
+export async function reply<T>(
   call: Promise<{ data?: unknown; error?: unknown; response: Response }>,
 ): Promise<ApiReply<T>> {
   const { data, error, response } = await call;
@@ -445,7 +445,7 @@ export class ConsoleError extends Error {
   }
 }
 
-async function read<T>(
+export async function read<T>(
   call: Promise<{ data?: unknown; error?: unknown; response: Response }>,
 ): Promise<T> {
   const r = await reply<T>(call);
@@ -1064,7 +1064,7 @@ export interface ListingQuery {
 }
 
 /** Drops undefined keys, so the query string carries only the filters in use. */
-function defined<T extends object>(q: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
+export function defined<T extends object>(q: T): { [K in keyof T]?: Exclude<T[K], undefined> } {
   return Object.fromEntries(Object.entries(q).filter(([, v]) => v !== undefined)) as {
     [K in keyof T]?: Exclude<T[K], undefined>;
   };

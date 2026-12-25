@@ -201,6 +201,10 @@ export function resetFinanceMock(): void {
     };
   });
 
+  // ADR-115: one bill from the carrier for labels bought in OmniBridge.
+  const carrier = expenses.find((e) => e.category.name === 'Postage & carriage');
+  if (carrier) carrier.carrier_invoice = true;
+
   const template = (
     i: number,
     at: number,
@@ -280,6 +284,9 @@ export function resetFinanceMock(): void {
     );
 }
 resetFinanceMock();
+
+/** The expenses and payroll the Finance II figures count (financeFigures.ts). */
+export const mockCosts = () => ({ expenses, payroll });
 
 /* ---------- answers ---------- */
 
