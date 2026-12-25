@@ -8181,7 +8181,8 @@ export interface components {
           | 'channel_fee'
           | 'channel_invoice'
           | 'transfer'
-          | 'label';
+          | 'label'
+          | 'ad_campaign';
       };
       vat_pence: number;
     };
@@ -8210,7 +8211,8 @@ export interface components {
           | 'channel_fee'
           | 'channel_invoice'
           | 'transfer'
-          | 'label';
+          | 'label'
+          | 'ad_campaign';
       };
       vat_pence: number;
     };
