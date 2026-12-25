@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import type { Logger } from '@omnibridge/logger';
 import Fastify from 'fastify';
-import { adsRoutes, amazonRoutes } from './amazon.ts';
+import { adsRoutes } from './ads.ts';
+import { amazonRoutes } from './amazon.ts';
 import { dpdRoutes, evriRoutes, websiteRoutes } from './carriers.ts';
 import { ebayRoutes } from './ebay.ts';
 import { ScenarioStore, scenarioRoutes } from './scenarios.ts';
