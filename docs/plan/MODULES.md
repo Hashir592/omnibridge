@@ -407,7 +407,7 @@ Everything else is high, normal or light. M21 is itself the final review.
   - people controls
   - DP-9 gate
   - go-live checklist (§13.5)
-- **Cut (ADR-120):** T-2101, what needs no server: the platform-audit route, clearing one feedback text, the load test's scripts and data (high, S3). The rest waits for M22.
+- **Cut (ADR-120):** T-2101, what needs no server: the platform-audit route, clearing one feedback text, the load test's scripts and data (high, S3); T-2102, everything else, after M22 (S1 cuts it further).
 - **Owns:** SEC-14, SEC-15, SEC-17, SEC-18, OPS-5, DP-9, DP-10, DP-11, CAP-1, CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-8, AT-24, AT-25
 - **Depends on:** M22.
 - **External gate (to real data):** every DP-9 agreement signed and the pen test passed.
