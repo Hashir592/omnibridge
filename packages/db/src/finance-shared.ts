@@ -297,6 +297,21 @@ export interface ExpenseValues {
   notes: string | null;
   /** ADR-115 (2): its cost is in the label prices already; only its VAT counts. */
   carrierInvoice: boolean;
+  /** ADR-116 (11): Amazon's invoice for adverts whose reports are held; only its VAT counts. */
+  adInvoice: boolean;
+}
+
+type Marks = Pick<ExpenseValues, 'carrierInvoice' | 'adInvoice'>;
+
+/** An expense has one mark at most: a mark that is set takes the other one's place. */
+export function marksOf(
+  input: { [K in keyof Marks]?: Marks[K] },
+  before: Marks = { carrierInvoice: false, adInvoice: false },
+): Marks {
+  return {
+    carrierInvoice: input.carrierInvoice ?? (before.carrierInvoice && input.adInvoice !== true),
+    adInvoice: input.adInvoice ?? (before.adInvoice && input.carrierInvoice !== true),
+  };
 }
 
 /**
@@ -316,13 +331,13 @@ export async function insertExpense(
   const { rows } = await sql<{ id: string }>`
     INSERT INTO app.expenses (workspace_id, id, company_id, supplier_id, category_id,
       invoice_date, due_date, basis, net_pence, vat_pence, gross_pence, vat_rate_bp, vat_edited,
-      invoice_number, supplier_vat_number, status, paid_date, notes, carrier_invoice,
+      invoice_number, supplier_vat_number, status, paid_date, notes, carrier_invoice, ad_invoice,
       recurring_id, occurrence_date, created_at, updated_at)
     VALUES (${ctx.workspaceId}::uuid, ${id}::uuid, ${e.companyId}::uuid, ${e.supplier.id}::uuid,
       ${e.category.id}::uuid, ${e.invoiceDate}::date, ${e.dueDate}::date, ${e.basis}, ${e.net},
       ${e.vat}, ${e.gross}, ${e.vatRateBp}, ${e.vatEdited}, ${e.invoiceNumber},
       ${e.supplierVatNumber}, ${e.status}, ${e.paidDate}::date, ${e.notes},
-      ${e.carrierInvoice}, ${extra.occurrence?.recurringId ?? null}::uuid, ${extra.occurrence?.date ?? null}::date,
+      ${e.carrierInvoice}, ${e.adInvoice}, ${extra.occurrence?.recurringId ?? null}::uuid, ${extra.occurrence?.date ?? null}::date,
       ${at}, ${at})
     ON CONFLICT ON CONSTRAINT expenses_occurrence DO NOTHING RETURNING id`.execute(trx);
   if (rows.length === 0) return undefined;
@@ -351,6 +366,7 @@ export function expenseAudit(e: ExpenseValues): Record<string, unknown> {
     paid_date: e.paidDate,
     notes: auditText(e.notes),
     carrier_invoice: e.carrierInvoice,
+    ad_invoice: e.adInvoice,
   };
 }
 

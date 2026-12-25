@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   addDays,
+  londonDate,
   orderProfitCard,
   profitMoney,
   type CostAtRate,
@@ -13,7 +14,14 @@ import {
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import { AuditLog } from './audit.ts';
 import { pgCode } from './errors.ts';
-import { marketplaceSetting, pnlRows, SOLD, type FigureScope } from './figure-rows.ts';
+import {
+  adsProvisional,
+  holdsAds,
+  marketplaceSetting,
+  pnlRows,
+  SOLD,
+  type FigureScope,
+} from './figure-rows.ts';
 import {
   FinanceRefused,
   one,
@@ -47,6 +55,7 @@ export interface ProfitSignals {
   linesWithoutCogs: number;
   labelsWithoutCost: number;
   linesWithProvisionalVat: number;
+  adSpendProvisional: boolean;
 }
 
 export interface ProfitSummary {
@@ -76,6 +85,8 @@ export interface ProfitBreakdownRow {
 }
 
 export interface OrderProfit extends OrderProfitCard {
+  /** AD-6: "Allocated estimate", beside the profit and never in it. */
+  adSpendEstimate: { amount: bigint; profitAfter: bigint } | null;
   signals: {
     feesEstimated: boolean;
     feesMissing: boolean;
@@ -107,7 +118,7 @@ interface Asked {
   before: DayRange;
 }
 
-const LINES = ['sales', 'refunds', 'cogs', 'channel_fees', 'labels'] as const;
+const LINES = ['sales', 'refunds', 'cogs', 'channel_fees', 'ad_spend', 'labels'] as const;
 type ProfitLine = (typeof LINES)[number];
 const FOREVER: DayRange = { from: '0001-01-01', to: '9999-12-31' };
 
@@ -122,34 +133,40 @@ const HAS_FEE = sql`EXISTS (SELECT 1 FROM app.channel_entries e
     AND e.order_ref = o.external_order_id AND e.kind = 'fee')`;
 const LABEL_DAY = sql`(s.created_at AT TIME ZONE 'Europe/London')::date`;
 
-/** Sums of rows by some key. */
+const nothing = (ads: boolean): ProfitSums => ({
+  sales: { net: 0n, vat: 0n },
+  refunds: { net: 0n, vat: 0n },
+  fees: 0n,
+  cogs: 0n,
+  labels: 0n,
+  adSpend: ads ? 0n : null,
+});
+
+/** Sums of rows by some key. `ads`: whether there is an Ads report at all. */
 class Sums {
   readonly #by = new Map<string | null, ProfitSums>();
+  readonly #ads: boolean;
+
+  constructor(ads: boolean) {
+    this.#ads = ads;
+  }
 
   add(key: string | null, line: ProfitLine, net: bigint, vat: bigint): void {
     let sums = this.#by.get(key);
     if (sums === undefined) {
-      const none = () => ({ net: 0n, vat: 0n });
-      sums = { sales: none(), refunds: none(), fees: 0n, cogs: 0n, labels: 0n };
+      sums = nothing(this.#ads);
       this.#by.set(key, sums);
     }
     if (line === 'sales' || line === 'refunds') {
       sums[line].net += net;
       sums[line].vat += vat;
     } else if (line === 'channel_fees') sums.fees += net;
+    else if (line === 'ad_spend') sums.adSpend = (sums.adSpend ?? 0n) + net;
     else sums[line] += net;
   }
 
   money(key: string | null): ProfitMoney {
-    return profitMoney(
-      this.#by.get(key) ?? {
-        sales: { net: 0n, vat: 0n },
-        refunds: { net: 0n, vat: 0n },
-        fees: 0n,
-        cogs: 0n,
-        labels: 0n,
-      },
-    );
+    return profitMoney(this.#by.get(key) ?? nothing(this.#ads));
   }
 
   keys(): (string | null)[] {
@@ -158,7 +175,9 @@ class Sums {
 }
 
 const isEmpty = (m: ProfitMoney) =>
-  [m.grossSales, m.refunds, m.outputVat, m.channelFees, m.cogs, m.labelCost].every((n) => n === 0n);
+  [m.grossSales, m.refunds, m.outputVat, m.channelFees, m.adSpend ?? 0n, m.cogs, m.labelCost].every(
+    (n) => n === 0n,
+  );
 
 export class ProfitRepository {
   readonly #db: Kysely<MainDb>;
@@ -191,7 +210,11 @@ export class ProfitRepository {
         previous: then.total,
         series: now.series,
         beforeSeries: then.series,
-        signals: { ...now.signals, ...(await readMissing(trx, scope)) },
+        signals: {
+          ...now.signals,
+          ...(await readMissing(trx, scope)),
+          adSpendProvisional: await adsProvisional(trx, scope, londonDate(this.#now())),
+        },
       };
     });
   }
@@ -377,8 +400,9 @@ async function readDays(
               JOIN app.order_lines l ON l.workspace_id = o.workspace_id AND l.order_id = o.id
              WHERE ${placedIn(scope)} AND ${SOLD} GROUP BY o.tax_point_date) s
      GROUP BY s.day`.execute(trx);
-  const days = new Sums();
-  const all = new Sums();
+  const ads = await holdsAds(trx, scope);
+  const days = new Sums(ads);
+  const all = new Sums(ads);
   for (const r of rows) {
     days.add(r.day, r.line, BigInt(r.net), BigInt(r.vat));
     all.add(null, r.line, BigInt(r.net), BigInt(r.vat));
@@ -445,7 +469,7 @@ async function byAccount(
   then: FigureScope,
   by: Exclude<ProfitBreakdownBy, 'sku'>,
 ): Promise<ProfitBreakdownRow[]> {
-  const accounts = await readAccounts(trx, now);
+  const accounts = await readAccounts(trx, now, by === 'channel_account');
   const clusters = by === 'cluster' ? await readClusters(trx, now.ctx) : [];
   const clusterOf = new Map(clusters.flatMap((c) => c.accounts.map((a) => [a.id, c.id])));
   const read = async (scope: FigureScope): Promise<Sums> => {
@@ -465,7 +489,7 @@ async function byAccount(
           AND so.workspace_id = ${scope.ctx.workspaceId}::uuid AND so.shipment_id = r.source_id
         LEFT JOIN app.orders o ON o.workspace_id = so.workspace_id AND o.id = so.order_id
        GROUP BY 1, 2, 3`.execute(trx);
-    const sums = new Sums();
+    const sums = new Sums(await holdsAds(trx, scope));
     for (const r of rows) {
       const key =
         by === 'company'
@@ -661,7 +685,7 @@ async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
     UNION ALL
     SELECT r.sku_id, true, '0', '0', '0', '0', sum(r.net)::text, false
       FROM ${profitRows(scope, ['cogs'])} GROUP BY r.sku_id`.execute(trx);
-  const sums = new Sums();
+  const sums = new Sums(await holdsAds(trx, scope));
   const allocated = new Set<string | null>();
   for (const r of rows) {
     sums.add(r.sku_id, r.sale ? 'sales' : 'refunds', BigInt(r.net), BigInt(r.vat));
@@ -670,6 +694,7 @@ async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
     sums.add(r.sku_id, 'cogs', BigInt(r.cogs), 0n);
     if (r.allocated) allocated.add(r.sku_id);
   }
+  for (const r of await adSpendBySku(trx, scope)) sums.add(r.sku_id, 'ad_spend', r.spend, 0n);
   const { rows: units } = await sql<{ sku_id: string | null; units: string }>`
     SELECT l.master_sku_id AS sku_id, sum(l.quantity)::text AS units
       FROM app.orders o
@@ -678,7 +703,87 @@ async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
   return { sums, units: new Map(units.map((u) => [u.sku_id, Number(u.units)])), allocated };
 }
 
+/** AD-6: the SKU of an advertised product is its listing's, in the profile's seller account. */
+const PRODUCT_SKU = sql`JOIN app.ads_profiles p ON p.workspace_id = d.workspace_id AND p.id = d.profile_id
+  JOIN app.listings i ON i.workspace_id = d.workspace_id
+    AND i.channel_account_id = p.amazon_account_id AND i.external_sku = d.seller_sku
+    AND i.master_sku_id IS NOT NULL`;
+
+/**
+ * AD-6: what the report on advertised products names, and the rest of the campaigns' spend in the row
+ * without a SKU: Sponsored Brands, a product without a listing, a listing without a SKU.
+ */
+async function adSpendBySku(
+  trx: Trx,
+  scope: FigureScope,
+): Promise<{ sku_id: string | null; spend: bigint }[]> {
+  const { rows } = await sql<{ sku_id: string | null; spend: string }>`
+    WITH campaign AS (
+      SELECT d.workspace_id, d.profile_id, d.day, d.campaign_id, d.spend_pence
+        FROM app.ads_campaign_days d
+       WHERE d.workspace_id = ${scope.ctx.workspaceId}::uuid
+         AND ${scope.companyId === undefined ? sql`true` : sql`d.company_id = ${scope.companyId}::uuid`}
+         AND d.day BETWEEN ${scope.range.from}::date AND ${scope.range.to}::date
+    ), product AS (
+      SELECT i.master_sku_id AS sku_id, sum(d.spend_pence) AS spend
+        FROM app.ads_product_days d
+        JOIN campaign c ON c.workspace_id = d.workspace_id AND c.profile_id = d.profile_id
+          AND c.day = d.day AND c.campaign_id = d.campaign_id
+        ${PRODUCT_SKU}
+       GROUP BY i.master_sku_id
+    )
+    SELECT sku_id, spend::text AS spend FROM product
+    UNION ALL
+    SELECT NULL, (coalesce((SELECT sum(spend_pence) FROM campaign), 0)
+                - coalesce((SELECT sum(spend) FROM product), 0))::text`.execute(trx);
+  return rows
+    .map((r) => ({ sku_id: r.sku_id, spend: BigInt(r.spend) }))
+    .filter((r) => r.spend !== 0n);
+}
+
 // ---- One order -------------------------------------------------------------------------------------
+
+/**
+ * AD-6: each SKU's advert spend of the order's day in its seller account, by the units sold that day.
+ * Null when the day's report on advertised products is not held for that account.
+ */
+async function adEstimate(trx: Trx, ctx: TenantContext, orderId: string): Promise<bigint | null> {
+  const { rows } = await sql<{ amount: string }>`
+    WITH placed AS (
+      SELECT o.workspace_id, o.id, o.channel_account_id, o.tax_point_date AS day
+        FROM app.orders o
+       WHERE o.workspace_id = ${ctx.workspaceId}::uuid AND o.id = ${orderId}::uuid
+         AND EXISTS (
+           SELECT 1 FROM app.ads_profiles p
+             JOIN app.ads_coverage c ON c.workspace_id = p.workspace_id AND c.profile_id = p.id
+              AND c.dataset = 'products'
+            WHERE p.workspace_id = o.workspace_id AND p.amazon_account_id = o.channel_account_id
+              AND o.tax_point_date BETWEEN c.from_day AND c.to_day)
+    ), sold AS (
+      SELECT l.master_sku_id AS sku_id, sum(l.quantity) AS units,
+             coalesce(sum(l.quantity) FILTER (WHERE o.id = x.id), 0) AS here
+        FROM placed x
+        JOIN app.orders o ON o.workspace_id = x.workspace_id
+          AND o.channel_account_id = x.channel_account_id AND o.tax_point_date = x.day
+        JOIN app.order_lines l ON l.workspace_id = o.workspace_id AND l.order_id = o.id
+       WHERE ${SOLD} AND l.master_sku_id IS NOT NULL
+       GROUP BY l.master_sku_id
+    ), spent AS (
+      SELECT i.master_sku_id AS sku_id, sum(d.spend_pence) AS spend
+        FROM placed x
+        JOIN app.ads_profiles own ON own.workspace_id = x.workspace_id
+          AND own.amazon_account_id = x.channel_account_id
+        JOIN app.ads_product_days d ON d.workspace_id = own.workspace_id
+          AND d.profile_id = own.id AND d.day = x.day
+        ${PRODUCT_SKU}
+       GROUP BY i.master_sku_id
+    )
+    SELECT round(coalesce((SELECT sum(s.spend * t.here / t.units)
+                             FROM spent s JOIN sold t ON t.sku_id = s.sku_id), 0))::text AS amount
+      FROM placed`.execute(trx);
+  const [found] = rows;
+  return found === undefined ? null : BigInt(found.amount);
+}
 
 async function readOrder(trx: Trx, ctx: TenantContext, orderId: string): Promise<OrderProfit> {
   const ws = sql`${ctx.workspaceId}::uuid`;
@@ -746,13 +851,17 @@ async function readOrder(trx: Trx, ctx: TenantContext, orderId: string): Promise
   const priced = labels.flatMap(({ cost, rate_bp }): CostAtRate[] =>
     cost === null ? [] : [{ cost: BigInt(cost), rateBp: Number(rate_bp) }],
   );
+  const card = orderProfitCard({
+    sales: total('sales', 'refunds'),
+    fees: order.fees_due ? null : total('channel_fees'),
+    labels: priced,
+    cogs: cogs.map((c) => ({ cost: BigInt(c.cost), rateBp: Number(c.rate_bp) })),
+  });
+  const estimate = await adEstimate(trx, ctx, orderId);
   return {
-    ...orderProfitCard({
-      sales: total('sales', 'refunds'),
-      fees: order.fees_due ? null : total('channel_fees'),
-      labels: priced,
-      cogs: cogs.map((c) => ({ cost: BigInt(c.cost), rateBp: Number(c.rate_bp) })),
-    }),
+    ...card,
+    adSpendEstimate:
+      estimate === null ? null : { amount: estimate, profitAfter: card.profit.exVat - estimate },
     signals: {
       feesEstimated: rows.some((r) => r.line === 'channel_fees' && r.derived),
       feesMissing: order.fees_due,
@@ -766,11 +875,16 @@ async function readOrder(trx: Trx, ctx: TenantContext, orderId: string): Promise
 
 // ---- Clusters --------------------------------------------------------------------------------------
 
-async function readAccounts(trx: Trx, { ctx, companyId }: FigureScope): Promise<Account[]> {
+/** `ads`: also Ads accounts, whose spend has a row of its own while no seller account is named. */
+async function readAccounts(
+  trx: Trx,
+  { ctx, companyId }: FigureScope,
+  ads = false,
+): Promise<Account[]> {
   const { rows } = await sql<{ id: string; name: string; provider: string; company_id: string }>`
     SELECT a.id, a.display_name AS name, a.provider, a.company_id FROM app.channel_accounts a
      WHERE a.workspace_id = ${ctx.workspaceId}::uuid
-       AND a.provider IN ('amazon', 'ebay', 'website')
+       AND a.provider = ANY (${['amazon', 'ebay', 'website', ...(ads ? ['amazon_ads'] : [])]}::text[])
        AND ${companyId === undefined ? sql`true` : sql`a.company_id = ${companyId}::uuid`}`.execute(
     trx,
   );

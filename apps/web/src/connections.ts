@@ -25,6 +25,7 @@ import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { oauthStateWorkspace } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
+import { reauthoriseAds, type AdsConnectOptions } from './ads-connect.ts';
 import { amazonCallback, reauthoriseAmazon, type AmazonConnectOptions } from './amazon.ts';
 import type { Handlers } from './contract.ts';
 import { browserState, consentPage } from './oauth-browser.ts';
@@ -65,7 +66,7 @@ export interface ConnectionOptions {
     flows: OAuthFlows;
     states: Pick<
       OAuthStateRepository,
-      'create' | 'createForAmazon' | 'take' | 'createForNew' | 'takeNew'
+      'create' | 'createForAmazon' | 'take' | 'createForNew' | 'createForNewAds' | 'takeNew'
     >;
     credentials: Pick<AccountCredentials, 'replace'>;
     /** The public tenancy for the OAuth return, which has no session (SameSite=Strict). */
@@ -79,6 +80,8 @@ export interface ConnectionOptions {
   };
   /** Connecting Amazon sellers (T-1801); without it those routes are off. */
   amazon?: AmazonConnectOptions;
+  /** Connecting Amazon Ads (T-1901); without it those routes are off. */
+  ads?: AdsConnectOptions;
   logger: Logger;
   now?: () => Date;
 }
@@ -304,6 +307,13 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
       if (found.provider === 'amazon' && o.amazon !== undefined) {
         const { amazon } = o;
         return reauthoriseAmazon({ ...o, amazon }, tenant, {
+          accountId: found.id,
+          userId: session.userId,
+        });
+      }
+      if (found.provider === 'amazon_ads' && o.ads !== undefined) {
+        const { ads } = o;
+        return reauthoriseAds({ ...o, ads }, tenant, {
           accountId: found.id,
           userId: session.userId,
         });

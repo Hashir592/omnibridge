@@ -4,6 +4,8 @@ import { loadKeyring } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AdsAccountRepository,
+  AdsFigureRepository,
   AmazonAccountRepository,
   AmazonHealthRepository,
   AmazonInboxRepository,
@@ -69,6 +71,8 @@ import {
   shippingDispatchPorts,
   QUEUE_SCHEMA,
   listingMappedJob,
+  adsProfilesJob,
+  adsStructureJob,
   amazonFirstCallJob,
   listingsDiscoverJob,
 } from '@omnibridge/queue';
@@ -292,6 +296,27 @@ const app = buildWebApp({
           });
         },
       },
+      // Connecting Amazon Ads (T-1901): the worker reads the profiles, and what is picked of them.
+      ads: {
+        accounts: new AdsAccountRepository(main.db),
+        channelAccounts: new ChannelAccountRepository(main.db),
+        readProfiles: async (ctx, channelAccountId, at) => {
+          await queue.send(adsProfilesJob, {
+            ctx,
+            channelAccountId,
+            idempotencyKey: `ads.profiles:${channelAccountId}:${String(at.getTime())}`,
+            payload: {},
+          });
+        },
+        readFigures: async (ctx, profile, at) => {
+          await queue.send(adsStructureJob, {
+            ctx,
+            channelAccountId: profile.channelAccountId,
+            idempotencyKey: `ads.structure:${profile.id}:${String(at.getTime())}`,
+            payload: { profile_id: profile.id },
+          });
+        },
+      },
       logger,
     };
   })(),
@@ -335,6 +360,7 @@ const app = buildWebApp({
         listings: catalogue,
         stock: stockEngine,
         amazon: new AmazonAccountRepository(main.db, { environment: mode }),
+        ads: new AdsAccountRepository(main.db),
       },
       logger,
     };
@@ -509,6 +535,7 @@ const app = buildWebApp({
     audit: new AuditLog(main.db),
   },
   profit: { repo: new ProfitRepository(main.db), audit: new AuditLog(main.db) },
+  advertising: { figures: new AdsFigureRepository(main.db) },
   forecast: { repo: new ForecastRepository(main.db), audit: new AuditLog(main.db) },
   // Home (T-2002) counts with the repositories of the lists it opens (HOME-2).
   home: {

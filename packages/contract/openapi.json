@@ -42,7 +42,9 @@
               "period_filed",
               "figures_changed",
               "account_codes_missing",
-              "not_set_up"
+              "not_set_up",
+              "already_connected",
+              "confirmation_required"
             ]
           },
           "detail": { "type": "string" },
@@ -11022,7 +11024,9 @@
               "period_filed",
               "figures_changed",
               "account_codes_missing",
-              "not_set_up"
+              "not_set_up",
+              "already_connected",
+              "confirmation_required"
             ]
           },
           "detail": { "type": "string" },
@@ -22911,7 +22915,9 @@
                 "export.created",
                 "audit_log.exported",
                 "deletion.run",
-                "ads.changed"
+                "ads.changed",
+                "advertising.profiles_changed",
+                "advertising.settings_changed"
               ]
             },
             "in": "query",
@@ -23140,7 +23146,9 @@
                 "export.created",
                 "audit_log.exported",
                 "deletion.run",
-                "ads.changed"
+                "ads.changed",
+                "advertising.profiles_changed",
+                "advertising.settings_changed"
               ]
             },
             "in": "query",

@@ -1,5 +1,5 @@
 import { requireEnv } from '@omnibridge/core';
-import { createMainDb, mainDbConfig, OperatorAccounts } from '@omnibridge/db';
+import { createMainDb, endAllAds, mainDbConfig, OperatorAccounts } from '@omnibridge/db';
 import { operatorCommand } from './operator-command.ts';
 
 /**
@@ -14,6 +14,7 @@ const main = createMainDb(mainDbConfig('omnibridge-operator', 1), (err) => {
 try {
   process.exitCode = await operatorCommand(process.argv.slice(2), {
     accounts: new OperatorAccounts(main.db),
+    endAllAds: (at) => endAllAds(main.db, at),
     appOrigin: requireEnv('APP_ORIGIN'),
     now: () => new Date(),
     print: (line) => process.stdout.write(`${line}\n`),

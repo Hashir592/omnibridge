@@ -70,6 +70,8 @@ export async function startPlatformJobs({
   runEbayHourly,
   watchEbayTermination,
   watchAmazon,
+  watchAds,
+  askNextAdsReport,
   watchAmazonApp,
   readAmazonMail,
   makeSigningKey,
@@ -104,6 +106,10 @@ export async function startPlatformJobs({
   runEbayHourly: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1801: one amazon.watch job per workspace (AMZ-12, AMZ-13), hourly. */
   watchAmazon: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1901: one ads.watch job per workspace (AD-5), hourly. */
+  watchAds: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1901: the platform's next Ads report, if one may be asked for (ADS-4), every minute. */
+  askNextAdsReport: () => Promise<boolean>;
   /** T-1801: the Amazon app's own limits (AMZ-2, AMZ-10), daily. */
   watchAmazonApp: () => Promise<{ reminders: number; used: number }>;
   /** T-1803: the mailbox Amazon sends buyer messages to (CS-6), every 2 minutes. */
@@ -174,6 +180,12 @@ export async function startPlatformJobs({
       },
       'amazon.watch-sweep': async () => {
         await watchAmazon(directory);
+      },
+      'ads.watch-sweep': async () => {
+        await watchAds(directory);
+      },
+      'ads.queue': async () => {
+        await askNextAdsReport();
       },
       'amazon.app-watch': async () => {
         await watchAmazonApp();

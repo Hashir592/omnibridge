@@ -27,6 +27,7 @@
     "@omnibridge/logger": "workspace:*",
     "@omnibridge/mail": "workspace:*",
     "@omnibridge/order-ingest": "workspace:*",
+    "@omnibridge/provider-ads": "workspace:*",
     "@omnibridge/provider-amazon": "workspace:*",
     "@omnibridge/provider-ebay": "workspace:*",
     "@omnibridge/provider-evri": "workspace:*",
