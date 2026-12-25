@@ -680,7 +680,7 @@ BEGIN
 END
 $$;
 REVOKE ALL ON FUNCTION app.ads_account_purge(uuid, timestamptz) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.ads_account_purge(uuid, timestamptz) TO ob_tenant_rw;
+GRANT EXECUTE ON FUNCTION app.ads_account_purge(uuid, timestamptz) TO ob_worker;
 
 -- ---- Amazon's invoice for the adverts (ADR-116 11) ---------------------------------------------
 

@@ -197,13 +197,14 @@ export interface OAuthStatesTable {
   used_at: Date | null;
 }
 
-/** AMZ-6 (1): a state that starts a new Amazon account (0080). */
+/** AMZ-6 (1), ADS-2: a state that starts a new Amazon or Ads account (0080, 0112). */
 export interface AmazonConnectStatesTable {
   workspace_id: string;
   state_hash: Buffer;
   company_id: string;
   display_name: string;
   user_id: string;
+  provider: 'amazon' | 'amazon_ads';
   created_at: Date;
   expires_at: Date;
   used_at: Date | null;

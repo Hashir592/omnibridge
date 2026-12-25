@@ -65,6 +65,8 @@ export interface ProfitSums {
   fees: bigint;
   cogs: bigint;
   labels: bigint;
+  /** Null: no Ads account. It takes nothing off the profit, and is never shown as 0. */
+  adSpend: bigint | null;
 }
 
 export interface ProfitMoney {
@@ -74,21 +76,24 @@ export interface ProfitMoney {
   refunds: bigint;
   outputVat: bigint;
   channelFees: bigint;
+  adSpend: bigint | null;
   cogs: bigint;
   labelCost: bigint;
   contributionProfit: bigint;
   marginBp: number | null;
 }
 
-/** PRF-2. Ad spend comes with M19: until then the profit is without it. */
-export function profitMoney({ sales, refunds, fees, cogs, labels }: ProfitSums): ProfitMoney {
+/** PRF-2 */
+export function profitMoney(sums: ProfitSums): ProfitMoney {
+  const { sales, refunds, fees, cogs, labels, adSpend } = sums;
   const kept = sales.net + refunds.net;
-  const contributionProfit = kept - fees - cogs - labels;
+  const contributionProfit = kept - fees - (adSpend ?? 0n) - cogs - labels;
   return {
     grossSales: sales.net + sales.vat,
     refunds: -(refunds.net + refunds.vat),
     outputVat: sales.vat + refunds.vat,
     channelFees: fees,
+    adSpend,
     cogs,
     labelCost: labels,
     contributionProfit,
