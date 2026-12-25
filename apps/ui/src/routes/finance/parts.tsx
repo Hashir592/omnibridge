@@ -562,7 +562,7 @@ export function ReferenceFields({
               ...(e.target.checked ? { adInvoice: false } : {}),
             });
           }}
-          className="mt-0.5 size-4 accent-brand-600"
+          className="mt-0.5 size-4 shrink-0 accent-brand-600"
         />
         <span>
           The carrier’s invoice for labels bought in OmniBridge
@@ -582,7 +582,7 @@ export function ReferenceFields({
                 ...(e.target.checked ? { carrierInvoice: false } : {}),
               });
             }}
-            className="mt-0.5 size-4 accent-brand-600"
+            className="mt-0.5 size-4 shrink-0 accent-brand-600"
           />
           <span>
             Amazon’s invoice for these adverts

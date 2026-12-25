@@ -4,7 +4,6 @@
  * ticked (PERM-3), admin pages need an admin (PERM-4), and data covers permitted companies only.
  */
 import { HttpResponse, http } from 'msw/http';
-import { adsOverview } from './ads.ts';
 import { userHandlers } from './admin.ts';
 import { privacyHandlers } from './privacy.ts';
 import { auditHandlers } from './audit.ts';
@@ -47,11 +46,6 @@ export const previewHandlers = [
   // The T-1803 routes: Amazon buyer messages and their set-up (T-0329).
   ...amazonMessagesHandlers,
 
-  // Wave 2
-  http.get('*/api/mock/advertising', ({ request }) => {
-    const allowed = gate('advertising');
-    return allowed ? HttpResponse.json(adsOverview(allowed, params(request))) : forbidden();
-  }),
   // The real T-1401 routes: reminders and notes.
   ...toolHandlers,
   // The real audit routes (AUD-4, T-0323).
