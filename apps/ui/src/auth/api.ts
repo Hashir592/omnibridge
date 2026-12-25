@@ -53,13 +53,13 @@ function csrfToken(): string | undefined {
 }
 
 /** The CSRF header for a state-changing call; asks the server for the cookie first if needed. */
-async function csrfHeaders(): Promise<Record<string, string>> {
+export async function csrfHeaders(): Promise<Record<string, string>> {
   if (csrfToken() === undefined) await api.GET('/auth/csrf');
   const token = csrfToken();
   return token === undefined ? {} : { 'x-csrf-token': token };
 }
 
-async function reply<T>(
+export async function reply<T>(
   call: Promise<{ data?: unknown; error?: unknown; response: Response }>,
 ): Promise<ApiReply<T>> {
   const { data, error, response } = await call;

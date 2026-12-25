@@ -26,6 +26,7 @@ import {
   type ProfitSummary,
 } from './sales-profit-api.ts';
 import { ProfitBreakdown } from './sales-profit-breakdown.tsx';
+import { ProfitClusters } from './sales-profit-clusters.tsx';
 import { ProfitChart } from './sales-profit-chart.tsx';
 import {
   counted,
@@ -242,6 +243,7 @@ function SalesProfit() {
                 set({ size: size === 50 ? undefined : size });
               }}
             />
+            {by === 'cluster' && <ProfitClusters />}
             <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
               {by === 'sku'
                 ? "Allocated estimate: an order's fees and label cost are shared over its items by net sales."

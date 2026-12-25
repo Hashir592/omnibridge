@@ -42,7 +42,12 @@ vi.mock('../components/TabGate.tsx', () => ({
 }));
 vi.mock('../app/session.tsx', () => ({
   useAppState: () => ({
-    session: { tabs: ['sales-profit'], companies: [{ id: 'co_1' }, { id: 'co_2' }] },
+    session: {
+      user: { isAdmin: false },
+      tabs: ['sales-profit'],
+      companies: [{ id: 'co_1' }, { id: 'co_2' }],
+      channelAccounts: [],
+    },
     persona: 'admin',
     companyId: app.companyId,
     company: (id: string) => ({ id, tradingName: `Company ${id}`, badgeColour: '#2F7F7A' }),
@@ -329,7 +334,7 @@ describe('the Sales & Profit screen', () => {
     expect(rest?.textContent).not.toContain('Allocated estimate');
   });
 
-  it('[PRF-3] by cluster: names, the rest row, and no button that does nothing', async () => {
+  it('[PRF-3] by cluster: names, the rest row, and no cluster button without an admin', async () => {
     url.search = { by: 'cluster' };
     render();
     const t = await table();
