@@ -8,7 +8,6 @@ import { adsOverview } from './ads.ts';
 import { userHandlers } from './admin.ts';
 import { privacyHandlers } from './privacy.ts';
 import { auditHandlers } from './audit.ts';
-import { pnl, vatFor } from './finance.ts';
 import { amazonHealthHandlers } from './amazonHealthApi.ts';
 import { amazonMessagesHandlers } from './amazonMessagesApi.ts';
 import { ebayServiceHandlers } from './ebayServiceApi.ts';
@@ -39,17 +38,6 @@ export const previewHandlers = [
     if (!allowed) return forbidden();
     const d = skuDetail(allowed, String(p.id));
     return d ? HttpResponse.json(d) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
-  }),
-
-  http.get('*/api/mock/finance/vat/:companyId', ({ params: p }) => {
-    const allowed = gate('finance');
-    if (!allowed) return forbidden();
-    const v = vatFor(allowed, String(p.companyId));
-    return v ? HttpResponse.json(v) : HttpResponse.json({ code: 'not_found' }, { status: 404 });
-  }),
-  http.get('*/api/mock/finance/pnl', ({ request }) => {
-    const allowed = gate('finance');
-    return allowed ? HttpResponse.json(pnl(allowed, params(request))) : forbidden();
   }),
 
   // The real T-1802 routes: Amazon health, feedback and review requests (T-0327).

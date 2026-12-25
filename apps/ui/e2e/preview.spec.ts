@@ -51,9 +51,7 @@ const screens = [
   { name: 'stock list', path: '/stock', ready: 'of 200 SKUs' },
   { name: 'unmapped listings', path: '/stock/listings', ready: 'Not mapped' },
   { name: 'sales and profit', path: '/sales-profit', ready: 'How contribution profit is made' },
-  { name: 'VAT quarters', path: '/finance', ready: 'VAT payable' },
   { name: 'expenses', path: '/finance/expenses', ready: 'Invoice date' },
-  { name: 'profit and loss', path: '/finance?section=pnl', ready: 'Gross profit' },
   { name: 'eBay health', path: '/account-health/ebay', ready: 'Transaction defect rate' },
   { name: 'users', path: '/users', ready: 'Two-step sign-in' },
   { name: 'user access', path: '/users/usr_5', ready: 'Tabs this user can see' },
@@ -220,7 +218,7 @@ test('[PERM-3] a child user opening an admin page by link sees no data', async (
     dispatchEvent(new PopStateEvent('popstate'));
   });
   await expect(page.getByText('You do not have access to this page')).toBeVisible();
-  await expect(page.getByText('VAT payable')).toHaveCount(0);
+  await expect(page.getByText('To pay to HMRC')).toHaveCount(0);
 });
 
 // [CS-6] Amazon messages moved to amazon-messages.spec.ts with the T-1803 routes (T-0329).

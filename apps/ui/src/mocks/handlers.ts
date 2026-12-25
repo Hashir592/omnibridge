@@ -14,6 +14,7 @@ import { shippingHandlers } from './shippingApi.ts';
 import { websiteHandlers } from './websiteApi.ts';
 import { connectionHandlers } from './connections.ts';
 import { financeHandlers } from './financeApi.ts';
+import { financeFigureHandlers } from './financeFiguresApi.ts';
 import { orders } from './data.ts';
 import { orderDetail } from './detail.ts';
 import { computeGroups, dismissGroup, removeFromGroup } from './groups.ts';
@@ -95,6 +96,7 @@ export const handlers = [
   ...shippingHandlers,
   ...websiteHandlers,
   ...financeHandlers,
+  ...financeFigureHandlers,
   ...previewHandlers,
 
   // The workspace settings an admin changes (T-0902).

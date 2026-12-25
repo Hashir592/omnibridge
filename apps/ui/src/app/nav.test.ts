@@ -55,10 +55,9 @@ describe('the list of built screens (ADR-103)', () => {
     expect(startItem(child('advertising'), false)).toBeUndefined();
   });
 
-  it('[NFR-8] VAT and P&L stay out of Finance until they are built', () => {
-    expect(isShown('finance-vat', false)).toBe(false);
-    expect(isShown('finance-pnl', false)).toBe(false);
-    expect(isShown('finance-vat', true)).toBe(true);
+  it('[VQ-1] [PL-1] VAT and the P&L are built', () => {
+    expect(isShown('finance-vat', false)).toBe(true);
+    expect(isShown('finance-pnl', false)).toBe(true);
   });
 
   it('[CS-1] [CS-6] [HLT-3] the eBay screens and the Amazon messages are built', () => {

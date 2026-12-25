@@ -15,7 +15,7 @@ interface DialogProps {
   /** Buttons, right-aligned; put the main action last. */
   footer?: ReactNode;
   children?: ReactNode;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg' | 'xl';
 }
 
 /** A centred dialog. Focus is trapped inside; Escape and the X close it. */
@@ -32,6 +32,7 @@ export function Dialog({
     sm: 'w-[min(400px,calc(100vw-32px))]',
     md: 'w-[min(520px,calc(100vw-32px))]',
     lg: 'w-[min(720px,calc(100vw-32px))]',
+    xl: 'w-[min(960px,calc(100vw-32px))]',
   }[size];
   return (
     <BaseDialog.Root open={open} onOpenChange={onOpenChange}>
