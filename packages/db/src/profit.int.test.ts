@@ -570,6 +570,36 @@ describe('Sales & Profit (T-2001)', () => {
     expect(row(rows, null)?.figures).toMatchObject({ grossSales: 0n, channelFees: 2_570n });
   });
 
+  it('[PRF-5] the row without a SKU is an estimate only when it holds a share of a split', async () => {
+    const alone = await sell({ lines: [{ sku: null, gross: 1_200, vat: 200 }] });
+    await fee(amazon, alone.ref, 150);
+    await label([alone], 595);
+    await fee(amazon, null, 2_500); // the monthly subscription
+    // Two lines, and nothing to split over them.
+    const lines = [
+      { sku: mug, gross: 1_200, vat: 200 },
+      { sku: null, gross: 1_200, vat: 200 },
+    ];
+    const shared = await sell({ lines });
+    expect(row(await breakdown('sku'), null)).toMatchObject({
+      allocated: false,
+      figures: { channelFees: 2_650n, labelCost: 595n },
+    });
+
+    await fee(amazon, shared.ref, 100);
+    const rows = await breakdown('sku');
+    expect(row(rows, mug)).toMatchObject({ allocated: true, figures: { channelFees: 50n } });
+    expect(row(rows, null)).toMatchObject({ allocated: true, figures: { channelFees: 2_700n } });
+
+    // A split label alone does the same.
+    const october = await sell({ on: '2026-10-05', lines });
+    await label([october], 400, { on: '2026-10-05' });
+    expect(row(await breakdown('sku', ctx, OCT), null)).toMatchObject({
+      allocated: true,
+      figures: { channelFees: 0n, labelCost: 200n },
+    });
+  });
+
   it('[PRF-3][SHP-7] one label on several orders goes to each by its share, and a part shipment to its lines', async () => {
     const a = await sell({ lines: [{ sku: mug, gross: 1_200, vat: 200 }] });
     const b = await sell({

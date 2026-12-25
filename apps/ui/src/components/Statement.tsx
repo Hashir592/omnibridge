@@ -58,8 +58,13 @@ export function Statement({
   lines: StatementLine[];
   extraHeader?: string;
 }) {
+  // With no figure to open in it, the box itself is the stop from which the keyboard scrolls it.
+  const opens = lines.some((l) => l.onOpen && l.values?.some((v) => v !== null));
   return (
-    <div className="overflow-x-auto">
+    <div
+      className="overflow-x-auto"
+      {...(opens ? {} : { tabIndex: 0, role: 'region', 'aria-label': label })}
+    >
       <table aria-label={label} className="w-full border-collapse text-13">
         <thead>
           <tr className="h-10 bg-rail text-xs text-ink-muted">

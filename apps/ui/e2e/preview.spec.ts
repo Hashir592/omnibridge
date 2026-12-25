@@ -84,6 +84,18 @@ for (const s of screens) {
   });
 }
 
+test('[NFR-8] sales and profit on a phone: the keyboard reaches the profit table, axe clean', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, '/sales-profit', 'How contribution profit is made');
+  const table = page.getByRole('region', { name: 'Contribution profit', exact: true });
+  await table.focus();
+  await expect(table).toBeFocused();
+  await expect(page.getByRole('table', { name: 'Profit breakdown' })).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+});
+
 test('[USR-3] password change by keyboard: the wrong current password, then signed out', async ({
   page,
 }) => {
