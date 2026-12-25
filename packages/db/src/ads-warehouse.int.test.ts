@@ -12,6 +12,7 @@ import {
   type AdsReport,
   type AdsStructure,
 } from './ads-warehouse.ts';
+import { AmazonAccountRepository } from './amazon.ts';
 import { ChannelAccountRepository } from './channel-accounts.ts';
 import { CompanyRepository } from './companies.ts';
 import { createMainDb, type MainDbHandle } from './pool.ts';
@@ -368,6 +369,90 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
       }
       expect(await table('ads_campaign_days', neighbour.profile)).toEqual(kept);
     });
+
+    it('[ADS-2][AD-6] a profile belongs to the seller account with its seller ID, also one that is connected later', async () => {
+      const amazon = new AmazonAccountRepository(db.db);
+      const s = await seller();
+      const sellerId = `ALINK${String(next)}SELLER`;
+      const shop = await inWs(s.ws, async (c) => {
+        await ads.storeProfiles(
+          c,
+          { channelAccountId: s.account, companyId: s.company },
+          [listed(s.amazonProfile, sellerId)],
+          NOW,
+        );
+        const id = await new ChannelAccountRepository(db.db).create(c, {
+          companyId: s.company,
+          provider: 'amazon',
+          displayName: 'Shop',
+        });
+        await amazon.authorise(
+          c,
+          { channelAccountId: id, companyId: s.company, sellingPartnerId: sellerId },
+          NOW,
+        );
+        return id;
+      });
+      const link = async () =>
+        (await inWs(s.ws, (c) => ads.get(c, s.account, NOW)))?.profiles[0]?.amazonAccountId;
+      // Its first call has not proved the seller yet.
+      expect(await link()).toBeNull();
+      expect(await inWs(s.ws, (c) => amazon.confirm(c, shop, NOW, NOW))).toBe(true);
+      expect(await link()).toBe(shop);
+      // Saved again without it, the seller ID still says whose it is.
+      await inWs(s.ws, (c) => pick(c, s.account, [s.amazonProfile]));
+      expect(await link()).toBe(shop);
+    });
+
+    it('[ADS-2][DEL-1] after Disconnect the same company connects anew and picks its profile: the old copy goes at once; nobody else’s does', async () => {
+      const s = await seller();
+      await inWs(s.ws, (c) => warehouse.queueRefresh(c, s.profile, TODAY, NOW));
+      for (let i = 0; i < 4; i += 1) {
+        await readNext(NOW, (r) => (r.dataset === 'campaigns' ? [row(YESTERDAY, 'c1', 500)] : []));
+      }
+      const again = await account(s.ws, s.company);
+      const take = () =>
+        inWs(s.ws, async (c) => {
+          await ads.storeProfiles(
+            c,
+            { channelAccountId: again, companyId: s.company },
+            [listed(s.amazonProfile)],
+            NOW,
+          );
+          return (await pick(c, again, [s.amazonProfile])).added;
+        });
+      await expect(take()).rejects.toEqual(new AdsRefused('already_connected'));
+      // A lost consent is given again on the account itself.
+      await inWs(s.ws, (c) => ads.startDeletion(c, s.account, 'revoked', NOW));
+      await expect(take()).rejects.toEqual(new AdsRefused('already_connected'));
+      await root.query(
+        `UPDATE app.ads_accounts SET deletion_cause = 'disconnected' WHERE channel_account_id = $1`,
+        [s.account],
+      );
+      // Another company still waits for day 10.
+      const other = await company(s.ws);
+      const foreign = await account(s.ws, other);
+      await expect(
+        inWs(s.ws, async (c) => {
+          await ads.storeProfiles(
+            c,
+            { channelAccountId: foreign, companyId: other },
+            [listed(s.amazonProfile)],
+            NOW,
+          );
+          await pick(c, foreign, [s.amazonProfile]);
+        }),
+      ).rejects.toEqual(new AdsRefused('already_connected'));
+      expect(await table('ads_campaign_days', s.profile)).toHaveLength(1);
+
+      expect(await take()).toHaveLength(1);
+      for (const name of ['ads_campaign_days', 'ads_campaigns', 'ads_coverage', 'ads_reports']) {
+        expect(await table(name, s.profile), name).toEqual([]);
+      }
+      expect((await inWs(s.ws, (c) => ads.picked(c))).map((p) => p.channelAccountId)).toEqual([
+        again,
+      ]);
+    });
   });
 
   describe('the report queue (ADS-4)', () => {
@@ -443,6 +528,106 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
       const reports = await waiting(s.profile);
       expect(reports.filter((r) => r.state === 'running')).toHaveLength(1);
       expect(reports).toHaveLength(4);
+    });
+
+    it('[ADS-4] a report whose job dies every time lets the others go first, and waits longer each time', async () => {
+      const s = await seller();
+      await inWs(s.ws, (c) => warehouse.queueRefresh(c, s.profile, TODAY, NOW));
+      const first = await slot().claim(NOW);
+      const other = await slot().claim(later(20 * MINUTE));
+      expect(other).toBeDefined();
+      expect(other?.reportId).not.toBe(first?.reportId);
+      const lost = async () =>
+        (
+          await root.query(
+            `SELECT state, tries::integer AS tries, error, not_before AS "notBefore"
+               FROM app.ads_reports WHERE id = $1`,
+            [first?.reportId],
+          )
+        ).rows as unknown[];
+      expect(await lost()).toEqual([
+        { state: 'waiting', tries: 1, error: 'ads_job_lost', notBefore: later(30 * MINUTE) },
+      ]);
+      // Alone in the queue it still waits its turn: 10 minutes, then 20.
+      await root.query('DELETE FROM app.ads_reports WHERE id <> $1', [first?.reportId]);
+      await slot().release(other?.reportId ?? '');
+      expect(await slot().claim(later(29 * MINUTE))).toBeUndefined();
+      expect(await slot().claim(later(30 * MINUTE))).toBeDefined();
+      expect(await slot().claim(later(50 * MINUTE))).toBeUndefined();
+      expect(await lost()).toEqual([
+        { state: 'waiting', tries: 2, error: 'ads_job_lost', notBefore: later(70 * MINUTE) },
+      ]);
+    });
+
+    it('[ADS-4] yesterday’s report is queued while the one of the day before still runs', async () => {
+      const s = await seller();
+      const queue = (day: string, at: Date) =>
+        inWs(s.ws, (c) => warehouse.queueRefresh(c, s.profile, day, at));
+      await queue('2026-12-15', later(-2 * DAY));
+      for (let i = 0; i < 4; i += 1) await readNext(later(-2 * DAY), () => [], '2026-12-15');
+      await queue('2026-12-16', later(-DAY));
+      expect(await slot().claim(later(-1))).toBeDefined();
+      await queue(TODAY, NOW);
+      const daily = (await waiting(s.profile)).filter((r) => r.kind === 'refresh');
+      const running = daily.find((r) => r.state === 'running');
+      expect(running?.to).toBe('2026-12-15');
+      expect(
+        daily.filter((r) => r.dataset === running?.dataset).map((r) => [r.state, r.from, r.to]),
+      ).toEqual(
+        expect.arrayContaining([
+          ['running', running?.from, '2026-12-15'],
+          ['waiting', running?.from, YESTERDAY],
+        ]),
+      );
+      expect(daily).toHaveLength(5);
+    });
+
+    it('[ADS-4][DEL-1] a report that is being stored waits for the admin who leaves its profile out, and then stores nothing', async () => {
+      const s = await seller();
+      await inWs(s.ws, (c) => warehouse.queueRefresh(c, s.profile, TODAY, NOW));
+      const claimed = await slot().claim(NOW);
+      const id = claimed?.reportId ?? '';
+      const r = await inWs(s.ws, async (c) => {
+        await warehouse.asked(c, id, 'R-1', NOW);
+        return warehouse.report(c, id);
+      });
+      if (r === undefined) throw new Error('no report');
+      const steps = [
+        (c: TenantContext) => warehouse.store(c, r, [row(YESTERDAY, 'c1', 500)], TODAY, NOW),
+        (c: TenantContext) => warehouse.split(c, r, NOW),
+        (c: TenantContext) => warehouse.endHistory(c, r),
+      ];
+      // As setProfiles does it: the profile first, then its reports.
+      const admin = new pg.Client({ connectionString: cluster.container.getConnectionUri() });
+      await admin.connect();
+      try {
+        await admin.query('BEGIN');
+        await admin.query(`SET LOCAL lock_timeout = '2s'`);
+        await admin.query('SELECT 1 FROM app.ads_profiles WHERE id = $1 FOR UPDATE', [s.profile]);
+        const jobs = Promise.all(steps.map((step) => inWs(s.ws, step)));
+        jobs.catch(() => undefined);
+        await expect
+          .poll(
+            async () =>
+              (
+                await root.query(
+                  `SELECT 1 FROM pg_stat_activity
+                    WHERE usename = 'ob_worker' AND wait_event_type = 'Lock'`,
+                )
+              ).rowCount,
+            { timeout: 10_000 },
+          )
+          .toBe(steps.length);
+        await admin.query('DELETE FROM app.ads_reports WHERE profile_id = $1', [s.profile]);
+        await admin.query('UPDATE app.ads_profiles SET picked = false WHERE id = $1', [s.profile]);
+        await admin.query('COMMIT');
+        expect((await jobs)[0]).toBeUndefined();
+      } finally {
+        await admin.end();
+      }
+      for (const name of ['ads_campaign_days', 'ads_coverage', 'ads_reports']) {
+        expect(await table(name, s.profile), name).toEqual([]);
+      }
     });
 
     it('[ADS-4][RL-1] Amazon’s "too many" pauses everybody; one seller’s failure waits alone', async () => {

@@ -931,6 +931,27 @@ describe('Sales & Profit (T-2001)', () => {
     expect((await summary()).current).toMatchObject({ adSpend: null, channelFees: 1_290n });
   });
 
+  it('[AD-6][PRF-2] a payout charge of the profile’s own seller counts once, also where nobody linked the two', async () => {
+    const sellerId = `A${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
+    const p = await adsProfile(null);
+    await held(p, '2026-11-01');
+    await spent(p, await campaign(p), '2026-11-15', 401);
+    await adCharge(700, '2026-11-15', 140);
+    const named = (id: string) =>
+      owner.query('UPDATE app.ads_profiles SET seller_id = $1 WHERE id = $2', [id, p.id]);
+    await owner.query(
+      `INSERT INTO app.amazon_accounts (workspace_id, channel_account_id, company_id,
+         selling_partner_id, authorised_at, created_at) VALUES ($1, $2, $3, $4, now(), now())`,
+      [ctx.workspaceId, amazon, first, sellerId],
+    );
+    // Another seller's adverts are not in these reports: its charge is a cost of its own.
+    await named('A0OTHERSELLER');
+    expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 700n, charges: 0n });
+    await named(sellerId);
+    expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 0n, charges: 700n });
+    expect((await summary()).current).toMatchObject({ adSpend: 401n, channelFees: 0n });
+  });
+
   it('[AD-6][PRF-3][FIN-2] on three muddles with adverts the P&L, Sales & Profit, every breakdown and the rows agree to the penny', async () => {
     await listing('AD-MUG', mug);
     await listing('AD-BOWL', bowl);
