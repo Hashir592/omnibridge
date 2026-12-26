@@ -6,6 +6,7 @@ import {
   AdsNewCampaignSchema,
   advertisingRoutes,
   createAdsRule,
+  listAdsCampaignDrafts,
   listAdsCampaigns,
   MODULE_TOGGLES,
   sendAdsEdits,
@@ -127,6 +128,26 @@ describe('Amazon Ads routes (M19, ADR-116)', () => {
     expect(ok(AdsNewCampaignSchema, { ...auto, targeting: 'manual', keywords })).toBe(true);
     expect(ok(AdsNewCampaignSchema, { ...auto, switch_on: undefined })).toBe(false);
     expect(ok(AdsNewCampaignSchema, { ...auto, listing_ids: [ONE, ONE] })).toBe(false);
+  });
+
+  it('[AD-2] the campaigns that are not finished are a list for anybody with the Advertising tab', () => {
+    expect(listAdsCampaignDrafts).toMatchObject({ adminOnly: false, tab: 'advertising' });
+    const { query, responses } = listAdsCampaignDrafts;
+    expect(query.parse({ company_id: ONE })).toEqual({ company_id: ONE, page: 1, limit: 50 });
+    const stopped = {
+      id: ONE,
+      profile_id: TWO,
+      name: 'Lamps (OB-00000000)',
+      targeting: 'auto',
+      state: 'stopped',
+      step: 'products',
+      problem: 'refused_by_amazon',
+      switched_on: false,
+      campaign_id: null,
+      created_at: '2026-12-26T09:00:00.000Z',
+    };
+    const page = { items: [stopped], page: 1, limit: 50, total: 1, totalCapped: false };
+    expect(ok(responses[200], page)).toBe(true);
   });
 
   it('[ADS-2] a profile is picked once, and leaving one out is never silent', () => {
