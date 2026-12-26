@@ -1172,8 +1172,10 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
           now: clock,
         });
       const sent: { type: string; account: string | undefined; payload: unknown }[] = [];
+      const keys: string[] = [];
       const queue: Pick<JobQueue, 'send'> = {
         send: (def, input) => {
+          keys.push(input.idempotencyKey);
           sent.push({ type: def.type, account: input.channelAccountId, payload: input.payload });
           return Promise.resolve({ id: randomUUID(), created: true });
         },
@@ -1336,6 +1338,12 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
         sent.length = 0;
         expect(await endAccounts()).toMatchObject({ purges: 1 });
         expect(sent).toEqual([{ type: 'ebay.account_purge', account: ebay, payload: {} }]);
+        // A purge that failed for good is sent again the next day: the queue drops a repeated key.
+        const [first] = keys.splice(0).slice(-1);
+        clock = new Date(clock.getTime() + 24 * HOUR);
+        expect(await endAccounts()).toMatchObject({ purges: 1 });
+        expect(keys).toHaveLength(1);
+        expect(keys).not.toContain(first);
         sent.length = 0;
         const purge = { ...job('ebay.account_purge', ebay, {}) };
         await inA((ctx) =>
