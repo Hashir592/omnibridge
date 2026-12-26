@@ -1457,6 +1457,70 @@ describe('stock engine (T-0901)', () => {
     expect(all?.map((m) => m.pushes.problems)).toEqual([[refused, signIn]]);
   });
 
+  it('[INV-5] a movement whose listing left a shared write does not answer for the listing that stayed', async () => {
+    const w = await world(10);
+    const two = await secondSku(w, `BB-STAY-${randomUUID().slice(0, 6)}`);
+    await sendAll(w);
+    let shared = '';
+    try {
+      await budget(600);
+      for (const sku of [w.sku, two.sku]) {
+        await engine().adjust(w.ctx, sku, {
+          delta: -1,
+          reason: 'damaged',
+          clientRef: randomUUID(),
+          userId: null,
+        });
+      }
+      shared = (await pendingOf(w, w.accounts.ebay1))[0]?.id ?? '';
+      await engine().onListingsEnded(w.ctx, [w.listings.ebay1]);
+    } finally {
+      await budget(0);
+    }
+    await owner.query(
+      `UPDATE app.outbound_writes SET state = 'failed', last_error_code = 'provider.rejected'
+        WHERE id = $1`,
+      [shared],
+    );
+    const pushesOf = async (skuId: string) =>
+      (await engine().listMovements(w.ctx, { skuId, kind: 'adjust', offset: 0, limit: 5 }, 5))
+        .items[0]?.pushes;
+    expect(await pushesOf(w.sku)).toMatchObject({ failed: 0, problems: [] });
+    expect((await pushesOf(two.sku))?.problems.map((p) => p.reason)).toEqual(['refused']);
+  });
+
+  it('[INV-5][INV-8] a listing Amazon gave no answer for reads as no answer, not as refused', async () => {
+    const w = await world(10);
+    await engine().adjust(w.ctx, w.sku, {
+      delta: -1,
+      reason: 'damaged',
+      clientRef: randomUUID(),
+      userId: null,
+    });
+    const write = (await queued(w)).find(
+      (r) => r.listing_id === w.listings.ebay1 && r.state === 'pending',
+    );
+    // As the worker stores a feed without a result: every SKU refused, with this code.
+    await owner.query(
+      `UPDATE app.outbound_writes SET state = 'sent', result = $2::jsonb WHERE id = $1`,
+      [
+        write?.id,
+        JSON.stringify({
+          accepted: [],
+          refused: [{ sku: 'BB-BAM-M100', code: 'amazon.feed_timeout' }],
+        }),
+      ],
+    );
+    const log = await engine().listMovements(
+      w.ctx,
+      { skuId: w.sku, kind: 'adjust', offset: 0, limit: 5 },
+      5,
+    );
+    expect(log.items[0]?.pushes.problems.map((p) => [p.reason, p.code])).toEqual([
+      ['no_answer', 'amazon.feed_timeout'],
+    ]);
+  });
+
   it.each([
     ['provider.rejected', 'refused'],
     ['provider.auth_failed', 'sign_in'],
