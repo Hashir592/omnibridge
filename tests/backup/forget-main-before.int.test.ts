@@ -1,19 +1,57 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { POSTGRES_IMAGE } from '@omnibridge/testkit';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
 const HOUR = 3_600_000;
 
 // ADR-120 (5): when Amazon asks for everything to go within 72 hours, so do the older main backups.
 describe('main backups from before a deletion (T-1904)', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ob-forget-before-'));
   const env: NodeJS.ProcessEnv = {
     ...process.env,
-    BACKUP_DIR: mkdtempSync(join(tmpdir(), 'ob-forget-before-')),
+    BACKUP_DIR: dir,
+    // For bash, also on Windows.
+    WHOLE: join(dir, 'whole.dump').replaceAll('\\', '/'),
+    HALF: join(dir, 'half.dump').replaceAll('\\', '/'),
   };
+  /** A small real dump, and the same one cut off half way. */
+  beforeAll(async () => {
+    const db = await new PostgreSqlContainer(POSTGRES_IMAGE).start();
+    try {
+      await db.exec([
+        'psql',
+        '-U',
+        db.getUsername(),
+        '-d',
+        db.getDatabase(),
+        '-c',
+        'CREATE TABLE mock AS SELECT n, md5(n::text) AS word FROM generate_series(1, 5000) AS n',
+      ]);
+      const file = '/tmp/whole.dump';
+      const made = await db.exec([
+        'pg_dump',
+        '-U',
+        db.getUsername(),
+        '-Fc',
+        '-f',
+        file,
+        db.getDatabase(),
+      ]);
+      expect(made.exitCode, made.output).toBe(0);
+      const { output } = await db.exec(['base64', '-w0', file]);
+      const dump = Buffer.from(output, 'base64');
+      writeFileSync(env.WHOLE ?? '', dump);
+      writeFileSync(env.HALF ?? '', dump.subarray(0, dump.length / 2));
+    } finally {
+      await db.stop();
+    }
+  }, 300_000);
   const run = (script: string) =>
     spawnSync('bash', ['-c', `source infra/backup/lib.sh && ${script}`], {
       cwd: repoRoot,
@@ -37,6 +75,17 @@ describe('main backups from before a deletion (T-1904)', () => {
         `--tag "\${t%%=*}" --stdin --stdin-filename ${file} --time "$(echo \${t#*=} | tr T " ")" || exit 1; done'`,
     );
   };
+  /** A backup of now, by the real function; the database's own command is a stand-in. */
+  const backup = (dump: string) =>
+    run(
+      `stand_in() { ${dump}; } && COMPOSE=(stand_in) && database_backup db-main omnibridge main db-main`,
+    );
+  /** What an earlier version left behind when its dump died: half a dump as a normal snapshot. */
+  const halfSnapshot = () =>
+    ok(
+      'restic_run main backup --quiet --host omnibridge --tag db-main --stdin ' +
+        '--stdin-filename db-main.dump <"$HALF"',
+    );
   const held = (which: 'main' | 'pii') =>
     (JSON.parse(ok(`restic_run ${which} snapshots --json`)) as { time: string; tags: string[] }[])
       .map((s) => `${s.tags.join()} ${String(Math.round((now - Date.parse(s.time)) / HOUR))}`)
@@ -63,7 +112,10 @@ describe('main backups from before a deletion (T-1904)', () => {
     ]);
     expect(held('main')).toEqual(before);
 
-    take('main', 'db-main.dump', [['db-main-6h', 1]]);
+    ok(
+      `restic_run main backup --quiet --host omnibridge --tag db-main-6h --stdin ` +
+        `--stdin-filename db-main.dump --time "${time(1).replace('T', ' ').replace('Z', '')}" <"$WHOLE"`,
+    );
     const all = held('main');
     const listed = forget(time(3));
     expect(listed.status, listed.stderr).toBe(0);
@@ -81,9 +133,7 @@ describe('main backups from before a deletion (T-1904)', () => {
     expect(gone.stdout).toContain('removed 3 backup(s)');
     expect(held('main')).toEqual(['db-main-6h 1', 'journal 200', 'journal 5']);
     expect(held('pii')).toEqual(['db-pii 40']);
-    expect(
-      ok('restic_run main dump --tag db-main --tag db-main-6h latest /db-main.dump'),
-    ).toContain('synthetic db-main-6h');
+    ok('restic_run main dump --tag db-main --tag db-main-6h latest /db-main.dump | cmp - "$WHOLE"');
     // Gone from the packs too, not only unlisted.
     const nothingUnused = () => {
       expect(ok('restic_run main prune --dry-run --max-unused 0 --verbose')).toMatch(
@@ -101,4 +151,31 @@ describe('main backups from before a deletion (T-1904)', () => {
     nothingUnused();
     // Some 25 containers: seconds in CI, minutes on a busy PC with Docker Desktop.
   }, 600_000);
+
+  it('[SEC-11][CAP-10] a dump that dies half way leaves no backup, and a whole one can be restored', () => {
+    ok('restic_init main');
+    const before = held('main');
+    const dead = backup('cat "$HALF"; return 1');
+    expect(dead.status).not.toBe(0);
+    expect(dead.stdout).not.toContain('done');
+    expect(held('main')).toEqual(before);
+
+    const good = backup('cat "$WHOLE"');
+    expect(good.status, good.stderr).toBe(0);
+    expect(held('main')).toHaveLength(before.length + 1);
+    ok('restic_run main dump --tag db-main latest /db-main.dump | cmp - "$WHOLE"');
+  }, 300_000);
+
+  it('[SEC-11][CAP-10][AD-5] when the newest backup is cut off, nothing is removed', () => {
+    ok('restic_init main');
+    take('main', 'db-main.dump', [['db-main', 6]]);
+    halfSnapshot();
+    const before = held('main');
+    for (const args of [time(3), `${time(3)} --go`]) {
+      const res = forget(args);
+      expect(res.status, res.stdout).toBe(1);
+      expect(res.stderr).toContain('cannot be restored; nothing removed');
+    }
+    expect(held('main')).toEqual(before);
+  }, 300_000);
 });

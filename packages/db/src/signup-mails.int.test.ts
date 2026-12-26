@@ -99,6 +99,89 @@ describe('sign-up mails (TEN-8)', () => {
     expect(await mails.due(T0, 20)).toEqual([EMAIL]);
   });
 
+  it('[TEN-8][CAP-3] S5-20261226-03: a refused request stores no row, whichever cap refused it', async () => {
+    const ask = (email: string, ip: string) =>
+      web
+        .query<{ verdict: string }>(
+          `SELECT app.signup_allow('request', $1, $2, $3, $4) AS verdict`,
+          [sha(`key ${email}`), email, ip, T0],
+        )
+        .then((r) => r.rows[0]?.verdict);
+    for (let n = 0; n < 10; n += 1) {
+      expect(await ask(`one-${String(n)}@example.test`, '192.0.2.1')).toBe('ok');
+    }
+    for (let n = 0; n < 20; n += 1) {
+      expect(await ask(`more-${String(n)}@example.test`, '192.0.2.1')).toBe('capped');
+    }
+    expect(await count('signup_attempts')).toBe(10);
+    for (let n = 10; n < 100; n += 1) {
+      const from = `192.0.2.${String(10 + Math.floor(n / 10))}`;
+      expect(await ask(`one-${String(n)}@example.test`, from)).toBe('ok');
+    }
+    expect(await ask('last@example.test', '192.0.2.99')).toBe('global_capped');
+    expect(await count('signup_attempts')).toBe(100);
+  });
+
+  it('[TEN-8][CAP-3] S5-20261226-03: an unknown link waits for no other address, and its own cap holds', async () => {
+    const guess = (pool: pg.Pool, ip: string) =>
+      pool
+        .query<{ verdict: string }>(
+          `SELECT app.signup_allow('complete', NULL, NULL, $1, $2) AS verdict`,
+          [ip, T0],
+        )
+        .then((r) => r.rows[0]?.verdict);
+    // Somebody holds the platform-wide lock, as a request for a link does.
+    const holder = await root.connect();
+    const impatient = new pg.Pool({
+      ...cluster.connection('ob_app'),
+      max: 8,
+      statement_timeout: 5_000,
+    });
+    try {
+      await holder.query('BEGIN');
+      await holder.query(`SELECT pg_advisory_xact_lock(hashtext('app.signup_allow'))`);
+      expect(await guess(impatient, '192.0.2.40')).toBe('ok');
+      // Forty at the same moment from one address: 30 an hour may go on.
+      const many = await Promise.all(
+        Array.from({ length: 40 }, () => guess(impatient, '192.0.2.41')),
+      );
+      expect(many.filter((v) => v === 'ok')).toHaveLength(30);
+      expect(many.filter((v) => v === 'capped')).toHaveLength(10);
+    } finally {
+      await holder.query('ROLLBACK');
+      holder.release();
+      await impatient.end();
+    }
+  });
+
+  it('[TEN-8][CAP-3] S5-20261226-03: each of the three counts reads an index of allowed rows only', async () => {
+    // Many people in one hour, none over a cap.
+    await root.query(
+      `INSERT INTO app.signup_attempts (kind, key, ip, attempted_at, allowed)
+       SELECT k, decode(md5(k || g), 'hex'), '10.0.0.0'::inet + g, now() - g * interval '1 second', true
+         FROM generate_series(1, 3000) g, unnest(ARRAY['request', 'complete']) k`,
+    );
+    await root.query('ANALYZE app.signup_attempts');
+    const plan = async (where: string) => {
+      const { rows } = await root.query<{ 'QUERY PLAN': string }>(
+        `EXPLAIN SELECT count(*) FROM app.signup_attempts a
+          WHERE a.allowed AND ${where} AND a.attempted_at > now() - interval '1 hour'`,
+      );
+      return rows.map((r) => r['QUERY PLAN']).join('\n');
+    };
+    const used = [
+      ["a.kind = 'complete' AND a.key = '\\x01'", 'signup_attempts_by_key'],
+      ["a.kind = 'complete' AND a.ip = '192.0.2.1'", 'signup_attempts_by_ip'],
+    ] as const;
+    for (const [where, index] of used) expect(await plan(where)).toContain(index);
+    const { rows } = await root.query<{ indexdef: string }>(
+      `SELECT indexdef FROM pg_indexes WHERE schemaname = 'app' AND indexname = ANY ($1)`,
+      [[...used.map(([, index]) => index), 'signup_attempts_requests']],
+    );
+    expect(rows).toHaveLength(3);
+    for (const { indexdef } of rows) expect(indexdef).toMatch(/WHERE \(?allowed/);
+  });
+
   it('[TEN-8] a request is due until its link was mailed; the link then works for 24 hours', async () => {
     expect(await request(EMAIL, T0)).toBe('ok');
     expect(await mails.due(T0, 20)).toEqual([EMAIL]);
