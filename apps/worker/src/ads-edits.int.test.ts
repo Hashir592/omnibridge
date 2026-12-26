@@ -1051,6 +1051,29 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
       expect(await care()).toEqual({ refused: 0 });
     });
 
+    it('[AD-3][NTF-1] an edit that Amazon refuses is told once, and a run that cannot be made says so', async () => {
+      const s = await shop();
+      const k = await keywordOf(s);
+      await figures(s, k.id);
+      const rule = await live(s);
+      clock = rule.nextRunAt;
+      await runRule(s, rule.id);
+      await root.query(
+        `UPDATE app.ads_changes SET problem = 'refused_by_amazon' WHERE rule_id = $1`,
+        [rule.id],
+      );
+      expect(await care()).toEqual({ refused: 1 });
+      expect(await care()).toEqual({ refused: 0 });
+      expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped']);
+
+      clock = new Date(clock.getTime() + 24 * HOUR);
+      const handler = adsRuleRunHandler({ rules: engine(), notifier: notifier() });
+      const j = job('ads.rule_run', s.account, { rule_id: rule.id });
+      await inA((ctx) => handler.failed?.({ ...j, ctx }, new Error('x')) ?? Promise.resolve());
+      expect((await newest(rule.id)).run).toMatchObject({ state: 'stopped', stopped: 'failed' });
+      expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped', 'ads.rule_stopped']);
+    });
+
     // F-M19-T1903-01: the first request was lost, and Amazon did not do it.
     const LOST: readonly [string, AdsRuleInput, (id: string) => Promise<unknown>, boolean][] = [
       ['nothing happened', RULE, () => Promise.resolve(), true],
@@ -1105,7 +1128,7 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
         expect(await inA((c) => changes.markSent(c, ids, clock))).toBe(true);
         try {
           await then(rule.id);
-          await work();
+          await workAll();
           expect(reached).toEqual(again ? ['update/targets'] : []);
           const { rows } = await root.query<{ problem: string | null; done: boolean }>(
             'SELECT problem, done_at IS NOT NULL AS done FROM app.ads_changes WHERE id = ANY ($1)',
@@ -1120,28 +1143,5 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
         }
       },
     );
-
-    it('[AD-3][NTF-1] an edit that Amazon refuses is told once, and a run that cannot be made says so', async () => {
-      const s = await shop();
-      const k = await keywordOf(s);
-      await figures(s, k.id);
-      const rule = await live(s);
-      clock = rule.nextRunAt;
-      await runRule(s, rule.id);
-      await root.query(
-        `UPDATE app.ads_changes SET problem = 'refused_by_amazon' WHERE rule_id = $1`,
-        [rule.id],
-      );
-      expect(await care()).toEqual({ refused: 1 });
-      expect(await care()).toEqual({ refused: 0 });
-      expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped']);
-
-      clock = new Date(clock.getTime() + 24 * HOUR);
-      const handler = adsRuleRunHandler({ rules: engine(), notifier: notifier() });
-      const j = job('ads.rule_run', s.account, { rule_id: rule.id });
-      await inA((ctx) => handler.failed?.({ ...j, ctx }, new Error('x')) ?? Promise.resolve());
-      expect((await newest(rule.id)).run).toMatchObject({ state: 'stopped', stopped: 'failed' });
-      expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped', 'ads.rule_stopped']);
-    });
   });
 });
