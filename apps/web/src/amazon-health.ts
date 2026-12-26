@@ -26,7 +26,7 @@ import type { Handlers } from './contract.ts';
 export interface AmazonHealthOptions {
   health: Pick<
     AmazonHealthRepository,
-    'cards' | 'thresholds' | 'putThresholds' | 'listFeedback' | 'lateDays'
+    'cards' | 'thresholds' | 'putThresholds' | 'listFeedback' | 'clearFeedbackText' | 'lateDays'
   >;
   reviews: Pick<AmazonReviewRepository, 'accounts' | 'recent' | 'put'>;
   reads: Pick<OrderReads, 'filterVisible'>;
@@ -126,6 +126,7 @@ export function amazonHealthHandlers(
       getAmazonThresholds: notFound,
       updateAmazonThresholds: notFound,
       listAmazonFeedback: notFound,
+      clearAmazonFeedbackText: notFound,
       getReviewRequests: notFound,
       updateReviewRequests: notFound,
     };
@@ -219,6 +220,21 @@ export function amazonHealthHandlers(
           countUpTo: () => Promise.resolve(total),
         }),
       };
+    },
+
+    clearAmazonFeedbackText: async ({ tenant, session, params, request }) => {
+      const done = await o.health.clearFeedbackText(tenant, params.feedbackId, now());
+      if (done === undefined) return notFound();
+      if (done.cleared) {
+        await o.audit.record(tenant, {
+          action: 'feedback.text_cleared',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: params.feedbackId,
+          after: { provider: 'amazon' },
+          ip: request.ip,
+        });
+      }
+      return { status: 200, body: feedbackBody(done.row) };
     },
 
     getReviewRequests: async ({ tenant, query }) => {

@@ -201,8 +201,9 @@ describe('CI workflow and gate', () => {
   it('[SEC-4] gate tool images are pinned by digest', () => {
     const images = readRepoFile('scripts/lib/images.sh');
     const pinned = [...images.matchAll(/_IMAGE='([^']+)'/g)].map((m) => m[1]);
-    // gitleaks, osv-scanner, actionlint, caddy, sops (PS-007), playwright (ADR-039, ui-refs.sh)
-    expect(pinned).toHaveLength(6);
+    // gitleaks, osv-scanner, actionlint, caddy, sops (PS-007), playwright (ADR-039, ui-refs.sh),
+    // k6 (ADR-018, load-test.sh)
+    expect(pinned).toHaveLength(7);
     for (const image of pinned) expect(image).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 

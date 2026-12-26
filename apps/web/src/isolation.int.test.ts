@@ -206,6 +206,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     website: '',
     /** B's Amazon account, authorised by its seller (M18). */
     amazon: '',
+    /** A feedback of that Amazon account (T-1802). */
+    amazonFeedback: '',
     /** B's Amazon Ads account, with one picked profile and its campaign (T-1901). */
     ads: '',
     adsProfile: '',
@@ -292,6 +294,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           // T-1802: its health reading, feedback and thresholds.
           amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
           amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
+          amazonFeedback: await new AmazonHealthRepository(main.db).listFeedback(
+            ctx,
+            { channelAccountId: b.amazon },
+            { offset: 0, limit: 100 },
+            1000,
+          ),
           reviewRequests: await new AmazonReviewRepository(main.db).accounts(ctx, {}, new Date(0)),
           // T-1803: its Amazon conversation, and its message address with the token in it.
           amazonThread: await new AmazonInboxRepository(main.db).thread(
@@ -639,12 +647,13 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         },
         { day: TODAY, now: at, parserVersion: 1 },
       );
-      await health.storeFeedback(
+      const { rated } = await health.storeFeedback(
         ctx,
         account,
         [{ leftOn: TODAY, stars: 1, comment: MARKER, orderId: `${MARKER}-A1` }],
         { day: TODAY, now: at },
       );
+      b.amazonFeedback = rated[0]?.id ?? '';
       await new AmazonReviewRepository(main.db).put(
         ctx,
         account,
@@ -1613,6 +1622,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getEbayTerminationCertificate: {},
         // M18 (AMZ-2, AMZ-10): counts and dates of the platform's own Amazon app.
         getAmazonApp: {},
+        // T-2101 (PLAT-3): the platform audit, aimed at what was done to B.
+        listPlatformAudit: { query: { workspace_id: B } },
         // Connections (M07): B's account cannot be read, paused or authorised from A.
         listConnections: {},
         getConnection: { params: { accountId: b.account } },
@@ -1633,6 +1644,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // The workspace's own form: it names nothing of B's.
         updateAmazonThresholds: { body: amazonThresholds, searchText: true },
         listAmazonFeedback: { query: { channel_account_id: b.amazon } },
+        clearAmazonFeedbackText: { params: { feedbackId: b.amazonFeedback } },
         getReviewRequests: { query: { company_id: b.company } },
         updateReviewRequests: {
           params: { accountId: b.amazon },
@@ -1655,6 +1667,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         listEbayFeedback: { query: { channel_account_id: b.account } },
         getEbayFeedbackCounts: { query: { company_id: b.company } },
         replyEbayFeedback: { params: { feedbackId: b.feedback }, body: { text: 'From the walk' } },
+        clearEbayFeedbackText: { params: { feedbackId: b.feedback } },
         getEbayHealth: { query: { company_id: b.company } },
         // T-1803: B's Amazon conversations, files and message address do not exist for A.
         listAmazonConversations: { query: { channel_account_id: b.amazon } },
@@ -2511,6 +2524,8 @@ ${MARKER}-SKU,99`,
         getEbayTerminationCertificate: {},
         // M18 (AMZ-2, AMZ-10): counts and dates of the platform's own Amazon app.
         getAmazonApp: {},
+        // T-2101 (PLAT-3): every row there is, B's among them.
+        listPlatformAudit: {},
         suspendWorkspace: { params: { workspaceId: B } },
         reactivateWorkspace: { params: { workspaceId: B } },
         archiveWorkspace: { params: { workspaceId: B } },

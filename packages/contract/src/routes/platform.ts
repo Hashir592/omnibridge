@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FileDownloadSchema } from '../download.ts';
+import { pagedOf, pageQuery } from '../pages.ts';
 import { defineRoute } from '../route.ts';
 import { IncidentSchema, WorkspaceModulesSchema } from './auth.ts';
 
@@ -569,6 +570,50 @@ export const getEbayTerminationCertificate = defineRoute({
   ...platformConsole,
 });
 
+export const PlatformAuditEventSchema = z
+  .object({
+    id: z.uuid(),
+    at: z.iso.datetime(),
+    /** `refused`: an operator command that was refused. It names nobody. */
+    result: z.enum(['done', 'refused']),
+    /** Our own code, for example `workspace.status_changed`; `operator.refused` for a refused one. */
+    action: z.string(),
+    /** The platform admin who did it, or the operator whom a command was about. */
+    user_id: z.uuid().nullable(),
+    /** The workspace it was about, if any. The name is null when that workspace is gone. */
+    workspace: z.object({ id: z.uuid(), name: z.string().nullable() }).nullable(),
+    /** Our own codes, numbers and IDs only, never a word that somebody typed (PLAT-3). */
+    details: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+  })
+  .meta({ id: 'PlatformAuditEvent' });
+
+/**
+ * The platform audit, newest first (PLAT-1, ADR-110): what platform admins and the operator command
+ * did, and which operator commands were refused.
+ */
+export const listPlatformAudit = defineRoute({
+  id: 'listPlatformAudit',
+  method: 'GET',
+  path: '/platform/audit',
+  summary: 'The platform audit, newest first',
+  query: pageQuery.extend({
+    /** London days, both included. */
+    from: Day.optional(),
+    to: Day.optional(),
+    /** One of these two leaves refused commands out, as they name nobody. */
+    workspace_id: z.uuid().optional(),
+    user_id: z.uuid().optional(),
+    action: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$/)
+      .max(64)
+      .optional(),
+    result: z.enum(['done', 'refused']).optional(),
+  }),
+  responses: { 200: pagedOf(PlatformAuditEventSchema) },
+  ...platformConsole,
+});
+
 export const platformRoutes = [
   listConsoleWorkspaces,
   suspendWorkspace,
@@ -597,4 +642,5 @@ export const platformRoutes = [
   getEbayTermination,
   startEbayTermination,
   getEbayTerminationCertificate,
+  listPlatformAudit,
 ] as const;

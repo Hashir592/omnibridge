@@ -112,7 +112,10 @@ export const AmazonFeedbackSchema = z
     stars: z.number().int().min(1).max(5),
     left_on: Day,
     comment: z.string().nullable(),
-    /** The buyer asked for erasure: the comment was deleted for good, the stars stay (DEL-4). */
+    /**
+     * The comment was deleted for good, on an erasure request or by an admin
+     * (`clearAmazonFeedbackText`); the stars stay (DEL-4).
+     */
     comment_removed: z.boolean(),
     order_ref: z.string(),
     /** Null when the order is older than OmniBridge's copy: show the reference without a link. */
@@ -214,6 +217,22 @@ export const listAmazonFeedback = defineRoute({
   ...serviceTab,
 });
 
+/**
+ * DEL-4: a buyer asks for their words to go and points at the feedback. The comment is deleted for
+ * good, and no later report brings it back; the stars stay. Admins only; audited without the words.
+ * It does not change Amazon's own page. Safe to send again: it answers the feedback as it is.
+ */
+export const clearAmazonFeedbackText = defineRoute({
+  id: 'clearAmazonFeedbackText',
+  method: 'POST',
+  path: '/customer-service/amazon/feedback/:feedbackId/clear-text',
+  summary: 'Delete the text of one Amazon feedback for good',
+  params: z.object({ feedbackId: z.uuid() }),
+  responses: { 200: AmazonFeedbackSchema },
+  ...serviceTab,
+  adminOnly: true,
+});
+
 export const ReviewRequestResultSchema = z
   .enum(['sent', 'not_eligible', 'error'])
   .meta({ id: 'ReviewRequestResult' });
@@ -281,6 +300,7 @@ export const amazonHealthRoutes = [
   getAmazonThresholds,
   updateAmazonThresholds,
   listAmazonFeedback,
+  clearAmazonFeedbackText,
   getReviewRequests,
   updateReviewRequests,
 ] as const;

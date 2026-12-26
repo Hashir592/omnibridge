@@ -176,6 +176,8 @@ export const AUDIT_EVENTS = {
   // The website connector (T-1101, WEB-1): never a key, only that one changed.
   'website.settings_changed': spec('channel_account', ['base_url', 'outbound_key_changed']),
   'website.keys_reissued': spec('channel_account', ['keys_issued_at']),
+  // T-2101 (DEL-4): the words of one feedback, cleared by hand. Never the words.
+  'feedback.text_cleared': spec('feedback', ['provider']),
   // The platform console (PLAT-2, T-0504): a platform admin changed the workspace.
   'workspace.status_changed': spec('workspace', ['status']),
   'workspace.module_changed': spec('workspace', ['module', 'enabled']),
