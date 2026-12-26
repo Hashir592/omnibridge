@@ -262,16 +262,16 @@ const companyAddress = (a: CompanyDetail['registered_address']): CompanyAddress 
   ...(a.country === undefined ? {} : { country: a.country }),
 });
 
-/** What an edit may change, as the audit log names it (AUD-1). */
-const auditedCompany = (c: CompanyRecord) => {
-  const { line1, line2, city, postcode, country } = c.registeredAddress;
+/** What an admin writes about a company, as the audit log names it (AUD-1). */
+const auditedCompany = (c: NewCompany) => {
+  const { line1, line2, city, postcode, country = 'GB' } = c.registeredAddress;
   return {
     legal_name: c.legalName,
     trading_name: c.tradingName,
-    company_number: c.companyNumber,
-    vat_number: c.vatNumber,
+    company_number: c.companyNumber ?? null,
+    vat_number: c.vatNumber ?? null,
     registered_office: [line1, ...(line2 === undefined ? [] : [line2]), city, postcode, country],
-    badge_colour: c.badgeColour,
+    ...(c.badgeColour === undefined ? {} : { badge_colour: c.badgeColour }),
   };
 };
 
@@ -524,22 +524,16 @@ export function buildWebApp({
       return { status: 200, body: companyDetail(saved.after) };
     },
     addCompany: async ({ body, tenant, session, request }) => {
-      const { companies } = needDirectory();
-      const id = await companies.create(tenant, newCompany(body));
-      // The new company is not yet in this request's own list, so it is read back over the workspace.
-      const added = await needTenancy().runWorkspace(
-        { workspaceId: tenant.workspaceId, userId: session.userId },
-        (ctx) => companies.get(ctx, id),
-      );
-      if (added !== undefined) {
-        await needAudit().record(tenant, {
-          action: 'company.added',
-          actor: { kind: 'user', userId: session.userId },
-          entityId: id,
-          after: auditedCompany(added),
-          ip: request.ip,
-        });
-      }
+      const company = newCompany(body);
+      const id = await needDirectory().companies.create(tenant, company);
+      // In the transaction of the insert. The row itself is out of this request's own company list.
+      await needAudit().record(tenant, {
+        action: 'company.added',
+        actor: { kind: 'user', userId: session.userId },
+        entityId: id,
+        after: auditedCompany(company),
+        ip: request.ip,
+      });
       return { status: 201, body: { id } };
     },
     getWorkspaceSettings: async ({ tenant }) => {
