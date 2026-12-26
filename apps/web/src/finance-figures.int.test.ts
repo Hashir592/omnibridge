@@ -30,7 +30,13 @@ import {
 } from '@omnibridge/db';
 import { EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { createLogger } from '@omnibridge/logger';
-import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
+import {
+  sessionHeaders,
+  startRoleCluster,
+  stubAuth,
+  wholeTransactions,
+  type RoleCluster,
+} from '@omnibridge/testkit';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
 import { renderTransferRecord } from './transfer-pdf.ts';
@@ -182,7 +188,10 @@ describe('finance figure routes (T-1702)', () => {
       await channels.storeEntries(
         c,
         amazon,
-        [fee({}), fee({ line: 'sale:S', kind: 'sale', code: 'S', amount: 9_000 })],
+        wholeTransactions([
+          fee({}),
+          fee({ line: 'sale:S', kind: 'sale', code: 'S', amount: 9_000 }),
+        ]),
         paid,
       );
       await channels.storePayouts(

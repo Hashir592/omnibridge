@@ -102,6 +102,8 @@ const NOT_ITS_DATA: Readonly<Record<string, string>> = {
   website_connections: 'a website account only',
   website_idempotency: 'a website account only',
   channel_vat_settings: 'the company’s own choice (FIN-5); its VAT figures need it',
+  // Its payouts stay, and their advert charges count once only while this is known (AD-6).
+  ads_profile_sellers: 'IDs only: the Ads profile its payouts paid for; goes with the profile',
   // An Amazon Ads account has its own purge; ads-warehouse.int.test.ts proves that it is complete.
   ads_accounts: 'an Amazon Ads account only',
   ads_profiles: 'an Amazon Ads account only',

@@ -17,7 +17,13 @@ import {
   type MainDbHandle,
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
-import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
+import {
+  sessionHeaders,
+  startRoleCluster,
+  stubAuth,
+  wholeTransactions,
+  type RoleCluster,
+} from '@omnibridge/testkit';
 import { PDFDocument } from '@cantoo/pdf-lib';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
@@ -154,11 +160,11 @@ describe('finance source routes (T-1701)', () => {
       await channels.storeEntries(
         c,
         amazon,
-        [
+        wholeTransactions([
           entry({}),
           entry({ line: 'sale:Shipment', kind: 'sale', code: 'Shipment', amount: 2_000 }),
           entry({ transactionRef: 'T-2', line: 'fee:NewFee', code: 'NewFee', amount: -100 }),
-        ],
+        ]),
         at,
       );
       await channels.storePayouts(
@@ -180,7 +186,7 @@ describe('finance source routes (T-1701)', () => {
       await channels.storeEntries(
         c,
         { channelAccountId: W.ebay, companyId: W.second, provider: 'ebay' },
-        [entry({ line: 'fee:AD_FEE:-', code: 'AD_FEE', amount: -250 })],
+        wholeTransactions([entry({ line: 'fee:AD_FEE:-', code: 'AD_FEE', amount: -250 })]),
         at,
       );
     });

@@ -125,6 +125,8 @@ export interface AdsOpenChange {
   text: string | null;
   /** It was sent, and Amazon's answer is not known. */
   sent: boolean;
+  /** Its rule no longer wants it (AD-3). */
+  over: boolean;
 }
 
 export interface AdsOpenWrite {
@@ -365,21 +367,15 @@ export class AdsChangeRepository {
   // ---- Sent (the worker) -----------------------------------------------------------------------
 
   /**
-   * What of a write is still to be made; undefined when nothing is. A rule's edit that waited past
-   * its time, behind a switch for example, is not made any more: its figures are old. Nor is one
-   * whose workspace has lost the module.
+   * What of a write is still to be made; undefined when nothing is. A rule's edit that the rule no
+   * longer wants is not made any more. One that was sent without an answer is `over`: Amazon may have
+   * done it, so it is looked for, and never sent again.
    */
   open(ctx: TenantContext, writeId: string): Promise<AdsOpenWrite | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const at = this.#now();
-      await withdrawRuleEdits(
-        trx,
-        ctx,
-        sql`h.write_id = ${writeId}::uuid AND (NOT ${ADS_MODULE_ON(ctx)}
-              OR h.created_at < CASE h.rule_why
-                WHEN 'budget_days' THEN ${londonInstant(londonDate(at), '00:00')}::timestamptz
-                ELSE ${new Date(at.getTime() - RULE_EDIT_MS)}::timestamptz END)`,
-      );
+      const over = ruleEditOver(ctx, at);
+      await withdrawRuleEdits(trx, ctx, sql`h.write_id = ${writeId}::uuid AND ${over}`);
       const { rows } = await sql<{
         id: string;
         kind: AdsEditKind;
@@ -392,6 +388,7 @@ export class AdsChangeRepository {
         new_word: string | null;
         text: string | null;
         sent: boolean;
+        over: boolean;
         profile_id: string;
         amazon_profile_id: string;
         ad_product: AdProduct;
@@ -400,8 +397,8 @@ export class AdsChangeRepository {
         SELECT h.id, h.kind, ${ADS_CHANGE_ITEM('h')} AS row_id,
                coalesce(t.amazon_target_id, g.amazon_ad_group_id, c.amazon_campaign_id) AS amazon_id,
                h.ad_group_id IS NULL AS at_campaign, h.old_pence, h.new_pence, h.old_word,
-               h.new_word, h.text, h.sent_at IS NOT NULL AS sent, h.profile_id,
-               p.amazon_profile_id, c.ad_product, ${WRITABLE} AS writable
+               h.new_word, h.text, h.sent_at IS NOT NULL AS sent, ${over} AS over,
+               h.profile_id, p.amazon_profile_id, c.ad_product, ${WRITABLE} AS writable
           FROM app.ads_changes h
           JOIN app.ads_profiles p ON p.workspace_id = h.workspace_id AND p.id = h.profile_id
           JOIN app.ads_campaigns c ON c.workspace_id = h.workspace_id
@@ -430,6 +427,7 @@ export class AdsChangeRepository {
           new: { pence: penceOf(r.new_pence), word: r.new_word },
           text: r.text,
           sent: r.sent,
+          over: r.over,
         })),
       };
     });
@@ -437,16 +435,16 @@ export class AdsChangeRepository {
 
   /**
    * `at`: just before the send. Null: Amazon said that it did not do them. False: one of them was
-   * withdrawn meanwhile, and none is marked.
+   * withdrawn meanwhile, or its rule no longer wants it, and none is marked.
    */
   markSent(ctx: TenantContext, ids: readonly string[], at: Date | null): Promise<boolean> {
     if (ids.length === 0) return Promise.resolve(true);
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const { rows } = await sql`
-        SELECT 1 FROM app.ads_changes h
+      const { rows } = await sql<{ over: boolean }>`
+        SELECT ${ruleEditOver(ctx, this.#now())} AS over FROM app.ads_changes h
          WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.id = ANY (${[...ids]}::uuid[])
            AND ${ADS_CHANGE_OPEN('h')} FOR UPDATE`.execute(trx);
-      if (at !== null && rows.length < ids.length) return false;
+      if (at !== null && (rows.length < ids.length || rows.some((r) => r.over))) return false;
       await sql`UPDATE app.ads_changes h SET sent_at = ${at}
            WHERE h.workspace_id = ${ctx.workspaceId}::uuid AND h.id = ANY (${[...ids]}::uuid[])
              AND ${ADS_CHANGE_OPEN('h')}`.execute(trx);
@@ -508,6 +506,21 @@ export class AdsChangeRepository {
 
 /** A rule's daily edit is sent within a day of its run, or not at all. */
 const RULE_EDIT_MS = 24 * 3_600_000;
+
+/**
+ * AD-3: whether the change `h` is a rule's and the rule no longer wants it: it is off, changed or
+ * deleted, the workspace has lost the module, or it waited past its time (behind a switch, for
+ * example), so its figures are old or its weekday is over. The usual budget always goes on.
+ */
+const ruleEditOver = (ctx: TenantContext, at: Date) =>
+  sql`(coalesce(h.rule_why, '') IN ('daily', 'budget_days') AND (NOT ${ADS_MODULE_ON(ctx)}
+    OR h.created_at < CASE h.rule_why
+      WHEN 'budget_days' THEN ${londonInstant(londonDate(at), '00:00')}::timestamptz
+      ELSE ${new Date(at.getTime() - RULE_EDIT_MS)}::timestamptz END
+    OR NOT EXISTS (
+      SELECT 1 FROM app.ads_rules r
+       WHERE r.workspace_id = h.workspace_id AND r.id = h.rule_id AND r.is_on
+         AND r.version = h.rule_version)))`;
 
 /** Takes back what a rule asked for and is not sent; the usual budget always goes on (AD-3). */
 export const withdrawRuleEdits = (trx: Trx, ctx: TenantContext, which: RawBuilder<unknown>) =>
