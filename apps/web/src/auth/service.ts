@@ -52,8 +52,11 @@ import {
 } from './totp.ts';
 
 /** Lifetimes (USR-6, USR-7, ADR-048). */
-export /** Reset requests worked on after their 202 at once, at most (F-M02h-04). */
-const MAX_RESET_BACKLOG = 64;
+export /**
+ * Requests worked on after their 202 at once, at most (F-M02h-04): resets and sign-ups each have as
+ * many, so a flood of one never drops the other (S5-20261226-03).
+ */
+const MAX_BACKLOG = 64;
 const PRE_MFA_MS = 10 * 60_000;
 export const IDLE_MS = 30 * 60_000;
 export const ABSOLUTE_MS = 12 * 3_600_000;
@@ -157,7 +160,7 @@ export class AuthService {
   /** The session each request resolved to, for its handler. */
   readonly #sessions = new WeakMap<FastifyRequest, StoredSession>();
   /** Reset and sign-up requests still being worked on after their 202 (see #later). */
-  readonly #background = new Set<Promise<void>>();
+  readonly #background = { reset: new Set<Promise<void>>(), signup: new Set<Promise<void>>() };
 
   constructor(options: AuthServiceOptions) {
     this.#o = options;
@@ -872,7 +875,8 @@ export class AuthService {
 
   /** Work after the answer. Bounded: a flood gets its answers but starts no more than this at once. */
   #later(name: 'reset' | 'signup', what: string, start: () => Promise<void>): void {
-    if (this.#background.size >= MAX_RESET_BACKLOG) {
+    const background = this.#background[name];
+    if (background.size >= MAX_BACKLOG) {
       this.#o.logger.warn({ event: `auth.${name}_backlog_full` }, `${what} backlog full`);
       return;
     }
@@ -880,13 +884,13 @@ export class AuthService {
       .catch((err: unknown) => {
         this.#o.logger.error({ err, event: `auth.${name}_failed` }, `${what} request failed`);
       })
-      .finally(() => this.#background.delete(work));
-    this.#background.add(work);
+      .finally(() => background.delete(work));
+    background.add(work);
   }
 
   /** Resolves once every reset or sign-up request started so far has finished (tests, shutdown). */
   async idle(): Promise<void> {
-    await Promise.all([...this.#background]);
+    await Promise.all([...this.#background.reset, ...this.#background.signup]);
   }
 
   async #forgotPassword(email: string, ip: string, now: Date): Promise<void> {

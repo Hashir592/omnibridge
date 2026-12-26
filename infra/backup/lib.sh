@@ -90,13 +90,37 @@ restic_init() {
 }
 
 # database_backup <service> <database> <main|pii> <tag>: a pg_dump streamed into the repository,
-# as <service>.dump under that tag.
+# as <service>.dump under that tag. A dump that fails half way leaves no snapshot (S5-20261226-02):
+# the dump's exit code is written before its stream ends, and restic reads the stream from a command
+# that fails unless that code is 0. restic is process 1 of its container, so the command reads the
+# container's own input.
 database_backup() {
-  local service="$1" database="$2" which="$3" tag="$4"
-  "${COMPOSE[@]}" exec -T "$service" pg_dump -U postgres -Fc "$database" |
-    restic_run "$which" backup --quiet --host omnibridge --tag "$tag" \
-      --stdin --stdin-filename "$service.dump"
+  local service="$1" database="$2" which="$3" tag="$4" state ok=0
+  state="$(mktemp -d)"
+  # Read by the container's own user, which need not be this one.
+  chmod 755 "$state"
+  {
+    local code=0
+    "${COMPOSE[@]}" exec -T "$service" pg_dump -U postgres -Fc "$database" || code=$?
+    echo "$code" >"$state/code"
+  } | restic_run "$which" --docker -v "$(host_path "$state"):/dump:ro" -- \
+    backup --quiet --host omnibridge --tag "$tag" --stdin-filename "$service.dump" \
+    --stdin-from-command -- sh -c 'cat /proc/1/fd/0 && [ "$(cat /dump/code)" = 0 ]' || ok=$?
+  rm -rf "$state"
+  if [[ "$ok" != 0 ]]; then
+    echo "backup: $tag FAILED, nothing stored" >&2
+    return 1
+  fi
   echo "backup: $tag done"
+}
+
+# Reads a pg_dump from the input to its end, as a restore would, and keeps nothing: it fails on one
+# that is cut off, which `pg_restore --list` does not. The image is the databases' own.
+dump_is_whole() {
+  local image
+  image="$(sed -n 's/^ *image: \(postgres:.*\)$/\1/p' "$REPO_ROOT/infra/compose/compose.yaml" | head -1)"
+  docker run --rm -i --network none --memory 256m --cpus 1 --pids-limit 64 \
+    --entrypoint pg_restore "$image" -f /dev/null
 }
 
 # The tombstone journal (invariant 10, S5-20261118-01): the pii_journal volume, or a directory

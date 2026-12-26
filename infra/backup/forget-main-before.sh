@@ -7,9 +7,9 @@
 # <time>: when the live data was seen to be gone, in UTC, as 2027-03-01T14:05:00Z.
 #
 # It does nothing unless a backup made after that time is there, and only after reading all of its
-# newest one back. The deletion journal and the db-pii repository are never touched. Production runs
-# it only from the protected GitHub Actions `backup-admin` environment (M22), as retention.sh: the
-# server's own keys cannot delete.
+# newest one back through pg_restore. The deletion journal and the db-pii repository are never
+# touched. Production runs it only from the protected GitHub Actions `backup-admin` environment (M22),
+# as retention.sh: the server's own keys cannot delete.
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 TIME="${1:-}"
@@ -29,10 +29,14 @@ while read -r what id at; do
   echo "$what  ${id:0:8}  $at"
 done <<<"$split"
 
-# The newest is the last one. Every byte is read and compared with its hash.
+# The newest is the last one. Every byte is read and compared with its hash, and pg_restore reads the
+# dump to its end: a dump that was cut off has good hashes too (S5-20261226-02).
 fresh="${kept[-1]}"
-restic_run main dump --quiet "$fresh" /db-main.dump >/dev/null
-echo "forget-main-before: the newest backup (${fresh:0:8}) reads back whole"
+if ! restic_run main dump --quiet "$fresh" /db-main.dump | dump_is_whole; then
+  echo "forget-main-before: the newest backup (${fresh:0:8}) cannot be restored; nothing removed" >&2
+  exit 1
+fi
+echo "forget-main-before: the newest backup (${fresh:0:8}) can be restored to its end"
 
 if [[ "$MODE" != --go ]]; then
   echo "forget-main-before: nothing removed. With --go the ${#old[@]} marked old go for good."
