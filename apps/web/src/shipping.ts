@@ -8,6 +8,7 @@ import {
 } from '@omnibridge/contract';
 import {
   ApiError,
+  auditTexts,
   CARRIER_SERVICES,
   carrierErrorWords,
   isCarrierService,
@@ -24,6 +25,7 @@ import {
   type BatchItemView,
   type ChannelAccountRepository,
   type ConnectionRepository,
+  type ServiceCost,
   type ShipmentView,
   type ShippingRepository,
   type ShippingRuleRow,
@@ -40,6 +42,7 @@ import { VaultError, type VaultClient } from '@omnibridge/vault-client';
 import type { Handlers } from './contract.ts';
 import { connectionBody } from './connections.ts';
 import { EvriCodeRefused, type EvriFlow } from './oauth-exchange.ts';
+import { sameBuyerBody } from './orders.ts';
 import { renderPackingSlips, SLIP_ADDRESS_FIELDS, type Slip } from './packing-slip.ts';
 
 /*
@@ -196,6 +199,19 @@ const pdfBody = (bytes: Uint8Array) => {
     sizeBytes: buffer.length,
   };
 };
+
+/** AUD-1: a carrier's label costs, for the audit log. */
+const auditCosts = (items: readonly ServiceCost[]) => ({
+  service_count: items.length,
+  costs: items.map((c) => `${c.serviceCode}: ${String(c.costPence)} (${String(c.vatRateBp)})`),
+});
+
+/** AUD-1: the rules in their order, each as one text, for the audit log. */
+const ruleTexts = (items: readonly ShippingRuleRow[]) =>
+  items.map(
+    (r) =>
+      `${r.name}: ${r.serviceCode}${r.enabled ? '' : ', off'}, ${JSON.stringify(r.conditions)}`,
+  );
 
 export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shippingRoutes> {
   if (options === undefined) {
@@ -360,6 +376,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
           });
         }
       }
+      const before = await o.shipping.rules(tenant);
       let items: ShippingRuleRow[];
       try {
         items = await o.shipping.putRules(
@@ -376,11 +393,13 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
       } catch (err) {
         return refused(err);
       }
+      const rules = auditTexts(ruleTexts(before), ruleTexts(items));
       await o.audit.record(tenant, {
         action: 'shipping.rules_changed',
         actor: { kind: 'user', userId: session.userId },
         entityId: tenant.workspaceId,
-        after: { rule_count: items.length },
+        before: { rule_count: before.length, rules: rules.before },
+        after: { rule_count: items.length, rules: rules.after },
         ip: request.ip,
       });
       return { status: 200, body: { items: items.map(ruleBody) } };
@@ -399,6 +418,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
             : { channelAccountId: query.channel_account_id }),
           ...(query.provider === undefined ? {} : { provider: query.provider }),
           ...(query.ship_by === undefined ? {} : { shipBy: query.ship_by }),
+          ...(query.group_id === undefined ? {} : { groupId: query.group_id }),
         },
         { limit: query.limit, offset: pageOffset(query) },
       );
@@ -437,9 +457,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
                   r.piiRef === null
                     ? null
                     : { name: mask?.name ?? null, postcode: mask?.postcode ?? null },
-                group:
-                  r.group === null ? null : { ...r.group, warnings: [], earliest_ship_by: null },
-                same_buyer_dispatched: null,
+                ...sameBuyerBody(r),
                 default_weight_g: r.defaultWeightG,
                 suggestion:
                   rule === null
@@ -657,6 +675,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
           ],
         });
       }
+      const before = await o.shipping.costs(tenant, params.accountId);
       const items = await o.shipping.putCosts(
         tenant,
         params.accountId,
@@ -670,7 +689,8 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
         action: 'shipping.costs_changed',
         actor: { kind: 'user', userId: session.userId },
         entityId: params.accountId,
-        after: { service_count: items.length },
+        before: auditCosts(before),
+        after: auditCosts(items),
         ip: request.ip,
       });
       return {

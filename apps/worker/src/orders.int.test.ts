@@ -1435,7 +1435,7 @@ describe('order ingest across the PII boundary (T-1001)', () => {
     expect(a?.startAfter?.getTime()).toBeLessThanOrEqual(Date.parse('2026-11-20T10:03:00Z'));
   });
 
-  it('[ORD-9][AT-26] the regroup job asks the vault which orders share a buyer and links them (C3.2)', async () => {
+  it('[ORD-9][AT-26][SHP-9] the regroup job asks the vault which orders share a buyer and links them (C3.2)', async () => {
     const same = {
       name: `${PII_MARKER}Gus Group`,
       address_line1: `${PII_MARKER}9 Group Road`,
@@ -1502,6 +1502,25 @@ describe('order ingest across the PII boundary (T-1001)', () => {
     expect(ga?.order_group_id).not.toBeNull();
     expect(gb?.order_group_id).toBe(ga?.order_group_id);
     expect(go?.order_group_id).toBeNull();
+    // SHP-9 (C3.4): once the two have their label, the vault still says who the next one is.
+    await root.query(
+      `UPDATE app.orders SET status = 'label_created' WHERE external_order_id = ANY ($1::text[])`,
+      [[a.externalId, b.externalId]],
+    );
+    const late = channelOrder({ buyer: same, placedAt: new Date('2026-11-21T00:05:00Z') });
+    await poll([late]);
+    const again = await handler.prepare(recompute);
+    expect(calls).toBe(2);
+    await tenancy.runWorkspace({ workspaceId: ws }, (ctx) =>
+      handler.commit({ ...recompute, ctx }, again),
+    );
+    const linked = await root.query<{ earlier: string | null }>(
+      `SELECT e.external_order_id AS earlier FROM app.orders o
+         LEFT JOIN app.orders e ON e.workspace_id = o.workspace_id AND e.id = o.same_buyer_order_id
+        WHERE o.external_order_id = $1`,
+      [late.externalId],
+    );
+    expect(linked.rows).toEqual([{ earlier: a.externalId }]);
     expect(await scanDatabaseForMarkers(main)).toEqual([]);
   });
 });

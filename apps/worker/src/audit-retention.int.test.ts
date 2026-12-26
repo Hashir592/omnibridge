@@ -136,7 +136,7 @@ describe('audit retention job (AUD-3)', () => {
     expect(sent).toEqual(workspaces.map(() => false));
   });
 
-  it('[NFR-3][USR-6] the housekeeping sweep purges as ob_worker and sends one jobs.retention and one notify.retention per workspace, keyed by the London day', async () => {
+  it('[NFR-3][USR-6][AD-3] the housekeeping sweep purges as ob_worker and sends one jobs.retention and one notify.retention per workspace, keyed by the London day', async () => {
     const sent: { type: string; workspaceId: string; key: string }[] = [];
     const count = await sweepHousekeeping({
       auth: new AuthStore(main.db),
@@ -181,6 +181,16 @@ describe('audit retention job (AUD-3)', () => {
           type: 'files.unlisted',
           workspaceId,
           key: 'files.unlisted:2026-11-16',
+        })),
+      ),
+    );
+    // ADR-121 (8): the run log of the advertising rules past its 13 months.
+    expect(sent).toEqual(
+      expect.arrayContaining(
+        workspaces.map((workspaceId) => ({
+          type: 'ads.rules_retention',
+          workspaceId,
+          key: 'ads.rules_retention:2026-11-16',
         })),
       ),
     );

@@ -370,7 +370,51 @@ describe('finance source routes (T-1701)', () => {
     ]);
   });
 
-  it('[ICT-3] a record with 50 long lines and names of another script is drawn on more pages', async () => {
+  it('[FIN-3][ICT-4] the audit entry of an edited transfer shows its description and lines, before and after', async () => {
+    const line = (description: string, net_pence: number) => ({
+      description,
+      net_pence,
+      vat_treatment: 'zero',
+    });
+    const long = 'x'.repeat(200);
+    const made = await call(
+      W.finance,
+      'POST',
+      '/transfers',
+      transfer({ description: 'Rent', lines: [line('Unit 4', 50_000)] }),
+    );
+    expect(made.status).toBe(201);
+    const url = `/transfers/${String(made.body.id)}`;
+    const reason = 'The rent was split over two units';
+    const edited = await call(W.admin, 'PATCH', url, {
+      expected_version: 1,
+      reason,
+      description: 'Rent for November',
+      // The sums stay the same, so before this only the version number differed.
+      lines: [line('Unit 4', 30_000), line(long, 20_000)],
+    });
+    expect(edited.status).toBe(200);
+    const { items } = await inW((c) =>
+      new AuditLog(db.db).list(
+        c,
+        { entityId: String(made.body.id), action: 'intercompany.edited' },
+        { limit: 5 },
+      ),
+    );
+    expect(items.map((e) => [e.before, e.after, e.reason])).toEqual([
+      [
+        { version: 1, description: 'Rent', lines: ['Unit 4: 50000 (zero)'] },
+        {
+          version: 2,
+          description: 'Rent for November',
+          lines: ['Unit 4: 30000 (zero)', `${long}: 20000 (zero)`],
+        },
+        reason,
+      ],
+    ]);
+  });
+
+  it('[ICT-3][AUD-1] a record with 50 long lines and names of another script is drawn on more pages', async () => {
     const lines = Array.from({ length: 50 }, (_, i) => ({
       description: `${String(i)} ${'Überlanger Text 中文 '.repeat(9)}`.slice(0, 200),
       net_pence: 1_000_000,
@@ -381,5 +425,29 @@ describe('finance source routes (T-1701)', () => {
     const pdf = await send(W.finance, 'GET', `/transfers/${String(made.body.id)}/pdf/1`);
     const doc = await PDFDocument.load(pdf.rawPayload);
     expect(doc.getPageCount()).toBeGreaterThan(1);
+    // AUD-1: an edit of so many lines is stored as well; its entry has the changed one.
+    const last = { description: 'The last one, changed', net_pence: 1, vat_treatment: 'zero' };
+    const edited = await call(W.admin, 'PATCH', `/transfers/${String(made.body.id)}`, {
+      expected_version: 1,
+      reason: 'One line was wrong',
+      description: '文'.repeat(500),
+      lines: [...lines.slice(0, 49), last],
+    });
+    expect(edited.status).toBe(200);
+    const { items } = await inW((c) =>
+      new AuditLog(db.db).list(
+        c,
+        { entityId: String(made.body.id), action: 'intercompany.edited' },
+        { limit: 5 },
+      ),
+    );
+    expect(items[0]?.after).toMatchObject({ lines: ['The last one, changed: 1 (zero)'] });
+    // Every line another one, both sides as large as they get.
+    const all = await call(W.admin, 'PATCH', `/transfers/${String(made.body.id)}`, {
+      expected_version: 2,
+      reason: 'All lines were wrong',
+      lines: lines.map((l) => ({ ...l, net_pence: 2_000_000 })),
+    });
+    expect(all.status).toBe(200);
   });
 });

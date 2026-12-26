@@ -5,9 +5,15 @@
 # Upstreams are the OmniBridge network aliases on ob_edge (compose.yaml), never bare service
 # names, so they cannot collide with another app's containers on the same host.
 
-omnibridge.co.uk, www.omnibridge.co.uk {
+omnibridge.co.uk {
 	import waf
 	reverse_proxy omnibridge-site:8080
+}
+
+# www redirects to the bare domain (WWW-1), as in the early deploy.
+www.omnibridge.co.uk {
+	import waf
+	redir https://omnibridge.co.uk{uri} permanent
 }
 
 app.omnibridge.co.uk {

@@ -397,6 +397,41 @@ export class AdsAccountRepository {
     }));
   }
 
+  /**
+   * AD-6: when a seller account and the Ads account both left and both came back, nothing kept says
+   * that the new seller account is the old one: Amazon's ID went on day 10, and the profile with the
+   * Ads data. The order records stay by law, and Amazon gives an order number once. So a number that
+   * the profile's account and one that left both have says it: the old account's payout charges are
+   * for the adverts the reports hold again, and count once. Without such an order nothing is guessed.
+   */
+  async linkReturnedSellers(ctx: TenantContext): Promise<number> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql`
+        INSERT INTO app.ads_profile_sellers (workspace_id, profile_id, amazon_account_id, company_id)
+        SELECT p.workspace_id, p.id, c.id, p.company_id
+          FROM app.ads_profiles p
+          JOIN app.channel_accounts c
+            ON c.workspace_id = p.workspace_id AND c.company_id = p.company_id
+           AND c.provider = 'amazon' AND c.id <> p.amazon_account_id
+          LEFT JOIN app.amazon_accounts a
+            ON a.workspace_id = c.workspace_id AND a.channel_account_id = c.id
+         WHERE p.workspace_id = ${ctx.workspaceId}::uuid
+           AND (c.archived_at IS NOT NULL OR a.deletion_started_at IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM app.ads_profile_sellers s
+                            WHERE s.workspace_id = p.workspace_id AND s.profile_id = p.id
+                              AND s.amazon_account_id = c.id)
+           AND EXISTS (
+             SELECT 1 FROM app.orders n
+               JOIN app.orders o ON o.workspace_id = n.workspace_id
+                AND o.channel_account_id = c.id AND o.external_order_id = n.external_order_id
+              WHERE n.workspace_id = p.workspace_id AND n.channel_account_id = p.amazon_account_id
+                -- Only an order from before the old account left can be in both.
+                AND n.placed_at < coalesce(c.archived_at, a.deletion_started_at))
+        ON CONFLICT DO NOTHING RETURNING 1`.execute(trx),
+    );
+    return rows.length;
+  }
+
   // ---- The 10-day clock (AD-5, AMZ-13) -----------------------------------------------------------
 
   /** A running or finished clock is kept as it is, so day 10 never moves later. */

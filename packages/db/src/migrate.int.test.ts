@@ -183,6 +183,9 @@ describe('db-main roles and migrations', () => {
       '0123_closed_workspaces',
       '0124_signup_counter',
       '0125_signup_counter_indexes',
+      '0126_same_buyer_dispatched',
+      '0127_validate_same_buyer',
+      '0128_same_buyer_index',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

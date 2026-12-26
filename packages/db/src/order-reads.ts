@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   computeOrderVat,
+  ordersLink,
   pence,
   sameBuyerGroups,
   type OrderStatus,
@@ -9,6 +10,16 @@ import {
   type TenantContext,
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
+import {
+  buyerHeld,
+  GROUP_FACTS,
+  groupFactsOf,
+  groupWarnings,
+  LABELLED,
+  sameBuyerJoin,
+  type GroupFactsRow,
+  type OrderGroupWarning,
+} from './group-facts.ts';
 import type { MainDb } from './schema.ts';
 import { trackingNotConfirmed } from './tracking-sql.ts';
 import { withTenantTransaction } from './tenant.ts';
@@ -51,6 +62,18 @@ export interface OrderFilter {
   q?: string | undefined;
   /** ORD-2 buyer search: only orders whose vault record is one of these. */
   piiRefs?: readonly string[] | undefined;
+  /** ORD-9: the members of one open same-buyer group ("+N related orders not shown"). */
+  groupId?: string | undefined;
+}
+
+/** ORD-9: an order's place in its open group, with what the whole group warns of. */
+export interface OrderRowGroup {
+  id: string;
+  size: number;
+  position: number;
+  hidden: number;
+  warnings: OrderGroupWarning[];
+  earliestShipBy: Date | null;
 }
 
 export interface OrderListRow {
@@ -71,7 +94,9 @@ export interface OrderListRow {
   customer: 'present' | 'deleted' | 'none';
   customerDeletedAt: Date | null;
   piiRef: string | null;
-  group: { id: string; size: number; position: number; hidden: number } | null;
+  group: OrderRowGroup | null;
+  /** SHP-9: the earlier order of the same buyer that already has its label. */
+  sameBuyerDispatched: { id: string; orderRef: string } | null;
   /** The live label's carrier and service (T-1202); null without one. */
   shipping: { carrier: 'evri' | 'dpd'; serviceCode: string } | null;
   /** TRK-3: the least advanced of the order's tracking pushes; null before any. */
@@ -95,7 +120,7 @@ export interface OrderGroupView {
     status: OrderStatus;
     shipBy: Date | null;
   }[];
-  warnings: ('different_ship_by' | 'different_service' | 'address_shortened' | 'unmapped')[];
+  warnings: OrderGroupWarning[];
   earliestShipBy: Date | null;
 }
 
@@ -281,10 +306,16 @@ function orderWhere(
                         OR ${o}.address_changed_after_label OR ${trackingNotConfirmed(o)})`);
   }
   if (f.piiRefs !== undefined) parts.push(sql`${o}.pii_ref = ANY (${sql.val(f.piiRefs)}::uuid[])`);
+  if (f.groupId !== undefined) {
+    parts.push(sql`${o}.order_group_id = ${f.groupId}::uuid
+                   AND EXISTS (SELECT 1 FROM app.order_groups x
+                                WHERE x.workspace_id = ${o}.workspace_id AND x.id = ${f.groupId}::uuid
+                                  AND x.state = 'open')`);
+  }
   return sql.join(parts, sql` AND `);
 }
 
-interface ListSqlRow {
+interface ListSqlRow extends GroupFactsRow {
   id: string;
   provider: 'amazon' | 'ebay' | 'website';
   channel_account_id: string;
@@ -314,6 +345,8 @@ interface ListSqlRow {
   group_size: string | null;
   group_position: string | null;
   group_visible: string | null;
+  same_buyer_id: string | null;
+  same_buyer_ref: string | null;
 }
 
 function listRow(r: ListSqlRow): OrderListRow {
@@ -351,7 +384,11 @@ function listRow(r: ListSqlRow): OrderListRow {
             size,
             position: Number(r.group_position ?? 1),
             hidden: Math.max(0, size - Number(r.group_visible ?? size)),
+            warnings: groupWarnings(r),
+            earliestShipBy: r.earliest_ship_by,
           },
+    sameBuyerDispatched:
+      r.same_buyer_id === null ? null : { id: r.same_buyer_id, orderRef: r.same_buyer_ref ?? '' },
     shipping:
       r.ship_carrier === null || r.ship_service === null
         ? null
@@ -415,7 +452,8 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
            f.unit, f.unit_at, f.open_group,
            -- C3.3 "+N related order not shown": the group's members this filter keeps.
            count(*) OVER (PARTITION BY f.open_group) AS group_visible,
-           li.skus, li.items, gs.size AS group_size, gs.position AS group_position
+           li.skus, li.items, gs.size AS group_size, gs.position AS group_position,
+           ${groupFactsOf('gs')}, sb.id AS same_buyer_id, sb.external_order_id AS same_buyer_ref
       FROM src f
       JOIN app.orders o ON o.workspace_id = ${ctx.workspaceId}::uuid AND o.id = f.id
       JOIN app.channel_accounts a ON a.workspace_id = o.workspace_id AND a.id = o.channel_account_id
@@ -429,10 +467,12 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
            AND l.removed_at IS NULL) li ON TRUE
       LEFT JOIN LATERAL (
         SELECT count(*) AS size,
-               count(*) FILTER (WHERE (m.placed_at, m.id) <= (o.placed_at, o.id)) AS position
+               count(*) FILTER (WHERE (m.placed_at, m.id) <= (o.placed_at, o.id)) AS position,
+               ${GROUP_FACTS}
           FROM app.orders m
          WHERE m.workspace_id = ${ctx.workspaceId}::uuid AND m.order_group_id = f.open_group) gs
         ON f.open_group IS NOT NULL
+      ${sameBuyerJoin(ctx, 'o')}
       -- The order's latest live label (T-1202): its carrier and service.
       LEFT JOIN LATERAL (
         SELECT s.provider, s.service_code FROM app.shipment_orders so
@@ -1029,20 +1069,14 @@ export class OrderReads {
       placed_at: Date;
       status: OrderStatus;
       ship_by: Date | null;
-      address_shortened: boolean;
-      unmapped: boolean;
     }>`
-      SELECT id, external_order_id, placed_at, status, ship_by, address_shortened, unmapped
-        FROM app.orders
+      SELECT id, external_order_id, placed_at, status, ship_by FROM app.orders
        WHERE workspace_id = ${ctx.workspaceId}::uuid AND order_group_id = ${groupId}::uuid
        ORDER BY placed_at, id`.execute(trx);
-    const shipBys = members
-      .map((m) => m.ship_by?.getTime() ?? null)
-      .filter((t): t is number => t !== null);
-    const warnings: OrderGroupView['warnings'] = [];
-    if (new Set(shipBys).size > 1) warnings.push('different_ship_by');
-    if (members.some((m) => m.address_shortened)) warnings.push('address_shortened');
-    if (members.some((m) => m.unmapped)) warnings.push('unmapped');
+    const { rows: facts } = await sql<GroupFactsRow>`
+      SELECT ${GROUP_FACTS} FROM app.orders m
+       WHERE m.workspace_id = ${ctx.workspaceId}::uuid
+         AND m.order_group_id = ${groupId}::uuid`.execute(trx);
     return {
       id: group.id,
       channelAccountId: group.channel_account_id,
@@ -1054,8 +1088,8 @@ export class OrderReads {
         status: m.status,
         shipBy: m.ship_by,
       })),
-      warnings,
-      earliestShipBy: shipBys.length === 0 ? null : new Date(Math.min(...shipBys)),
+      warnings: facts[0] === undefined ? [] : groupWarnings(facts[0]),
+      earliestShipBy: facts[0]?.earliest_ship_by ?? null,
     };
   }
 
@@ -1084,10 +1118,53 @@ export class OrderReads {
   }
 
   /**
+   * SHP-9 (C3.4): the labelled orders that one still waiting may have come after: placed within a
+   * London day of it (25 hours in autumn; the grace after midnight is 12 at most), buyer details
+   * held. The newest last, as `groupCandidates` has them.
+   */
+  async labelledNearby(
+    ctx: TenantContext,
+    channelAccountId: string,
+  ): Promise<{ id: string; piiRef: string; piiSubject: string }[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) =>
+      (await this.#labelled(trx, ctx, channelAccountId)).map((r) => ({
+        id: r.id,
+        piiRef: r.pii_ref,
+        piiSubject: r.pii_subject,
+      })),
+    );
+  }
+
+  async #labelled(trx: Transaction<MainDb>, ctx: TenantContext, channelAccountId: string) {
+    const { rows } = await sql<{
+      id: string;
+      pii_ref: string;
+      pii_subject: string;
+      placed_at: Date;
+    }>`
+      WITH waiting AS MATERIALIZED (
+        SELECT w.placed_at FROM app.orders w
+         WHERE w.workspace_id = ${ctx.workspaceId}::uuid
+           AND w.channel_account_id = ${channelAccountId}::uuid
+           AND w.status = 'awaiting_dispatch' AND NOT w.fba AND NOT w.cancel_requested)
+      SELECT o.id, o.pii_ref, o.pii_subject, o.placed_at FROM app.orders o
+       WHERE o.workspace_id = ${ctx.workspaceId}::uuid
+         AND o.channel_account_id = ${channelAccountId}::uuid
+         AND o.status IN ${LABELLED} AND NOT o.fba AND ${buyerHeld('o')}
+         AND o.placed_at >= (SELECT min(w.placed_at) FROM waiting w) - interval '25 hours'
+         AND EXISTS (SELECT 1 FROM waiting w
+                      WHERE w.placed_at BETWEEN o.placed_at - interval '25 hours'
+                                            AND o.placed_at + interval '25 hours')
+       ORDER BY o.placed_at, o.id`.execute(trx);
+    return rows;
+  }
+
+  /**
    * C3.2: recompute one account's groups from the vault's match classes (subject → class), under
    * a transaction-scoped advisory lock per account so two jobs never build overlapping groups.
    * An existing open group keeps its id when its earliest member stays grouped; groups left with
-   * fewer than two members close.
+   * fewer than two members close. An order whose buyer has one with its label already keeps the ID
+   * of the first of those (SHP-9, C3.4), by the same rule as a group.
    */
   async applyGroups(
     ctx: TenantContext,
@@ -1117,7 +1194,8 @@ export class OrderReads {
            AND NOT EXISTS (SELECT 1 FROM app.account_deletions d
                             WHERE d.workspace_id = o.workspace_id
                               AND d.channel_account_id = o.channel_account_id)`.execute(trx);
-      const ids = cands.map((c) => c.id);
+      const labelled = cands.length === 0 ? [] : await this.#labelled(trx, ctx, channelAccountId);
+      const ids = [...cands, ...labelled].map((c) => c.id);
       const { rows: excl } = await sql<{ order_a: string; order_b: string }>`
         SELECT order_a, order_b FROM app.order_group_exclusions
          WHERE workspace_id = ${ctx.workspaceId}::uuid AND order_a = ANY (${sql.val(ids)}::uuid[])`.execute(
@@ -1128,18 +1206,33 @@ export class OrderReads {
         SELECT group_midnight_grace_hours AS grace FROM app.workspaces WHERE id = ${ctx.workspaceId}::uuid`.execute(
         trx,
       );
-      const groups = sameBuyerGroups(
-        cands.flatMap((c) => {
+      const matched = (rows: readonly { id: string; pii_subject: string; placed_at: Date }[]) =>
+        rows.flatMap((c) => {
           const cls = classes.get(c.pii_subject);
           return cls === undefined ? [] : [{ id: c.id, placedAt: c.placed_at, matchClass: cls }];
-        }),
-        {
-          graceHours: Number(ws[0]?.grace ?? 3),
-          excluded: (a, b) => excluded.has(a < b ? `${a}|${b}` : `${b}|${a}`),
-          onFull: (members) => {
-            if (members[0] !== undefined) fullFirst.add(members[0]);
-          },
+        });
+      const graceHours = Number(ws[0]?.grace ?? 3);
+      const keptApart = (a: string, b: string) => excluded.has(a < b ? `${a}|${b}` : `${b}|${a}`);
+      const waiting = matched(cands);
+      const groups = sameBuyerGroups(waiting, {
+        graceHours,
+        excluded: keptApart,
+        onFull: (members) => {
+          if (members[0] !== undefined) fullFirst.add(members[0]);
         },
+      });
+      // Earliest placed first, so `find` gives the first order of the group that was labelled.
+      const gone = Map.groupBy(matched(labelled), (l) => l.matchClass);
+      await this.#linkLabelled(
+        trx,
+        ctx,
+        channelAccountId,
+        waiting.flatMap((w) => {
+          const earlier = gone
+            .get(w.matchClass)
+            ?.find((l) => ordersLink(w, l, graceHours, keptApart));
+          return earlier === undefined ? [] : [{ id: w.id, earlier: earlier.id }];
+        }),
       );
       const full: { groupId: string; companyId: string }[] = [];
       const byId = new Map(cands.map((c) => [c.id, c]));
@@ -1184,6 +1277,26 @@ export class OrderReads {
     });
   }
 
+  /** SHP-9: exactly these orders of the account name an earlier one of the same buyer. */
+  async #linkLabelled(
+    trx: Transaction<MainDb>,
+    ctx: TenantContext,
+    channelAccountId: string,
+    links: readonly { id: string; earlier: string }[],
+  ): Promise<void> {
+    await sql`
+      UPDATE app.orders o SET same_buyer_order_id = x.earlier
+        FROM app.orders c
+        LEFT JOIN unnest(${sql.val(links.map((l) => l.id))}::uuid[],
+                         ${sql.val(links.map((l) => l.earlier))}::uuid[]) AS x(id, earlier)
+          ON x.id = c.id
+       WHERE c.workspace_id = ${ctx.workspaceId}::uuid
+         AND c.channel_account_id = ${channelAccountId}::uuid
+         AND (c.status = 'awaiting_dispatch' OR c.same_buyer_order_id IS NOT NULL)
+         AND o.workspace_id = c.workspace_id AND o.id = c.id
+         AND o.same_buyer_order_id IS DISTINCT FROM x.earlier`.execute(trx);
+  }
+
   /**
    * Every change to an account's groups takes this lock first, so a recompute that has read the
    * groups and the pairs kept apart never writes over what a person has just decided (C3.3). Then
@@ -1201,7 +1314,8 @@ export class OrderReads {
       SELECT id FROM app.orders
        WHERE workspace_id = ${ctx.workspaceId}::uuid
          AND channel_account_id = ${channelAccountId}::uuid
-         AND (status = 'awaiting_dispatch' OR order_group_id IS NOT NULL)
+         AND (status = 'awaiting_dispatch' OR order_group_id IS NOT NULL
+              OR same_buyer_order_id IS NOT NULL)
        ORDER BY id
        FOR NO KEY UPDATE`.execute(trx);
   }

@@ -52,7 +52,7 @@ export interface BulkActionHandler {
 export interface ConnectionOptions {
   connections: Pick<
     ConnectionRepository,
-    'list' | 'get' | 'recordSuccess' | 'dataDeleted' | 'setPaused' | 'maintenance'
+    'list' | 'states' | 'get' | 'recordSuccess' | 'dataDeleted' | 'setPaused' | 'maintenance'
   >;
   /** Sends a resumed account's waiting writes (SAFE-2). */
   outbound?: Pick<OutboundQueue, 'resumeAccount'>;
@@ -269,8 +269,20 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
       };
     },
 
-    // T-2104 (c).
-    listAccountStates: notFound,
+    listAccountStates: async ({ tenant }) => ({
+      status: 200,
+      body: {
+        items: (await o.connections.states(tenant)).map((a) => ({
+          id: a.id,
+          provider: a.provider,
+          display_name: a.displayName,
+          company_id: a.companyId,
+          paused_at: a.pausedAt?.toISOString() ?? null,
+          needs_reauth_at: a.needsReauthAt?.toISOString() ?? null,
+          orders_read_at: a.ordersReadAt?.toISOString() ?? null,
+        })),
+      },
+    }),
 
     getConnection: async ({ tenant, params }) => {
       const found = await o.connections.get(tenant, params.accountId, now());

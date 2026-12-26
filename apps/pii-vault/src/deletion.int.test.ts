@@ -207,6 +207,28 @@ describe('deletion service in the vault [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     expect(accounts()).toHaveLength(before.length + 3);
   });
 
+  it('[DEL-4][DEL-2] a feedback text that an admin cleared by hand is journalled, IDs only, by the deletion token alone', async () => {
+    const request = { workspace_id: ws, provider: 'ebay', feedback_id: randomUUID() } as const;
+    for (const caller of ['web', 'worker'] as const) {
+      const err: unknown = await clients[caller]
+        .journalFeedbackCleared(request)
+        .catch((e: unknown) => e);
+      expect((err as VaultError).status).toBe(403);
+    }
+    const lines = () => journalled().filter((l) => l.type === 'feedback_text_cleared');
+    expect(lines()).toEqual([]);
+    await clients.deletion.journalFeedbackCleared(request);
+    expect(lines()).toEqual([
+      {
+        at: clock.toISOString(),
+        workspace_id: ws,
+        type: 'feedback_text_cleared',
+        provider: 'ebay',
+        feedback_id: request.feedback_id,
+      },
+    ]);
+  });
+
   it('[AT-8] expiry deletes at day 25 after delivery and not at day 24', async () => {
     const delivered = new Date('2026-11-02T09:00:00.000Z');
     const ref = await ingest('o-expiry', { deleteAfter: new Date(delivered.getTime() + 25 * DAY) });

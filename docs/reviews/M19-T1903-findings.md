@@ -71,4 +71,4 @@ Evidence: `planBudgets` in `packages/db/src/ads-rule-runs.ts` leaves a campaign 
 
 Required fix: S1 says which is right. Then either the code or PS-057 (6) and the runbook change, with a test.
 
-Resolution: open, waits for S1's ruling.
+Resolution: closed by T-2104. S1 ruled in ADR-121 (7) that the code stays: a budget by day of the week waits the 7 days after a daily rule too. The test in `packages/db/src/ads-rules.int.test.ts` ("a schedule leaves a budget alone for 7 days") and the runbook now say so.

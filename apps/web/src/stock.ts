@@ -233,6 +233,7 @@ export function stockHandlers(options?: StockOptions): Handlers<typeof stockRout
         action: 'stock.allocation_changed',
         actor: { kind: 'user', userId },
         entityId: c.listingId,
+        before: { mode: c.before.mode, manual_qty: c.before.manualQty },
         after: { mode: c.mode, manual_qty: c.manualQty },
         ip,
       });
@@ -516,9 +517,8 @@ export function stockHandlers(options?: StockOptions): Handlers<typeof stockRout
     },
 
     setListingBuffer: async ({ tenant, session, params, body: input, request }) => {
-      if ((await e.listingView(tenant, params.listingId)) === undefined) {
-        throw new ApiError({ status: 404, code: 'not_found' });
-      }
+      const before = await e.listingView(tenant, params.listingId);
+      if (before === undefined) throw new ApiError({ status: 404, code: 'not_found' });
       try {
         await e.setListingBuffer(tenant, params.listingId, input.buffer);
       } catch (err) {
@@ -528,7 +528,9 @@ export function stockHandlers(options?: StockOptions): Handlers<typeof stockRout
         action: 'stock.buffer_changed',
         actor: { kind: 'user', userId: session.userId },
         entityId: params.listingId,
-        after: { listing_id: params.listingId, buffer: input.buffer },
+        // Null is the account's own buffer.
+        before: { buffer: before.bufferOverride ? before.buffer : null },
+        after: { buffer: input.buffer },
         ip: request.ip,
       });
       const view = await e.listingView(tenant, params.listingId);

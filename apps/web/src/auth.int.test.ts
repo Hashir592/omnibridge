@@ -180,6 +180,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
         store,
         notifier: { invite: () => Promise.resolve() },
         audit: new AuditLog(main.db),
+        notices: { resolve: () => Promise.resolve(false) },
         tenancy,
       },
       platform: {
@@ -2164,6 +2165,17 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     expect(
       modules.map((r) => `${String(r.params.module)}:${String(r.params.enabled)}`).sort(),
     ).toEqual(['advertising:false', 'advertising:true', 'website_connector:true']);
+    // AUD-1: the workspace's own log says what it was before.
+    const own = await asRootRows<{ before: unknown; after: unknown }>(
+      `SELECT before, after FROM app.audit_events
+        WHERE workspace_id = $1 AND action = 'workspace.module_changed'
+          AND after ->> 'module' = 'advertising' ORDER BY after ->> 'enabled'`,
+      [B],
+    );
+    expect(own).toEqual([
+      { before: { enabled: true }, after: { module: 'advertising', enabled: false } },
+      { before: { enabled: false }, after: { module: 'advertising', enabled: true } },
+    ]);
     await server.close();
   });
 

@@ -1,7 +1,11 @@
 import { open, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Pool, PoolClient } from '@omnibridge/pii-db';
-import type { DeleteRequest, DeleteResponse } from '@omnibridge/vault-client/schemas';
+import type {
+  DeleteRequest,
+  DeleteResponse,
+  FeedbackClearedRequest,
+} from '@omnibridge/vault-client/schemas';
 import { workspaceLock } from './vault.ts';
 
 /** At most this many records per call; the response says `more` and the caller calls again. */
@@ -43,9 +47,8 @@ export const NO_LABEL_FILES: LabelFiles = {
 
 /**
  * The off-site tombstone journal (invariant 10): one JSON line per deleted ref (IDs only), expiry
- * change (IDs and a date), deleted channel account (its ID) or eBay deletion entry (a MAC and
- * dates), never a value, appended
- * and fsynced before the delete commits, so a restore can always re-apply it. In dev and CI the
+ * change (IDs and a date), deleted channel account (its ID), feedback text cleared by hand (its ID)
+ * or eBay deletion entry (a MAC and dates), never a value, appended and fsynced before the delete commits, so a restore can always re-apply it. In dev and CI the
  * directory is a local volume standing in for the B2 bucket (T-0405 ships it off-site).
  */
 export class DeletionJournal {
@@ -99,6 +102,19 @@ export class DeletionService {
     this.#labels = options.labels ?? NO_LABEL_FILES;
     this.#now = options.now ?? (() => new Date());
     this.#onWorkspaceClosed = options.onWorkspaceClosed ?? (() => undefined);
+  }
+
+  /** DEL-4: a feedback text cleared by hand in db-main, so a restore of an older copy clears it. */
+  async feedbackCleared(req: FeedbackClearedRequest): Promise<void> {
+    await this.#journal.append([
+      {
+        at: this.#now().toISOString(),
+        workspace_id: req.workspace_id,
+        type: 'feedback_text_cleared',
+        provider: req.provider,
+        feedback_id: req.feedback_id,
+      },
+    ]);
   }
 
   async delete(req: DeleteRequest): Promise<DeleteResponse> {

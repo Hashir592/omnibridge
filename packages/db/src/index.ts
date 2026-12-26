@@ -352,6 +352,7 @@ export {
   type OrderIngestPorts,
   type StoredOrderPii,
 } from './orders.ts';
+export type { OrderGroupWarning } from './group-facts.ts';
 export {
   OrderGroupRefused,
   OrderReads,
@@ -361,6 +362,7 @@ export {
   type OrderGroupView,
   type OrderLineView,
   type OrderListRow,
+  type OrderRowGroup,
   type ReturnRowView,
 } from './order-reads.ts';
 export { RefundStock, RefundStockRefused, type RefundStockRefusal } from './refund-stock.ts';

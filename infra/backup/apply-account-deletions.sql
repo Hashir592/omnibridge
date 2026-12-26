@@ -2,8 +2,9 @@
 -- AMZ-13, EBAY-11, AD-5, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 (an
 -- Amazon Ads account too), by an eBay termination or in a closed workspace, and the feedback words of
 -- every buyer an eBay deletion notice or an erasure request named (on Amazon an erasure request only,
--- HLT-6). Runs as the cluster superuser (restore tooling only; it reads every workspace) BEFORE any
--- app starts on the restored data. The caller fills one temporary table first:
+-- HLT-6) or that an admin deleted by hand (DEL-4). Runs as the cluster superuser (restore tooling
+-- only; it reads every workspace) BEFORE any app starts on the restored data. The caller fills one
+-- temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 
@@ -39,6 +40,8 @@ DECLARE
   d record;
   applied bigint := 0;
   cleared bigint := 0;
+  absent bigint := 0;
+  done boolean;
 BEGIN
   FOR d IN
     SELECT c.workspace_id, c.id AS channel_account_id, c.provider, j.at
@@ -76,6 +79,9 @@ BEGIN
     -- The rule itself, not a channel's own function: a copy from before an eBay termination does not
     -- know that one was started.
     PERFORM app.account_data_purge(d.channel_account_id, d.at);
+    UPDATE app.orders o SET same_buyer_order_id = NULL
+     WHERE o.workspace_id = d.workspace_id AND o.channel_account_id = d.channel_account_id
+       AND o.same_buyer_order_id IS NOT NULL;
     applied := applied + 1;
   END LOOP;
 
@@ -96,11 +102,43 @@ BEGIN
     cleared := cleared + app.ebay_feedback_remove_text(d.refs, d.at)
                        + app.amazon_feedback_remove_text(d.erased, d.at);
   END LOOP;
+
+  -- DEL-4: the words of one feedback that an admin deleted by hand. The next read of the channel
+  -- leaves them out, as it did before.
+  FOR d IN
+    SELECT j.workspace_id, j.provider, j.feedback_id, min(j.at) AS at
+      FROM (SELECT (line::jsonb->>'workspace_id')::uuid AS workspace_id,
+                   line::jsonb->>'provider' AS provider,
+                   (line::jsonb->>'feedback_id')::uuid AS feedback_id,
+                   (line::jsonb->>'at')::timestamptz AS at
+              FROM replay_journal
+             WHERE btrim(line) <> '' AND line::jsonb->>'type' = 'feedback_text_cleared') AS j
+      -- A workspace opened after the backup was taken is not in this copy.
+      JOIN app.workspaces w ON w.id = j.workspace_id
+     GROUP BY 1, 2, 3 ORDER BY 1, 2, 3
+  LOOP
+    PERFORM set_config('app.workspace_id', d.workspace_id::text, true);
+    IF d.provider = 'ebay' THEN
+      done := app.ebay_feedback_clear_text(d.feedback_id, d.at);
+      cleared := cleared + done::int;
+      PERFORM 1 FROM app.ebay_feedback f
+        WHERE f.workspace_id = d.workspace_id AND f.id = d.feedback_id;
+    ELSE
+      UPDATE app.amazon_feedback f SET comment = NULL, text_removed_at = d.at
+       WHERE f.workspace_id = d.workspace_id AND f.id = d.feedback_id AND f.comment IS NOT NULL;
+      cleared := cleared + FOUND::int;
+      PERFORM 1 FROM app.amazon_feedback f
+        WHERE f.workspace_id = d.workspace_id AND f.id = d.feedback_id;
+    END IF;
+    absent := absent + (NOT FOUND)::int;
+  END LOOP;
+  PERFORM set_config('restore.absent', absent::text, false);
   PERFORM set_config('restore.accounts', applied::text, false);
   PERFORM set_config('restore.feedback', cleared::text, false);
 END
 $$;
 
+SELECT current_setting('restore.absent') AS cleared_feedback_not_in_this_copy;
 SELECT current_setting('restore.feedback') AS feedback_cleared_again;
 SELECT current_setting('restore.accounts') AS accounts_deleted_again;
 

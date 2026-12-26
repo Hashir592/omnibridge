@@ -135,6 +135,27 @@ function deletionRun<T>(
   };
 }
 
+/**
+ * feedback.cleared (DEL-4): the words went from db-main with the request that sent this job. Only the
+ * vault writes the off-site journal, with the deletion token and no transaction open. IDs only; a
+ * repeat adds the same line, which a restore may apply twice.
+ */
+export function feedbackClearedHandler(deps: {
+  vault: Pick<VaultClient, 'journalFeedbackCleared'>;
+}): PhasedHandler<{ provider: 'amazon' | 'ebay'; feedback_id: string }, undefined> {
+  return {
+    prepare: async (job) => {
+      await deps.vault.journalFeedbackCleared({
+        workspace_id: job.envelope.workspace_id,
+        provider: job.payload.provider,
+        feedback_id: job.payload.feedback_id,
+      });
+      return undefined;
+    },
+    commit: () => Promise.resolve({ journalled: 1 }),
+  };
+}
+
 /** pii.delete: every event-triggered deletion (DEL-1 triggers 2 to 7). */
 export function piiDeleteHandler(
   deps: DeletionDeps,

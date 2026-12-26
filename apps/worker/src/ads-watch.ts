@@ -39,7 +39,13 @@ const READ_FROM = '04:00';
 export interface AdsWatchDeps {
   ads: Pick<
     AdsAccountRepository,
-    'watched' | 'picked' | 'startDeletion' | 'markWarned' | 'markDeleted' | 'purge'
+    | 'watched'
+    | 'picked'
+    | 'linkReturnedSellers'
+    | 'startDeletion'
+    | 'markWarned'
+    | 'markDeleted'
+    | 'purge'
   >;
   accounts: Pick<ChannelAccountRepository, 'archive'>;
   audit: Pick<AuditLog, 'record'>;
@@ -59,6 +65,8 @@ export function adsWatchHandler(deps: AdsWatchDeps): JobHandler<Record<string, n
     let started = 0;
     let deleted = 0;
     const profiles = await deps.ads.picked(ctx);
+    // AD-6: before the day's reports are asked for, so no advert counts twice when they come.
+    await deps.ads.linkReturnedSellers(ctx);
     for (const a of await deps.ads.watched(ctx)) {
       let clock = a.deletion;
       const lostAt = lost(a, at);

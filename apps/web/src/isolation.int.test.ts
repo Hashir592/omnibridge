@@ -1175,6 +1175,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         store: new AuthStore(main.db),
         notifier: { invite: () => Promise.resolve() },
         audit: new AuditLog(main.db),
+        notices: { resolve: () => Promise.reject(new Error('a notice in the isolation walk')) },
         tenancy,
       },
       // T-0404: a stand-in vault that echoes the workspace it was asked about, so a request that
@@ -1274,6 +1275,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         reviews: new AmazonReviewRepository(main.db),
         reads: new OrderReads(main.db),
         audit: new AuditLog(main.db),
+        feedbackCleared: () => Promise.reject(new Error('a feedback in the isolation walk')),
       },
       // T-1502: the eBay inbox. A vault read or an outbound write in the walk would be for B: each
       // fails.
@@ -1293,6 +1295,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         reads: new OrderReads(main.db),
         audit: new AuditLog(main.db),
         notifier: { resolve: () => Promise.reject(new Error('a notice in the isolation walk')) },
+        feedbackCleared: () => Promise.reject(new Error('a feedback in the isolation walk')),
       },
       // T-1803: the Amazon inbox. A vault read, a write or a test email in the walk would be for B:
       // each fails.

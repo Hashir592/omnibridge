@@ -58,7 +58,7 @@ JOURNAL_LINES="$(find "$WORK/journal" -name 'tombstones-*.jsonl' -exec cat {} + 
   printf '\\.\n'
   cat "$REPO_ROOT/infra/backup/apply-account-deletions.sql"
 } | psql_main -d "$MAIN_DB" -At >"$WORK/accounts.out"
-echo "drill: account deletions applied again to db-main: $(tail -1 "$WORK/accounts.out"), feedback cleared again: $(tail -2 "$WORK/accounts.out" | head -1)"
+echo "drill: account deletions applied again to db-main: $(tail -1 "$WORK/accounts.out"), feedback cleared again: $(tail -2 "$WORK/accounts.out" | head -1), cleared by hand but not in this copy: $(tail -3 "$WORK/accounts.out" | head -1)"
 
 # db-main's tombstone copy (superuser: the drill reads every workspace).
 psql_main -d "$MAIN_DB" -Atc \

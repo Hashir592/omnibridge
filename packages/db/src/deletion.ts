@@ -95,6 +95,18 @@ export class DeletionLog {
       await forgetEbayMessages(trx, ctx, gone);
       await forgetEbayFeedback(trx, ctx, gone, { trigger: run.trigger, at: run.finishedAt });
       await forgetAmazonFeedback(trx, gone, { trigger: run.trigger, at: run.finishedAt });
+      // SHP-9: "Same buyer as" goes with either buyer record. Locked in id order, as a recompute does.
+      await sql`
+        UPDATE app.orders SET same_buyer_order_id = NULL
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND id IN (
+           SELECT o.id FROM app.orders o
+            WHERE o.workspace_id = ${ctx.workspaceId}::uuid AND o.same_buyer_order_id IS NOT NULL
+              AND (o.pii_ref = ANY (${sql.val(gone)}::uuid[])
+                   OR o.same_buyer_order_id IN (
+                     SELECT e.id FROM app.orders e
+                      WHERE e.workspace_id = ${ctx.workspaceId}::uuid
+                        AND e.pii_ref = ANY (${sql.val(gone)}::uuid[])))
+            ORDER BY o.id FOR NO KEY UPDATE)`.execute(trx);
       // ADR-086 (3): the accounts whose open same-buyer groups held one of these orders. Their
       // recompute leaves a tombstoned order out (applyGroups), so the buyer leaves at once.
       const { rows } = await sql<{ channel_account_id: string }>`

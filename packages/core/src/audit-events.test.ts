@@ -4,6 +4,7 @@ import {
   AUDIT_ENTITY_TYPES,
   AUDIT_EVENTS,
   auditDiff,
+  auditTexts,
   AuditValueRejected,
   isAuditAction,
 } from './audit-events.ts';
@@ -108,5 +109,30 @@ describe('auditDiff (AUD-1, AUD-3)', () => {
     );
     expect(() => auditDiff('cogs.changed', null, { cogs_pence: Number.NaN })).toThrow(/scalar/);
     expect(() => auditDiff('user.invited', null, { tabs: [{ tab: 'orders' }] })).toThrow(/list/);
+  });
+
+  it('[AUD-1] two lists are stored whole when they fit, else only what differs, as much as fits', () => {
+    expect(auditTexts(['a', 'b'], ['a', 'c'])).toEqual({ before: ['a', 'b'], after: ['a', 'c'] });
+
+    const many = Array.from({ length: 100 }, (_, i) => `${String(i)} ${'文'.repeat(100)}`);
+    const one = many.with(70, 'another');
+    expect(auditTexts(many, one)).toEqual({ before: [many[70]], after: ['another'] });
+    expect(auditTexts(many, many.slice(0, 99))).toEqual({ before: [many[99]], after: [] });
+
+    const all = auditTexts(
+      many,
+      many.map((t) => `new ${t}`),
+    );
+    for (const list of [all.before, all.after]) {
+      expect(Buffer.byteLength(JSON.stringify(list))).toBeLessThan(6_000);
+      expect(list.length).toBeGreaterThan(5);
+      expect(list.at(-1)).toBe(`… and ${String(100 - (list.length - 1))} more`);
+    }
+  });
+
+  it('[AUD-1] a text too long for an entry is cut between two characters, never in one', () => {
+    const { after } = auditTexts([], [`x${'😀'.repeat(300)}`]);
+    expect(after[0]).toMatch(/^x(😀)+…$/u);
+    expect(() => auditDiff('shipping.rules_changed', null, { rules: after })).not.toThrow();
   });
 });

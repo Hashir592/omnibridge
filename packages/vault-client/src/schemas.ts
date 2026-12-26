@@ -461,6 +461,14 @@ export const TRIGGER_SCOPES: Readonly<Record<DeletionTrigger, readonly DeletionS
   workspace_closure: ['workspace', 'channel_account'],
 };
 
+/** DEL-4: a feedback text cleared by hand in db-main, for the off-site journal. IDs only. */
+export const FeedbackClearedRequest = z
+  .object({ workspace_id: uuid, provider: z.enum(['amazon', 'ebay']), feedback_id: uuid })
+  .strict();
+export type FeedbackClearedRequest = z.infer<typeof FeedbackClearedRequest>;
+export const FeedbackClearedResponse = z.object({ journalled: z.literal(true) }).strict();
+export type FeedbackClearedResponse = z.infer<typeof FeedbackClearedResponse>;
+
 export const DeleteRequest = z
   .object({
     workspace_id: uuid,

@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from 'node:crypto';
-import { londonDate } from '@omnibridge/core';
+import { londonDate, type Notifier } from '@omnibridge/core';
 import {
   INVITE_LIFETIME_MS,
   type AccessReviewRepository,
@@ -68,15 +68,23 @@ export function inviteHandler(deps: {
   };
 }
 
-/** users.access_review (USR-9): opens the next review when the last is 90 days old. */
+/**
+ * users.access_review (USR-9): opens the next review when the last is 90 days old, and tells the
+ * admins (NTF-1). Completing the review ends the notice (apps/web users.ts).
+ */
 export function accessReviewHandler(deps: {
   reviews: Pick<AccessReviewRepository, 'ensureDue'>;
+  notifier: Pick<Notifier, 'raise'>;
   logger: Logger;
   now?: () => Date;
 }): JobHandler<Record<string, never>> {
   return async (job) => {
     const review = await deps.reviews.ensureDue(job.ctx, (deps.now ?? (() => new Date()))());
     if (review !== undefined) {
+      await deps.notifier.raise(job.ctx, {
+        type: 'users.access_review_due',
+        record: { kind: 'access_review', id: review.id },
+      });
       deps.logger.info(
         { event: 'users.access_review_due', workspaceId: job.ctx.workspaceId },
         'access review due',

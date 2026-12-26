@@ -1198,6 +1198,72 @@ describe('Advertising rules (T-1903)', () => {
     expect(await budgetOf(c)).toBe(1_500);
   });
 
+  // F-M19-T1903-03 (ADR-121 7): the change of the daily rule gets its 7 days to show an effect.
+  it('[AD-3] a schedule leaves a budget alone for 7 days after a daily rule changed it, and the log says why', async () => {
+    const p = await profile();
+    const c = await campaign(p);
+    await campaignDay(p, c, DEAR);
+    const daily = await live(p, {
+      appliesTo: 'campaigns',
+      action: { kind: 'set_budget', amountPence: 900 },
+    });
+    // Thursday the 17th: the daily rule makes 9.00 of 10.00.
+    await at(p, DAY(17, 9));
+    await amazon();
+    expect(await budgetOf(c)).toBe(900);
+    await rules.switch(ctx, by, daily.id, { on: false, expectedVersion: 1 });
+    const weekend = await live(p, {}, WEEKEND);
+    // Friday, Saturday and Wednesday. The 7 days are whole London days: until the 23rd.
+    for (const day of [18, 19, 23]) {
+      await at(p, DAY(day));
+      await amazon();
+      expect(await budgetOf(c)).toBe(900);
+      expect((await last(weekend.id)).items).toMatchObject([
+        { action: 'budget', skipped: 'changed_recently' },
+      ]);
+    }
+    await at(p, DAY(25));
+    await amazon();
+    expect(await budgetOf(c)).toBe(1_350);
+    expect(await holding(p)).toBe(1);
+  });
+
+  // ADR-121 (8): a month can be compared with the same month a year before.
+  it('[AD-3] the run log goes after 13 months, with its items; what a weekday budget goes back to stays', async () => {
+    const p = await profile();
+    const c = await campaign(p);
+    const rule = await live(p, {}, WEEKEND);
+    await at(p, DAY(16));
+    await amazon();
+    expect(await budgetOf(c)).toBe(1_500);
+    const logged = async () =>
+      (
+        await rowsOf<{ runs: number; items: number }>(
+          `SELECT (SELECT count(*) FROM app.ads_rule_runs WHERE profile_id = $1)::int AS runs,
+                  (SELECT count(*) FROM app.ads_rule_run_items WHERE profile_id = $1)::int AS items`,
+          [p.id],
+        )
+      )[0];
+    const [before, sent] = [await logged(), await made(p)];
+    expect(before).toEqual({ runs: 2, items: 2 });
+    // The worker was down for over a year, so the usual budget is still to go back.
+    const run = `UPDATE app.ads_rule_runs SET started_at = $2::timestamptz WHERE profile_id = $1`;
+    clock = new Date('2028-01-31T09:00:00.000Z');
+    await owner.query(run, [p.id, '2026-12-31T09:00:00.000Z']);
+    expect(await engine.dropOldRuns(ctx)).toBe(0);
+    expect(await logged()).toEqual(before);
+    await owner.query(run, [p.id, '2026-12-31T08:59:59.000Z']);
+    expect(await engine.dropOldRuns(ctx)).toBe(2);
+    expect(await logged()).toEqual({ runs: 0, items: 0 });
+    // The edits are kept, and the budget still goes back.
+    expect(await made(p)).toEqual(sent);
+    expect(await holding(p)).toBe(1);
+    await rules.switch(ctx, by, rule.id, { on: false, expectedVersion: 1 });
+    await engine.care(ctx);
+    await amazon();
+    expect(await budgetOf(c)).toBe(1_000);
+  });
+
   // ---- The list, the log and who sees them -------------------------------------------------------
 
   it('[AD-3][AUD-3] the list keeps its order, a deleted rule keeps its log, and each change is audited', async () => {

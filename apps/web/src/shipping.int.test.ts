@@ -233,7 +233,7 @@ describe('shipping routes (T-1201)', () => {
     ]);
   });
 
-  it('[SHP-2][SHP-7] labels are requested in one call: one job per shipment, refusals in the batch, costs per service', async () => {
+  it('[SHP-2][SHP-7][AUD-1] labels are requested in one call: one job per shipment, refusals in the batch, costs per service', async () => {
     const server = app();
     const [evri] = (
       await server.inject({ method: 'GET', url: '/api/shipping/carriers', headers: asAdmin })
@@ -243,9 +243,28 @@ describe('shipping routes (T-1201)', () => {
       method: 'PUT',
       url: `/api/connections/${evriId}/service-costs`,
       headers: asAdmin,
-      payload: { items: [{ service_code: 'standard', cost_pence: 289, vat_rate_bp: 2000 }] },
+      payload: { items: [{ service_code: 'standard', cost_pence: 279, vat_rate_bp: 2000 }] },
     });
     expect(costs.statusCode, costs.body).toBe(200);
+    // AUD-1: what a label cost before and what it costs now.
+    const dearer = await server.inject({
+      method: 'PUT',
+      url: `/api/connections/${evriId}/service-costs`,
+      headers: asAdmin,
+      payload: { items: [{ service_code: 'standard', cost_pence: 289, vat_rate_bp: 2000 }] },
+    });
+    expect(dearer.statusCode).toBe(200);
+    const changes = await root.query<{ before: unknown; after: unknown }>(
+      `SELECT before, after FROM app.audit_events WHERE action = 'shipping.costs_changed'
+        ORDER BY occurred_at, id`,
+    );
+    expect(changes.rows).toEqual([
+      {
+        before: { service_count: 0, costs: [] },
+        after: { service_count: 1, costs: ['standard: 279 (2000)'] },
+      },
+      { before: { costs: ['standard: 279 (2000)'] }, after: { costs: ['standard: 289 (2000)'] } },
+    ]);
     const unknown = await server.inject({
       method: 'PUT',
       url: `/api/connections/${evriId}/service-costs`,
@@ -483,9 +502,20 @@ describe('shipping routes (T-1201)', () => {
     });
     expect(unknown.statusCode).toBe(404);
     const audit = await root.query(
-      `SELECT count(*)::text AS n FROM app.audit_events WHERE action = 'shipping.rules_changed'`,
+      `SELECT before, after FROM app.audit_events WHERE action = 'shipping.rules_changed'`,
     );
-    expect(audit.rows[0]).toEqual({ n: '1' });
+    expect(audit.rows).toEqual([
+      {
+        before: { rule_count: 0, rules: [] },
+        after: {
+          rule_count: 2,
+          rules: [
+            expect.stringMatching(/^Northern Ireland: /) as string,
+            expect.stringMatching(/^Everything else: /) as string,
+          ],
+        },
+      },
+    ]);
     // The desk: the masked outward code "BT7" matches the first rule.
     const o = await order();
     await root.query(

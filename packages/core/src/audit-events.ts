@@ -72,6 +72,8 @@ const TRANSFER_FIELDS = [
   'to_company_id',
   'type',
   'date',
+  'description',
+  'lines',
   'net_pence',
   'vat_pence',
   'version',
@@ -149,10 +151,11 @@ export const AUDIT_EVENTS = {
     'packing_slip_enabled',
     'tracking_hold_minutes',
   ]),
-  'shipping.costs_changed': spec('channel_account', ['service_count']),
+  // `costs`: each service with its pence and VAT rate; `rules`: each rule in order, as text.
+  'shipping.costs_changed': spec('channel_account', ['service_count', 'costs']),
   'label.voided': spec('shipment', ['order_count']),
   // T-1202: the ordered rules (SHP-3) and an admin's re-send of a dead-lettered push (TRK-2).
-  'shipping.rules_changed': spec('workspace', ['rule_count']),
+  'shipping.rules_changed': spec('workspace', ['rule_count', 'rules']),
   'tracking.resent': spec('outbound_write', ['operation']),
   // Amazon review requests (T-1802, CS-5).
   'review_requests.changed': spec('channel_account', ['enabled', 'excluded_sku_count']),
@@ -415,6 +418,49 @@ function checkValue(action: string, field: string, value: unknown): AuditValue {
     if (s.includes(PII_MARKER)) throw new AuditValueRejected(action, field, 'carries PII');
   }
   return value as AuditValue;
+}
+
+/** A text cut to what one value may be, between two characters. */
+const cutText = (text: string) => {
+  let out = '';
+  for (const char of text) {
+    if (out.length + char.length >= MAX_TEXT) break;
+    out += char;
+  }
+  return `${out}…`;
+};
+
+/** What two lists may take of the 8 KB that the database allows for each side of an entry (0010). */
+const MAX_LIST_BYTES = 5_500;
+
+/**
+ * Two lists of texts for the two sides of an entry (AUD-1). Whole when they fit; else only the places
+ * where they differ, as many as fit, and then how many more there are.
+ */
+export function auditTexts(
+  before: readonly string[],
+  after: readonly string[],
+): { before: string[]; after: string[] } {
+  const short = (list: readonly string[]) =>
+    list.map((t) => (t.length <= MAX_TEXT ? t : cutText(t)));
+  const size = (text: string) => new TextEncoder().encode(text).length + 8;
+  const fits = (list: readonly string[]) =>
+    list.reduce((sum, t) => sum + size(t), 0) <= MAX_LIST_BYTES;
+  const [b, a] = [short(before), short(after)];
+  if (fits(b) && fits(a)) return { before: b, after: a };
+  const cut = (list: string[]) => {
+    if (fits(list)) return list;
+    let kept = 0;
+    // Room for the last line, which says how many are left out.
+    for (let used = 50; used + size(list[kept] ?? '') <= MAX_LIST_BYTES; kept += 1) {
+      used += size(list[kept] ?? '');
+    }
+    return [...list.slice(0, kept), `… and ${String(list.length - kept)} more`];
+  };
+  return {
+    before: cut(b.filter((t, i) => t !== a[i])),
+    after: cut(a.filter((t, i) => t !== b[i])),
+  };
 }
 
 /**

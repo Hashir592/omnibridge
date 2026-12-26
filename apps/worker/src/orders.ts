@@ -49,10 +49,11 @@ const ORPHAN_GRACE_MS = DAY_MS;
  * orders.group_recompute (ORD-9, C3.2). With no transaction open, the vault's `match` capability
  * says which of the account's awaiting orders share a buyer and delivery address (order subjects
  * only, never PII); then, in the job's transaction, db-main links them under an advisory lock.
+ * The labelled orders placed near them go along: one still waiting may have come too late (SHP-9).
  */
 export function ordersGroupRecomputeHandler(deps: {
   tenancy: Pick<TenantRunner, 'runWorkspace'>;
-  reads: Pick<OrderReads, 'groupCandidates' | 'applyGroups'>;
+  reads: Pick<OrderReads, 'groupCandidates' | 'labelledNearby' | 'applyGroups'>;
   vault: Pick<VaultClient, 'match'>;
   /** ADR-087: a group that would take a 21st order raises one notice. */
   notifier?: Pick<Notifier, 'raise'>;
@@ -62,12 +63,17 @@ export function ordersGroupRecomputeHandler(deps: {
       const workspaceId = job.envelope.workspace_id;
       const accountId = job.envelope.channel_account_id;
       if (accountId === undefined) return [];
-      const candidates = await deps.tenancy.runWorkspace({ workspaceId }, (ctx) =>
-        deps.reads.groupCandidates(ctx, accountId),
-      );
-      // Match keys are exact, so "shares a key with" is a class. One vault call for them all.
-      const newest = candidates.slice(-MATCH_MAX);
+      const [waiting, labelled] = await deps.tenancy.runWorkspace({ workspaceId }, async (ctx) => {
+        const orders = await deps.reads.groupCandidates(ctx, accountId);
+        if (orders.length === 0) return [[], []];
+        return [orders, await deps.reads.labelledNearby(ctx, accountId)];
+      });
+      // Match keys are exact, so "shares a key with" is a class. One vault call for them all, the
+      // waiting orders first.
+      const newest = waiting.slice(-MATCH_MAX);
       if (newest.length === 0) return [];
+      const room = MATCH_MAX - newest.length;
+      if (room > 0) newest.push(...labelled.slice(-room));
       const { groups } = await deps.vault.match({
         workspace_id: workspaceId,
         channel_account_id: accountId,

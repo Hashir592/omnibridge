@@ -2,6 +2,7 @@ import { londonDate } from '@omnibridge/core';
 import type { AuthStore, JobRecordRepository, PlatformHousekeeping } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import {
+  adsRulesRetentionJob,
   filesUnlistedJob,
   jobsRetentionJob,
   notifyRetentionJob,
@@ -18,6 +19,7 @@ const WORKSPACE_JOBS = [
   stockRetentionJob,
   notifyRetentionJob,
   filesUnlistedJob,
+  adsRulesRetentionJob,
 ] as const;
 
 /** Finished job records and expired leases are kept this long (F-M01-end-05). */
