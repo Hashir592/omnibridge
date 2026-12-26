@@ -370,6 +370,50 @@ describe('finance source routes (T-1701)', () => {
     ]);
   });
 
+  it('[FIN-3][ICT-4] the audit entry of an edited transfer shows its description and lines, before and after', async () => {
+    const line = (description: string, net_pence: number) => ({
+      description,
+      net_pence,
+      vat_treatment: 'zero',
+    });
+    const long = 'x'.repeat(200);
+    const made = await call(
+      W.finance,
+      'POST',
+      '/transfers',
+      transfer({ description: 'Rent', lines: [line('Unit 4', 50_000)] }),
+    );
+    expect(made.status).toBe(201);
+    const url = `/transfers/${String(made.body.id)}`;
+    const reason = 'The rent was split over two units';
+    const edited = await call(W.admin, 'PATCH', url, {
+      expected_version: 1,
+      reason,
+      description: 'Rent for November',
+      // The sums stay the same, so before this only the version number differed.
+      lines: [line('Unit 4', 30_000), line(long, 20_000)],
+    });
+    expect(edited.status).toBe(200);
+    const { items } = await inW((c) =>
+      new AuditLog(db.db).list(
+        c,
+        { entityId: String(made.body.id), action: 'intercompany.edited' },
+        { limit: 5 },
+      ),
+    );
+    expect(items.map((e) => [e.before, e.after, e.reason])).toEqual([
+      [
+        { version: 1, description: 'Rent', lines: ['Unit 4: 50000 (zero)'] },
+        {
+          version: 2,
+          description: 'Rent for November',
+          lines: ['Unit 4: 30000 (zero)', `${long}: 20000 (zero)`],
+        },
+        reason,
+      ],
+    ]);
+  });
+
   it('[ICT-3] a record with 50 long lines and names of another script is drawn on more pages', async () => {
     const lines = Array.from({ length: 50 }, (_, i) => ({
       description: `${String(i)} ${'Überlanger Text 中文 '.repeat(9)}`.slice(0, 200),

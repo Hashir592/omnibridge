@@ -182,6 +182,50 @@ describe('catalogue routes (T-0801)', () => {
     await server.close();
   });
 
+  it('[AUD-1][CAT-2][CAT-4] a new COGS and a new VAT type are on record with what was in force before', async () => {
+    const server = app();
+    const made = await call(
+      server,
+      'POST',
+      '/catalogue/skus',
+      sku('AUD-1', { cogs_pence: 250, cogs_effective_from: '2026-01-01' }),
+    );
+    const id = String(made.body.id);
+    const cogs = (cogs_pence: number, effective_from: string) =>
+      call(server, 'POST', `/catalogue/skus/${id}/cogs`, { cogs_pence, effective_from });
+    expect((await cogs(300, '2026-03-01')).status).toBe(201);
+    // Between the two, and then the same day again.
+    expect((await cogs(270, '2026-02-01')).status).toBe(201);
+    expect((await cogs(280, '2026-02-01')).status).toBe(201);
+    const vat = await call(server, 'PATCH', `/catalogue/skus/${id}`, {
+      vat: { vat_type: 'zero', effective_from: '2026-12-01' },
+    });
+    expect(vat.status).toBe(200);
+    const { items } = await tenancy.runWorkspace({ workspaceId: W.id }, (c) =>
+      new AuditLog(db.db).list(c, { entityId: id }, { limit: 10 }),
+    );
+    const rows = items
+      .filter((e) => e.before !== null)
+      .map(({ before, after }) => ({ before, after }))
+      .reverse();
+    expect(rows).toEqual([
+      {
+        before: { cogs_pence: 250, effective_from: '2026-01-01' },
+        after: { cogs_pence: 300, effective_from: '2026-03-01' },
+      },
+      {
+        before: { cogs_pence: 250, effective_from: '2026-01-01' },
+        after: { cogs_pence: 270, effective_from: '2026-02-01' },
+      },
+      { before: { cogs_pence: 270 }, after: { cogs_pence: 280 } },
+      {
+        before: { vat_type: 'standard' },
+        after: { vat_type: 'zero', vat_effective_from: '2026-12-01' },
+      },
+    ]);
+    await server.close();
+  });
+
   it('[CAT-2] VAT rates: a new rate from a date; zero-rated and No VAT are always 0%', async () => {
     const server = app();
     expect(

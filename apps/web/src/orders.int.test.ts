@@ -136,7 +136,10 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
 
   /** What the worker's orders.group_recompute job does: vault match, then db-main links. */
   const regroup = async (account: string) => {
-    const candidates = await reads.groupCandidates(all(), account);
+    const candidates = [
+      ...(await reads.groupCandidates(all(), account)),
+      ...(await reads.labelledNearby(all(), account)),
+    ];
     const { groups } = await clients.worker.match({
       workspace_id: A,
       channel_account_id: account,
@@ -293,7 +296,7 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
     await Promise.all([main.container.stop(), pii.container.stop()]);
   });
 
-  it('[AT-26][ORD-9] 23:59 and 00:01 London on one account form one group; two accounts or another name do not', async () => {
+  it('[AT-26][ORD-9][SHP-9] 23:59 and 00:01 London on one account form one group; two accounts or another name do not', async () => {
     const ada = buyer('Ada Group');
     const first = await place(accX, 'G-2359', '2026-11-20T23:59:00Z', ada);
     const second = await place(accX, 'G-0001', '2026-11-21T00:01:00Z', ada);
@@ -318,6 +321,31 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
     // A filter that hides one member says so ("+1 related order not shown").
     const filtered = await rows(admin, '/api/orders?q=G-2359');
     expect(filtered[0]?.group).toMatchObject({ size: 2, hidden: 1 });
+    // Its warnings are on each row (C3.3), and the group can be asked for whole.
+    const groupId = grouped[0]?.group?.id ?? '';
+    for (const row of grouped) {
+      expect(row.group).toMatchObject({ warnings: ['unmapped'], earliest_ship_by: null });
+    }
+    expect((await rows(admin, `/api/orders?group_id=${groupId}`)).map((r) => r.id)).toEqual([
+      first,
+      second,
+    ]);
+    // SHP-9: with both labelled, the next order of this buyer says so.
+    await mainRoot.query(`UPDATE app.orders SET status = 'label_created' WHERE id = ANY ($1)`, [
+      [first, second],
+    ]);
+    const late = await place(accX, 'G-LATE', '2026-11-21T00:30:00Z', ada);
+    await regroup(accX);
+    expect((await rows(admin, '/api/orders?q=G-LATE'))[0]).toMatchObject({
+      id: late,
+      group: null,
+      same_buyer_dispatched: { id: first, order_ref: 'G-2359' },
+    });
+    await mainRoot.query(`UPDATE app.orders SET status = 'awaiting_dispatch' WHERE id = ANY ($1)`, [
+      [first, second],
+    ]);
+    await mainRoot.query(`UPDATE app.orders SET status = 'cancelled' WHERE id = $1`, [late]);
+    await regroup(accX);
     // The detail page's "Same buyer" panel.
     const detail = (await get(admin, `/api/orders/${first}`)).json();
     expect((detail.same_buyer as { members: { id: string }[] }).members.map((m) => m.id)).toEqual([

@@ -281,8 +281,9 @@ describe('website connector setup (T-1101)', () => {
     expect((await call('GET', url, as(A, admin))).json()).toMatchObject({
       inbound_key_hint: next.inbound_api_key.slice(-4),
     });
-    const audit = await root.query<{ action: string }>(
-      'SELECT action FROM app.audit_events WHERE entity_id = $1 ORDER BY occurred_at, action',
+    const audit = await root.query<{ action: string; before: unknown }>(
+      `SELECT action, before FROM app.audit_events WHERE entity_id = $1
+        ORDER BY occurred_at, action`,
       [connection.id],
     );
     expect(audit.rows.map((r) => r.action)).toEqual([
@@ -290,6 +291,8 @@ describe('website connector setup (T-1101)', () => {
       'website.settings_changed',
       'website.keys_reissued',
     ]);
+    // AUD-1: when the replaced keys were made; never a key.
+    expect(audit.rows[2]?.before).toEqual({ keys_issued_at: expect.any(String) as string });
   });
 
   it('[WEB-1][PLAT-2] with the website module off, every setup route answers 404', async () => {

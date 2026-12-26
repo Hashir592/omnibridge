@@ -76,6 +76,7 @@ describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-
   let server: ReturnType<typeof buildWebApp>;
   let deaf: ReturnType<typeof buildWebApp>;
   let dispatched: string[] = [];
+  const journalled: { provider: string; feedbackId: string }[] = [];
   const W = { id: randomUUID(), admin: randomUUID(), packer: randomUUID() };
   const company = { a: '', b: '' };
   const account = { a: '', b: '' };
@@ -205,6 +206,10 @@ describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-
           reads: new OrderReads(db.db),
           audit: new AuditLog(db.db),
           notifier: new Notifier({ store: new NotificationRepository(db.db) }),
+          feedbackCleared: (_ctx, cleared) => {
+            journalled.push(cleared);
+            return Promise.resolve();
+          },
         },
       });
     server = app(new VaultClient({ baseUrl: vaultServer.baseUrl, token: vaultServer.tokens.web }));
@@ -667,6 +672,8 @@ describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-
     expect(rows).toHaveLength(1);
     expect(rows[0]?.row).toContain(W.admin);
     expect(rows[0]?.row).not.toContain(WORD);
+    // The off-site journal learns it once, by its ID, so a restore clears it again.
+    expect(journalled).toEqual([{ provider: 'ebay', feedbackId: id }]);
 
     // A rating without words has nothing to delete, and is not marked; an unknown one is a 404.
     const silent = await left({ comment: null });

@@ -204,6 +204,45 @@ describe('stock routes (T-0901)', () => {
     await server.close();
   });
 
+  it('[AUD-1][INV-10][INV-2] an allocation and a listing buffer are on record with their values from before', async () => {
+    const server = app();
+    const save = async (manual_qty: number) => {
+      const now = await call(server, 'GET', `/stock/${W.sku}`);
+      const saved = await call(server, 'PUT', `/stock/${W.sku}/allocation`, {
+        version: Number(now.body.version),
+        listings: [{ listing_id: W.listing, mode: 'manual', manual_qty }],
+      });
+      expect(saved.status).toBe(200);
+    };
+    await save(4);
+    await save(6);
+    await call(server, 'POST', `/stock/${W.sku}/allocation/auto`, {});
+    for (const buffer of [2, 5, null]) {
+      const set = await call(server, 'PUT', `/stock/listings/${W.listing}/buffer`, { buffer });
+      expect(set.status, set.text).toBe(200);
+    }
+    const { items } = await inW((c) =>
+      new AuditLog(db.db).list(c, { entityId: W.listing }, { limit: 6 }),
+    );
+    expect(items.map((e) => [e.action, e.before, e.after]).reverse()).toEqual([
+      [
+        'stock.allocation_changed',
+        { mode: 'auto', manual_qty: null },
+        { mode: 'manual', manual_qty: 4 },
+      ],
+      ['stock.allocation_changed', { manual_qty: 4 }, { manual_qty: 6 }],
+      [
+        'stock.allocation_changed',
+        { mode: 'manual', manual_qty: 6 },
+        { mode: 'auto', manual_qty: null },
+      ],
+      ['stock.buffer_changed', { buffer: null }, { buffer: 2 }],
+      ['stock.buffer_changed', { buffer: 2 }, { buffer: 5 }],
+      ['stock.buffer_changed', { buffer: 5 }, { buffer: null }],
+    ]);
+    await server.close();
+  });
+
   it('[INV-2] [INV-5] buffers, the stock-take import and the change log export', async () => {
     const server = app();
     const buffer = await call(server, 'PUT', `/stock/buffers/${W.account}`, { buffer: 3 });

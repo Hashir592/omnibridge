@@ -122,7 +122,15 @@ describe('repository rules', () => {
     ]);
     const upstreams = [...caddy.matchAll(/reverse_proxy\s+(\S+)/g)].map((m) => m[1]);
     expect(upstreams.sort()).toEqual(['omnibridge-site:8080', 'omnibridge-web:8080']);
-    expect(caddy.match(/import waf/g)).toHaveLength(2);
+    expect(caddy.match(/import waf/g)).toHaveLength(3);
+  });
+
+  it('[WWW-1] www only sends the visitor on to the bare domain, with the page they asked for', () => {
+    const caddy = readRepoFile('infra/edge/sites/omnibridge.caddy');
+    const www = /^www\.omnibridge\.co\.uk \{\n([^}]*\}[^}]*)\}/m.exec(caddy)?.[1];
+    expect(www).toContain('redir https://omnibridge.co.uk{uri} permanent');
+    expect(www).not.toContain('reverse_proxy');
+    expect(caddy).toMatch(/^omnibridge\.co\.uk \{/m);
   });
 });
 

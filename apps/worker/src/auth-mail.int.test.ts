@@ -203,13 +203,26 @@ describe('auth mail jobs [USR-5][USR-7]', () => {
     expect(found).toMatchObject({ email: 'invitee@example.test', invitedBy: 'Admin Person' });
   });
 
-  it('[USR-9] the access review job opens a review once per 90 days', async () => {
+  it('[USR-9][NTF-1] the access review job opens a review once per 90 days, and tells the admins once', async () => {
+    const raised: unknown[] = [];
     const handler = accessReviewHandler({
       reviews: new AccessReviewRepository(main.db),
+      notifier: {
+        raise: (_ctx, input) => {
+          raised.push(input);
+          return Promise.resolve({ id: randomUUID(), created: true, reopened: false } as never);
+        },
+      },
       logger,
       now: () => new Date('2026-11-16T03:00:00.000Z'),
     });
     expect(await run(handler, {})).toEqual({ created: 1 });
     expect(await run(handler, {})).toEqual({ created: 0 });
+    expect(raised).toEqual([
+      {
+        type: 'users.access_review_due',
+        record: { kind: 'access_review', id: expect.any(String) as string },
+      },
+    ]);
   });
 });

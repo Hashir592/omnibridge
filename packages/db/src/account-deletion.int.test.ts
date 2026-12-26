@@ -275,6 +275,8 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
         pii_subject: `${account}:O-${id}`,
         pii_ref: randomUUID(),
         order_group_id: group,
+        // SHP-9: the second names the first.
+        same_buyer_order_id: n === 0 ? null : order,
         status: 'dispatched',
         raw_status: 'Shipped',
         placed_at: T0,
@@ -889,7 +891,7 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
       );
       out[table] = rows
         .map(({ r }) => {
-          if (table === 'orders') return { ...r, order_group_id: null };
+          if (table === 'orders') return { ...r, order_group_id: null, same_buyer_order_id: null };
           if (table === 'shipment_orders') return { ...r, tracking_write_id: null };
           if (table === 'shipments') return { ...r, group_id: null, idempotency_key: null };
           return r;
@@ -1228,6 +1230,49 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
       reply_text: 'A synthetic reply',
       text_removed_at: null,
     });
+  });
+
+  it('[DEL-2][DEL-4][CS-3] a restored db-main loses again the feedback words that an admin cleared by hand, only those', async () => {
+    const both = [await usedAccount('ebay'), await usedAccount('amazon')] as const;
+    const others = [await usedAccount('ebay'), await usedAccount('amazon')] as const;
+    const words = async (w: World) =>
+      (await one(
+        `SELECT id, comment, text_removed_at FROM app.${w.provider}_feedback
+          WHERE channel_account_id = $1`,
+        w.account,
+      )) as { id: string; comment: string | null; text_removed_at: Date | null };
+    const line = async (w: World, workspace = w.ws) =>
+      JSON.stringify({
+        at: DAY10.toISOString(),
+        workspace_id: workspace,
+        type: 'feedback_text_cleared',
+        provider: w.provider,
+        feedback_id: (await words(w)).id,
+      });
+    const lines = [
+      ...(await Promise.all(both.map((w) => line(w)))),
+      // Another workspace's line names no feedback of this one.
+      ...(await Promise.all(others.map((w) => line(w, both[0].ws)))),
+      // Feedback that came after the backup is not in the copy.
+      JSON.stringify({ ...JSON.parse(await line(both[0])), feedback_id: randomUUID() }),
+    ];
+    // Twice, as the runbook allows.
+    for (let i = 0; i < 2; i += 1) await replay(lines);
+    for (const w of both) {
+      expect(await words(w)).toMatchObject({ comment: null, text_removed_at: DAY10 });
+    }
+    expect(
+      await one(
+        'SELECT reply_text FROM app.ebay_feedback WHERE channel_account_id = $1',
+        both[0].account,
+      ),
+    ).toEqual({ reply_text: null });
+    for (const w of others) {
+      expect(await words(w)).toMatchObject({
+        comment: 'A synthetic comment',
+        text_removed_at: null,
+      });
+    }
   });
 
   it('[DEL-2][DEL-4][HLT-6] a restored db-main loses again the Amazon feedback comment an erasure request cleared; an expiry takes none', async () => {

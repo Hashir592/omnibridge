@@ -56,6 +56,7 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
   let tenancy: Tenancy;
   let health: AmazonHealthRepository;
   let server: ReturnType<typeof buildWebApp>;
+  const journalled: { provider: string; feedbackId: string }[] = [];
   const W = { id: randomUUID(), admin: randomUUID(), company: '', ebay: '' };
   const account = { channelAccountId: '', companyId: '' };
   const headers = {
@@ -132,6 +133,10 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
         reviews: new AmazonReviewRepository(db.db),
         reads: new OrderReads(db.db),
         audit: new AuditLog(db.db),
+        feedbackCleared: (_ctx, cleared) => {
+          journalled.push(cleared);
+          return Promise.resolve();
+        },
         now: () => NOW,
       },
     });
@@ -443,6 +448,8 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
       new AuditLog(db.db).list(c, { action: 'feedback.text_cleared' }, { limit: 5 }),
     );
     expect(audit.items.map((i) => i.after)).toEqual([{ provider: 'amazon' }]);
+    // The off-site journal learns it once, by its ID, so a restore clears it again.
+    expect(journalled).toEqual([{ provider: 'amazon', feedbackId: id }]);
     expect(JSON.stringify(audit.items)).not.toContain(WORD);
 
     // A rating without words has nothing to delete, and is not marked; an unknown one is a 404.

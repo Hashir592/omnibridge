@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { TenantContext } from '@omnibridge/core';
+import { Notifier, type TenantContext } from '@omnibridge/core';
 import {
   AccessReviewRepository,
   AuditLog,
@@ -9,10 +9,12 @@ import {
   InviteRepository,
   MemberAccessRepository,
   MembershipRepository,
+  NotificationRepository,
   PlatformConsole,
   migrateMain,
   Tenancy,
   UserRepository,
+  withTenantTransaction,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
@@ -113,6 +115,7 @@ describe('users, ticks and invites over HTTP (T-0204)', () => {
         },
         audit: new AuditLog(main.db),
         tenancy,
+        notices: new Notifier({ store: new NotificationRepository(main.db) }),
       },
     });
 
@@ -273,10 +276,30 @@ describe('users, ticks and invites over HTTP (T-0204)', () => {
     await server.close();
   });
 
-  it('[USR-9] the admin completes the quarterly access review, once, audited', async () => {
+  it('[USR-9][NTF-1] the admin completes the quarterly access review, once, audited; its notice goes', async () => {
     const review = await asAdmin((c) =>
       new AccessReviewRepository(main.db).ensureDue(c, new Date('2026-11-16T09:00:00Z')),
     );
+    const notices = new Notifier({ store: new NotificationRepository(main.db) });
+    await asAdmin((c) =>
+      notices.raise(c, {
+        type: 'users.access_review_due',
+        record: { kind: 'access_review', id: review?.id ?? '' },
+      }),
+    );
+    const open = async () =>
+      (
+        await asAdmin((c) =>
+          withTenantTransaction(main.db, c, (trx) =>
+            trx
+              .selectFrom('app.notifications')
+              .select('resolved_at')
+              .where('type', '=', 'users.access_review_due')
+              .execute(),
+          ),
+        )
+      ).map((n) => n.resolved_at === null);
+    expect(await open()).toEqual([true]);
     const server = app();
     const list = await server.inject({
       method: 'GET',
@@ -290,6 +313,8 @@ describe('users, ticks and invites over HTTP (T-0204)', () => {
       headers: headers(admin),
     });
     expect(done.statusCode).toBe(204);
+    // NTF-1: the notice goes with the review.
+    expect(await open()).toEqual([false]);
     const again = await server.inject({
       method: 'POST',
       url: `/api/access-reviews/${review?.id ?? ''}/complete`,

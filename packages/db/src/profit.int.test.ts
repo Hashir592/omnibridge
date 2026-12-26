@@ -1192,6 +1192,71 @@ describe('Sales & Profit (T-2001)', () => {
       await once('after day 10');
     });
 
+    describe('and its Ads account too, so that nothing says which seller the old payouts were', () => {
+      const orderOf = (account: string, ref: string) =>
+        owner.query(
+          `INSERT INTO app.orders (workspace_id, id, company_id, channel_account_id, provider,
+             external_order_id, pii_subject, status, raw_status, placed_at, source_updated_at,
+             tax_point_date, goods_pence, gross_pence, stock_moves, origin, created_at, updated_at)
+           VALUES ($1, gen_random_uuid(), $2, $3::uuid, 'amazon', $4::text,
+             $3::uuid::text || ':' || $4, 'dispatched', 'Shipped', $5::date, $5::date, $5::date, 1, 1,
+             false, 'amazon', now(), now())`,
+          [ctx.workspaceId, first, account, ref, DAY],
+        );
+      /** Both accounts at day 10, then both connected again: the reports hold the old days. */
+      const bothBack = async () => {
+        const id = sellerId();
+        const old = await adsProfile(amazon);
+        await seller(amazon, id);
+        await held(old, '2026-11-01');
+        await spent(old, await campaign(old), '2026-11-15', 401);
+        await adCharge(700, '2026-11-15');
+        await orderOf(amazon, '026-0000000-0000001');
+        await leave(amazon);
+        await dayTen(amazon);
+        await owner.query(
+          `SELECT set_config('app.workspace_id', $1, false), app.ads_account_data_purge($2, now())`,
+          [ctx.workspaceId, old.account],
+        );
+        // The Ads data has gone, so the payouts are the cost again.
+        expect(await adLines()).toMatchObject({ adSpend: null, fees: 700n, charges: 0n });
+        const back = await seller(null, id);
+        const p = await adsProfile(back);
+        await held(p, '2026-11-01');
+        await spent(p, await campaign(p), '2026-11-15', 401);
+        return back;
+      };
+      const link = () => new AdsAccountRepository(db).linkReturnedSellers(ctx);
+
+      it('[AD-6][PRF-2] one order number that both accounts have proves it is the same seller: the charges count once', async () => {
+        const back = await bothBack();
+        await orderOf(back, '026-0000000-0000001');
+        expect(await link()).toBe(1);
+        await once('both came back');
+        expect(await link()).toBe(0);
+      });
+
+      it('[AD-6][PRF-2] without such an order nothing is guessed: another seller of the company keeps its costs', async () => {
+        const back = await bothBack();
+        await orderOf(back, '026-0000000-0000002');
+        expect(await link()).toBe(0);
+        expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 700n, charges: 0n });
+      });
+
+      it('[AD-6][TEN-3] an account that never left is not linked, whatever its orders say', async () => {
+        await seller(amazon, sellerId());
+        await orderOf(amazon, '026-0000000-0000001');
+        await adCharge(700, '2026-11-15');
+        const other = await seller(null, sellerId());
+        await orderOf(other, '026-0000000-0000001');
+        const p = await adsProfile(other);
+        await held(p, '2026-11-01');
+        await spent(p, await campaign(p), '2026-11-15', 401);
+        expect(await link()).toBe(0);
+        expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 700n, charges: 0n });
+      });
+    });
+
     it('[AD-6][ADS-5] an uploaded report points to the new account and keeps the old one', async () => {
       const upload = (day: string) =>
         new AdsImportRepository(db, { now: () => later }).run(ctx, by, {

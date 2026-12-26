@@ -10,6 +10,7 @@ import { migrateMain } from './migrate.ts';
 import { OrderGroupRefused, OrderReads } from './order-reads.ts';
 import { OrderIngest, piiSubject, type IncomingOrder } from './orders.ts';
 import type { MainDb } from './schema.ts';
+import { ShippingRepository } from './shipping.ts';
 import { withTenantTransaction } from './tenant.ts';
 import { WorkspaceRepository } from './workspaces.ts';
 
@@ -464,6 +465,189 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
     ]);
     const stranger: TenantContext = { workspaceId: w.ctx.workspaceId, companyIds: [randomUUID()] };
     expect(await reads.group(stranger, groupId ?? '')).toBeUndefined();
+  });
+
+  it('[ORD-9][SHP-1] the rows of Orders and the desk carry the warnings of the whole group, as the group itself does', async () => {
+    const w = await world();
+    const by = (day: number, hour = 9) => new Date(Date.UTC(2026, 10, day, hour));
+    const orders = [
+      order(0, { shipBy: by(23) }),
+      order(1, { shipBy: by(22) }),
+      order(2, { shipBy: null }),
+    ];
+    const loner = order(3);
+    await ingest.apply(w.ctx, w.account, [...orders, loner]);
+    const classes = new Map(orders.map((o) => [piiSubject(w.account, o.externalId), 'buyer']));
+    await reads.applyGroups(w.ctx, w.account, classes);
+    const [groupId = ''] = (await groupIds(w)).filter((g) => g !== null);
+    const shipping = new ShippingRepository(db, { now: () => now });
+    const page = { offset: 0, limit: 50 };
+    const listed = async (f: Parameters<OrderReads['list']>[1] = {}) =>
+      (await reads.list(w.ctx, f, page, 100)).items;
+    const onDesk = async (f: Parameters<ShippingRepository['desk']>[1] = {}) =>
+      (await shipping.desk(w.ctx, f, page)).rows;
+    /** Every row's group as each read shows it: the group's own words, on every member. */
+    const same = async () => {
+      const view = await reads.group(w.ctx, groupId);
+      for (const rows of [await listed(), await onDesk()]) {
+        const groups = rows.map((x) => x.group).filter((g) => g !== null);
+        expect(groups).toHaveLength(3);
+        for (const g of groups) {
+          expect(g).toMatchObject({
+            id: groupId,
+            warnings: view?.warnings,
+            earliestShipBy: view?.earliestShipBy,
+          });
+        }
+      }
+      return view?.warnings;
+    };
+    expect(await same()).toEqual(['different_ship_by', 'unmapped']);
+    // One day with two times is one ship-by date.
+    await withTenantTransaction(db, w.ctx, (trx) =>
+      sql`UPDATE app.orders SET address_shortened = (external_order_id = ${orders[0]?.externalId ?? ''}),
+                 unmapped = false,
+                 ship_by = CASE WHEN external_order_id = ${orders[0]?.externalId ?? ''}
+                                THEN ${by(22, 17)}::timestamptz ELSE ${by(22)}::timestamptz END
+           WHERE order_group_id IS NOT NULL`.execute(trx),
+    );
+    expect(await same()).toEqual(['address_shortened']);
+    // A filter that hides the member with the flag hides neither the warning nor the earliest date.
+    const [ref] = orders.slice(1).map((o) => o.externalId);
+    expect((await listed({ q: ref }))[0]?.group).toMatchObject({
+      hidden: 2,
+      warnings: ['address_shortened'],
+      earliestShipBy: by(22),
+    });
+    // "+N related order not shown" asks for the group itself.
+    const refs = orders.map((o) => o.externalId).sort();
+    expect((await listed({ groupId })).map((x) => x.orderRef).sort()).toEqual(refs);
+    expect((await onDesk({ groupId })).map((x) => x.orderRef).sort()).toEqual(refs);
+    expect(await listed({ groupId: randomUUID() })).toEqual([]);
+    expect(await onDesk({ groupId: randomUUID() })).toEqual([]);
+    await reads.dismissGroup(w.ctx, groupId);
+    expect(await listed({ groupId })).toEqual([]);
+  });
+
+  describe('an order that comes after its buyer’s label (C3.4)', () => {
+    const shipping = () => new ShippingRepository(db, { now: () => now });
+    /** What the recompute job does, with every order of `w` one buyer's. */
+    const recompute = async (w: World, strangers: readonly string[] = []) => {
+      const all = [
+        ...(await reads.groupCandidates(w.ctx, w.account)),
+        ...(await reads.labelledNearby(w.ctx, w.account)),
+      ].map((c) => c.piiSubject);
+      const away = new Set(strangers.map((s) => piiSubject(w.account, s)));
+      await reads.applyGroups(
+        w.ctx,
+        w.account,
+        new Map(all.map((s) => [s, away.has(s) ? s : 'buyer'])),
+      );
+    };
+    const setStatus = (w: World, status: string, refs: readonly string[]) =>
+      withTenantTransaction(db, w.ctx, (trx) =>
+        sql`UPDATE app.orders SET status = ${status}
+             WHERE external_order_id = ANY (${sql.val(refs)}::text[])`.execute(trx),
+      );
+    /** The earlier order each row names, on Orders and on the desk. */
+    const named = async (w: World, ref: string) => {
+      const listed = (await reads.list(w.ctx, { q: ref }, { offset: 0, limit: 5 }, 10)).items[0];
+      const detail = await reads.detail(w.ctx, listed?.id ?? '');
+      expect(detail?.sameBuyerDispatched).toEqual(listed?.sameBuyerDispatched);
+      const desk = (await shipping().desk(w.ctx, {}, { offset: 0, limit: 50 })).rows.find(
+        (r) => r.orderRef === ref,
+      );
+      if (desk !== undefined) {
+        expect(desk.sameBuyerDispatched).toEqual(listed?.sameBuyerDispatched);
+      }
+      return listed?.sameBuyerDispatched?.orderRef ?? null;
+    };
+
+    it('[SHP-9] it says "Same buyer as" the first order of the group that has its label, until it has its own', async () => {
+      const w = await world();
+      const early = [order(0), order(1)];
+      await ingest.apply(w.ctx, w.account, early);
+      await recompute(w);
+      const refs = early.map((o) => o.externalId);
+      expect(await named(w, refs[0] ?? '')).toBeNull();
+      await setStatus(w, 'label_created', refs);
+      const late = order(30);
+      const other = order(31);
+      await ingest.apply(w.ctx, w.account, [late, other]);
+      await recompute(w, [other.externalId]);
+      expect(await named(w, late.externalId)).toBe(refs[0]);
+      expect(await named(w, other.externalId)).toBeNull();
+      expect(await groups(w, 'open')).toEqual([]);
+      await setStatus(w, 'dispatched', refs);
+      await recompute(w, [other.externalId]);
+      expect(await named(w, late.externalId)).toBe(refs[0]);
+      // A voided label: the two can ship together again.
+      await setStatus(w, 'awaiting_dispatch', refs);
+      expect(await named(w, late.externalId)).toBeNull();
+      await setStatus(w, 'dispatched', refs);
+      await setStatus(w, 'label_created', [late.externalId]);
+      expect(await named(w, late.externalId)).toBeNull();
+    });
+
+    it('[SHP-9][ORD-9] the rules of a group decide it: the day, the account and the pairs kept apart', async () => {
+      const w = await world();
+      const dayBefore = order(0, { placedAt: new Date(Date.UTC(2026, 10, 19, 9)) });
+      const first = order(1);
+      await ingest.apply(w.ctx, w.account, [dayBefore, first]);
+      await setStatus(w, 'dispatched', [dayBefore.externalId, first.externalId]);
+      const late = order(30);
+      await ingest.apply(w.ctx, w.account, [late]);
+      await recompute(w);
+      expect(await named(w, late.externalId)).toBe(first.externalId);
+      // "Not the same buyer", said while both waited, holds after one of them has gone.
+      await setStatus(w, 'awaiting_dispatch', [first.externalId]);
+      await recompute(w);
+      const [groupId = ''] = (await groupIds(w)).filter((g) => g !== null);
+      await reads.dismissGroup(w.ctx, groupId);
+      await setStatus(w, 'dispatched', [first.externalId]);
+      await recompute(w);
+      expect(await named(w, late.externalId)).toBeNull();
+    });
+
+    it('[SHP-9][DEL-1][DEL-4] the link goes with either buyer record, and is IDs only', async () => {
+      const w = await world();
+      const [first, second, late] = [order(0), order(1), order(30)] as const;
+      await ingest.apply(w.ctx, w.account, [first, second]);
+      await setStatus(w, 'dispatched', [first.externalId, second.externalId]);
+      await ingest.apply(w.ctx, w.account, [late]);
+      await recompute(w);
+      expect(await named(w, late.externalId)).toBe(first.externalId);
+      const erase = async (o: IncomingOrder) => {
+        const piiRef = o.pii.kind === 'stored' ? o.pii.piiRef : '';
+        await new DeletionLog(db).record(
+          w.ctx,
+          {
+            id: randomUUID(),
+            trigger: 'erasure',
+            scopeType: 'refs',
+            scope: { type: 'refs', pii_refs: [piiRef] },
+            channelAccountId: null,
+            startedAt: now,
+            finishedAt: now,
+          },
+          [{ piiRef, channelAccountId: w.account }],
+        );
+      };
+      const stored = async () => {
+        const { rows } = await withTenantTransaction(db, w.ctx, (trx) =>
+          sql<{ n: string }>`SELECT count(*) AS n FROM app.orders
+                              WHERE same_buyer_order_id IS NOT NULL`.execute(trx),
+        );
+        return Number(rows[0]?.n);
+      };
+      expect(await stored()).toBe(1);
+      await erase(first);
+      expect(await stored()).toBe(0);
+      await recompute(w);
+      expect(await named(w, late.externalId)).toBe(second.externalId);
+      await erase(late);
+      expect(await stored()).toBe(0);
+    });
   });
 
   it('[ORD-9] an order whose buyer asked to cancel is in no group, until the channel refuses', async () => {

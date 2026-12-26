@@ -15,6 +15,7 @@ import {
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import {
+  feedbackClearedJob,
   JobQueue,
   piiDeleteJob,
   piiExpiryJob,
@@ -31,7 +32,12 @@ import {
 import { VaultClient } from '@omnibridge/vault-client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startTestVault, type TestVault } from '../../pii-vault/src/testing.ts';
-import { piiDeleteHandler, piiExpiryHandler, sweepPiiExpiry } from './deletion.ts';
+import {
+  feedbackClearedHandler,
+  piiDeleteHandler,
+  piiExpiryHandler,
+  sweepPiiExpiry,
+} from './deletion.ts';
 import { createWorkerBoss } from './heartbeat.ts';
 
 // T-0403: every DEL-1 trigger through its one entry point (requestDeletion), the queue, the
@@ -97,7 +103,11 @@ describe('deletion jobs, every trigger [DEL-1][DEL-2][DEL-3][AT-8]', () => {
       startRoleCluster('db-pii', 'omnibridge_pii', ['vault_owner', 'vault_app']),
     ]);
     await migrateMain(main.connection('ob_owner'));
-    await createQueues(main.connection('ob_owner'), [piiDeleteJob, piiExpiryJob]);
+    await createQueues(main.connection('ob_owner'), [
+      piiDeleteJob,
+      piiExpiryJob,
+      feedbackClearedJob,
+    ]);
     vault = await startTestVault({
       owner: pii.connection('vault_owner'),
       app: pii.connection('vault_app'),
@@ -131,6 +141,7 @@ describe('deletion jobs, every trigger [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     const tuning = { pollingIntervalSeconds: 0.5 };
     await queue.work(piiDeleteJob, piiDeleteHandler(deps), tuning);
     await queue.work(piiExpiryJob, piiExpiryHandler(deps), tuning);
+    await queue.work(feedbackClearedJob, feedbackClearedHandler(deps), tuning);
   }, 300_000);
 
   afterAll(async () => {
@@ -151,6 +162,29 @@ describe('deletion jobs, every trigger [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     expect(result.records).toBe(1);
     expect(await alive(gone)).toBe(false);
     expect(await alive(kept)).toBe(true);
+  });
+
+  it('[DEL-4][DEL-2] a feedback text cleared by hand reaches the off-site journal, IDs only', async () => {
+    const id = randomUUID();
+    const sent = await queue.send(feedbackClearedJob, {
+      ctx,
+      idempotencyKey: `feedback.cleared:${id}`,
+      payload: { provider: 'amazon', feedback_id: id },
+    });
+    await waitFor(sent.id);
+    const lines = readdirSync(journalDir)
+      .flatMap((f) => readFileSync(join(journalDir, f), 'utf8').split('\n'))
+      .filter((l) => l.includes(id))
+      .map((l) => JSON.parse(l) as Record<string, string>);
+    expect(lines).toEqual([
+      {
+        at: clock.toISOString(),
+        workspace_id: ws,
+        type: 'feedback_text_cleared',
+        provider: 'amazon',
+        feedback_id: id,
+      },
+    ]);
   });
 
   it('[DEL-1] erasure and the eBay deletion notice delete the refs a search found, nothing else', async () => {
