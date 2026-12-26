@@ -396,6 +396,8 @@ export function financeFigureHandlers(
           ad_payout_charges_left_out_pence: Number(pnl.adPayoutChargesLeftOut),
           ad_invoices_left_out_pence: Number(pnl.adInvoicesLeftOut),
           lines_without_cogs: pnl.linesWithoutCogs,
+          // Counted from T-1705 on.
+          lines_with_provisional_vat: 0,
         },
       };
     },

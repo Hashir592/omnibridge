@@ -962,6 +962,7 @@ export const financeFigureHandlers = [
       ad_payout_charges_left_out_pence: 0,
       ad_invoices_left_out_pence: 0,
       lines_without_cogs: cogs && rows.length > 0 && ids.includes('co_1') ? 3 : 0,
+      lines_with_provisional_vat: rows.length > 0 && ids.includes('co_1') ? 4 : 0,
     });
   }),
   http.get('*/api/finance/profit-and-loss/rows', ({ request }) => {

@@ -419,6 +419,11 @@ export const ProfitAndLossSchema = z
     ad_invoices_left_out_pence: SignedPence,
     /** Order lines sold without a COGS on that day: their cost counts as 0. */
     lines_without_cogs: z.number().int().min(0),
+    /**
+     * PRF-5: order lines whose VAT rate is not known yet, so a stand-in rate counts: `sales` and
+     * the profit can still change. The settlement calls them `provisional_order_lines`.
+     */
+    lines_with_provisional_vat: z.number().int().min(0),
   })
   .meta({ id: 'ProfitAndLoss' });
 

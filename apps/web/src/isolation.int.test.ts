@@ -1688,6 +1688,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             switch_on: false,
           },
         },
+        listAdsCampaignDrafts: { query: { company_id: b.company } },
         getAdsCampaignDraft: { params: { draftId: b.account } },
         resumeAdsCampaignDraft: { params: { draftId: b.account } },
         listAdsNegativeSuggestions: { query: { company_id: b.company } },
