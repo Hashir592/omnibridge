@@ -4817,6 +4817,62 @@
         },
         "required": ["on", "since"]
       },
+      "AccountStateInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "provider": { "$ref": "#/components/schemas/ProviderInput" },
+          "display_name": { "type": "string" },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "needs_reauth_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "orders_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "display_name",
+          "company_id",
+          "paused_at",
+          "needs_reauth_at",
+          "orders_read_at"
+        ]
+      },
       "AuthorisationStartInput": {
         "type": "object",
         "properties": { "redirect_url": { "type": "string", "format": "uri" } },
@@ -4905,6 +4961,10 @@
         },
         "required": ["name", "postcode"]
       },
+      "OrderGroupWarningInput": {
+        "type": "string",
+        "enum": ["different_ship_by", "different_service", "address_shortened", "unmapped"]
+      },
       "OrderGroupRefInput": {
         "type": "object",
         "properties": {
@@ -4915,9 +4975,35 @@
           },
           "size": { "type": "integer", "minimum": 2, "maximum": 20 },
           "position": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
-          "hidden": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "hidden": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "warnings": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrderGroupWarningInput" }
+          },
+          "earliest_ship_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          }
         },
-        "required": ["id", "size", "position", "hidden"]
+        "required": ["id", "size", "position", "hidden", "warnings", "earliest_ship_by"]
+      },
+      "EarlierOrderInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "order_ref": { "type": "string" }
+        },
+        "required": ["id", "order_ref"]
       },
       "OrderRowInput": {
         "type": "object",
@@ -4975,6 +5061,9 @@
           },
           "group": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupRefInput" }, { "type": "null" }]
+          },
+          "same_buyer_dispatched": {
+            "anyOf": [{ "$ref": "#/components/schemas/EarlierOrderInput" }, { "type": "null" }]
           }
         },
         "required": [
@@ -4997,7 +5086,8 @@
           "flags",
           "customer_state",
           "buyer",
-          "group"
+          "group",
+          "same_buyer_dispatched"
         ]
       },
       "OrderLineInput": {
@@ -5183,10 +5273,7 @@
           },
           "warnings": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "enum": ["different_ship_by", "different_service", "address_shortened", "unmapped"]
-            }
+            "items": { "$ref": "#/components/schemas/OrderGroupWarningInput" }
           },
           "earliest_ship_by": {
             "anyOf": [
@@ -5300,6 +5387,9 @@
           },
           "group": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupRefInput" }, { "type": "null" }]
+          },
+          "same_buyer_dispatched": {
+            "anyOf": [{ "$ref": "#/components/schemas/EarlierOrderInput" }, { "type": "null" }]
           },
           "paid_at": {
             "anyOf": [
@@ -5439,6 +5529,7 @@
           "customer_state",
           "buyer",
           "group",
+          "same_buyer_dispatched",
           "paid_at",
           "dispatched_at",
           "dispatch_estimated",
@@ -9613,6 +9704,9 @@
           "group": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupRefInput" }, { "type": "null" }]
           },
+          "same_buyer_dispatched": {
+            "anyOf": [{ "$ref": "#/components/schemas/EarlierOrderInput" }, { "type": "null" }]
+          },
           "default_weight_g": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "suggestion": {
             "anyOf": [{ "$ref": "#/components/schemas/ServiceSuggestionInput" }, { "type": "null" }]
@@ -9633,6 +9727,7 @@
           "flags",
           "buyer",
           "group",
+          "same_buyer_dispatched",
           "default_weight_g",
           "suggestion",
           "partial_dispatch",
@@ -10339,6 +10434,39 @@
         "type": "string",
         "enum": ["damaged", "count_correction", "lost", "other"]
       },
+      "PushProblemReasonInput": {
+        "type": "string",
+        "enum": ["refused", "sign_in", "no_answer", "other"]
+      },
+      "PushProblemInput": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "provider": { "$ref": "#/components/schemas/ProviderInput" },
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "channel_account_name": { "type": ["string", "null"] },
+          "external_sku": { "type": "string" },
+          "reason": { "$ref": "#/components/schemas/PushProblemReasonInput" },
+          "code": { "type": ["string", "null"] }
+        },
+        "required": [
+          "listing_id",
+          "provider",
+          "channel_account_id",
+          "channel_account_name",
+          "external_sku",
+          "reason",
+          "code"
+        ]
+      },
       "MovementInput": {
         "type": "object",
         "properties": {
@@ -10420,9 +10548,13 @@
               "pending": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "sent": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "held": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-              "failed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+              "failed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "problems": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/PushProblemInput" }
+              }
             },
-            "required": ["pending", "sent", "held", "failed"]
+            "required": ["pending", "sent", "held", "failed", "problems"]
           }
         },
         "required": [
@@ -16014,6 +16146,63 @@
         "required": ["on", "since"],
         "additionalProperties": false
       },
+      "AccountState": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "provider": { "$ref": "#/components/schemas/Provider" },
+          "display_name": { "type": "string" },
+          "company_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "paused_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "needs_reauth_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "orders_read_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "provider",
+          "display_name",
+          "company_id",
+          "paused_at",
+          "needs_reauth_at",
+          "orders_read_at"
+        ],
+        "additionalProperties": false
+      },
       "AuthorisationStart": {
         "type": "object",
         "properties": { "redirect_url": { "type": "string", "format": "uri" } },
@@ -16104,6 +16293,10 @@
         "required": ["name", "postcode"],
         "additionalProperties": false
       },
+      "OrderGroupWarning": {
+        "type": "string",
+        "enum": ["different_ship_by", "different_service", "address_shortened", "unmapped"]
+      },
       "OrderGroupRef": {
         "type": "object",
         "properties": {
@@ -16114,9 +16307,36 @@
           },
           "size": { "type": "integer", "minimum": 2, "maximum": 20 },
           "position": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
-          "hidden": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "hidden": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "warnings": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/OrderGroupWarning" }
+          },
+          "earliest_ship_by": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              { "type": "null" }
+            ]
+          }
         },
-        "required": ["id", "size", "position", "hidden"],
+        "required": ["id", "size", "position", "hidden", "warnings", "earliest_ship_by"],
+        "additionalProperties": false
+      },
+      "EarlierOrder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "order_ref": { "type": "string" }
+        },
+        "required": ["id", "order_ref"],
         "additionalProperties": false
       },
       "OrderRow": {
@@ -16175,6 +16395,9 @@
           },
           "group": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupRef" }, { "type": "null" }]
+          },
+          "same_buyer_dispatched": {
+            "anyOf": [{ "$ref": "#/components/schemas/EarlierOrder" }, { "type": "null" }]
           }
         },
         "required": [
@@ -16197,7 +16420,8 @@
           "flags",
           "customer_state",
           "buyer",
-          "group"
+          "group",
+          "same_buyer_dispatched"
         ],
         "additionalProperties": false
       },
@@ -16390,10 +16614,7 @@
           },
           "warnings": {
             "type": "array",
-            "items": {
-              "type": "string",
-              "enum": ["different_ship_by", "different_service", "address_shortened", "unmapped"]
-            }
+            "items": { "$ref": "#/components/schemas/OrderGroupWarning" }
           },
           "earliest_ship_by": {
             "anyOf": [
@@ -16518,6 +16739,9 @@
           },
           "group": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupRef" }, { "type": "null" }]
+          },
+          "same_buyer_dispatched": {
+            "anyOf": [{ "$ref": "#/components/schemas/EarlierOrder" }, { "type": "null" }]
           },
           "paid_at": {
             "anyOf": [
@@ -16658,6 +16882,7 @@
           "customer_state",
           "buyer",
           "group",
+          "same_buyer_dispatched",
           "paid_at",
           "dispatched_at",
           "dispatch_estimated",
@@ -20965,6 +21190,9 @@
           "group": {
             "anyOf": [{ "$ref": "#/components/schemas/OrderGroupRef" }, { "type": "null" }]
           },
+          "same_buyer_dispatched": {
+            "anyOf": [{ "$ref": "#/components/schemas/EarlierOrder" }, { "type": "null" }]
+          },
           "default_weight_g": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "suggestion": {
             "anyOf": [{ "$ref": "#/components/schemas/ServiceSuggestion" }, { "type": "null" }]
@@ -20985,6 +21213,7 @@
           "flags",
           "buyer",
           "group",
+          "same_buyer_dispatched",
           "default_weight_g",
           "suggestion",
           "partial_dispatch",
@@ -21703,6 +21932,40 @@
         "type": "string",
         "enum": ["damaged", "count_correction", "lost", "other"]
       },
+      "PushProblemReason": {
+        "type": "string",
+        "enum": ["refused", "sign_in", "no_answer", "other"]
+      },
+      "PushProblem": {
+        "type": "object",
+        "properties": {
+          "listing_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "provider": { "$ref": "#/components/schemas/Provider" },
+          "channel_account_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "channel_account_name": { "type": ["string", "null"] },
+          "external_sku": { "type": "string" },
+          "reason": { "$ref": "#/components/schemas/PushProblemReason" },
+          "code": { "type": ["string", "null"] }
+        },
+        "required": [
+          "listing_id",
+          "provider",
+          "channel_account_id",
+          "channel_account_name",
+          "external_sku",
+          "reason",
+          "code"
+        ],
+        "additionalProperties": false
+      },
       "Movement": {
         "type": "object",
         "properties": {
@@ -21787,9 +22050,13 @@
               "pending": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "sent": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
               "held": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
-              "failed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+              "failed": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+              "problems": {
+                "type": "array",
+                "items": { "$ref": "#/components/schemas/PushProblem" }
+              }
             },
-            "required": ["pending", "sent", "held", "failed"],
+            "required": ["pending", "sent", "held", "failed", "problems"],
             "additionalProperties": false
           }
         },
@@ -27287,6 +27554,50 @@
         }
       }
     },
+    "/account-states": {
+      "get": {
+        "operationId": "listAccountStates",
+        "summary": "Paused, sign-in and freshness state of the accounts the caller may see",
+        "x-permissions": {
+          "auth": "session",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/AccountState" }
+                    }
+                  },
+                  "required": ["items"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
     "/connections/{accountId}": {
       "get": {
         "operationId": "getConnection",
@@ -29369,6 +29680,16 @@
             "in": "query",
             "name": "counts",
             "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "group_id",
+            "required": false
           }
         ],
         "x-permissions": {
@@ -31230,6 +31551,16 @@
             "schema": { "type": "string", "enum": ["today", "overdue", "tomorrow"] },
             "in": "query",
             "name": "ship_by",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "group_id",
             "required": false
           }
         ],

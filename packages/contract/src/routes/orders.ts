@@ -77,6 +77,11 @@ export const MaskedBuyerSchema = z
   .object({ name: z.string().nullable(), postcode: z.string().nullable() })
   .meta({ id: 'MaskedBuyer' });
 
+/** C3.3 warnings of a same-buyer group; they never block it. */
+export const OrderGroupWarningSchema = z
+  .enum(['different_ship_by', 'different_service', 'address_shortened', 'unmapped'])
+  .meta({ id: 'OrderGroupWarning' });
+
 /** ORD-9: where a row sits in its same-buyer group (C3.3). Members are adjacent rows. */
 export const OrderGroupRefSchema = z
   .object({
@@ -86,8 +91,20 @@ export const OrderGroupRefSchema = z
     position: z.number().int().min(1),
     /** Members the current filters hide ("+1 related order not shown"). */
     hidden: z.number().int().min(0),
+    /** The whole group's warnings, hidden members included: the same as on order detail. */
+    warnings: z.array(OrderGroupWarningSchema),
+    /** "Ship by the earliest": the earliest ship-by date of the whole group. */
+    earliest_ship_by: At.nullable(),
   })
   .meta({ id: 'OrderGroupRef' });
+
+/**
+ * SHP-9 (C3.4): an order of the same buyer that had its label before this one arrived, so the two
+ * cannot share it: "Same buyer as <order_ref> (already dispatched)". For information only.
+ */
+export const EarlierOrderSchema = z
+  .object({ id: z.uuid(), order_ref: z.string() })
+  .meta({ id: 'EarlierOrder' });
 
 export const OrderRowSchema = z
   .object({
@@ -118,6 +135,8 @@ export const OrderRowSchema = z
     /** Null unless `customer_state` is `present`. */
     buyer: MaskedBuyerSchema.nullable(),
     group: OrderGroupRefSchema.nullable(),
+    /** SHP-9: set only while this order still waits for its own label. */
+    same_buyer_dispatched: EarlierOrderSchema.nullable(),
   })
   .meta({ id: 'OrderRow' });
 
@@ -226,9 +245,7 @@ export const OrderGroupSchema = z
     /** Every member the user can see, by placed time. */
     members: z.array(OrderGroupMemberSchema),
     /** C3.3 warnings; they never block the group. */
-    warnings: z.array(
-      z.enum(['different_ship_by', 'different_service', 'address_shortened', 'unmapped']),
-    ),
+    warnings: z.array(OrderGroupWarningSchema),
     /** The earliest member's ship-by date ("Ship by the earliest"). */
     earliest_ship_by: At.nullable(),
   })
@@ -376,7 +393,11 @@ export const listOrders = defineRoute({
   method: 'GET',
   path: '/orders',
   summary: 'List orders across channels and permitted companies',
-  query: pageQuery.extend(orderFilter).extend({ counts: z.enum(['true', 'false']).optional() }),
+  query: pageQuery.extend(orderFilter).extend({
+    counts: z.enum(['true', 'false']).optional(),
+    /** C3.3 "+N related order not shown": the members of one open group, sent without the filters. */
+    group_id: z.uuid().optional(),
+  }),
   responses: {
     200: pagedOf(OrderRowSchema).extend({ view_counts: OrderViewCountsSchema.optional() }),
   },

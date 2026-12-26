@@ -161,7 +161,8 @@ function movement(m: StockMovement) {
     source: ORDER_SOURCES.has(m.sourceKind)
       ? { type: 'order' as const, ref: m.orderRef }
       : { type: 'user' as const, user_id: m.actorUserId, name: m.actorName },
-    pushes: m.pushes,
+    // T-2103 names the listings that failed.
+    pushes: { ...m.pushes, problems: [] },
   };
 }
 

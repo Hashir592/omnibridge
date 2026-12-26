@@ -1626,6 +1626,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         listPlatformAudit: { query: { workspace_id: B } },
         // Connections (M07): B's account cannot be read, paused or authorised from A.
         listConnections: {},
+        listAccountStates: {},
         getConnection: { params: { accountId: b.account } },
         setKillSwitch: { params: { accountId: b.account }, body: { paused: true } },
         startAuthorisation: { params: { accountId: b.account } },

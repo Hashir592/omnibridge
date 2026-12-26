@@ -103,6 +103,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/account-states': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Paused, sign-in and freshness state of the accounts the caller may see */
+    get: operations['listAccountStates'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/advertising/ad-groups': {
     parameters: {
       query?: never;
@@ -4758,6 +4775,28 @@ export interface components {
       connection: components['schemas']['ConnectionInput'];
       listings_ended: number;
     };
+    AccountState: {
+      /** Format: uuid */
+      company_id: string;
+      display_name: string;
+      /** Format: uuid */
+      id: string;
+      needs_reauth_at: string | null;
+      orders_read_at: string | null;
+      paused_at: string | null;
+      provider: components['schemas']['Provider'];
+    };
+    AccountStateInput: {
+      /** Format: uuid */
+      company_id: string;
+      display_name: string;
+      /** Format: uuid */
+      id: string;
+      needs_reauth_at: string | null;
+      orders_read_at: string | null;
+      paused_at: string | null;
+      provider: components['schemas']['ProviderInput'];
+    };
     Address: {
       city: string;
       country?: string;
@@ -7232,6 +7271,7 @@ export interface components {
       /** Format: date-time */
       placed_at: string;
       provider: components['schemas']['Provider'];
+      same_buyer_dispatched: components['schemas']['EarlierOrder'] | null;
       ship_by: string | null;
       suggestion: components['schemas']['ServiceSuggestion'] | null;
       total_gross_pence: number;
@@ -7254,6 +7294,7 @@ export interface components {
       /** Format: date-time */
       placed_at: string;
       provider: components['schemas']['ProviderInput'];
+      same_buyer_dispatched: components['schemas']['EarlierOrderInput'] | null;
       ship_by: string | null;
       suggestion: components['schemas']['ServiceSuggestionInput'] | null;
       total_gross_pence: number;
@@ -7267,6 +7308,16 @@ export interface components {
       height_mm: number;
       length_mm: number;
       width_mm: number;
+    };
+    EarlierOrder: {
+      /** Format: uuid */
+      id: string;
+      order_ref: string;
+    };
+    EarlierOrderInput: {
+      /** Format: uuid */
+      id: string;
+      order_ref: string;
     };
     EbayAccountDeletionNotice: {
       metadata: {
@@ -9115,6 +9166,7 @@ export interface components {
         failed: number;
         held: number;
         pending: number;
+        problems: components['schemas']['PushProblem'][];
         sent: number;
       };
       reason: components['schemas']['AdjustReason'] | null;
@@ -9153,6 +9205,7 @@ export interface components {
         failed: number;
         held: number;
         pending: number;
+        problems: components['schemas']['PushProblemInput'][];
         sent: number;
       };
       reason: components['schemas']['AdjustReasonInput'] | null;
@@ -9430,6 +9483,7 @@ export interface components {
       raw_status: string;
       refunds: components['schemas']['Refund'][];
       same_buyer: components['schemas']['OrderGroup'] | null;
+      same_buyer_dispatched: components['schemas']['EarlierOrder'] | null;
       ship_by: string | null;
       ship_to_country: string | null;
       shipments: components['schemas']['OrderShipment'][];
@@ -9484,6 +9538,7 @@ export interface components {
       raw_status: string;
       refunds: components['schemas']['RefundInput'][];
       same_buyer: components['schemas']['OrderGroupInput'] | null;
+      same_buyer_dispatched: components['schemas']['EarlierOrderInput'] | null;
       ship_by: string | null;
       ship_to_country: string | null;
       shipments: components['schemas']['OrderShipmentInput'][];
@@ -9519,7 +9574,7 @@ export interface components {
       members: components['schemas']['OrderGroupMember'][];
       /** @enum {string} */
       state: 'open' | 'dismissed' | 'closed';
-      warnings: ('different_ship_by' | 'different_service' | 'address_shortened' | 'unmapped')[];
+      warnings: components['schemas']['OrderGroupWarning'][];
     };
     OrderGroupInput: {
       /** Format: uuid */
@@ -9530,7 +9585,7 @@ export interface components {
       members: components['schemas']['OrderGroupMemberInput'][];
       /** @enum {string} */
       state: 'open' | 'dismissed' | 'closed';
-      warnings: ('different_ship_by' | 'different_service' | 'address_shortened' | 'unmapped')[];
+      warnings: components['schemas']['OrderGroupWarningInput'][];
     };
     OrderGroupMember: {
       /** Format: uuid */
@@ -9551,19 +9606,28 @@ export interface components {
       status: components['schemas']['OrderStatusInput'];
     };
     OrderGroupRef: {
+      earliest_ship_by: string | null;
       hidden: number;
       /** Format: uuid */
       id: string;
       position: number;
       size: number;
+      warnings: components['schemas']['OrderGroupWarning'][];
     };
     OrderGroupRefInput: {
+      earliest_ship_by: string | null;
       hidden: number;
       /** Format: uuid */
       id: string;
       position: number;
       size: number;
+      warnings: components['schemas']['OrderGroupWarningInput'][];
     };
+    /** @enum {string} */
+    OrderGroupWarning: 'different_ship_by' | 'different_service' | 'address_shortened' | 'unmapped';
+    /** @enum {string} */
+    OrderGroupWarningInput:
+      'different_ship_by' | 'different_service' | 'address_shortened' | 'unmapped';
     OrderHistoryEntry: {
       /** Format: date-time */
       at: string;
@@ -9690,6 +9754,7 @@ export interface components {
       placed_at: string;
       provider: components['schemas']['Provider'];
       raw_status: string;
+      same_buyer_dispatched: components['schemas']['EarlierOrder'] | null;
       ship_by: string | null;
       shipping_status: string | null;
       status: components['schemas']['OrderStatus'];
@@ -9716,6 +9781,7 @@ export interface components {
       placed_at: string;
       provider: components['schemas']['ProviderInput'];
       raw_status: string;
+      same_buyer_dispatched: components['schemas']['EarlierOrderInput'] | null;
       ship_by: string | null;
       shipping_status: string | null;
       status: components['schemas']['OrderStatusInput'];
@@ -10492,6 +10558,32 @@ export interface components {
     Provider: 'amazon' | 'amazon_ads' | 'ebay' | 'website' | 'evri' | 'dpd';
     /** @enum {string} */
     ProviderInput: 'amazon' | 'amazon_ads' | 'ebay' | 'website' | 'evri' | 'dpd';
+    PushProblem: {
+      /** Format: uuid */
+      channel_account_id: string;
+      channel_account_name: string | null;
+      code: string | null;
+      external_sku: string;
+      /** Format: uuid */
+      listing_id: string;
+      provider: components['schemas']['Provider'];
+      reason: components['schemas']['PushProblemReason'];
+    };
+    PushProblemInput: {
+      /** Format: uuid */
+      channel_account_id: string;
+      channel_account_name: string | null;
+      code: string | null;
+      external_sku: string;
+      /** Format: uuid */
+      listing_id: string;
+      provider: components['schemas']['ProviderInput'];
+      reason: components['schemas']['PushProblemReasonInput'];
+    };
+    /** @enum {string} */
+    PushProblemReason: 'refused' | 'sign_in' | 'no_answer' | 'other';
+    /** @enum {string} */
+    PushProblemReasonInput: 'refused' | 'sign_in' | 'no_answer' | 'other';
     /** @enum {string} */
     PushResult: 'pending' | 'sent' | 'held' | 'failed';
     /** @enum {string} */
@@ -12762,6 +12854,46 @@ export interface operations {
         content: {
           'application/json': {
             accounts: components['schemas']['EbayHealthCard'][];
+          };
+        };
+      };
+    };
+  };
+  listAccountStates: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AccountState'][];
           };
         };
       };
@@ -22681,6 +22813,7 @@ export interface operations {
         counts?: 'true' | 'false';
         flag?: components['schemas']['OrderFlagInput'];
         from?: string;
+        group_id?: string;
         /** @description Rows per page: 20, 50, 100 (default 50) */
         limit?: number;
         /** @description Page number, from 1 to 500 */
@@ -25558,6 +25691,7 @@ export interface operations {
       query?: {
         channel_account_id?: string;
         company_id?: string;
+        group_id?: string;
         /** @description Rows per page: 20, 50, 100 (default 50) */
         limit?: number;
         /** @description Page number, from 1 to 500 */

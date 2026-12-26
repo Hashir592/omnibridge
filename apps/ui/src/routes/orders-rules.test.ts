@@ -26,10 +26,18 @@ function row(id: string, group: OrderRow['group'] = null): OrderRow {
     customer_state: 'present',
     buyer: { name: 'J. S***', postcode: 'G2' },
     group,
+    same_buyer_dispatched: null,
   };
 }
 
-const g = (hidden = 0) => ({ id: 'grp-1', size: 3, position: 1, hidden });
+const g = (hidden = 0) => ({
+  id: 'grp-1',
+  size: 3,
+  position: 1,
+  hidden,
+  warnings: [],
+  earliest_ship_by: null,
+});
 
 describe('withRowGroups', () => {
   it('[ORD-9] marks the first, middle and last members of adjacent group rows', () => {

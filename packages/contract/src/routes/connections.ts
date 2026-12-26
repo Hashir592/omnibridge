@@ -103,6 +103,38 @@ export const listConnections = defineRoute({
   ...connectionsTab,
 });
 
+/** SAFE-2, EBAY-10: what every screen that names an account needs to know about it. */
+export const AccountStateSchema = z
+  .object({
+    id: z.uuid(),
+    provider: ProviderSchema,
+    display_name: z.string(),
+    company_id: z.uuid(),
+    /** The kill switch: since when its automated writes are paused; null when they are not. */
+    paused_at: At.nullable(),
+    /** Since when it must sign in again (AMZ-12, EBAY-5); null when it need not. */
+    needs_reauth_at: At.nullable(),
+    /** When its orders were last read well. Null: never yet, or an account without orders. */
+    orders_read_at: At.nullable(),
+  })
+  .meta({ id: 'AccountState' });
+
+/**
+ * SAFE-2, EBAY-10: one read for every signed-in user, whatever tabs they have: the accounts of the
+ * companies in scope, carriers and Ads accounts included. A disconnected one is left out.
+ */
+export const listAccountStates = defineRoute({
+  id: 'listAccountStates',
+  method: 'GET',
+  path: '/account-states',
+  summary: 'Paused, sign-in and freshness state of the accounts the caller may see',
+  responses: { 200: z.object({ items: z.array(AccountStateSchema) }) },
+  auth: 'session',
+  tab: 'none',
+  adminOnly: false,
+  companyScoped: true,
+});
+
 export const getConnection = defineRoute({
   id: 'getConnection',
   method: 'GET',
@@ -318,6 +350,7 @@ export const confirmBulkWrite = defineRoute({
 
 export const connectionRoutes = [
   listConnections,
+  listAccountStates,
   getConnection,
   setKillSwitch,
   startAuthorisation,
