@@ -65,4 +65,15 @@ describe('the audit log in words', () => {
     expect(isAction('old_thing.was_done')).toBe(false);
     expect(isAction('toString')).toBe(false);
   });
+
+  it('[AD-3] [AUD-1] the conditions of an advertising rule read in their own units', () => {
+    const now = ['acos above 4000', 'spend at_least 1500', 'clicks at_least 20', 'roas below 250'];
+    expect(read(null, { conditions: now })).toEqual([
+      'Conditions: ACOS above 40%, Spend at least £15.00, Clicks at least 20, ROAS below 2.50',
+    ]);
+    // A text it does not know stays as it is.
+    expect(read(null, { conditions: ['margin above 3', 'acos above'] })).toEqual([
+      'Conditions: margin above 3, acos above',
+    ]);
+  });
 });

@@ -1,7 +1,7 @@
 /** The rules and their run log (AD-3). Everybody with the tab reads them; only admins change them. */
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, FlaskConical, Pencil, Plus, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { Card, SimpleTable, Stack, Td, Tr } from '../../components/Card.tsx';
 import { StatusLabel } from '../../kit/Badge.tsx';
@@ -17,7 +17,7 @@ import { Failed, useAdsSearch } from './parts.tsx';
 import { RuleDialog } from './rule-form.tsx';
 import { RunDialog } from './rule-run.tsx';
 import { useRuleAction } from './rule-action.ts';
-import { ruleLimits, ruleSentence, runText, switchBlocked } from './rules.ts';
+import { ruleLimits, ruleSentence, runText, stillRunning, switchBlocked } from './rules.ts';
 
 export function RulesSection({ isAdmin, profiles }: { isAdmin: boolean; profiles: AdsProfile[] }) {
   const { session, persona, companyId } = useAppState();
@@ -293,8 +293,17 @@ function RunLog({
     queryFn: () => adsApi.runs(q),
     enabled: !!session,
     placeholderData: keepPreviousData,
+    refetchInterval: (s) => (s.state.data?.items.some((r) => stillRunning(r)) ? 2_500 : false),
   });
   const d = runs.data;
+  // A dry run whose window was closed lets its rule be switched on too, once it is done.
+  const qc = useQueryClient();
+  const waiting = d?.items.some((r) => stillRunning(r)) ?? false;
+  const waited = useRef(false);
+  useEffect(() => {
+    if (waited.current && !waiting) void qc.invalidateQueries({ queryKey: ['ads', 'rules'] });
+    waited.current = waiting;
+  }, [waiting, qc]);
   return (
     <Card title="Run log">
       {runs.isError ? (

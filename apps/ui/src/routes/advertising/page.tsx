@@ -1,4 +1,5 @@
 /** Advertising (T-0333; ADS-1 to ADS-5, AD-1 to AD-5): Amazon Ads on the M19 routes. */
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { FileUp, Megaphone, Plus, Settings2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -23,7 +24,7 @@ import { CampaignView } from './campaign.tsx';
 import { ChangesCard } from './changes.tsx';
 import { ImportReportDialog } from './csv.tsx';
 import { EditsProvider } from './edits.tsx';
-import { OpenDrafts, useOpenDrafts } from './drafts.tsx';
+import { UnfinishedCampaigns } from './drafts.tsx';
 import { AdsFigures } from './figures.tsx';
 import { AddTermButton } from './keywords.tsx';
 import { NegativeFinder } from './negatives.tsx';
@@ -78,7 +79,7 @@ function Advertising() {
   const { search, set } = useAdsSearch();
   const profiles = useProfiles();
   const [open, setOpen] = useState<Open>(null);
-  const drafts = useOpenDrafts();
+  const qc = useQueryClient();
   const isAdmin = session?.user.isAdmin === true;
   const section = search.section ?? 'campaigns';
   const all = profiles.data;
@@ -156,12 +157,6 @@ function Advertising() {
           />
         ) : (
           <>
-            <OpenDrafts
-              shown={search.draft}
-              onOpen={(draft) => {
-                set({ draft });
-              }}
-            />
             {(figures || search.campaign) && (
               <PeriodBar
                 search={search}
@@ -175,6 +170,7 @@ function Advertising() {
                 <CampaignView key={search.campaign} id={search.campaign} range={range} />
               ) : figures ? (
                 <>
+                  {section === 'campaigns' && <UnfinishedCampaigns profiles={all} />}
                   <AdsFigures
                     query={{ ...range, ...(search.type ? { ad_product: search.type } : {}) }}
                     title={
@@ -218,18 +214,18 @@ function Advertising() {
           </>
         )}
       </div>
-      {(open === 'wizard' || search.draft) && editable.length > 0 && (
+      {(search.draft || (open === 'wizard' && editable.length > 0)) && (
         <CampaignWizard
           profiles={editable}
           draftId={search.draft}
           onDraft={(draft) => {
-            drafts.keep(draft);
+            void qc.invalidateQueries({ queryKey: ['ads', 'drafts'] });
             set({ draft });
           }}
           onClose={() => {
             close();
-            // One found by its address, after a reload, is kept too: done ones drop out by themselves.
-            if (search.draft) drafts.keep(search.draft);
+            // What became of it while its window was open.
+            void qc.invalidateQueries({ queryKey: ['ads', 'drafts'] });
             set({ draft: undefined });
           }}
         />
