@@ -216,7 +216,10 @@ export const VatSettlementSchema = z
     ...settlement,
     /** The period these dates are, exactly. Null for any other range, which cannot be filed. */
     period: VatPeriodSchema.nullable(),
-    /** Stands for all the figures here: another figure, another key. Send it back to file them. */
+    /**
+     * Stands for all the figures and checks here: another figure, or something else to look at (a new
+     * undecided fee type, a line at a provisional rate, a late row), another key. Send it back to file.
+     */
     figures_key: FiguresKey,
     /** True: the figures as they were filed. False: worked out now. */
     from_filing: z.boolean(),
@@ -281,8 +284,9 @@ const PeriodBody = { ...range };
 
 /**
  * VQ-3: files a period that is over: its figures are frozen and nothing in it changes any more.
- * `figures_key` is the one of the settlement the admin saw: 409 `figures_changed` when any figure is
- * another one by now (show the new figures and ask again). 409 `conflict` when it is not over or filed already.
+ * `figures_key` is the one of the settlement the admin saw: 409 `figures_changed` when any figure or
+ * check is another one by now, also when every amount is the same (show the new settlement and ask
+ * again). 409 `conflict` when it is not over or filed already.
  */
 export const fileVatPeriod = defineRoute({
   id: 'fileVatPeriod',

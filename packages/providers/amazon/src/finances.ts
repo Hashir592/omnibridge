@@ -141,18 +141,19 @@ export function parseAmazonTransactions(body: unknown): FinancePage<FinanceTrans
       const related = (name: string) =>
         t.relatedIdentifiers?.find((r) => r.relatedIdentifierName === name)
           ?.relatedIdentifierValue ?? null;
-      const transaction = financeTransaction(
-        {
-          transactionRef: t.transactionId,
-          orderRef: related('ORDER_ID'),
-          payoutRef: related('FINANCIAL_EVENT_GROUP_ID'),
-          postedAt: t.postedDate,
-        },
-        t.totalAmount,
-        feesOf(t.breakdowns ?? []),
-        { kind: kindOf(t.transactionType), code: t.transactionType },
-      );
-      return transaction.parts.length === 0 ? [] : [transaction];
+      return [
+        financeTransaction(
+          {
+            transactionRef: t.transactionId,
+            orderRef: related('ORDER_ID'),
+            payoutRef: related('FINANCIAL_EVENT_GROUP_ID'),
+            postedAt: t.postedDate,
+          },
+          t.totalAmount,
+          feesOf(t.breakdowns ?? []),
+          { kind: kindOf(t.transactionType), code: t.transactionType },
+        ),
+      ];
     }),
     next: payload.nextToken ?? undefined,
     setAside,

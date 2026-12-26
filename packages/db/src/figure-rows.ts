@@ -54,8 +54,12 @@ export interface FigureScope {
   range: DayRange;
 }
 
-/** `FROM` item `r`: the rows of the lines asked for, or of all. */
-function union(sources: readonly Source[], lines?: readonly string[]): RawBuilder<unknown> {
+/** `FROM` item `r`: the rows of the lines asked for, or of all, of which `counts` is true. */
+function union(
+  sources: readonly Source[],
+  lines: readonly string[] | undefined,
+  counts: RawBuilder<unknown>,
+): RawBuilder<unknown> {
   const wanted = sources.filter(
     (s) => lines === undefined || s.lines.some((l) => lines.includes(l)),
   );
@@ -69,7 +73,7 @@ function union(sources: readonly Source[], lines?: readonly string[]): RawBuilde
       ? rows
       : sql`SELECT * FROM (${rows}) AS y (${columns}) WHERE y.line = ANY (${[...lines]}::text[])`;
   const all = sql.join([none, ...wanted.map(asked)], sql` UNION ALL `);
-  return sql`(SELECT * FROM (${all}) AS x (${columns}) WHERE x.amount <> 0) r`;
+  return sql`(SELECT * FROM (${all}) AS x (${columns}) WHERE ${counts}) r`;
 }
 
 type Day = 'counted' | 'dated';
@@ -234,6 +238,7 @@ export function vatRows(
       transfers('transfers_input_vat', 'to'),
     ],
     lines,
+    sql`x.amount <> 0`,
   );
 }
 
@@ -462,6 +467,8 @@ export function pnlRows(
       },
     ],
     lines,
+    // The last penny a refund gives back can be all VAT: no cost, and still not nothing.
+    sql`(x.amount <> 0 OR x.vat <> 0)`,
   );
 }
 

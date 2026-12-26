@@ -118,6 +118,7 @@ export {
 } from './money.ts';
 export { parseCsv, toCsv, type CsvRow } from './csv.ts';
 export { allocateLargestRemainder } from './allocate.ts';
+export { refundLines, type RefundOnLines } from './refund-lines.ts';
 export {
   calculatedVat,
   expenseAmounts,

@@ -61,7 +61,8 @@ export interface FinancePage<T> {
 
 /**
  * One transaction with parts that add up to its amount to the penny: its fees, one per code and
- * order line, and the rest as `rest` (nothing when nothing is left).
+ * order line, and the rest as `rest` (nothing when nothing is left). Without any part it is still a
+ * transaction: what was stored of it is gone.
  */
 export function financeTransaction(
   head: FinanceHead,

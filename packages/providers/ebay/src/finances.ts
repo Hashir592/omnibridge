@@ -155,7 +155,7 @@ export function parseEbayTransactions(body: unknown): {
     linesField: '',
   });
   return {
-    transactions: items.map(transactionOf).filter((t) => t.parts.length > 0),
+    transactions: items.map(transactionOf),
     setAside,
     total: total ?? given.length,
     given: given.length,

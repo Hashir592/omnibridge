@@ -4,11 +4,13 @@ import {
   londonDate,
   orderProfitCard,
   profitMoney,
+  refundLines,
   type CostAtRate,
   type DayRange,
   type OrderProfitCard,
   type ProfitMoney,
   type ProfitSums,
+  type RefundOnLines,
   type TenantContext,
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
@@ -612,13 +614,76 @@ const share = (amount: string, weight: string) => {
     ELSE ${exact(sql`${to}`)} - ${exact(sql`(${to} - ${own})`)} END`;
 };
 
+/** What was paid for the line `l`, with its VAT. */
+const PAID = sql`(l.line_gross_pence - l.discount_pence + l.shipping_pence)`;
+
+/**
+ * What each line got back, of the refunds of a range that name lines. Every refund of those orders is
+ * read, because what a line still has depends on the ones before.
+ */
+async function readRefundLines(
+  trx: Trx,
+  scope: FigureScope,
+): Promise<{ refunds: string[]; lines: string[]; got: string[] }> {
+  const { rows } = await sql<{
+    order_id: string;
+    lines: { id: string; paid: number }[];
+    refunds: { id: string; amount: number; named: { line: string; amount: number }[] }[];
+  }>`
+    WITH named AS (
+      SELECT DISTINCT f.order_id
+        FROM app.refunds f
+        JOIN app.orders o ON o.workspace_id = f.workspace_id AND o.id = f.order_id
+        JOIN app.refund_lines b ON b.workspace_id = f.workspace_id AND b.refund_id = f.id
+       WHERE f.workspace_id = ${scope.ctx.workspaceId}::uuid AND ${inCompany(scope)}
+         AND f.tax_point_date BETWEEN ${scope.range.from}::date AND ${scope.range.to}::date
+         AND b.amount_pence > 0)
+    SELECT n.order_id, l.lines, r.refunds
+      FROM named n
+      CROSS JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('id', l.id, 'paid', ${PAID}) ORDER BY l.line_no) AS lines
+          FROM app.order_lines l
+         WHERE l.workspace_id = ${scope.ctx.workspaceId}::uuid AND l.order_id = n.order_id
+           AND l.removed_at IS NULL) l
+      CROSS JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('id', f.id, 'amount', f.amount_pence, 'named', coalesce((
+                 SELECT jsonb_agg(jsonb_build_object('line', b.order_line_id, 'amount', b.amount_pence))
+                   FROM app.refund_lines b
+                  WHERE b.workspace_id = f.workspace_id AND b.refund_id = f.id), '[]'))
+                 ORDER BY f.refunded_at, f.id) AS refunds
+          FROM app.refunds f
+         WHERE f.workspace_id = ${scope.ctx.workspaceId}::uuid AND f.order_id = n.order_id) r
+     WHERE l.lines IS NOT NULL`.execute(trx);
+  const out = { refunds: [] as string[], lines: [] as string[], got: [] as string[] };
+  for (const o of rows) {
+    const lines = o.lines.map((l) => ({ id: l.id, paid: BigInt(l.paid) }));
+    const refunds = o.refunds.map((r): RefundOnLines => ({
+      id: r.id,
+      amount: BigInt(r.amount),
+      named: r.named.map((n) => ({ line: n.line, amount: BigInt(n.amount) })),
+    }));
+    const got = refundLines(lines, refunds);
+    for (const r of refunds) {
+      // A refund that names no line goes by net sales, as a sale does.
+      if (r.named.every((n) => n.amount === 0n)) continue;
+      got.get(r.id)?.forEach((amount, i) => {
+        out.refunds.push(r.id);
+        out.lines.push(lines[i]?.id ?? '');
+        out.got.push(String(amount));
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * The rows of a range by Master SKU. A sale, an order's fees and its share of a label are split over
- * the order's lines by net sales, a refund by what it gave back on each line when it says so. COGS
+ * the order's lines by net sales, a refund that names lines by what each got back. COGS
  * has its SKU already. Whatever has no line, or a line without a SKU, is the row without one.
  */
 async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
   const ws = sql`${scope.ctx.workspaceId}::uuid`;
+  const back = await readRefundLines(trx, scope);
   const { rows } = await sql<{
     sku_id: string | null;
     sale: boolean;
@@ -655,21 +720,18 @@ async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
       -- line's own VAT); all else by net sales and by VAT.
       SELECT p.order_id, p.part_id, p.net, p.vat, p.fees, p.labels, l.master_sku_id AS sku_id,
              l.line_no,
-             CASE WHEN g.refund_id IS NULL THEN v.paid - l.vat_pence
-                  ELSE coalesce(b.amount_pence * 100 * (v.paid - l.vat_pence) / nullif(v.paid, 0), 0)
+             CASE WHEN b.got IS NULL THEN v.paid - l.vat_pence
+                  ELSE coalesce(b.got * 100 * (v.paid - l.vat_pence) / nullif(v.paid, 0), 0)
              END AS by_net,
-             CASE WHEN g.refund_id IS NULL THEN l.vat_pence
-                  ELSE coalesce(b.amount_pence * 100 * l.vat_pence / nullif(v.paid, 0), 0)
+             CASE WHEN b.got IS NULL THEN l.vat_pence
+                  ELSE coalesce(b.got * 100 * l.vat_pence / nullif(v.paid, 0), 0)
              END AS by_vat
         FROM piece p
         LEFT JOIN app.order_lines l ON l.workspace_id = ${ws} AND l.order_id = p.order_id
           AND l.removed_at IS NULL AND (p.line_ids IS NULL OR l.id = ANY (p.line_ids))
-        CROSS JOIN LATERAL (
-          SELECT l.line_gross_pence - l.discount_pence + l.shipping_pence AS paid) v
-        LEFT JOIN (SELECT refund_id FROM app.refund_lines WHERE workspace_id = ${ws}
-                    GROUP BY refund_id HAVING sum(amount_pence) > 0) g ON g.refund_id = p.part_id
-        LEFT JOIN app.refund_lines b
-          ON b.workspace_id = ${ws} AND b.refund_id = p.part_id AND b.order_line_id = l.id
+        CROSS JOIN LATERAL (SELECT ${PAID} AS paid) v
+        LEFT JOIN unnest(${back.refunds}::uuid[], ${back.lines}::uuid[], ${back.got}::bigint[])
+          AS b (refund_id, line_id, got) ON b.refund_id = p.part_id AND b.line_id = l.id
     ), w AS (
       SELECT x.*, count(*) OVER k AS n, row_number() OVER o AS at,
              (sum(x.by_net) OVER k)::bigint AS by_net_all, (sum(x.by_net) OVER o)::bigint AS by_net_to,
