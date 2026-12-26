@@ -17,6 +17,7 @@ import {
   type MainDbHandle,
   type NewCompany,
 } from './index.ts';
+import { WorkspaceDirectory } from './platform.ts';
 
 const ROLES = ['ob_owner', 'ob_app', 'ob_worker', 'ob_platform'] as const;
 
@@ -347,6 +348,34 @@ describe('tenancy core (TEN-1, TEN-2, TEN-3, TEN-6, TEN-10)', () => {
     );
     for (const table of ['app.companies', 'app.users', 'app.data_keys', 'app.credentials']) {
       await expect(platform.query(`SELECT 1 FROM ${table}`)).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('[PLAT-2] the sweeps that call a provider get every workspace but the archived ones, and only ob_platform may ask', async () => {
+    const [suspended, archived] = [randomUUID(), randomUUID()];
+    const superuser = new pg.Pool({
+      connectionString: cluster.container.getConnectionUri(),
+      max: 1,
+    });
+    const platform = createMainDb({ ...cluster.connection('ob_platform'), max: 1 });
+    try {
+      await superuser.query(
+        `INSERT INTO app.workspaces (id, name, status)
+         VALUES ($1, 'Suspended', 'suspended'), ($2, 'Archived', 'archived')`,
+        [suspended, archived],
+      );
+      const directory = new WorkspaceDirectory(platform.db);
+      const open = await directory.listOpenIds();
+      expect(open).toEqual(expect.arrayContaining([A, B, suspended]));
+      expect(open).not.toContain(archived);
+      expect(await directory.listIds()).toEqual(expect.arrayContaining([...open, archived]));
+    } finally {
+      await Promise.all([superuser.end(), platform.destroy()]);
+    }
+    for (const role of ['ob_app', 'ob_worker'] as const) {
+      await expect(raw(role).query('SELECT app.open_workspace_ids()')).rejects.toThrow(
+        /permission denied/,
+      );
     }
   });
 

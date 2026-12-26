@@ -66,7 +66,7 @@ function harness(
     dispatchSeq: 0,
     progress: null,
   };
-  const switches = { maintenance: false, paused: false };
+  const switches = { maintenance: false, paused: false, closed: false };
   const sent: unknown[] = [];
   const dispatched: { seq: number; startAfter: Date | undefined }[] = [];
   const raised: RaiseInput[] = [];
@@ -137,6 +137,11 @@ function harness(
         if (input.errorCode !== undefined) row.lastError = input.errorCode;
         if (input.progress !== undefined) row.progress = input.progress;
         return Promise.resolve({ dispatchSeq: row.dispatchSeq, attempts: row.attempts });
+      },
+      cancel: () => {
+        row.state = 'cancelled';
+        row.pausedReason = null;
+        return Promise.resolve();
       },
       sent: () => {
         row.state = 'sent';
@@ -296,6 +301,18 @@ describe('the outbound send path (SAFE-2, SAFE-3, INT-2)', () => {
     await h.run();
     await h.run();
     expect(h.keys).toEqual([WRITE, WRITE]);
+  });
+
+  it('[PLAT-2][SAFE-2] a waiting write of an archived workspace is cancelled, also behind a switch, and never goes', async () => {
+    for (const held of [{}, { paused: true }, { maintenance: true }]) {
+      const h = harness();
+      Object.assign(h.switches, held, { closed: true });
+      expect(await h.run()).toEqual({ skipped: 'workspace_closed' });
+      expect(h.row).toMatchObject({ state: 'cancelled', attempts: 0 });
+      Object.assign(h.switches, { paused: false, maintenance: false });
+      expect(await h.run()).toEqual({ skipped: 'cancelled' });
+      expect(h.sent).toEqual([]);
+    }
   });
 
   it('[SAFE-2] a write to a paused account is not sent and spends no attempt; once resumed it is sent once', async () => {

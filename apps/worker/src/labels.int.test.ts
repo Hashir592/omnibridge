@@ -17,7 +17,7 @@ import { createLogger } from '@omnibridge/logger';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
 import { ProviderHttp, ProviderUnavailable, SlotsFull } from '@omnibridge/provider-kit';
 import { buildMockServer, ScenarioStore } from '@omnibridge/provider-mocks';
-import { GovernorWait, type PreparingJob } from '@omnibridge/queue';
+import { GovernorWait, PermanentJobError, type PreparingJob } from '@omnibridge/queue';
 import {
   PII_MARKER,
   scanDatabaseForMarkers,
@@ -440,6 +440,22 @@ describe('label jobs across db-main, pii-vault and Evri (T-1201)', () => {
     await run(id);
     expect(fullReads).toBe(1);
     expect((await shipping.shipment(ctx, id))?.status).toBe('created');
+  });
+
+  it('[PLAT-2][DP-7] an archived workspace buys no label and reads no buyer record', async () => {
+    const o = await order();
+    const { shipments } = await label([o.id]);
+    const before = await posts();
+    fullReads = 0;
+    const become = (status: string) =>
+      root.query('UPDATE app.workspaces SET status = $2 WHERE id = $1', [ws, status]);
+    await become('archived');
+    try {
+      await expect(run(shipments[0] ?? '')).rejects.toBeInstanceOf(PermanentJobError);
+    } finally {
+      await become('active');
+    }
+    expect([fullReads, await posts()]).toEqual([0, before]);
   });
 
   it('[SAFE-2][SHIP-4] a carrier account’s kill switch stops its label purchases the same way (ADR-098)', async () => {
