@@ -14,11 +14,7 @@ import {
   type CsvImportReport,
 } from '../../auth/api.ts';
 import { ChannelMark } from '../../components/badges.tsx';
-import {
-  sectionLinkActiveClass,
-  sectionLinkClass,
-  sectionNavClass,
-} from '../../components/Card.tsx';
+import { sectionLinkActiveClass, sectionLinkClass, SectionLinks } from '../../components/Card.tsx';
 import { Button } from '../../kit/Button.tsx';
 import { Combobox } from '../../kit/Combobox.tsx';
 import { Dialog } from '../../kit/Dialog.tsx';
@@ -39,7 +35,7 @@ const SECTIONS = [
 /** The parts of the Stock & Catalogue tab, as links (each has its own URL). */
 export function SectionNav() {
   return (
-    <nav aria-label="Stock and catalogue" className={sectionNavClass}>
+    <SectionLinks label="Stock and catalogue">
       {SECTIONS.map((s) => (
         <Link
           key={s.to}
@@ -51,7 +47,7 @@ export function SectionNav() {
           {s.label}
         </Link>
       ))}
-    </nav>
+    </SectionLinks>
   );
 }
 

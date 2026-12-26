@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { cn } from '../lib/cn.ts';
 
 /** A white panel with an optional header (title left, aside right). */
@@ -37,8 +37,41 @@ export function Card({
 export const sectionNavClass =
   'flex shrink-0 gap-5 overflow-x-auto overflow-y-hidden border-b border-border min-[1340px]:border-b-0';
 export const sectionLinkClass =
-  '-mb-px flex h-10 shrink-0 items-center border-b-2 border-transparent text-13 font-medium whitespace-nowrap text-ink-muted outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-600 min-[1340px]:mb-0 min-[1340px]:h-9';
+  'lg:-mb-px flex h-10 shrink-0 items-center border-b-2 border-transparent text-13 font-medium whitespace-nowrap text-ink-muted outline-none hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-600 min-[1340px]:mb-0 min-[1340px]:h-9';
 export const sectionLinkActiveClass = '!border-side !text-ink';
+
+/** Reveal only the selected section, leaving focus and the page scroll position alone. */
+export function SectionLinks({ label, children }: { label: string; children: ReactNode }) {
+  const nav = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    const reveal = () => {
+      const active = el.querySelector('[aria-current="page"]');
+      if (!active || el.scrollWidth <= el.clientWidth) return;
+      const item = active.getBoundingClientRect();
+      const bounds = el.getBoundingClientRect();
+      if (item.left < bounds.left) el.scrollLeft += Math.floor(item.left - bounds.left);
+      else if (item.right > bounds.right) el.scrollLeft += Math.ceil(item.right - bounds.right);
+    };
+    reveal();
+    const observer = new MutationObserver(reveal);
+    observer.observe(el, { subtree: true, attributeFilter: ['aria-current'] });
+    // A web font can move the selected link after the first layout without a window resize.
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
+    sizes?.observe(el);
+    for (const link of el.children) sizes?.observe(link);
+    return () => {
+      observer.disconnect();
+      sizes?.disconnect();
+    };
+  }, []);
+  return (
+    <nav ref={nav} aria-label={label} className={sectionNavClass}>
+      {children}
+    </nav>
+  );
+}
 
 /**
  * The first line of a screen: title, then its section links (`nav`) or its views (`views`), then

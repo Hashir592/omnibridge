@@ -5,7 +5,7 @@ import {
   PageHeader,
   sectionLinkActiveClass,
   sectionLinkClass,
-  sectionNavClass,
+  SectionLinks,
 } from '../../components/Card.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
 
@@ -17,7 +17,7 @@ function ServiceNav() {
     activeProps: { className: sectionLinkActiveClass, 'aria-current': 'page' as const },
   };
   return (
-    <nav aria-label="Customer Service" className={sectionNavClass}>
+    <SectionLinks label="Customer Service">
       <Link to="/customer-service" {...link}>
         eBay messages
       </Link>
@@ -33,7 +33,7 @@ function ServiceNav() {
       <Link to="/customer-service/review-requests" {...link}>
         Amazon review requests
       </Link>
-    </nav>
+    </SectionLinks>
   );
 }
 

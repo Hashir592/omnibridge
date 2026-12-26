@@ -38,13 +38,14 @@ import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
-import { Pager } from '../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../kit/table/Pager.tsx';
 import {
   BulkAction,
   BulkBar,
   ColumnPicker,
   FilterChips,
   FilterMenu,
+  dayChips,
   ListToolbar,
   SearchBox,
   ViewTabs,
@@ -103,31 +104,59 @@ function orderColumns(
       header: 'Order',
       width: 212,
       cell: (o) => (
-        <>
-          <Link
-            to="/orders/$orderId"
-            params={{ orderId: o.id }}
-            className="ref truncate text-13 leading-[18px] font-medium text-ink hover:text-brand-600 hover:underline"
-          >
-            {o.order_ref}
-          </Link>
-          <span className="flex min-w-0 items-center gap-2">
-            <Sub className="num shrink-0">{whenLabel(o.placed_at)}</Sub>
-            {o.rowGroup && o.rowGroup.index > 0 && <GroupPosition group={o.rowGroup} />}
-            {o.rowGroup?.index === 0 && (
-              <GroupChip
-                group={o.rowGroup}
-                showLabel="Open the group"
-                onShowGroup={() => {
-                  groups.open(o.id);
-                }}
-                onNotSame={() => {
-                  if (o.rowGroup) groups.notSame(o.rowGroup);
-                }}
-              />
+        <span
+          className={cn(
+            'min-w-0 flex-col gap-1',
+            o.rowGroup?.index === 0
+              ? 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 max-sm:grid-cols-1 max-sm:gap-y-px'
+              : 'flex',
+          )}
+        >
+          <span
+            className={cn(
+              'flex min-w-0 flex-col gap-1',
+              o.rowGroup?.index === 0 &&
+                'max-sm:flex-row max-sm:items-center sm:pointer-fine:contents',
             )}
+          >
+            <Link
+              to="/orders/$orderId"
+              params={{ orderId: o.id }}
+              className={cn(
+                'ref truncate text-13 leading-[18px] font-medium text-ink hover:text-brand-600 hover:underline',
+                o.rowGroup?.index === 0 &&
+                  'max-sm:leading-[14px] max-sm:flex-1 sm:pointer-fine:col-span-2',
+              )}
+            >
+              {o.order_ref}
+            </Link>
+            <span className="flex min-w-0 items-center gap-2 max-sm:gap-1">
+              <time
+                dateTime={o.placed_at}
+                title={dayLabel(o.placed_at) + ', ' + formatTime(o.placed_at)}
+                className="num flex min-w-0 gap-1 text-xs leading-4 text-ink-muted max-sm:leading-[14px]"
+              >
+                <span className={cn('truncate', o.rowGroup && 'max-sm:hidden')}>
+                  {dayLabel(o.placed_at)},
+                </span>
+                <span className="shrink-0">{formatTime(o.placed_at)}</span>
+              </time>
+              {o.rowGroup && o.rowGroup.index > 0 && <GroupPosition group={o.rowGroup} />}
+            </span>
           </span>
-        </>
+          {o.rowGroup?.index === 0 && (
+            <GroupChip
+              group={o.rowGroup}
+              showLabel="Open the group"
+              onShowGroup={() => {
+                groups.open(o.id);
+              }}
+              onNotSame={() => {
+                if (o.rowGroup) groups.notSame(o.rowGroup);
+              }}
+            />
+          )}
+        </span>
       ),
     },
     { id: 'sku', header: 'SKU', width: 160, optional: true, cell: (o) => <SkuCell o={o} /> },
@@ -432,6 +461,8 @@ function Orders() {
       />
 
       <ListToolbar
+        filterCount={chips.length}
+        phoneChips={dayChips(search, setSearch)}
         bulk={
           canShip &&
           selected.size > 0 && (
@@ -583,6 +614,7 @@ function Orders() {
       )}
 
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}
@@ -637,11 +669,10 @@ function SkuCell({ o }: { o: OrderRow }) {
   );
 }
 
-/** "Today, 18:05", "Yesterday, 17:45", else "16/10/2026, 22:31" (UK time). */
-function whenLabel(iso: string): string {
+/** Keep the time visible when the day needs to be shortened. */
+function dayLabel(iso: string): string {
   const d = daysFromToday(iso);
-  const day = d === 0 ? 'Today' : d === -1 ? 'Yesterday' : formatDate(iso);
-  return `${day}, ${formatTime(iso)}`;
+  return d === 0 ? 'Today' : d === -1 ? 'Yesterday' : formatDate(iso);
 }
 
 function ShipBy({ o }: { o: OrderRow }) {

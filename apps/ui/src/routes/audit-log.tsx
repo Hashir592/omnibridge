@@ -16,7 +16,7 @@ import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { DateCell, EmptyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
-import { ListToolbar } from '../kit/table/Toolbar.tsx';
+import { dayChips, ListToolbar } from '../kit/table/Toolbar.tsx';
 import { formatDateTime, formatInt, londonDayKey } from '../lib/format.ts';
 import {
   ACTION_LABEL,
@@ -195,7 +195,44 @@ function AuditLog() {
           </Button>
         }
       />
-      <ListToolbar>
+      <ListToolbar
+        phoneChips={[
+          ...(search.user
+            ? [
+                {
+                  key: 'user',
+                  label: 'Who: ' + (names.user(search.user) ?? 'One user'),
+                  onRemove: () => {
+                    setSearch({ user: undefined });
+                  },
+                },
+              ]
+            : []),
+          ...(search.action
+            ? [
+                {
+                  key: 'action',
+                  label: 'Action: ' + ACTION_LABEL[search.action],
+                  onRemove: () => {
+                    setSearch({ action: undefined });
+                  },
+                },
+              ]
+            : []),
+          ...(search.record
+            ? [
+                {
+                  key: 'record',
+                  label: 'Record: ' + RECORD_LABEL[search.record],
+                  onRemove: () => {
+                    setSearch({ record: undefined });
+                  },
+                },
+              ]
+            : []),
+          ...dayChips(search, setSearch),
+        ]}
+      >
         <div className="w-44 shrink-0">
           <Select
             label="Who"

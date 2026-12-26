@@ -9,7 +9,7 @@ import { LoadingRows } from '../../components/LoadingRows.tsx';
 import { Button } from '../../kit/Button.tsx';
 import { Select } from '../../kit/Select.tsx';
 import { ErrorState } from '../../kit/states.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { cn } from '../../lib/cn.ts';
 import type { PageSize } from '../../lib/paging.ts';
@@ -107,6 +107,19 @@ export function InboxFrame<C extends { id: string }, V extends string>({
       {/* On a phone or tablet an open conversation takes the whole page. */}
       <div className={cn('shrink-0', search.c !== undefined && 'max-lg:hidden')}>
         <ListToolbar
+          phoneChips={
+            account
+              ? [
+                  {
+                    key: 'account',
+                    label: accounts.find((a) => a.id === account)?.name ?? 'One account',
+                    onRemove: () => {
+                      setSearch({ account: undefined, page: undefined }, true);
+                    },
+                  },
+                ]
+              : []
+          }
           views={
             <ViewTabs<V | 'open'>
               label="Message views"
@@ -201,6 +214,7 @@ export function InboxFrame<C extends { id: string }, V extends string>({
       </div>
       <div className={cn('shrink-0', search.c !== undefined && 'max-lg:hidden')}>
         <Pager
+          status={pagerStatus(q)}
           page={page}
           size={size}
           total={q.data?.total ?? 0}

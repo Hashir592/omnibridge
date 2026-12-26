@@ -190,6 +190,10 @@ describe('DataTable render count', () => {
     rerender(<Page tick={1} />);
     rerender(<Page tick={2} />);
     expect(cells - first).toBe(0);
+    const scroller = screen.getByRole('table', { name: 'Page' });
+    Object.defineProperty(scroller, 'scrollHeight', { value: 5600 });
+    fireEvent.scroll(scroller, { target: { scrollTop: 56 } });
+    expect(cells - first).toBe(1);
   });
 });
 
@@ -231,4 +235,26 @@ describe('Pager', () => {
     );
     expect(screen.getByText('1-50 of 10,000+ orders')).toBeTruthy();
   });
+});
+
+it('[NFR-8] distinguishes a pending or failed request, an empty result and one page', () => {
+  const props = {
+    page: 1,
+    size: 50 as const,
+    noun: 'SKUs',
+    total: 0,
+    onPage: vi.fn(),
+    onSize: vi.fn(),
+  };
+  const { rerender } = render(<Pager {...props} status="loading" />);
+  expect(screen.queryByText(/SKUs/)).toBeNull();
+  rerender(<Pager {...props} status="error" total={123} />);
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText(/SKUs/)).toBeNull();
+  rerender(<Pager {...props} />);
+  expect(screen.getByText('0 SKUs')).toBeTruthy();
+  rerender(<Pager {...props} total={50} />);
+  expect(screen.getByText('1-50 of 50 SKUs')).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.getByRole('combobox')).toBeTruthy();
 });
