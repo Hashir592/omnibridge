@@ -9,7 +9,7 @@ S3, 26 Dec 2026, for the list of ADR-120. Synthetic data and our own mocks only.
 | S4's Majors F-M19-T1903-01, F-M19-T1903-02, F-M19-milestone-02 | [#322](https://github.com/Hashir592/omnibridge/pull/322), merged | high |
 | T-1904 | [#324](https://github.com/Hashir592/omnibridge/pull/324), merged | normal |
 | T-0205 | [#325](https://github.com/Hashir592/omnibridge/pull/325), merged | high |
-| T-2101 | @@2101@@ | high |
+| T-2101 | [#326](https://github.com/Hashir592/omnibridge/pull/326) | high |
 
 ## What is done
 
