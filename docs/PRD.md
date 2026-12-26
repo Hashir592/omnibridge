@@ -276,10 +276,10 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 | Stock (Seller Hub / legacy listings) | Trading `ReviseInventoryStatus` (up to 4 items per call) | Counts against Trading's 5,000/day |
 | Listing discovery | Trading `GetMyeBaySelling` / Inventory `getInventoryItems` | On connect, then daily |
 | Fees and payouts | Finances `getTransactions`, `getPayouts` | Every 6 h. Each call for a UK seller needs eBay's Digital Signature, so an app signing key; built in M17 (ADR-108) |
-| Messages | Message API: conversations, send, update | Push via `NEW_MESSAGE` / `BUYER_QUESTION`; poll every 15 min as backup |
-| Seller feedback | Trading `GetFeedback`, `RespondToFeedback` | Poll every 2 h + notification |
-| Health | Analytics `getSellerStandardsProfile` (program `PROGRAM_UK`, cycles CURRENT and PROJECTED) | Hard cap: 100 calls/day for the whole app; 1 refresh per account per day + on notification |
-| Notifications | Notification API subscriptions | Account deletion, authorisation revocation, messages, seller standards topics |
+| Messages | Message API: conversations, send, update | Poll every 15 min (no push in this version, P-015) |
+| Seller feedback | Trading `GetFeedback`, `RespondToFeedback` | Poll every 2 h |
+| Health | Analytics `getSellerStandardsProfile` (program `PROGRAM_UK`, cycles CURRENT and PROJECTED) | Hard cap: 100 calls/day for the whole app; 1 refresh per account per day |
+| Notifications | Notification API subscriptions | Account deletion only (P-015); a revoked token is seen by the refresh or the hourly read |
 
 - **EBAY-7** Each listing is detected as Inventory-API-managed or not on discovery, and the correct stock call is used per listing.
 - **EBAY-8** Daily call governor per API, app-wide: non-urgent jobs stop at 80% of the daily cap and everything stops at 95%. eBay must never be exceeded. Daily limits reset at midnight US Pacific time. `getRateLimits` and `getUserRateLimits` are read hourly into the platform console. Apply for the Application Growth Check early, after activating eBay developer support.
@@ -490,7 +490,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
 - **SHP-5** Reprint fetches the existing label. "Void" marks it void in OmniBridge, returns the order to Awaiting dispatch and adds it to the reconcile list. It never calls a carrier void that does not exist.
 - **SHP-6** Optional packing slip PDF (setting): order ref, items, quantities, and the delivery name and address rendered on demand. It is never stored.
 - **SHP-7** Label cost: a per-service cost table per carrier account, entered by the admin **excluding VAT, with a VAT rate per service (default 20%)**, is used for profit **\[Claude default\]**. Carrier APIs do not return the price.
-- **SHP-9** **Ship together.** The members of a same-buyer group (ORD-9) can be sent on one label: summed weight, earliest ship-by, the highest service needed. The same tracking number is pushed to every member order on its channel, each confirmed separately. Label cost is split equally with remainder pence to the earliest orders. Void returns every member to Awaiting dispatch. Members are locked and re-checked before the label is created. Full rules: `docs/plan/client-changes-20261112.md` C3.4.
+- **SHP-9** **Ship together.** The members of a same-buyer group (ORD-9) can be sent on one label: summed weight, earliest ship-by, the highest service needed. The same tracking number is pushed to every member order on its channel, each confirmed separately. Label cost is split equally with remainder pence to the earliest orders. Void returns every member to Awaiting dispatch. Members are locked and re-checked before the label is created. A shared label takes whole orders (P-015). Full rules: `docs/plan/client-changes-20261112.md` C3.4.
 - **SHP-8** Partial dispatch (some lines now, the rest later) SHOULD be supported where the channel allows it. Otherwise one label set per order.
 
 ### 4.5 Customer service
@@ -614,7 +614,7 @@ The Finance tab produces VAT and profit figures for each company and for the com
 ### 5.1 Principles
 
 - **FIN-1** All money is GBP, stored as integer pence. Rounding is half-up to the penny **\[Claude default\]**.
-- **FIN-2** Every finance figure can be shown per company and combined, and every total can be traced to the rows behind it (drill-down).
+- **FIN-2** Every finance figure can be shown per company and combined, except VAT, which is per company only (P-015), and every total can be traced to the rows behind it (drill-down).
 - **FIN-3** Every create, edit and delete in Finance goes to the audit log with before and after values.
 - **FIN-4** Finance records never contain buyer PII.
 - **FIN-5** VAT treatment is a setting on each channel account: `seller_accounts_for_vat` (default) or `marketplace_accounts_for_vat`. This covers a possible future HMRC change for marketplaces. With the second setting, sales count in profit but not in output VAT.
@@ -673,7 +673,7 @@ The Finance tab produces VAT and profit figures for each company and for the com
 
 ### 5.5 Recurring expenses
 
-- **REC-1** Recurring template: every expense field, plus frequency (daily, weekly, monthly, quarterly, yearly), start date, optional end date, and "mark as paid automatically" (for direct debits).
+- **REC-1** Recurring template: every expense field except files, which go on each bill (P-015), plus frequency (daily, weekly, monthly, quarterly, yearly), start date, optional end date, and "mark as paid automatically" (for direct debits).
 - **REC-2** On each due date the system creates the expense entry automatically and notifies the Finance users of that company each time. Entries stay fully editable.
 - **REC-3** Editing a template changes future entries only. Pausing or ending a template stops future entries.
 
@@ -998,7 +998,7 @@ The coding agent chooses the stack. These constraints are fixed:
 - **NFR-1** One web application (UI + API) and separate background workers, all containerised. They can run on one server now and be split later without code changes.
 - **NFR-2** One main relational database (multi-tenant, `workspace_id` on every row) and one separate PII database (7.2). There is no shared-database link to JeezMart.
 - **NFR-3** A durable job queue that persists jobs across restarts. Jobs are idempotent, retry with backoff, have a dead-letter queue and are scheduled with cron-like timing. Each job records its workspace, channel account and attempt count.
-- **NFR-4** Long work (syncs, reports, exports, label batches, imports) always runs in workers. The UI shows progress and the result when done.
+- **NFR-4** Long work (syncs, reports, exports, label batches, imports) always runs in workers. The UI shows progress and the result when done. Finance reports are the exception: made at once, up to 50,000 rows (P-015).
 - **NFR-5** File storage for labels, invoice attachments and export files: encrypted, served only through signed short-lived links, or a signed-in route, after a permission check on each download (ADR-121). Generated labels carry the delivery name and address, so they count as PII. They are stored only inside the PII boundary (section 7.2), encrypted with the PII keys and never backed up. They are deleted at the earlier of 30 days after creation or the order's PII deletion, and are regenerated from the carrier on demand.
 - **NFR-6** Server-side caching may be used for dashboards. Cache keys include `workspace_id` and the user's permitted companies.
 - **NFR-7** Times are stored in UTC and shown in Europe/London. Dates for VAT use the London date.
@@ -1053,7 +1053,7 @@ The production netcup server will also host the JeezMart website. Another develo
   - Every OmniBridge container has explicit memory and CPU limits.
   - PostgreSQL, the workers and any cache are tuned to those limits, with connection pooling.
   - Background concurrency is capped.
-  - Heavy jobs (backfills, reconciliations, large exports) run throttled in low-traffic hours.
+  - Heavy jobs (backfills, reconciliations; not finance reports, P-015) run throttled in low-traffic hours.
   - The total OmniBridge budget is written in the architecture document.
 - **OPS-11** Fully self-hosted. PostgreSQL, auth, job queue, cache and file storage run on the server or as libraries inside the app. No Vercel, Supabase, Firebase or other managed backend. The only outside services are:
 
@@ -1084,7 +1084,7 @@ The public site at `omnibridge.co.uk` must be open without login, use valid HTTP
 | Privacy policy | `/privacy` | Full policy (10.3) |
 | Terms of service | `/terms` | Full terms (10.3) |
 | Cookies | `/cookies` | Only essential cookies are used |
-| Contact | `/contact` | `support@omnibridge.co.uk`, `privacy@omnibridge.co.uk`, a contact form (stored in the app, emailed to support), the registered address |
+| Contact | `/contact` | `support@omnibridge.co.uk`, `privacy@omnibridge.co.uk`, the registered address (no contact form, P-015) |
 | Sign in | `app.omnibridge.co.uk/login` | Login + MFA |
 | Sign up | `app.omnibridge.co.uk/signup` | Behind the `public_signup` flag; when off it shows "Request access" |
 | eBay declined | `app.omnibridge.co.uk/connect/ebay/declined` | Friendly message + retry |
