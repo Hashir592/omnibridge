@@ -96,7 +96,11 @@ test.describe('phone', () => {
     await expect(active).toHaveText('Payroll');
     await expect(active).toBeInViewport({ ratio: 1 });
     await expect(active).not.toBeFocused();
-    await nav.getByRole('link', { name: 'Employees' }).click();
+    const next = nav.getByRole('link', { name: 'Employees' });
+    await next.click();
+    // While the next page loads both links are current for a moment.
+    await expect(next).toHaveAttribute('aria-current', 'page');
+    await expect(active).toHaveCount(1);
     await expect(active).toHaveText('Employees');
     await expect(active).toBeInViewport({ ratio: 1 });
     expect(await page.locator('main').evaluate((e) => e.scrollTop)).toBe(0);
