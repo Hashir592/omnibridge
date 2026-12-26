@@ -931,8 +931,8 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
       maxBidPence: 1_000,
     };
     /** A rule that is on, tried first as its admin does, and the time of its next run. */
-    const live = async (s: Shop) => {
-      const made = await inA((c) => rules().create(c, by, s.profile, RULE));
+    const live = async (s: Shop, input = RULE) => {
+      const made = await inA((c) => rules().create(c, by, s.profile, input));
       const { run } = await inA((c) => rules().dryRun(c, made.id, 1));
       const handler = adsRuleDryHandler({ rules: engine() });
       const j = job('ads.rule_dry', s.account, { run_id: run.id });
@@ -1083,5 +1083,75 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
       expect((await newest(rule.id)).run).toMatchObject({ state: 'stopped', stopped: 'failed' });
       expect(await told(s)).toEqual(['ads.rule_changes', 'ads.rule_stopped', 'ads.rule_stopped']);
     });
+
+    // F-M19-T1903-01: the first request was lost, and Amazon did not do it.
+    const LOST: readonly [string, AdsRuleInput, (id: string) => Promise<unknown>, boolean][] = [
+      ['nothing happened', RULE, () => Promise.resolve(), true],
+      [
+        'the rule was switched off',
+        RULE,
+        (id) => inA((c) => rules().switch(c, by, id, { on: false, expectedVersion: 1 })),
+        false,
+      ],
+      ['the rule was changed', RULE, (id) => inA((c) => rules().update(c, by, id, RULE, 1)), false],
+      ['the rule was deleted', RULE, (id) => inA((c) => rules().remove(c, by, id)), false],
+      [
+        'the module was switched off',
+        RULE,
+        () => root.query(`SELECT app.workspace_set_module($1, 'advertising', false)`, [A]),
+        false,
+      ],
+      [
+        '48 hours passed',
+        RULE,
+        () => Promise.resolve((clock = new Date(clock.getTime() + 48 * HOUR))),
+        false,
+      ],
+      [
+        'its weekday is over',
+        {
+          ...RULE,
+          appliesTo: 'campaigns',
+          conditions: [],
+          action: { kind: 'set_budget', amountPence: 1_234 },
+          schedule: { kind: 'budget_days', days: [1, 2, 3, 4, 5, 6, 7] },
+        },
+        () => Promise.resolve((clock = new Date(clock.getTime() + 24 * HOUR))),
+        false,
+      ],
+    ];
+    it.each(LOST)(
+      '[AD-3][SAFE-2] an edit whose answer was lost, then %s: sent again only while the rule wants it',
+      async (_, input, then, again) => {
+        const s = await shop();
+        const k = await keywordOf(s);
+        await figures(s, k.id);
+        const rule = await live(s, input);
+        clock = rule.nextRunAt;
+        expect((await runRule(s, rule.id)) as object).toMatchObject({ stopped: null });
+        const sent = await root.query<{ id: string }>(
+          'SELECT id FROM app.ads_changes WHERE rule_id = $1',
+          [rule.id],
+        );
+        const ids = sent.rows.map((r) => r.id);
+        expect(ids.length).toBeGreaterThan(0);
+        expect(await inA((c) => changes.markSent(c, ids, clock))).toBe(true);
+        try {
+          await then(rule.id);
+          await workAll();
+          expect(reached).toEqual(again ? ['update/targets'] : []);
+          const { rows } = await root.query<{ problem: string | null; done: boolean }>(
+            'SELECT problem, done_at IS NOT NULL AS done FROM app.ads_changes WHERE id = ANY ($1)',
+            [ids],
+          );
+          const want = again
+            ? { problem: null, done: true }
+            : { problem: 'not_confirmed', done: false };
+          expect(rows).toEqual(ids.map(() => want));
+        } finally {
+          await root.query(`SELECT app.workspace_set_module($1, 'advertising', true)`, [A]);
+        }
+      },
+    );
   });
 });

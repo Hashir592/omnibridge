@@ -4,6 +4,10 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdsAccountRepository } from './ads-accounts.ts';
+import { AdsImportRepository } from './ads-import.ts';
+import { AmazonAccountRepository } from './amazon.ts';
+import { ChannelFinanceRepository } from './channel-finance.ts';
 import { FinanceFigureRepository } from './finance-figures.ts';
 import { FinanceRepository, type FinanceOptions } from './finance.ts';
 import { FinanceRefused } from './finance-shared.ts';
@@ -641,6 +645,50 @@ describe('Sales & Profit (T-2001)', () => {
     expect(row(rows, bowl)?.figures).toMatchObject({ refunds: 50n, outputVat: 192n, cogs: 500n });
   });
 
+  it('[PRF-3] a refund that names only some of its lines gives them that, and the others the rest', async () => {
+    const a = { sku: mug, gross: 12_000, vat: 2_000 };
+    const b = { sku: bowl, gross: 6_000, vat: 1_000 };
+    const refunds = async () => {
+      const rows = await breakdown('sku');
+      return [mug, bowl].map((id) => row(rows, id)?.figures.refunds);
+    };
+    const named = (line: string | undefined, amount: number) => ({
+      lines: [{ line: line ?? '', amount, quantity: 1 }],
+    });
+    const o = await sell({ lines: [a, b] });
+    await refund(o, { gross: 18_000, vat: 3_000, ...named(o.lines[0], 12_000) });
+    expect(await refunds()).toEqual([12_000n, 6_000n]);
+    const all = row(await breakdown('sku'), bowl)?.figures;
+    expect(all).toMatchObject({ grossSales: 6_000n, outputVat: 0n, contributionProfit: 0n });
+
+    // What earlier refunds took is gone: A has 2,000 left of the 5,000 that names it, B gets the rest.
+    const p = await sell({ lines: [a, b] });
+    await refund(p, { gross: 10_000, vat: 1_667, on: '2026-10-20', ...named(p.lines[0], 10_000) });
+    await refund(p, { gross: 5_000, vat: 833, ...named(p.lines[0], 5_000) });
+    expect(await refunds()).toEqual([12_000n + 2_000n, 6_000n + 3_000n]);
+  });
+
+  it('[PRF-2][PRF-3][PRF-6] a refund of the last penny of VAT is not lost', async () => {
+    const o = await sell({ lines: [{ sku: mug, gross: 1_200, vat: 200, cogs: 100 }] });
+    await fee(amazon, o.ref, 0);
+    await refund(o, { gross: 1, vat: 1 });
+    const want = { refunds: 1n, outputVat: 199n, contributionProfit: 900n };
+    expect((await summary()).current).toMatchObject(want);
+    for (const by of BY) {
+      const rows = await breakdown(by);
+      expect(
+        rows.reduce((n, r) => n + r.figures.outputVat, 0n),
+        by,
+      ).toBe(199n);
+    }
+    expect(row(await breakdown('sku'), mug)?.figures).toMatchObject(want);
+    expect((await profit.order(ctx, o.id)).sales).toEqual({
+      exVat: 1_000n,
+      vat: 199n,
+      incVat: 1_199n,
+    });
+  });
+
   /** Orders, refunds, fees and labels of every shape, in October and November. */
   const muddle = async (seed: number, orders = 60) => {
     const upTo = prng(seed);
@@ -820,6 +868,31 @@ describe('Sales & Profit (T-2001)', () => {
       linesWithProvisionalVat: 1,
       adSpendProvisional: false,
     });
+  });
+
+  it('[PRF-5][FEE-1] an order whose fee moved to another order waits for its fees again', async () => {
+    const lines = [{ sku: mug, gross: 1_200, vat: 200, cogs: 100 }];
+    const [was, is] = [await sell({ lines }), await sell({ lines })];
+    const channels = new ChannelFinanceRepository(db);
+    const say = async (orderRef: string, amount = -120) => {
+      const part = { line: 'fee:X', kind: 'fee' as const, code: 'X', amount, vat: null };
+      const head = { transactionRef: 'T-1', orderRef, payoutRef: null, postedAt: NOW };
+      await channels.storeEntries(
+        ctx,
+        { channelAccountId: amazon, companyId: first, provider: 'amazon' },
+        [{ ...head, parts: amount === 0 ? [] : [part] }],
+        NOW,
+      );
+      const missing = [was, is].map(
+        async (o) => (await profit.order(ctx, o.id)).signals.feesMissing,
+      );
+      return [...(await Promise.all(missing)), (await summary()).signals.ordersWithoutFees];
+    };
+    expect(await say(was.ref)).toEqual([false, true, 1]);
+    expect(await say(was.ref, -240)).toEqual([false, true, 1]);
+    expect(await say(is.ref, -240)).toEqual([true, false, 1]);
+    // Taken away is an answer too: no fee.
+    expect(await say(is.ref, 0)).toEqual([true, false, 1]);
   });
 
   it('[PRF-6] the example of C4 on a real order', async () => {
@@ -1018,6 +1091,142 @@ describe('Sales & Profit (T-2001)', () => {
     await named(sellerId);
     expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 0n, charges: 700n });
     expect((await summary()).current).toMatchObject({ adSpend: 401n, channelFees: 0n });
+  });
+
+  describe('a seller account that was deleted and connected again (F-M19-milestone-01)', () => {
+    const later = new Date('2026-12-14T09:00:00.000Z');
+    /** The seller account Amazon knows by this ID; `null` makes a new one. */
+    const seller = async (id: string | null, sellerId: string) => {
+      const account = id ?? randomUUID();
+      if (id === null) {
+        await owner.query(
+          `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
+           VALUES ($1, $2, $3, 'amazon', 'Marketplace, again')`,
+          [account, ctx.workspaceId, first],
+        );
+      }
+      await owner.query(
+        `INSERT INTO app.amazon_accounts (workspace_id, channel_account_id, company_id,
+           selling_partner_id, uk_confirmed_at, authorised_at, created_at)
+         VALUES ($1, $2, $3, $4, now(), now(), now())`,
+        [ctx.workspaceId, account, first, sellerId],
+      );
+      return account;
+    };
+    const leave = async (account: string) => {
+      await owner.query('UPDATE app.channel_accounts SET archived_at = now() WHERE id = $1', [
+        account,
+      ]);
+      expect(
+        await new AmazonAccountRepository(db).startDeletion(ctx, account, 'disconnected', NOW),
+      ).toBe(true);
+    };
+    const dayTen = async (account: string) => {
+      expect(await new AmazonAccountRepository(db).markDeleted(ctx, account, NOW, later)).toBe(
+        true,
+      );
+    };
+    const pick = async (p: Profile, amazonAccountId: string | null) => {
+      const { rows } = await owner.query<{ id: string }>(
+        'SELECT amazon_profile_id AS id FROM app.ads_profiles WHERE id = $1',
+        [p.id],
+      );
+      await new AdsAccountRepository(db).setProfiles(
+        ctx,
+        by,
+        {
+          channelAccountId: p.account,
+          profiles: [{ amazonProfileId: rows[0]?.id ?? '', amazonAccountId }],
+          deleteRemoved: false,
+        },
+        later,
+      );
+    };
+    const sellerId = () => `A${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
+    /** The reports hold the adverts: the charge of 7.00 is named and is no cost. */
+    const once = async (what: string) => {
+      expect(await adLines(), what).toMatchObject({
+        adSpend: 401n,
+        fees: 0n,
+        charges: 700n,
+        netProfit: -401n,
+      });
+      expect((await summary()).current, what).toMatchObject({
+        adSpend: 401n,
+        channelFees: 0n,
+        contributionProfit: -401n,
+      });
+    };
+
+    it.each([true, false])(
+      '[AD-6][PRF-2][PL-2] past advert charges still count once (linked: %s)',
+      async (linked) => {
+        const id = sellerId();
+        const p = await adsProfile(linked ? amazon : null);
+        await owner.query('UPDATE app.ads_profiles SET seller_id = $1 WHERE id = $2', [id, p.id]);
+        await seller(amazon, id);
+        await held(p, '2026-11-01');
+        await spent(p, await campaign(p), '2026-11-15', 401);
+        await adCharge(700, '2026-11-15');
+        await once('at the start');
+        await leave(amazon);
+        await dayTen(amazon);
+        await once('after day 10');
+        await pick(p, await seller(null, id));
+        await once('connected again');
+        await pick(p, null);
+        await once('profiles saved once more');
+      },
+    );
+
+    it('[AD-6][PRF-2] the new account is picked before day 10, by a profile that names no seller', async () => {
+      const p = await adsProfile(amazon);
+      await seller(amazon, sellerId());
+      await held(p, '2026-11-01');
+      await spent(p, await campaign(p), '2026-11-15', 401);
+      await adCharge(700, '2026-11-15');
+      await leave(amazon);
+      await pick(p, await seller(null, sellerId()));
+      await once('picked');
+      await dayTen(amazon);
+      await once('after day 10');
+    });
+
+    it('[AD-6][ADS-5] an uploaded report points to the new account and keeps the old one', async () => {
+      const upload = (day: string) =>
+        new AdsImportRepository(db, { now: () => later }).run(ctx, by, {
+          companyId: first,
+          report: 'campaigns',
+          apply: true,
+          rows: [
+            {
+              ...{ day, campaign: 'Mugs', adGroup: null, target: null, matchType: null },
+              ...{ searchTerm: null, asin: null, sku: null, impressions: 10, clicks: 1 },
+              ...{ spend: pence(401n), sales: pence(0n), orders: 0, units: 0 },
+            },
+          ],
+        });
+      const id = sellerId();
+      await seller(amazon, id);
+      await adCharge(700, '2026-11-15');
+      await upload('2026-11-15');
+      await once('uploaded');
+      await leave(amazon);
+      await dayTen(amazon);
+      await seller(null, id);
+      await upload('2026-11-15');
+      await once('uploaded again');
+    });
+
+    it('[AD-6][PRF-2] a wrong seller account that is put right is let go: its adverts are its own', async () => {
+      const p = await adsProfile(amazon);
+      await seller(amazon, sellerId());
+      await held(p, '2026-11-01');
+      await spent(p, await campaign(p), '2026-11-15', 401);
+      await adCharge(700, '2026-11-15');
+      await pick(p, await seller(null, sellerId()));
+      expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 700n, charges: 0n });
+    });
   });
 
   it('[AD-6][PRF-3][FIN-2] on three muddles with adverts the P&L, Sales & Profit, every breakdown and the rows agree to the penny', async () => {
