@@ -42,6 +42,7 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'tracking.resent': 'Tracking sent again',
   'website.settings_changed': 'Website settings changed',
   'website.keys_reissued': 'Website keys reissued',
+  'feedback.text_cleared': 'Feedback text deleted',
   'workspace.status_changed': 'Workspace status changed',
   'workspace.module_changed': 'Workspace module changed',
   'workspace.settings_changed': 'Workspace settings changed',

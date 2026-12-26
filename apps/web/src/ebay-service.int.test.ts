@@ -613,6 +613,70 @@ describe('eBay messages, feedback and health routes (CS-1 to CS-3, HLT-2 to HLT-
     expect((await writes('ebay.feedback_reply')).length).toBe(before + 1);
   });
 
+  it('[DEL-4][CS-3] an admin deletes the words of one feedback: gone for good, the rating stays, and a later read brings nothing back', async () => {
+    const WORD = 'Zebrafinch';
+    const externalId = '990000000001';
+    const id = await left({ externalId, comment: `${WORD} never came` });
+    const other = await left({ comment: `${WORD} is somebody else’s` });
+    const url = `/ebay/feedback/${id}/clear-text`;
+    // A reply that waits to be sent names the buyer too: it goes with its write.
+    const reply = await call('POST', `/ebay/feedback/${id}/reply`, { text: `Sorry, ${WORD}` });
+    expect(reply.status).toBe(202);
+    // Only an admin, though the packer sees this company's feedback.
+    expect((await call('POST', url, undefined, { as: W.packer })).status).toBe(403);
+    expect((await call('GET', '/ebay/feedback')).text).toContain(`${WORD} never came`);
+
+    const done = await call('POST', url);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({
+      id,
+      rating: 'negative',
+      comment: null,
+      comment_removed: true,
+      reply: null,
+      can_reply: false,
+    });
+    const kept = async () =>
+      (
+        await root.query<{ row: string; state: string | null }>(
+          `SELECT f::text AS row, (SELECT string_agg(w.state, ',') FROM app.outbound_writes w
+                                    WHERE w.operation = 'ebay.feedback_reply' AND w.payload->>'external_id' = f.external_id) AS state
+             FROM app.ebay_feedback f WHERE f.id = $1`,
+          [id],
+        )
+      ).rows[0];
+    expect(await kept()).toMatchObject({ state: 'cancelled' });
+    expect((await kept())?.row).not.toContain(WORD);
+
+    // eBay still shows it: the next read has the words, and ours, and they stay out.
+    await left({ externalId, comment: `${WORD} never came`, reply: `Sorry, ${WORD}` });
+    expect((await kept())?.row).not.toContain(WORD);
+    const list = (await call('GET', '/ebay/feedback')).body.items as Record<string, unknown>[];
+    expect(list.find((f) => f.id === id)).toMatchObject({ rating: 'negative', comment: null });
+    expect(list.find((f) => f.id === other)).toMatchObject({
+      comment: `${WORD} is somebody else’s`,
+    });
+
+    // Sent again it changes nothing, and it is in the audit once, without the words.
+    expect((await call('POST', url)).body).toMatchObject({ id, comment_removed: true });
+    const { rows } = await root.query<{ row: string }>(
+      `SELECT e::text AS row FROM app.audit_events e
+        WHERE e.action = 'feedback.text_cleared' AND e.entity_id = $1`,
+      [id],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.row).toContain(W.admin);
+    expect(rows[0]?.row).not.toContain(WORD);
+
+    // A rating without words has nothing to delete, and is not marked; an unknown one is a 404.
+    const silent = await left({ comment: null });
+    expect((await call('POST', `/ebay/feedback/${silent}/clear-text`)).body).toMatchObject({
+      comment_removed: false,
+      can_reply: true,
+    });
+    expect((await call('POST', `/ebay/feedback/${randomUUID()}/clear-text`)).status).toBe(404);
+  });
+
   it('[CS-3][HLT-2][USR-3] a user sees the feedback, counts and health of their own companies only', async () => {
     const mine = await left();
     const theirs = await left({}, 'b');

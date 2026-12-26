@@ -1497,6 +1497,42 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     await closed.close();
   });
 
+  it('[PLAT-2][PLAT-1] the platform audit answers only where every console route does', async () => {
+    const server = app();
+    const anon = await new Browser(server).start();
+    const member = await makeUser();
+    const { b: admin } = await signedIn(server, member);
+    const { b: notEntered } = await operatorSignedIn(server);
+    const { b: inside } = await operatorSignedIn(server);
+    expect((await inside.send('POST', '/api/auth/platform')).statusCode).toBe(204);
+    const outside = sameSessionFrom(inside, server, '198.51.100.7');
+    for (const [who, b, status] of [
+      ['nobody signed in', anon, 401],
+      ['a workspace admin', admin, 403],
+      ['an operator not in the console', notEntered, 403],
+      ['an operator outside the allowlist', outside, 403],
+      ['an operator in the console', inside, 200],
+    ] as const) {
+      const res = await b.send('GET', '/api/platform/audit');
+      const neighbour = await b.send('GET', '/api/platform/workspaces');
+      expect({ who, audit: res.statusCode, neighbour: neighbour.statusCode }).toEqual({
+        who,
+        audit: status,
+        neighbour: status,
+      });
+      expect(Object.hasOwn(res.json<object>(), 'items')).toBe(status === 200);
+    }
+    // The database checks again: a caller who is no platform admin reads nothing.
+    const reads = new PlatformConsole(main.db);
+    await expect(reads.auditEvents(member.id, {}, { offset: 0, limit: 20 })).rejects.toThrow(
+      /platform admin with MFA required/,
+    );
+    await expect(reads.countAuditEvents(member.id, {}, 10)).rejects.toThrow(
+      /platform admin with MFA required/,
+    );
+    await server.close();
+  });
+
   it('[PLAT-1] a spoofed X-Forwarded-For from outside the list gets 403; a trusted edge is believed', async () => {
     // Only 10.0.0.0/8 (the edge) may name the client; the browser itself is outside the list.
     const server = app(service(), '10.0.0.0/8');

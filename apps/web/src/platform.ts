@@ -6,8 +6,15 @@
  */
 import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { ApiError, providerDay, PROVIDERS, type TenantRunner } from '@omnibridge/core';
-import { MODULE_TOGGLES, type platformRoutes } from '@omnibridge/contract';
+import {
+  addDays,
+  ApiError,
+  londonInstant,
+  providerDay,
+  PROVIDERS,
+  type TenantRunner,
+} from '@omnibridge/core';
+import { MODULE_TOGGLES, pageOffset, pageResult, type platformRoutes } from '@omnibridge/contract';
 import { Secret } from '@omnibridge/crypto';
 import {
   LWA_SECRET_LIFETIME_DAYS,
@@ -52,6 +59,8 @@ export interface PlatformOptions {
     | 'ebayTermination'
     | 'startEbayTermination'
     | 'ebayTerminationLines'
+    | 'auditEvents'
+    | 'countAuditEvents'
   >;
   /**
    * SAFE-3: turning maintenance off sends every workspace's held writes at once (T-0702); the
@@ -153,6 +162,7 @@ export function platformHandlers(
       getEbayTermination: unavailable,
       startEbayTermination: unavailable,
       getEbayTerminationCertificate: unavailable,
+      listPlatformAudit: unavailable,
     };
   }
   const p: PlatformOptions = options;
@@ -730,6 +740,39 @@ export function platformHandlers(
           contentType: 'text/plain; charset=utf-8',
           sizeBytes: text.length,
         },
+      };
+    },
+
+    // T-2101 (PLAT-2, PLAT-3): the days are London's, so each starts at London's own midnight.
+    listPlatformAudit: async ({ platform, query }) => {
+      const filter = {
+        from: query.from === undefined ? undefined : londonInstant(query.from, '00:00'),
+        to: query.to === undefined ? undefined : londonInstant(addDays(query.to, 1), '00:00'),
+        workspaceId: query.workspace_id,
+        userId: query.user_id,
+        action: query.action,
+        result: query.result,
+      };
+      const rows = await p.console.auditEvents(platform.userId, filter, {
+        offset: pageOffset(query),
+        limit: query.limit,
+      });
+      return {
+        status: 200,
+        body: await pageResult({
+          items: rows.map((e) => ({
+            id: e.id,
+            at: e.occurredAt.toISOString(),
+            result: e.result,
+            action: e.action,
+            user_id: e.userId,
+            workspace: e.workspaceId === null ? null : { id: e.workspaceId, name: e.workspaceName },
+            details: e.details,
+          })),
+          page: query.page,
+          limit: query.limit,
+          countUpTo: (n) => p.console.countAuditEvents(platform.userId, filter, n),
+        }),
       };
     },
   };

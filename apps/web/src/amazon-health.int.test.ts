@@ -64,7 +64,7 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
   };
   const inW = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
     tenancy.runWorkspace({ workspaceId: W.id }, fn);
-  const call = async (method: 'GET' | 'PUT', url: string, payload?: object) => {
+  const call = async (method: 'GET' | 'PUT' | 'POST', url: string, payload?: object) => {
     const res = await server.inject({
       method,
       url: `/api${url}`,
@@ -399,6 +399,58 @@ describe('Amazon health and feedback routes (HLT-1, HLT-3, HLT-6, CS-4)', () => 
     expect(await refs(`channel_account_id=${account.channelAccountId}`)).toEqual(['1', '2']);
     expect((await list(`channel_account_id=${randomUUID()}`)).status).toBe(404);
     expect((await list(`company_id=${randomUUID()}`)).status).toBe(404);
+  });
+
+  it('[DEL-4][CS-4] an admin deletes the words of one feedback: gone for good, the stars stay, and a later report brings nothing back', async () => {
+    const WORD = 'Zebrafinch';
+    const report = [
+      { leftOn: '2026-12-10', stars: 1, comment: `${WORD} broke`, orderId: '026-0000000-0000077' },
+      { leftOn: '2026-12-09', stars: 5, comment: 'Lovely', orderId: '026-0000000-0000078' },
+      { leftOn: '2026-12-08', stars: 4, comment: null, orderId: '026-0000000-0000079' },
+    ];
+    const store = () => inW((c) => health.storeFeedback(c, account, report, at));
+    await store();
+    const url = '/customer-service/amazon/feedback';
+    const list = async () => {
+      const items = (await call('GET', url)).body.items as {
+        id: string;
+        order_ref: string;
+        stars: number;
+        comment: string | null;
+        comment_removed: boolean;
+      }[];
+      return new Map(items.map((f) => [f.order_ref.slice(-2), f]));
+    };
+    const id = (await list()).get('77')?.id ?? '';
+    const done = await call('POST', `${url}/${id}/clear-text`);
+    expect(done.status).toBe(200);
+    expect(done.body).toMatchObject({ id, stars: 1, comment: null, comment_removed: true });
+
+    // Amazon still has it: the next report brings the words, and they stay out.
+    await store();
+    const after = await list();
+    expect(after.get('77')).toMatchObject({ stars: 1, comment: null, comment_removed: true });
+    expect(after.get('78')).toMatchObject({ comment: 'Lovely', comment_removed: false });
+    expect((await call('GET', '/account-health/amazon')).text).not.toContain(WORD);
+    const held = await root.query(
+      `SELECT 1 FROM app.amazon_feedback f WHERE f::text LIKE '%' || $1 || '%'`,
+      [WORD],
+    );
+    expect(held.rowCount).toBe(0);
+
+    expect((await call('POST', `${url}/${id}/clear-text`)).status).toBe(200);
+    const audit = await inW((c) =>
+      new AuditLog(db.db).list(c, { action: 'feedback.text_cleared' }, { limit: 5 }),
+    );
+    expect(audit.items.map((i) => i.after)).toEqual([{ provider: 'amazon' }]);
+    expect(JSON.stringify(audit.items)).not.toContain(WORD);
+
+    // A rating without words has nothing to delete, and is not marked; an unknown one is a 404.
+    const silent = after.get('79')?.id ?? '';
+    expect((await call('POST', `${url}/${silent}/clear-text`)).body).toMatchObject({
+      comment_removed: false,
+    });
+    expect((await call('POST', `${url}/${randomUUID()}/clear-text`)).status).toBe(404);
   });
 
   it('[AT-22][HLT-3] no answer holds an eBay account or figure', async () => {

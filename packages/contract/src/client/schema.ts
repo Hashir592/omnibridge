@@ -1682,6 +1682,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/customer-service/amazon/feedback/{feedbackId}/clear-text': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Delete the text of one Amazon feedback for good */
+    post: operations['clearAmazonFeedbackText'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/customer-service/amazon/review-requests': {
     parameters: {
       query?: never;
@@ -1795,6 +1812,23 @@ export interface paths {
     get: operations['listEbayFeedback'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/customer-service/ebay/feedback/{feedbackId}/clear-text': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Delete the text of one eBay feedback for good */
+    post: operations['clearEbayFeedbackText'];
     delete?: never;
     options?: never;
     head?: never;
@@ -3344,6 +3378,23 @@ export interface paths {
     put?: never;
     /** Promote the next value of an app secret to current */
     post: operations['promoteAppSecret'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/platform/audit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The platform audit, newest first */
+    get: operations['listPlatformAudit'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -9820,6 +9871,42 @@ export interface components {
       net_paid_pence: number;
       total_cost_pence: number;
     };
+    PlatformAuditEvent: {
+      action: string;
+      /** Format: date-time */
+      at: string;
+      details: {
+        [key: string]: string | number | boolean;
+      };
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      result: 'done' | 'refused';
+      user_id: string | null;
+      workspace: {
+        /** Format: uuid */
+        id: string;
+        name: string | null;
+      } | null;
+    };
+    PlatformAuditEventInput: {
+      action: string;
+      /** Format: date-time */
+      at: string;
+      details: {
+        [key: string]: string | number | boolean;
+      };
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      result: 'done' | 'refused';
+      user_id: string | null;
+      workspace: {
+        /** Format: uuid */
+        id: string;
+        name: string | null;
+      } | null;
+    };
     PlatformFlags: {
       public_signup: boolean;
       updated_at: string | null;
@@ -14162,6 +14249,7 @@ export interface operations {
           | 'health.thresholds_changed'
           | 'website.settings_changed'
           | 'website.keys_reissued'
+          | 'feedback.text_cleared'
           | 'workspace.status_changed'
           | 'workspace.module_changed'
           | 'workspace.settings_changed'
@@ -14244,6 +14332,7 @@ export interface operations {
           | 'outbound_write'
           | 'ebay_conversation'
           | 'amazon_conversation'
+          | 'feedback'
           | 'company'
           | 'master_sku'
           | 'stock_take'
@@ -14350,6 +14439,7 @@ export interface operations {
           | 'health.thresholds_changed'
           | 'website.settings_changed'
           | 'website.keys_reissued'
+          | 'feedback.text_cleared'
           | 'workspace.status_changed'
           | 'workspace.module_changed'
           | 'workspace.settings_changed'
@@ -14430,6 +14520,7 @@ export interface operations {
           | 'outbound_write'
           | 'ebay_conversation'
           | 'amazon_conversation'
+          | 'feedback'
           | 'company'
           | 'master_sku'
           | 'stock_take'
@@ -17702,6 +17793,46 @@ export interface operations {
       };
     };
   };
+  clearAmazonFeedbackText: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        feedbackId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AmazonFeedback'];
+        };
+      };
+    };
+  };
   getReviewRequests: {
     parameters: {
       query?: {
@@ -18030,6 +18161,46 @@ export interface operations {
             total: number;
             totalCapped: boolean;
           };
+        };
+      };
+    };
+  };
+  clearEbayFeedbackText: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        feedbackId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EbayFeedback'];
         };
       };
     };
@@ -22911,6 +23082,61 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  listPlatformAudit: {
+    parameters: {
+      query?: {
+        action?: string;
+        from?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        result?: 'done' | 'refused';
+        to?: string;
+        user_id?: string;
+        workspace_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['PlatformAuditEvent'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
+          };
+        };
       };
     };
   };

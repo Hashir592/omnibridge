@@ -389,6 +389,23 @@ export class EbayFeedbackRepository {
     return rows[0] === undefined ? undefined : feedbackRow(rows[0]);
   }
 
+  /**
+   * DEL-4: deletes the comment and our reply of one feedback for good; the rating stays, and no later
+   * read brings them back. Undefined: it is not there. `cleared` is false when there were no words.
+   */
+  async clearText(
+    ctx: TenantContext,
+    feedbackId: string,
+    at: Date,
+  ): Promise<{ cleared: boolean; row: EbayFeedbackRow } | undefined> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ cleared: boolean }>`
+        SELECT app.ebay_feedback_clear_text(${feedbackId}::uuid, ${at}) AS cleared`.execute(trx),
+    );
+    const row = await this.get(ctx, feedbackId);
+    return row === undefined ? undefined : { cleared: rows[0]?.cleared === true, row };
+  }
+
   async setReplyWrite(ctx: TenantContext, feedbackId: string, writeId: string): Promise<void> {
     await withTenantTransaction(this.#db, ctx, (trx) =>
       sql`UPDATE app.ebay_feedback SET reply_write_id = ${writeId}::uuid
