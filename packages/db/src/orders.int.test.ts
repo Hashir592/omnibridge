@@ -3062,15 +3062,21 @@ describe('order ingest (T-1001)', () => {
     await owner.end();
 
     const { refs, read } = await withBoundTenant(db, w.ctx, async (trx, bound) => {
+      // The difference: PostgreSQL also counts what this connection read just before.
+      const linesRead = async () => {
+        const { rows } = await sql<{ n: string }>`
+          SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS n
+            FROM pg_stat_xact_user_tables
+           WHERE schemaname = 'app' AND relname = 'order_lines'`.execute(trx);
+        return Number(rows[0]?.n);
+      };
+      const before = await linesRead();
       const log = await stock.listMovements(bound, { kind: 'reserve', offset: 0, limit: 50 }, 100);
-      const { rows } = await sql<{ n: string }>`
-        SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS n
-          FROM pg_stat_xact_user_tables
-         WHERE schemaname = 'app' AND relname = 'order_lines'`.execute(trx);
-      return { refs: log.items.map((m) => m.orderRef), read: Number(rows[0]?.n) };
+      return { refs: log.items.map((m) => m.orderRef), read: (await linesRead()) - before };
     });
     expect(refs).toHaveLength(50);
     expect(refs.every((ref) => ref !== null)).toBe(true);
+    expect(read).toBeGreaterThanOrEqual(50);
     expect(read).toBeLessThan(LINES / 10);
   });
 
