@@ -208,8 +208,7 @@ function periodsOf(companyId: string): VatPeriod[] {
   return out;
 }
 
-/** Stands for the figures: another figure, another key. */
-/** As the server's: the figures and what there is to check. */
+/** As the server's: another figure or another check, another key. */
 function keyOf(figures: VatFigure[], checks: VatSettlement['checks']): string {
   let h = 0x811c9dc5;
   let out = '';

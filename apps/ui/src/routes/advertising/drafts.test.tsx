@@ -7,6 +7,7 @@ import { setPersona } from '../../app/persona.ts';
 import { handlers } from '../../mocks/handlers.ts';
 import type { AdsCampaignDraft, AdsProfile } from './api.ts';
 import { UnfinishedCampaigns } from './drafts.tsx';
+import { CampaignWizard } from './wizard.tsx';
 
 const toast = vi.hoisted(() => vi.fn());
 const set = vi.hoisted(() => vi.fn());
@@ -143,5 +144,30 @@ describe('new campaigns that are not finished', () => {
     open();
     fireEvent.click(await screen.findByRole('button', { name: /^Resume/ }));
     expect(await screen.findByText(/can only be read now/)).toBeTruthy();
+  });
+
+  it('[AD-2] the open window shows how it stands when somebody else resumed it first', async () => {
+    answer = (_, path) => {
+      if (!path.endsWith('/resume')) return undefined;
+      held = held.map((d) => ({ ...d, state: 'making', problem: null }));
+      return refuse(409, 'conflict');
+    };
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <CampaignWizard
+          profiles={[profile(true)]}
+          draftId={stopped.id}
+          onDraft={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /Resume|Go on/ }));
+    expect(await screen.findByText('Somebody resumed it already.')).toBeTruthy();
+    await waitFor(() => {
+      expect(screen.queryByText(/Amazon refused this part/)).toBeNull();
+    });
   });
 });

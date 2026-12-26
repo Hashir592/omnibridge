@@ -522,8 +522,13 @@ function Progress({ id, onClose }: { id: string; onClose: () => void }) {
     setFailure(null);
     const r = await adsApi.resumeDraft(id).catch(() => undefined);
     setBusy(false);
-    if (r?.ok) qc.setQueryData(['ads', 'draft', id], r.body);
-    else setFailure(resumeFailed((r?.body as ApiProblem | undefined)?.code));
+    if (r?.ok) {
+      qc.setQueryData(['ads', 'draft', id], r.body);
+      return;
+    }
+    setFailure(resumeFailed((r?.body as ApiProblem | undefined)?.code));
+    // Somebody else was first, or it is gone: show how it stands now.
+    if (r?.status === 404 || r?.status === 409) void q.refetch();
   };
   return (
     <Dialog
