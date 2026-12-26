@@ -98,10 +98,17 @@ export function GroupChip({
         aria-label={`Same buyer, ${String(group.size)} orders${warnings.length ? ', with warnings' : ''}. Open group actions`}
         className="inline-flex h-5 max-w-full shrink-0 items-center justify-center gap-0.5 rounded-full max-sm:px-0.5 max-sm:text-[10px] border border-brand-600/40 bg-card px-1 text-[11px] leading-none font-medium whitespace-nowrap text-brand-900 hover:bg-brand-50"
       >
-        <Users className="size-3" aria-hidden />
-        Same buyer · {group.size}
+        <Users className="size-3 shrink-0" aria-hidden />
+        {warnings.length > 0 ? (
+          <span className="max-sm:leading-3">
+            Same <br className="sm:hidden" />
+            buyer · {group.size}
+          </span>
+        ) : (
+          <>Same buyer · {group.size}</>
+        )}
         {warnings.length > 0 && (
-          <TriangleAlert className="size-3 text-warning max-sm:hidden" aria-hidden />
+          <TriangleAlert className="size-3 shrink-0 text-warning" aria-hidden />
         )}
       </Menu.Trigger>
       <Menu.Portal>

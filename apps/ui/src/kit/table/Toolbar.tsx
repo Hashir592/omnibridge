@@ -1,6 +1,14 @@
 import { Menu } from '@base-ui/react/menu';
 import { Check, ChevronDown, Columns3, OctagonAlert, Search, X } from 'lucide-react';
-import { Children, isValidElement, useId, useState, type ReactNode } from 'react';
+import {
+  Children,
+  isValidElement,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { formatUkDate } from '../../lib/dates.ts';
 import { cn } from '../../lib/cn.ts';
 import { formatCount, formatInt } from '../../lib/format.ts';
@@ -135,8 +143,31 @@ export function ViewTabs<V extends string>({
   value: V;
   onChange: (v: V) => void;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const reveal = () => {
+      const selected = el.querySelector('[aria-selected="true"]');
+      if (!selected || el.scrollWidth <= el.clientWidth) return;
+      const tab = selected.getBoundingClientRect();
+      const view = el.getBoundingClientRect();
+      if (tab.left < view.left) el.scrollLeft += Math.floor(tab.left - view.left);
+      else if (tab.right > view.right) el.scrollLeft += Math.ceil(tab.right - view.right);
+    };
+    reveal();
+    // Counts and web fonts can move the tab after the link has opened.
+    if (typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(reveal);
+    sizes.observe(el);
+    for (const tab of el.children) sizes.observe(tab);
+    return () => {
+      sizes.disconnect();
+    };
+  }, [value, tabs]);
   return (
     <div
+      ref={strip}
       role="tablist"
       aria-label={label}
       className="flex gap-1 overflow-x-auto overflow-y-hidden p-px"

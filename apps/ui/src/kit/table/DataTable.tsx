@@ -10,7 +10,16 @@ import {
   type RowData,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { Dialog } from '../Dialog.tsx';
 import { cn } from '../../lib/cn.ts';
 
@@ -194,6 +203,23 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
   // runs before this component's refs are attached.
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
   const getScrollElement = useCallback(() => scroller, [scroller]);
+  const [scrollbarHeight, setScrollbarHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (!scroller) return;
+    // This scroller has no border. Overlay scrollbars take no space, classic ones reduce
+    // its content box. Observe the grid too, so toggling a column updates a short table.
+    const measure = () => {
+      setScrollbarHeight(scroller.offsetHeight - scroller.clientHeight);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    return () => {
+      observer.disconnect();
+    };
+  }, [scroller]);
 
   useEffect(() => {
     scroller?.scrollTo({ top: 0 });
@@ -213,7 +239,7 @@ export function DataTable<T extends RowData>(props: DataTableProps<T>) {
       className="relative min-h-0 min-w-0 flex-1 overflow-hidden rounded-card border border-border bg-card shadow-card"
       style={
         status === 'ready' && rows.length > 0
-          ? { maxHeight: 42 + rows.length * ROW_HEIGHT }
+          ? { maxHeight: 42 + rows.length * ROW_HEIGHT + scrollbarHeight }
           : undefined
       }
     >

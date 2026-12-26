@@ -16,6 +16,7 @@ import {
 import type { PageSize } from '../lib/paging.ts';
 import { useCompanyNames } from '../app/companies.ts';
 import { useBulkWrite } from '../components/BulkConfirmDialog.tsx';
+import { GroupChip } from '../components/sameBuyer.tsx';
 import { Button } from '../kit/Button.tsx';
 import { ControlsGallery } from './gallery-controls.tsx';
 
@@ -155,6 +156,19 @@ export function GalleryPage() {
 
       <Section id="cells" title="Cells (NFR-9 formats)">
         <div className="grid max-w-3xl grid-cols-2 gap-x-8 gap-y-4 rounded-card border border-border bg-card p-4 text-13 shadow-card sm:grid-cols-4">
+          <Cellbox label="Group warning">
+            <GroupChip
+              group={{
+                id: 'demo',
+                size: 20,
+                index: 0,
+                last: false,
+                hidden: 0,
+                warnings: ['Different ship-by dates'],
+              }}
+              onNotSame={noop}
+            />
+          </Cellbox>
           <Cellbox label="Money">
             <MoneyCell pence={123456} strong />
           </Cellbox>

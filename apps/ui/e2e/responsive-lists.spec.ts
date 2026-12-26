@@ -210,3 +210,38 @@ test('[NFR-8] loading, failure and an empty result keep the same table height an
   await expect(pager).toContainText('0 SKUs');
   expect((await box(t)).height).toBe(height);
 });
+
+test.describe('phone views', () => {
+  test.use({ viewport: { width: 375, height: 812 }, hasTouch: true });
+  test('[NFR-8] a direct Orders link reveals the selected view without moving focus or the page', async ({
+    page,
+  }) => {
+    await open(page, '/orders?view=attention');
+    const selected = page.getByRole('tab', { selected: true });
+    await expect(selected).toHaveAccessibleName(/^Needs attention/);
+    await expect(selected).toBeInViewport({ ratio: 1 });
+    await expect(selected).not.toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    expect(await page.locator('main').evaluate((e) => e.scrollTop)).toBe(0);
+  });
+  test('[NFR-8][ORD-9] the warning triangle fits inside a phone group chip', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await open(page, '/orders?channel=ca_3&placed=today');
+    const limit = (await box(page.getByRole('button', { name: /^Same buyer, 3 orders/ }))).width;
+    await page.goto('/__ui');
+    const chip = page.getByRole('button', {
+      name: 'Same buyer, 20 orders, with warnings. Open group actions',
+    });
+    await chip.scrollIntoViewIfNeeded();
+    const triangle = chip.locator('svg.lucide-triangle-alert');
+    await expect(triangle).toBeVisible();
+    const r = await box(chip),
+      icon = await box(triangle);
+    expect(r.width).toBeLessThanOrEqual(limit);
+    expect(r.height).toBeGreaterThanOrEqual(40);
+    expect(icon.width).toBeGreaterThanOrEqual(12);
+    expect(icon.left).toBeGreaterThanOrEqual(r.left);
+    expect(icon.right).toBeLessThan(r.right);
+    expect(await chip.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+  });
+});
