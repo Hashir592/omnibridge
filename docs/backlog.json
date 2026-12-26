@@ -4384,7 +4384,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "in_progress"
+      "status": "review"
     },
     {
       "id": "T-1401",

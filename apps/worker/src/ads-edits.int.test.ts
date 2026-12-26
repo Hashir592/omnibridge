@@ -789,6 +789,15 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
 
     // One refusal at the ad group: the campaign that is there is used again.
     const made = await create(s);
+    // T-1904: both are not finished. A list from the database, as after a restart.
+    const unfinished = async (page = { offset: 0, limit: 10 }) => {
+      const again = new AdsDraftRepository(db.db, { changes });
+      const list = await inA((c) => again.list(c, { profileId: s.profile, page }));
+      return [list.items.map((d) => [d.id, d.state, d.step, d.problem]), list.total];
+    };
+    const stopped = [bad.id, 'stopped', 'products', 'refused_by_amazon'];
+    expect(await unfinished()).toEqual([[[made.id, 'making', 'campaign', null], stopped], 2]);
+    expect(await unfinished({ offset: 1, limit: 10 })).toEqual([[stopped], 2]);
     onReached = (what) => {
       if (what === 'create/adGroups') scenarios.set('amazon_ads', s.key, 'ads_edit_refused', 1);
       return Promise.resolve();
@@ -803,6 +812,7 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
     await workAll();
     expect(await draftNow(made.id)).toMatchObject({ state: 'done', switchedOn: true });
     expect(reached).not.toContain('create/campaigns');
+    expect(await unfinished()).toEqual([[stopped], 1]);
   });
 
   it('[AD-2][SAFE-2] the kill switch between two parts holds the rest, and the campaign stays paused', async () => {
