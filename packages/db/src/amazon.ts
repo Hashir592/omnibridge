@@ -341,16 +341,29 @@ export class AmazonAccountRepository {
     startedAt: Date,
     at: Date,
   ): Promise<boolean> {
-    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql<object>`UPDATE app.amazon_accounts
-             SET deleted_at = ${at}, selling_partner_id = NULL, checked_at = NULL
-           WHERE workspace_id = ${ctx.workspaceId}::uuid
-             AND channel_account_id = ${channelAccountId}::uuid
-             AND deletion_started_at = ${startedAt}
-             AND deleted_at IS NULL
-         RETURNING 1`.execute(trx),
-    );
-    return rows.length > 0;
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ seller: string | null; company_id: string }>`
+        SELECT selling_partner_id AS seller, company_id FROM app.amazon_accounts
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid
+           AND deletion_started_at = ${startedAt} AND deleted_at IS NULL
+           FOR UPDATE`.execute(trx);
+      const [account] = rows;
+      if (account === undefined) return false;
+      // AD-6: its payouts stay, and with the seller ID gone only this says whose adverts they paid.
+      await sql`
+        INSERT INTO app.ads_profile_sellers (workspace_id, profile_id, amazon_account_id, company_id)
+        SELECT p.workspace_id, p.id, ${channelAccountId}::uuid, p.company_id FROM app.ads_profiles p
+         WHERE p.workspace_id = ${ctx.workspaceId}::uuid AND p.company_id = ${account.company_id}::uuid
+           AND (p.amazon_account_id = ${channelAccountId}::uuid OR p.seller_id = ${account.seller})
+        ON CONFLICT DO NOTHING`.execute(trx);
+      await sql`
+        UPDATE app.amazon_accounts
+           SET deleted_at = ${at}, selling_partner_id = NULL, checked_at = NULL
+         WHERE workspace_id = ${ctx.workspaceId}::uuid
+           AND channel_account_id = ${channelAccountId}::uuid`.execute(trx);
+      return true;
+    });
   }
 
   /** AMZ-13, day 10: the data of an account that `markDeleted` marked. Answers the rows per store. */
