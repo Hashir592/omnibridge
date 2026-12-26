@@ -122,7 +122,7 @@ The rules below are the contract: a builder who finds a case that is not covered
 - **Void:** voids the shared label for every member. All members return to Awaiting dispatch and stay grouped, and the label goes to the reconcile list once (SHP-5).
 - **Packing slip:** one slip that lists each order ref and its items.
 - **Late arrival:** an order that arrives after the group was labelled cannot join that label. It is shown with "Same buyer as W18400 (already dispatched)" for information only.
-- **Partial dispatch (SHP-8, Release 3):** only the lines being shipped now join a shared label.
+- **Partial dispatch (SHP-8):** a shared label takes whole orders. An order that is sent in parts gets its own labels (P-015).
 
 ### C3.5 Tests (AT-26 and unit tests, written first)
 
