@@ -178,23 +178,25 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
   it('[SAFE-2][EBAY-10][PERM-3] every signed-in user reads the state of the accounts of their companies, whatever tabs they have', async () => {
     const server = app();
     const at = (hour: number) => new Date(Date.UTC(2026, 10, 18, hour));
-    const [mine, theirs] = await tenancy.runWorkspace({ workspaceId: A }, async (ctx) => {
-      const made: { company: string; account: string }[] = [];
-      for (const name of ['Alder', 'Birch']) {
-        const company = await new CompanyRepository(db.db).create(ctx, {
+    const make = async (name: string) => {
+      const company = await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+        new CompanyRepository(db.db).create(ctx, {
           legalName: `${name} Ltd`,
           tradingName: name,
           registeredAddress: address,
-        });
-        const account = await new ChannelAccountRepository(db.db).create(ctx, {
+        }),
+      );
+      const account = await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+        new ChannelAccountRepository(db.db).create(ctx, {
           companyId: company,
           provider: 'ebay',
           displayName: `eBay ${name}`,
-        });
-        made.push({ company, account });
-      }
-      return made;
-    });
+        }),
+      );
+      return { company, account };
+    };
+    const mine = await make('Alder');
+    const theirs = await make('Birch');
     const viewer = randomUUID();
     await tenancy.run({ workspaceId: A, companyIds: [], userId: viewer }, async (ctx) => {
       await new UserRepository(db.db).create(ctx, {
@@ -207,9 +209,9 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     // A child with one company and no tab at all.
     await root.query(
       `INSERT INTO app.membership_companies (workspace_id, user_id, company_id) VALUES ($1, $2, $3)`,
-      [A, viewer, mine?.company],
+      [A, viewer, mine.company],
     );
-    const connect = (id = '') =>
+    const connect = (id: string) =>
       tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
         withTenantTransaction(db.db, ctx, (trx) =>
           new CredentialRepository({ keyring, logger }).store(
@@ -221,11 +223,11 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
           ),
         ),
       );
-    await connect(mine?.account);
-    await connect(theirs?.account);
+    await connect(mine.account);
+    await connect(theirs.account);
     await root.query(
       `UPDATE app.channel_accounts SET paused_at = $2, needs_reauth_at = $3 WHERE id = $1`,
-      [mine?.account, at(9), at(10)],
+      [mine.account, at(9), at(10)],
     );
     // Its orders were read at 8; another stream after that says nothing about orders.
     for (const [stream, hour] of [
@@ -236,7 +238,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
         `INSERT INTO app.sync_cursors
            (workspace_id, channel_account_id, stream, last_run_at, last_success_at, updated_at)
          VALUES ($1, $2, $3, $4, $4, $4)`,
-        [A, mine?.account, stream, at(hour)],
+        [A, mine.account, stream, at(hour)],
       );
     }
     const read = async (user: string) => {
@@ -250,19 +252,19 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     };
     expect(await read(viewer)).toEqual([
       {
-        id: mine?.account,
+        id: mine.account,
         provider: 'ebay',
         display_name: 'eBay Alder',
-        company_id: mine?.company,
+        company_id: mine.company,
         paused_at: at(9).toISOString(),
         needs_reauth_at: at(10).toISOString(),
         orders_read_at: at(8).toISOString(),
       },
     ]);
     // The admin sees both; an account never connected, or disconnected, is on neither list.
-    expect((await read(admin)).map((i) => i.id)).toEqual([mine?.account, theirs?.account]);
+    expect((await read(admin)).map((i) => i.id)).toEqual([mine.account, theirs.account]);
     await root.query('UPDATE app.channel_accounts SET archived_at = now() WHERE id = ANY ($1)', [
-      [mine?.account, theirs?.account],
+      [mine.account, theirs.account],
     ]);
     expect(await read(admin)).toEqual([]);
     await server.close();

@@ -3,6 +3,7 @@ import {
   SignalsResponse,
   type SignalsRequest,
   DeleteResponse,
+  FeedbackClearedResponse,
   EbayUserMatchResponse,
   ExpiryResponse,
   IngestResponse,
@@ -19,6 +20,7 @@ import {
   SearchResponse,
   SubjectsResponse,
   type DeleteRequest,
+  type FeedbackClearedRequest,
   type EbayUserMatchRequest,
   type ExpiryRequest,
   type IngestRequest,
@@ -145,6 +147,11 @@ export class VaultClient {
   /** DEL-1: the deletion jobs only (the deletion token). */
   delete(request: DeleteRequest): Promise<DeleteResponse> {
     return this.#post('/v1/delete', request, DeleteResponse);
+  }
+
+  /** DEL-4: notes a feedback text cleared by hand in the off-site journal (the deletion token). */
+  journalFeedbackCleared(request: FeedbackClearedRequest): Promise<FeedbackClearedResponse> {
+    return this.#post('/v1/journal/feedback-cleared', request, FeedbackClearedResponse);
   }
 
   /** AT-10: the refs of one eBay user in every workspace (web only). */

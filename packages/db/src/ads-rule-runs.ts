@@ -246,6 +246,25 @@ export class AdsRuleEngine {
   }
 
   /**
+   * ADR-121 (8), daily: the run log older than 13 months, its items first. The edits are a log of
+   * their own, and what a weekday budget goes back to is not in either, so both stay.
+   */
+  dropOldRuns(ctx: TenantContext): Promise<number> {
+    return withBoundTenant(this.#db, ctx, async (trx, own) => {
+      const old = sql`SELECT u.id FROM app.ads_rule_runs u
+        WHERE u.workspace_id = ${own.workspaceId}::uuid AND u.state <> 'running'
+          AND u.started_at < ${this.#now()}::timestamptz - interval '13 months'`;
+      await sql`DELETE FROM app.ads_rule_run_items i
+                 WHERE i.workspace_id = ${own.workspaceId}::uuid
+                   AND i.run_id IN (${old})`.execute(trx);
+      const { numAffectedRows } = await sql`
+        DELETE FROM app.ads_rule_runs r
+         WHERE r.workspace_id = ${own.workspaceId}::uuid AND r.id IN (${old})`.execute(trx);
+      return Number(numAffectedRows ?? 0);
+    });
+  }
+
+  /**
    * Hourly: usual budgets that are still to be put back, and the runs with an edit that Amazon
    * refused, each once, for the admins.
    */

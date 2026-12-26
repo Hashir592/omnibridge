@@ -243,7 +243,7 @@ describe('shipping routes (T-1201)', () => {
       method: 'PUT',
       url: `/api/connections/${evriId}/service-costs`,
       headers: asAdmin,
-      payload: { items: [{ service_code: 'standard', cost_pence: 289, vat_rate_bp: 2000 }] },
+      payload: { items: [{ service_code: 'standard', cost_pence: 279, vat_rate_bp: 2000 }] },
     });
     expect(costs.statusCode, costs.body).toBe(200);
     // AUD-1: what a label cost before and what it costs now.
@@ -251,7 +251,7 @@ describe('shipping routes (T-1201)', () => {
       method: 'PUT',
       url: `/api/connections/${evriId}/service-costs`,
       headers: asAdmin,
-      payload: { items: [{ service_code: 'standard', cost_pence: 299, vat_rate_bp: 2000 }] },
+      payload: { items: [{ service_code: 'standard', cost_pence: 289, vat_rate_bp: 2000 }] },
     });
     expect(dearer.statusCode).toBe(200);
     const changes = await root.query<{ before: unknown; after: unknown }>(
@@ -261,9 +261,9 @@ describe('shipping routes (T-1201)', () => {
     expect(changes.rows).toEqual([
       {
         before: { service_count: 0, costs: [] },
-        after: { service_count: 1, costs: ['standard: 289 (2000)'] },
+        after: { service_count: 1, costs: ['standard: 279 (2000)'] },
       },
-      { before: { costs: ['standard: 289 (2000)'] }, after: { costs: ['standard: 299 (2000)'] } },
+      { before: { costs: ['standard: 279 (2000)'] }, after: { costs: ['standard: 289 (2000)'] } },
     ]);
     const unknown = await server.inject({
       method: 'PUT',

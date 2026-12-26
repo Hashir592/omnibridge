@@ -11,7 +11,14 @@ import {
   type TenantContext,
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
-import type { OrderFlag } from './order-reads.ts';
+import {
+  GROUP_FACTS,
+  groupFactsOf,
+  groupWarnings,
+  sameBuyerJoin,
+  type GroupFactsRow,
+} from './group-facts.ts';
+import type { OrderFlag, OrderRowGroup } from './order-reads.ts';
 import type { NewOutboundWrite } from './outbound.ts';
 import type { MainDb } from './schema.ts';
 import type { StockEngine } from './stock.ts';
@@ -199,6 +206,8 @@ export interface DeskFilter {
   /** A provider that is not a sales channel lists nothing. */
   provider?: string;
   shipBy?: 'today' | 'overdue' | 'tomorrow';
+  /** ORD-9: the members of one open same-buyer group. */
+  groupId?: string;
 }
 
 /** SHP-1: one order awaiting dispatch. The buyer is masked by the caller from `piiRef`. */
@@ -215,7 +224,9 @@ export interface DeskRow {
   flags: OrderFlag[];
   /** Null when the buyer's record is gone. */
   piiRef: string | null;
-  group: { id: string; size: number; position: number; hidden: number } | null;
+  group: OrderRowGroup | null;
+  /** SHP-9: the earlier order of the same buyer that already has its label. */
+  sameBuyerDispatched: { id: string; orderRef: string } | null;
   /** SHP-2: SKU weights plus the packaging allowance; 0 when a line has no weight. */
   defaultWeightG: number;
   partialDispatch: boolean;
@@ -486,6 +497,12 @@ function deskWhere(
     where.push(sql`o.channel_account_id = ${filter.channelAccountId}::uuid`);
   }
   if (filter.provider !== undefined) where.push(sql`o.provider = ${filter.provider}`);
+  if (filter.groupId !== undefined) {
+    where.push(sql`o.order_group_id = ${filter.groupId}::uuid
+                   AND EXISTS (SELECT 1 FROM app.order_groups x
+                                WHERE x.workspace_id = o.workspace_id
+                                  AND x.id = ${filter.groupId}::uuid AND x.state = 'open')`);
+  }
   const day = (offset: number) =>
     sql`((${now}::timestamptz AT TIME ZONE 'Europe/London')::date + ${offset}::int)`;
   const shipDay = sql`(o.ship_by AT TIME ZONE 'Europe/London')::date`;
@@ -573,39 +590,45 @@ export class ShippingRepository {
       const { where, pills } = deskWhere(ctx, filter, now);
       const counts = await countDesk(trx, where, pills);
       if (filter.shipBy !== undefined) where.push(pills[filter.shipBy]);
-      const { rows } = await sql<{
-        id: string;
-        external_order_id: string;
-        provider: ShippingChannel;
-        channel_account_id: string;
-        company_id: string;
-        placed_at: Date;
-        ship_by: Date | null;
-        gross_pence: string;
-        oversold: boolean;
-        unmapped: boolean;
-        address_shortened: boolean;
-        address_changed_after_label: boolean;
-        pii_ref: string | null;
-        items: string;
-        open_lines: string;
-        weight_g: string | null;
-        group_id: string | null;
-        group_size: string | null;
-        group_position: string | null;
-        group_visible: string | null;
-        total: string;
-      }>`
+      const { rows } = await sql<
+        GroupFactsRow & {
+          id: string;
+          external_order_id: string;
+          provider: ShippingChannel;
+          channel_account_id: string;
+          company_id: string;
+          placed_at: Date;
+          ship_by: Date | null;
+          gross_pence: string;
+          oversold: boolean;
+          unmapped: boolean;
+          address_shortened: boolean;
+          address_changed_after_label: boolean;
+          pii_ref: string | null;
+          items: string;
+          open_lines: string;
+          weight_g: string | null;
+          group_id: string | null;
+          group_size: string | null;
+          group_position: string | null;
+          group_visible: string | null;
+          same_buyer_id: string | null;
+          same_buyer_ref: string | null;
+          total: string;
+        }
+      >`
         WITH f AS (
           SELECT o.id, o.external_order_id, o.provider, o.channel_account_id, o.company_id,
                  o.placed_at, o.ship_by, o.gross_pence, o.oversold, o.unmapped,
                  o.address_shortened, o.address_changed_after_label,
                  CASE WHEN o.pii_deleted_at IS NULL THEN o.pii_ref END AS pii_ref,
                  CASE WHEN g.state = 'open' THEN o.order_group_id END AS group_id,
+                 sb.id AS same_buyer_id, sb.external_order_id AS same_buyer_ref,
                  ol.items, ol.lines AS open_lines, ol.weight_g
             FROM app.orders o
             LEFT JOIN app.order_groups g
               ON g.workspace_id = o.workspace_id AND g.id = o.order_group_id
+            ${sameBuyerJoin(ctx, 'o')}
             CROSS JOIN LATERAL (
               -- The lines still to label, and their SKU weights (0 when any has none).
               SELECT count(*) AS lines, coalesce(sum(l.quantity), 0) AS items,
@@ -631,11 +654,12 @@ export class ShippingRepository {
         )
         SELECT f.*, count(*) OVER () AS total,
                count(*) OVER (PARTITION BY f.group_id) AS group_visible,
-               gs.size AS group_size, gs.position AS group_position
+               gs.size AS group_size, gs.position AS group_position, ${groupFactsOf('gs')}
           FROM f
           LEFT JOIN LATERAL (
             SELECT count(*) AS size,
-                   count(*) FILTER (WHERE (m.placed_at, m.id) <= (f.placed_at, f.id)) AS position
+                   count(*) FILTER (WHERE (m.placed_at, m.id) <= (f.placed_at, f.id)) AS position,
+                   ${GROUP_FACTS}
               FROM app.orders m
              WHERE m.workspace_id = ${ctx.workspaceId}::uuid AND m.order_group_id = f.group_id
           ) gs ON f.group_id IS NOT NULL
@@ -677,7 +701,13 @@ export class ShippingRepository {
                     size,
                     position: Number(r.group_position ?? 1),
                     hidden: Math.max(0, size - Number(r.group_visible ?? size)),
+                    warnings: groupWarnings(r),
+                    earliestShipBy: r.earliest_ship_by,
                   },
+            sameBuyerDispatched:
+              r.same_buyer_id === null
+                ? null
+                : { id: r.same_buyer_id, orderRef: r.same_buyer_ref ?? '' },
             defaultWeightG: weight > 0 ? weight + settings.packagingAllowanceG : 0,
             partialDispatch: partialDispatchAllowed(r.provider) && Number(r.open_lines) > 1,
             lines: lines.get(r.id) ?? [],

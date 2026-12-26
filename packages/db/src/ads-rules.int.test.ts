@@ -1207,13 +1207,14 @@ describe('Advertising rules (T-1903)', () => {
       appliesTo: 'campaigns',
       action: { kind: 'set_budget', amountPence: 900 },
     });
-    // Wednesday the 16th: the daily rule makes 9.00 of 10.00.
-    await at(p, DAY(16, 9));
+    // Thursday the 17th: the daily rule makes 9.00 of 10.00.
+    await at(p, DAY(17, 9));
     await amazon();
     expect(await budgetOf(c)).toBe(900);
     await rules.switch(ctx, by, daily.id, { on: false, expectedVersion: 1 });
     const weekend = await live(p, {}, WEEKEND);
-    for (const day of [18, 19]) {
+    // Friday, Saturday and Wednesday. The 7 days are whole London days: until the 23rd.
+    for (const day of [18, 19, 23]) {
       await at(p, DAY(day));
       await amazon();
       expect(await budgetOf(c)).toBe(900);
@@ -1221,10 +1222,6 @@ describe('Advertising rules (T-1903)', () => {
         { action: 'budget', skipped: 'changed_recently' },
       ]);
     }
-    // Wednesday the 23rd starts less than 7 days after 09:00 on the 16th; Friday the 25th does not.
-    await at(p, DAY(23));
-    await amazon();
-    expect(await budgetOf(c)).toBe(900);
     await at(p, DAY(25));
     await amazon();
     expect(await budgetOf(c)).toBe(1_350);

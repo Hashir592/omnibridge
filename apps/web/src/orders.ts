@@ -117,6 +117,27 @@ function shippingStatus(s: { carrier: 'evri' | 'dpd'; serviceCode: string }): st
   return `${carrier} · ${(name ?? s.serviceCode).replace(new RegExp(`^${carrier} `), '')}`;
 }
 
+/** ORD-9, SHP-9: the order's group and what it warns of, and the earlier order that has its label. */
+export function sameBuyerBody(r: Pick<OrderListRow, 'group' | 'sameBuyerDispatched'>) {
+  return {
+    group:
+      r.group === null
+        ? null
+        : {
+            id: r.group.id,
+            size: r.group.size,
+            position: r.group.position,
+            hidden: r.group.hidden,
+            warnings: r.group.warnings,
+            earliest_ship_by: iso(r.group.earliestShipBy),
+          },
+    same_buyer_dispatched:
+      r.sameBuyerDispatched === null
+        ? null
+        : { id: r.sameBuyerDispatched.id, order_ref: r.sameBuyerDispatched.orderRef },
+  };
+}
+
 function rowBody(r: OrderListRow, masked: ReadonlyMap<string, Record<string, string>>) {
   const mask = r.piiRef === null ? undefined : masked.get(r.piiRef);
   return {
@@ -142,9 +163,7 @@ function rowBody(r: OrderListRow, masked: ReadonlyMap<string, Record<string, str
       r.customer === 'present'
         ? { name: mask?.name ?? null, postcode: mask?.postcode ?? null }
         : null,
-    // T-2104 (a, b) fills the warnings and the earlier order.
-    group: r.group === null ? null : { ...r.group, warnings: [], earliest_ship_by: null },
-    same_buyer_dispatched: null,
+    ...sameBuyerBody(r),
   };
 }
 
@@ -320,7 +339,7 @@ export function ordersHandlers(options?: OrdersOptions): Handlers<typeof ordersR
 
   return {
     listOrders: async ({ tenant, query }) => {
-      const f = filterOf(query);
+      const f = { ...filterOf(query), groupId: query.group_id };
       await checkFilter(tenant, f);
       const listed = await page(tenant, f, query);
       if (query.counts !== 'true') return listed;

@@ -241,6 +241,7 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
         notifier: { invite: () => Promise.resolve() },
         audit: new AuditLog(web.db),
         console: new PlatformConsole(web.db),
+        notices: { resolve: () => Promise.resolve(false) },
         tenancy,
         now: () => clock,
       },

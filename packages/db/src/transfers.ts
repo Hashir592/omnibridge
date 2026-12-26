@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import {
+  auditTexts,
   pence,
   transferReference,
   transferTotals,
@@ -308,12 +309,24 @@ export class TransferRepository {
                gross_pence = ${sums.gross}, version = version + 1, updated_at = ${this.#now()}
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
       await this.#version(trx, bound, by, id, 'edited', values, reason);
+      const lines = auditTexts(old.lines.map(lineText), values.lines.map(lineText));
       await this.#audit.record(bound, {
         action: 'intercompany.edited',
         ...by,
         entityId: id,
-        before: { ...audited(old), version: before.version },
-        after: { ...audited(values), version: before.version + 1 },
+        // FIN-3: an edit of the words or the lines shows, also when the sums stay the same.
+        before: {
+          ...audited(old),
+          description: old.description,
+          lines: lines.before,
+          version: before.version,
+        },
+        after: {
+          ...audited(values),
+          description: values.description,
+          lines: lines.after,
+          version: before.version + 1,
+        },
         reason,
       });
       return detail(trx, bound, id);
@@ -640,6 +653,8 @@ async function detail(trx: Trx, ctx: TenantContext, id: string): Promise<Transfe
   };
 }
 
+const lineText = (l: TransferLine) => `${l.description}: ${String(l.net)} (${l.vat})`;
+
 /** What each version says, as text; the names are the contract's fields. */
 function shown(v: TransferValues): Record<string, string> {
   const sums = totals(v.lines);
@@ -647,7 +662,7 @@ function shown(v: TransferValues): Record<string, string> {
     type: v.type,
     transfer_date: v.date,
     description: v.description,
-    lines: v.lines.map((l) => `${l.description}: ${String(l.net)} (${l.vat})`).join('\n'),
+    lines: v.lines.map(lineText).join('\n'),
     net_pence: String(sums.net),
     vat_pence: String(sums.vat),
   };

@@ -269,6 +269,9 @@ export function platformHandlers(
 
     setWorkspaceModules: async ({ platform, params, body, request }) => {
       const at = now();
+      const before = (await p.console.workspaces(platform.userId, at)).find(
+        (w) => w.id === params.workspaceId,
+      )?.modules;
       const outcome = await p.tenancy.runWorkspace(
         { workspaceId: params.workspaceId },
         async (ctx) => {
@@ -287,6 +290,8 @@ export function platformHandlers(
               action: 'workspace.module_changed',
               actor: { kind: 'platform', userId: platform.userId },
               entityId: params.workspaceId,
+              // The module on one side only: the log keeps what differs, so on both it would be lost.
+              before: { enabled: before?.[module] },
               after: { module, enabled },
               ip: request.ip,
             });

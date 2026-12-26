@@ -36,6 +36,18 @@ export interface ConnectionDetail extends Connection {
   credentials: { kind: string; slot: 'current' | 'next'; expiresAt: Date | null }[];
 }
 
+/** SAFE-2, EBAY-10: how an account stands, for everybody who works with its orders. */
+export interface AccountState {
+  id: string;
+  provider: ChannelProvider;
+  displayName: string;
+  companyId: string;
+  pausedAt: Date | null;
+  needsReauthAt: Date | null;
+  /** When its orders were last read without an error; null for an account that has none. */
+  ordersReadAt: Date | null;
+}
+
 interface Row {
   id: string;
   provider: ChannelProvider;
@@ -96,6 +108,45 @@ export class ConnectionRepository {
       const rows = await this.#rows(trx, ctx);
       const usage = await this.#usage(trx, ctx, rows, now);
       return rows.map((row) => this.#view(row, usage.get(row.id) ?? []));
+    });
+  }
+
+  /**
+   * SAFE-2, EBAY-10: every connected account of the caller's companies: paused since when, has to
+   * sign in again since when, and when its orders were last read. No error, usage or credential.
+   */
+  async states(ctx: TenantContext): Promise<AccountState[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{
+        id: string;
+        provider: ChannelProvider;
+        display_name: string;
+        company_id: string;
+        paused_at: Date | null;
+        needs_reauth_at: Date | null;
+        orders_read_at: Date | null;
+      }>`
+        SELECT a.id, a.provider, a.display_name, a.company_id, a.paused_at, a.needs_reauth_at,
+               s.last_success_at AS orders_read_at
+          FROM app.channel_accounts a
+          LEFT JOIN app.sync_cursors s
+            ON s.workspace_id = a.workspace_id AND s.channel_account_id = a.id
+           AND s.stream = a.provider || '.orders'
+         WHERE a.workspace_id = ${ctx.workspaceId}::uuid AND a.archived_at IS NULL
+           AND EXISTS (SELECT 1 FROM app.credentials c
+                        WHERE c.workspace_id = a.workspace_id AND c.channel_account_id = a.id
+                          AND c.slot = 'current' AND c.is_active
+                          AND c.environment = ${this.#environment})
+         ORDER BY a.created_at, a.id`.execute(trx);
+      return rows.map((r) => ({
+        id: r.id,
+        provider: r.provider,
+        displayName: r.display_name,
+        companyId: r.company_id,
+        pausedAt: r.paused_at,
+        needsReauthAt: r.needs_reauth_at,
+        ordersReadAt: r.orders_read_at,
+      }));
     });
   }
 

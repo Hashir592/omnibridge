@@ -295,7 +295,7 @@ docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql 
 
 ## 10. Rules (AD-3, T-1903)
 
-A rule changes bids, budgets, states or negatives by itself, on the figures of the last days. Only admins make, change, order, try and switch them. Everybody with the Advertising tab can read them and their run log.
+A rule changes bids, budgets, states or negatives by itself, on the figures of the last days. Only admins make, change, order, try and switch them. Everybody with the Advertising tab can read them and their run log, which is kept for 13 months.
 
 **A run changes nothing at all when something is not right.** The run log and a notice say why. The rule stays on and runs again at its next time.
 
@@ -312,7 +312,7 @@ A rule changes bids, budgets, states or negatives by itself, on the figures of t
 
 **Its edits go the way of section 8,** with the same codes. When Amazon refuses one, the admins are told once, within the hour. An edit that waited more than a day is not sent any more.
 
-**Budgets by day of the week.** On its days, from midnight London time, the rule sets its budget. After them, and when it is switched off, changed or deleted, the usual budget goes back. If Amazon does not take that, it is tried again each day.
+**Budgets by day of the week.** On its days, from midnight London time, the rule sets its budget. After them, and when it is switched off, changed or deleted, the usual budget goes back. If Amazon does not take that, it is tried again each day. A budget that a daily rule changed is left alone for 7 days here too (ADR-121): the rule's day passes without its budget, and the log says "changed in the last 7 days".
 
 - **The Advertising module is off for the workspace:** no rule runs, what a rule asked for and is not sent is not sent any more, and the usual budgets go back within about an hour. The rules stay on: they go on when the module is on again.
 - Somebody changed the budget on one of those days: the rule leaves it, and that amount is the usual one from then on.

@@ -105,7 +105,7 @@ import {
   sweepListingsDiscover,
 } from './catalogue.ts';
 import { lockNoticeHandler, passwordResetHandler } from './auth-mail.ts';
-import { piiDeleteHandler, piiExpiryHandler } from './deletion.ts';
+import { feedbackClearedHandler, piiDeleteHandler, piiExpiryHandler } from './deletion.ts';
 import { jobsRetentionHandler } from './housekeeping.ts';
 import {
   notifyRetentionHandler,
@@ -467,6 +467,7 @@ await registerHandlers(queue, {
   }),
   'users.access_review': accessReviewHandler({
     reviews: new AccessReviewRepository(handlerDb.db),
+    notifier,
     logger: log,
   }),
   'forecast.daily': forecastDailyHandler({
@@ -480,6 +481,7 @@ await registerHandlers(queue, {
   }),
   'pii.delete': piiDeleteHandler(deletionDeps),
   'pii.expiry': piiExpiryHandler(deletionDeps),
+  'feedback.cleared': feedbackClearedHandler(deletionDeps),
   // SEC-12: the vault's read counts and canary reads come through the worker's own token.
   'security.scan': securityScanHandler({
     vault: workerVault,
@@ -710,6 +712,7 @@ await registerHandlers(queue, {
   'ads.rule_run': adsRuleRunHandler({ rules: adsRules, notifier }),
   'ads.rule_dry': adsRuleDryHandler({ rules: adsRules }),
   'ads.rule_care': adsRuleCareHandler({ rules: adsRules, notifier }),
+  'ads.rules_retention': async (job) => ({ deleted: await adsRules.dropOldRuns(job.ctx) }),
   'outbound.recover': outboundRecoverHandler({
     outbound,
     maintenance: (ctx) => connections.maintenance(ctx),

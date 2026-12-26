@@ -180,6 +180,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
         store,
         notifier: { invite: () => Promise.resolve() },
         audit: new AuditLog(main.db),
+        notices: { resolve: () => Promise.resolve(false) },
         tenancy,
       },
       platform: {

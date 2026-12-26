@@ -361,6 +361,7 @@ export {
   type OrderGroupView,
   type OrderLineView,
   type OrderListRow,
+  type OrderRowGroup,
   type ReturnRowView,
 } from './order-reads.ts';
 export { RefundStock, RefundStockRefused, type RefundStockRefusal } from './refund-stock.ts';

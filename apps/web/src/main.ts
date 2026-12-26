@@ -80,6 +80,7 @@ import {
   adsRuleDryJob,
   adsStructureJob,
   amazonFirstCallJob,
+  feedbackClearedJob,
   listingsDiscoverJob,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
@@ -175,6 +176,16 @@ const auth = new AuthService({
 
 // The vault with web's own token (invariant 8): ingest, read, mask, search, match. Never delete.
 const vault = new VaultClient({ baseUrl: piiVaultUrl, token: readSecretFile('VAULT_TOKEN') });
+/** DEL-4: a feedback text cleared by hand goes to the off-site journal, which only the worker may tell. */
+const feedbackCleared: NonNullable<
+  Parameters<typeof buildWebApp>[0]['amazonHealth']
+>['feedbackCleared'] = async (ctx, cleared) => {
+  await queue.send(feedbackClearedJob, {
+    ctx,
+    idempotencyKey: `feedback.cleared:${cleared.feedbackId}`,
+    payload: { provider: cleared.provider, feedback_id: cleared.feedbackId },
+  });
+};
 
 async function piiVaultHealthy(): Promise<boolean> {
   const res = await fetch(new URL('/healthz', piiVaultUrl), { signal: AbortSignal.timeout(2_000) });
@@ -216,6 +227,7 @@ const app = buildWebApp({
     workspaces: new WorkspaceRepository(main.db),
     store: authStore,
     notifier: queueNotifier(queue),
+    notices: new Notifier({ store: new NotificationRepository(main.db) }),
     audit: new AuditLog(main.db),
     tenancy,
   },
@@ -430,6 +442,7 @@ const app = buildWebApp({
     reviews: new AmazonReviewRepository(main.db),
     reads: new OrderReads(main.db),
     audit: new AuditLog(main.db),
+    feedbackCleared,
   },
   // T-1803: Amazon buyer messages. The worker emails the replies; web holds no mailbox password.
   amazonMessages: {
@@ -457,6 +470,7 @@ const app = buildWebApp({
     reads: new OrderReads(main.db),
     audit: new AuditLog(main.db),
     notifier: new Notifier({ store: new NotificationRepository(main.db) }),
+    feedbackCleared,
   },
   // The catalogue (T-0801: CAT-1 to CAT-6). A mapping change is told to M09 and M10 through a
   // job sent in the request's transaction (CAT-6).

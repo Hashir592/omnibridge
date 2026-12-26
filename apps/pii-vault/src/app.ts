@@ -1,6 +1,7 @@
 import type { Logger } from '@omnibridge/logger';
 import {
   DeleteRequest,
+  FeedbackClearedRequest,
   EbayUserMatchRequest,
   ExpiryRequest,
   IngestRequest,
@@ -234,6 +235,13 @@ export function buildVaultApp({
   app.post('/v1/delete', async (request) => {
     authorise(request, 'delete');
     return deletion.delete(parse(DeleteRequest, request.body));
+  });
+
+  // DEL-4: the journal is the vault's, so db-main's worker notes a cleared feedback text here.
+  app.post('/v1/journal/feedback-cleared', async (request) => {
+    authorise(request, 'delete');
+    await deletion.feedbackCleared(parse(FeedbackClearedRequest, request.body));
+    return { journalled: true };
   });
 
   // ---- Label files (T-1201, invariant 11) ----------------------------------------------------

@@ -24,6 +24,11 @@ export async function purgeAccountData(
     const limit = (value: string) =>
       sql`SELECT set_config('statement_timeout', ${value}, true)`.execute(trx);
     await limit('9min');
+    // SHP-9: which orders had one buyer is not in the statutory finance subset.
+    await sql`UPDATE app.orders SET same_buyer_order_id = NULL
+               WHERE workspace_id = ${ctx.workspaceId}::uuid
+                 AND channel_account_id = ${channelAccountId}::uuid
+                 AND same_buyer_order_id IS NOT NULL`.execute(trx);
     const { rows } = await sql<{ deleted: Record<string, number> }>`
       SELECT app.${sql.raw(purge)}(${channelAccountId}::uuid, ${at}) AS deleted`.execute(trx);
     await limit(before.rows[0]?.limit ?? '60s');

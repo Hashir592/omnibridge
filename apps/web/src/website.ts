@@ -427,7 +427,7 @@ export function websiteHandlers(options?: WebsiteOptions): Handlers<typeof websi
     },
 
     reissueWebsiteKeys: async ({ params, tenant, session, request }) => {
-      await settingsOf(tenant, params.accountId);
+      const before = await settingsOf(tenant, params.accountId);
       const { keys, keyHash: hash, keyHint } = await issueKeys(tenant, params.accountId);
       await o.connections.setKeys(tenant, params.accountId, { keyHash: hash, keyHint });
       const after = await settingsOf(tenant, params.accountId);
@@ -435,6 +435,7 @@ export function websiteHandlers(options?: WebsiteOptions): Handlers<typeof websi
         action: 'website.keys_reissued',
         actor: { kind: 'user', userId: session.userId },
         entityId: params.accountId,
+        before: { keys_issued_at: before.keys_issued_at },
         after: { keys_issued_at: after.keys_issued_at },
         ip: request.ip,
       });

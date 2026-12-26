@@ -428,6 +428,7 @@ describe('Home and Forecasting routes (T-2002)', () => {
         reviews: new AmazonReviewRepository(db.db),
         reads,
         audit,
+        feedbackCleared: () => Promise.resolve(),
         now,
       },
       ebayService: {

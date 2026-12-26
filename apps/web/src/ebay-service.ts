@@ -53,6 +53,11 @@ export interface EbayServiceOptions {
   reads: Pick<OrderReads, 'filterVisible'>;
   audit: Pick<AuditLog, 'record'>;
   notifier: Pick<Notifier, 'resolve'>;
+  /** DEL-4: the off-site journal learns of it, so a restore clears it again. In the request's transaction. */
+  feedbackCleared: (
+    ctx: TenantContext,
+    cleared: { provider: 'amazon' | 'ebay'; feedbackId: string },
+  ) => Promise<void>;
   now?: () => Date;
 }
 
@@ -467,6 +472,7 @@ export function ebayServiceHandlers(
           after: { provider: 'ebay' },
           ip: request.ip,
         });
+        await o.feedbackCleared(tenant, { provider: 'ebay', feedbackId: params.feedbackId });
       }
       const masked = await masks(tenant, [done.row]);
       return { status: 200, body: feedbackBody(done.row, masked.get(done.row.buyerRef ?? '')) };

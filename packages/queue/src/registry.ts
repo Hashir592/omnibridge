@@ -130,6 +130,17 @@ export const piiDeleteJob = defineJob({
   expireInSeconds: 900,
 });
 
+/**
+ * DEL-4: the words of one feedback were cleared by hand. The vault notes its ID in the off-site
+ * journal, which only the deletion token may write, so a restore clears it again.
+ */
+export const feedbackClearedJob = defineJob({
+  type: 'feedback.cleared',
+  payload: z.object({ provider: z.enum(['amazon', 'ebay']), feedback_id: z.uuid() }).strict(),
+  retry: { limit: 10, delaySeconds: 30, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 120,
+});
+
 /** The hourly PII expiry of one workspace (DEL-1 trigger 1, AT-8): records past delete_after. */
 export const piiExpiryJob = defineJob({
   type: 'pii.expiry',
@@ -500,6 +511,14 @@ export const adsRuleCareJob = defineJob({
   expireInSeconds: 600,
 });
 
+/** ADR-121 (8): the run log of one workspace's rules past its 13 months, by the housekeeping sweep. */
+export const adsRulesRetentionJob = defineJob({
+  type: 'ads.rules_retention',
+  payload: z.object({}).strict(),
+  retry: { limit: 5, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 300,
+});
+
 /** Every five minutes: the rules that are due, and once an hour their care. */
 export const adsRulesSweepJob = definePlatformJob({
   type: 'ads.rules-sweep',
@@ -719,6 +738,7 @@ export const JOBS: readonly JobDefinition[] = [
   jobsRetentionJob,
   piiDeleteJob,
   piiExpiryJob,
+  feedbackClearedJob,
   notifyEmailJob,
   securityScanJob,
   notifyRetentionJob,
@@ -740,6 +760,7 @@ export const JOBS: readonly JobDefinition[] = [
   adsRuleRunJob,
   adsRuleDryJob,
   adsRuleCareJob,
+  adsRulesRetentionJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
   amazonMessagesKeepJob,

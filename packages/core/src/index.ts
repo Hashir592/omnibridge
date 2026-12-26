@@ -263,6 +263,7 @@ export {
   AUDIT_ENTITY_TYPES,
   AUDIT_EVENTS,
   auditDiff,
+  auditTexts,
   AuditValueRejected,
   isAuditAction,
   PII_MARKER,

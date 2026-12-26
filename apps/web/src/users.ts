@@ -3,7 +3,7 @@
  * Every route here is admin-only on the Users tab; the contract layer has already checked that
  * the caller is an admin of this workspace, in the request's own transaction.
  */
-import { ApiError, type TenantContext, type TenantRunner } from '@omnibridge/core';
+import { ApiError, type Notifier, type TenantContext, type TenantRunner } from '@omnibridge/core';
 import type { userRoutes } from '@omnibridge/contract';
 import {
   LastAdmin,
@@ -24,6 +24,8 @@ export interface PeopleOptions {
   members: MemberAccessRepository;
   invites: InviteRepository;
   reviews: AccessReviewRepository;
+  /** NTF-1: the notice of a due access review goes when the review is complete. */
+  notices: Pick<Notifier, 'resolve'>;
   workspaces: Pick<WorkspaceRepository, 'get'>;
   store: Pick<AuthStore, 'memberAuthStatus' | 'revokeUserSessions'>;
   notifier: Pick<AuthNotifier, 'invite'>;
@@ -249,6 +251,10 @@ export function peopleHandlers(
       if (!(await p.reviews.complete(tenant, params.reviewId, session.userId, now()))) {
         throw notFound();
       }
+      await p.notices.resolve(tenant, 'users.access_review_due', {
+        kind: 'access_review',
+        id: params.reviewId,
+      });
       await record(
         tenant,
         session.userId,

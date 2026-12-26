@@ -199,6 +199,19 @@ const report = (rows: number, errors: ImportError[], applied: boolean) => ({
   },
 });
 
+/** The entry in force on a day, from a SKU's dated history (CAT-2, CAT-4). */
+function inForce<T extends { effectiveFrom: string }>(
+  history: readonly T[],
+  day: string,
+): T | undefined {
+  return history
+    .filter((e) => e.effectiveFrom <= day)
+    .reduce<T | undefined>(
+      (last, e) => (last === undefined || e.effectiveFrom > last.effectiveFrom ? e : last),
+      undefined,
+    );
+}
+
 export function catalogueHandlers(options?: CatalogueOptions): Handlers<typeof catalogueRoutes> {
   if (options === undefined) {
     return {
@@ -363,11 +376,19 @@ export function catalogueHandlers(options?: CatalogueOptions): Handlers<typeof c
         refused(err);
       }
       const after = await getDetail(tenant, params.skuId);
+      const vatBefore =
+        input.vat === undefined
+          ? undefined
+          : inForce(before.vatHistory, input.vat.effective_from)?.vatType;
       await o.audit.record(tenant, {
         action: 'catalogue.changed',
         actor: { kind: 'user', userId: session.userId },
         entityId: params.skuId,
-        before: { title: before.title, active: before.active },
+        before: {
+          title: before.title,
+          active: before.active,
+          ...(vatBefore === undefined ? {} : { vat_type: vatBefore }),
+        },
         after: {
           title: after.title,
           active: after.active,
@@ -441,6 +462,8 @@ export function catalogueHandlers(options?: CatalogueOptions): Handlers<typeof c
     },
 
     setCogs: async ({ tenant, session, params, body: input, request }) => {
+      const history = (await repo.cogsHistory(tenant, params.skuId)) ?? [];
+      const before = inForce(history, input.effective_from);
       let entry;
       try {
         entry = await repo.setCogs(
@@ -459,6 +482,10 @@ export function catalogueHandlers(options?: CatalogueOptions): Handlers<typeof c
         action: 'cogs.changed',
         actor: { kind: 'user', userId: session.userId },
         entityId: params.skuId,
+        before:
+          before === undefined
+            ? null
+            : { cogs_pence: Number(before.cogsPence), effective_from: before.effectiveFrom },
         after: { cogs_pence: input.cogs_pence, effective_from: input.effective_from },
         ip: request.ip,
       });

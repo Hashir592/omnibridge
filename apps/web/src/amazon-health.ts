@@ -31,6 +31,11 @@ export interface AmazonHealthOptions {
   reviews: Pick<AmazonReviewRepository, 'accounts' | 'recent' | 'put'>;
   reads: Pick<OrderReads, 'filterVisible'>;
   audit: Pick<AuditLog, 'record'>;
+  /** DEL-4: the off-site journal learns of it, so a restore clears it again. In the request's transaction. */
+  feedbackCleared: (
+    ctx: TenantContext,
+    cleared: { provider: 'amazon' | 'ebay'; feedbackId: string },
+  ) => Promise<void>;
   now?: () => Date;
 }
 
@@ -233,6 +238,7 @@ export function amazonHealthHandlers(
           after: { provider: 'amazon' },
           ip: request.ip,
         });
+        await o.feedbackCleared(tenant, { provider: 'amazon', feedbackId: params.feedbackId });
       }
       return { status: 200, body: feedbackBody(done.row) };
     },

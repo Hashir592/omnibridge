@@ -98,6 +98,8 @@ export interface AllocationChange {
   listingId: string;
   mode: StockMode;
   manualQty: number | null;
+  /** AUD-1: what it was. */
+  before: { mode: StockMode; manualQty: number | null };
 }
 
 export interface StockMovement {
@@ -690,7 +692,12 @@ export class StockEngine {
         const qty = item.mode === 'manual' ? units(item.manualQty ?? 0) : null;
         if (item.mode === listing.stock_mode && qty === nOrNull(listing.manual_qty)) continue;
         await this.#setMode(trx, ctx, item.listingId, qty, input.userId, now);
-        changes.push({ listingId: item.listingId, mode: item.mode, manualQty: qty });
+        changes.push({
+          listingId: item.listingId,
+          mode: item.mode,
+          manualQty: qty,
+          before: { mode: listing.stock_mode, manualQty: nOrNull(listing.manual_qty) },
+        });
       }
       await this.#logAllocation(trx, ctx, sku.id, level, changes, input.userId, now);
       const pushes = await this.#recompute(trx, ctx, sku.id, undefined, now);
@@ -723,7 +730,12 @@ export class StockEngine {
         if (listing === undefined) throw new StockRefused('not_this_sku');
         if (listing.stock_mode === 'manual') {
           await this.#setMode(trx, ctx, id, null, input.userId, now);
-          changes.push({ listingId: id, mode: 'auto', manualQty: null });
+          changes.push({
+            listingId: id,
+            mode: 'auto',
+            manualQty: null,
+            before: { mode: 'manual', manualQty: nOrNull(listing.manual_qty) },
+          });
         }
       }
       await this.#logAllocation(trx, ctx, sku.id, level, changes, input.userId, now);
