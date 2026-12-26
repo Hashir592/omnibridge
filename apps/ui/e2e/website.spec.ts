@@ -51,8 +51,9 @@ test('[WEB-1] connecting a website shows its key and secret once, then never aga
 
   await page
     .getByRole('region', { name: 'Sales channels' })
+    .locator('section')
+    .filter({ hasText: 'shop.example.test' })
     .getByRole('button', { name: 'Website settings' })
-    .last()
     .click();
   const settings = page.getByRole('dialog', { name: /Website settings/ });
   await expect(settings).toContainText(/API key ending \w{4}/);
@@ -63,7 +64,12 @@ test('[WEB-1] a new key and secret are made only after a warning that the old on
   page,
 }) => {
   await openConnections(page);
-  await page.getByRole('button', { name: 'Website settings' }).first().click();
+  await page
+    .getByRole('region', { name: 'Sales channels' })
+    .locator('section')
+    .filter({ hasText: 'harbourgoods.co.uk' })
+    .getByRole('button', { name: 'Website settings' })
+    .click();
   const dialog = page.getByRole('dialog', { name: /Website settings/ });
   await expect(dialog).toContainText('Inbound URL');
   await expectNoSeriousA11yIssues(page);
@@ -80,7 +86,12 @@ test('[WEB-1] the website address can be changed; the key is never shown back', 
   page,
 }) => {
   await openConnections(page);
-  await page.getByRole('button', { name: 'Website settings' }).first().click();
+  await page
+    .getByRole('region', { name: 'Sales channels' })
+    .locator('section')
+    .filter({ hasText: 'harbourgoods.co.uk' })
+    .getByRole('button', { name: 'Website settings' })
+    .click();
   const dialog = page.getByRole('dialog', { name: /Website settings/ });
   await expect(dialog).toContainText('A key is set. Type a new one only to replace it.');
   await expect(dialog.getByLabel('Website’s API key')).toHaveValue('');
@@ -123,5 +134,11 @@ test('[WEB-1] with the website connector off, there is no website entry at all',
   await expect(page.getByRole('button', { name: 'Connect website' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Website settings' })).toHaveCount(0);
   await expect(page.locator('main')).not.toContainText(/harbourgoods/i);
-  await expect(page.getByRole('button', { name: 'Disconnect' }).first()).toBeVisible();
+  await expect(
+    page
+      .getByRole('region', { name: 'Sales channels' })
+      .locator('section')
+      .filter({ hasText: 'Amazon UK · Northfield' })
+      .getByRole('button', { name: 'Disconnect' }),
+  ).toBeVisible();
 });

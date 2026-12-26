@@ -223,7 +223,11 @@ test('[EVRI-2] [SHP-7] an admin connects Evri with the code and sets label costs
   await expect(page.getByText('Evri · Harbour connected')).toBeVisible();
 
   const carriers = page.getByRole('region', { name: 'Carriers' });
-  await carriers.getByRole('button', { name: 'Label costs' }).first().click();
+  await carriers
+    .locator('section')
+    .filter({ hasText: 'Evri · Northfield' })
+    .getByRole('button', { name: 'Label costs' })
+    .click();
   const costs = page.getByRole('dialog', { name: /Label costs/ });
   await expect(costs.getByRole('textbox', { name: /Cost of Evri Standard/ })).toHaveValue('2.89');
   await costs.getByRole('textbox', { name: /Cost of Evri Signature/ }).fill('3.25');
