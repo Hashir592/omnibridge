@@ -205,7 +205,7 @@ Amazon can ask for all Ads data of all sellers to go. We have **72 hours** from 
       infra/backup/forget-main-before.sh 2027-03-01T14:05:00Z --go
       ```
 
-   5. Run the command of 3 again. It must say `no backup from before ... is left`.
+   5. Its last line must begin with `forget-main-before: done`. If it stopped before that, run the same command again until it does: a backup can be off the list while its data is still there.
 
    The script does nothing when there is no backup from after that time, or when the newest one cannot be read back. It leaves the buyer data backups and the deletion journal alone: neither holds Ads data. The rehearsal is `tests/backup/forget-main-before.int.test.ts`.
 8. Answer Amazon with the time it was done. Tell the sellers that their advertising figures are gone and that the payouts' charges count again.

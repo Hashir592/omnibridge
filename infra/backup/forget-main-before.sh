@@ -34,16 +34,14 @@ fresh="${kept[-1]}"
 restic_run main dump --quiet "$fresh" /db-main.dump >/dev/null
 echo "forget-main-before: the newest backup (${fresh:0:8}) reads back whole"
 
-if [[ ${#old[@]} -eq 0 ]]; then
-  echo "forget-main-before: no backup from before $TIME is left"
-  exit 0
-fi
 if [[ "$MODE" != --go ]]; then
   echo "forget-main-before: nothing removed. With --go the ${#old[@]} marked old go for good."
   exit 0
 fi
-restic_run main forget --quiet "${old[@]}"
-# What they held leaves the packs now, not only the index.
+if [[ ${#old[@]} -gt 0 ]]; then restic_run main forget --quiet "${old[@]}"; fi
+# What they held leaves the packs now, not only the index. Also when none was left to forget: the run
+# before this one may have stopped here.
 restic_run main prune --quiet --max-unused 0
 restic_run main check --quiet
 echo "forget-main-before: removed ${#old[@]} backup(s) from before $TIME; ${#kept[@]} left"
+echo "forget-main-before: done, no backup from before $TIME is left and its data is out of the repository"

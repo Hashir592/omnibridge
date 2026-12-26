@@ -85,9 +85,20 @@ describe('main backups from before a deletion (T-1904)', () => {
       ok('restic_run main dump --tag db-main --tag db-main-6h latest /db-main.dump'),
     ).toContain('synthetic db-main-6h');
     // Gone from the packs too, not only unlisted.
-    expect(ok('restic_run main prune --dry-run --max-unused 0 --verbose')).toMatch(
-      /total prune:\s+0 blobs/,
-    );
-    expect(forget(`${time(3)} --go`).stdout).toContain('no backup from before');
-  }, 300_000);
+    const nothingUnused = () => {
+      expect(ok('restic_run main prune --dry-run --max-unused 0 --verbose')).toMatch(
+        /total prune:\s+0 blobs/,
+      );
+    };
+    nothingUnused();
+
+    // A run that stopped right after the forget: the next one still takes the data out of the packs.
+    take('main', 'db-main.dump', [['db-main', 20]]);
+    ok('restic_run main forget --quiet --tag db-main --unsafe-allow-remove-all');
+    const again = forget(`${time(3)} --go`);
+    expect(again.status, again.stderr).toBe(0);
+    expect(again.stdout).toContain('no backup from before');
+    nothingUnused();
+    // Some 25 containers: seconds in CI, minutes on a busy PC with Docker Desktop.
+  }, 600_000);
 });
