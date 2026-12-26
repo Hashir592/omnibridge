@@ -107,6 +107,18 @@ describe('logger', () => {
     expect(text).toContain('/reset-password?token=[REDACTED]&x=1');
   });
 
+  it('[SEC-5][TEN-8] a sign-up link is never logged: not its page, nor the route that reads it', () => {
+    const { logger, output } = capture();
+    logger.info({ req: { method: 'GET', url: '/signup/TOKENMARK-8' } }, 'in');
+    logger.info({ req: { method: 'GET', url: '/api/auth/signup/TOKENMARK-9' } }, 'in');
+    logger.warn('failed for /auth/signup/TOKENMARK-10?x=1');
+    logger.info({ req: { method: 'POST', url: '/api/auth/signup' } }, 'in');
+    const text = output();
+    expect(text).not.toContain('TOKENMARK');
+    expect(text).toContain('"url":"/signup/[REDACTED]"');
+    expect(text).toContain('"url":"/api/auth/signup"');
+  });
+
   it('[DP-8] scrubString leaves ordinary text alone', () => {
     expect(scrubString('heartbeat ok')).toBe('heartbeat ok');
   });

@@ -23,7 +23,7 @@ const CompanyNumber = z.string().regex(/^[A-Z0-9]{8}$/);
 const VatNumber = z.string().regex(/^GB([0-9]{9}|[0-9]{12})$/);
 const BadgeColour = z.string().regex(/^#[0-9A-F]{6}$/);
 
-/** A new company (TEN-2). Created by a platform admin today; the first-run wizard later (TEN-9). */
+/** A new company (TEN-2): from the platform console, or by an admin in the first-run wizard (TEN-9). */
 export const NewCompanySchema = z
   .object({
     legal_name: Name,
@@ -39,6 +39,8 @@ export const NewCompanySchema = z
     badge_colour: BadgeColour.optional(),
   })
   .meta({ id: 'NewCompany' });
+
+export type NewCompanyBody = z.infer<typeof NewCompanySchema>;
 
 export const CompanySchema = z
   .object({
@@ -169,6 +171,22 @@ export const updateCompany = defineRoute({
   ...companySettings,
 });
 
+/**
+ * An admin adds a company to their own workspace: the wizard's step, and later in Settings (TEN-9,
+ * ADR-105 3). Audited. The answer carries the new id only; the caller is in its scope from the next
+ * request on.
+ */
+export const addCompany = defineRoute({
+  id: 'addCompany',
+  method: 'POST',
+  path: '/companies',
+  summary: 'Add a company to your own workspace',
+  body: NewCompanySchema.strict(),
+  responses: { 201: Created },
+  ...companySettings,
+  companyScoped: false,
+});
+
 /** The settings of a workspace that an admin changes (TEN-6). */
 export const WorkspaceSettingsSchema = z
   .object({
@@ -201,5 +219,47 @@ export const putWorkspaceSettings = defineRoute({
   summary: 'Change the workspace settings',
   body: WorkspaceSettingsSchema.strict(),
   responses: { 200: WorkspaceSettingsSchema },
+  ...workspaceSettings,
+});
+
+// ---- The first-run wizard (T-0205: TEN-9) ----------------------------------------------------------
+
+/** In the order of the wizard. */
+export const SETUP_STEPS = ['mfa', 'companies', 'channels', 'carriers', 'users'] as const;
+
+export const WorkspaceSetupSchema = z
+  .object({
+    /**
+     * In the order of the wizard. `done`: the real thing exists now (this admin's MFA, a company, a
+     * connected Amazon, eBay or website account, a connected carrier account, a second member or an
+     * open invite), also when it was skipped before. `skipped`: an admin put it off; it can be taken
+     * up again at any time.
+     */
+    steps: z.array(
+      z.object({ step: z.enum(SETUP_STEPS), state: z.enum(['todo', 'done', 'skipped']) }),
+    ),
+    /** No step is `todo`: the wizard need not be shown. */
+    finished: z.boolean(),
+  })
+  .meta({ id: 'WorkspaceSetup' });
+
+export const getWorkspaceSetup = defineRoute({
+  id: 'getWorkspaceSetup',
+  method: 'GET',
+  path: '/workspace/setup',
+  summary: 'The first-run wizard: which steps are done or skipped',
+  responses: { 200: WorkspaceSetupSchema },
+  ...workspaceSettings,
+});
+
+/** Skips a step, or takes it up again. The same again changes nothing. Audited (AUD-1). */
+export const putWorkspaceSetupStep = defineRoute({
+  id: 'putWorkspaceSetupStep',
+  method: 'PUT',
+  path: '/workspace/setup/steps/:step',
+  summary: 'Skip a step of the first-run wizard, or take it up again',
+  params: z.object({ step: z.enum(SETUP_STEPS) }),
+  body: z.object({ skipped: z.boolean() }).strict(),
+  responses: { 200: WorkspaceSetupSchema },
   ...workspaceSettings,
 });

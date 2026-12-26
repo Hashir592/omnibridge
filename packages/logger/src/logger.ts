@@ -82,8 +82,9 @@ const EMAIL = /\b[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}\b/gi;
  * A path segment that is a secret token (F-M02h-01, SEC-5): the segment after one of these route
  * prefixes is redacted wherever a request path appears in a log line. Add new token routes here.
  * `/invite/` is the SPA page an invite email links to, which web now serves (ADR-060).
+ * `/signup/` is both: the page a sign-up email links to, and the route that reads the link (TEN-8).
  */
-const PATH_TOKEN = /(\/(?:auth\/(?:password\/reset|invites)|invite)\/)[^/?#\s"']+/g;
+const PATH_TOKEN = /(\/(?:auth\/(?:password\/reset|invites)|invite|signup)\/)[^/?#\s"']+/g;
 /** A `token` query value, as on the SPA's /reset-password?token=… page (ADR-060). */
 const QUERY_TOKEN = /([?&]token=)[^&#\s"']+/g;
 const MAX_DEPTH = 6;

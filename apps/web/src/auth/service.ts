@@ -134,6 +134,8 @@ const forbidden = (detail: string) => new ApiError({ status: 403, code: 'forbidd
 const notFound = () =>
   new ApiError({ status: 404, code: 'not_found', detail: 'This link is not valid any more' });
 
+const signupClosed = () => new ApiError({ status: 404, code: 'not_found' });
+
 function rateLimited(until: Date, now: Date, detail: string): ApiError {
   return new ApiError({
     status: 429,
@@ -154,7 +156,7 @@ export class AuthService {
   readonly #secure: boolean;
   /** The session each request resolved to, for its handler. */
   readonly #sessions = new WeakMap<FastifyRequest, StoredSession>();
-  /** Reset requests still being worked on after their 202 (see forgotPassword). */
+  /** Reset and sign-up requests still being worked on after their 202 (see #later). */
   readonly #background = new Set<Promise<void>>();
 
   constructor(options: AuthServiceOptions) {
@@ -520,13 +522,7 @@ export class AuthService {
     const invite = await this.#o.store.findInvite(tokenHash, now);
     if (invite === undefined) throw notFound();
     if (invite.userExists) {
-      const key = this.emailKey(invite.email);
-      await this.#refuseIfBlocked(key, ip, now);
-      const account = await this.#o.store.loginLookup(invite.email);
-      const ok = await this.#o.passwords.check(account?.passwordHash, input.password);
-      if (!ok || account === undefined) return this.#failed(key, ip, now, account, 'password');
-      await this.#refuseIfLockedMeanwhile(key, ip, now);
-      await this.#o.store.clearFailures(key);
+      const account = await this.#confirmedAccount(invite.email, input.password, ip, now);
       // An existing sign-in keeps its own name (PS-024); passed only for the function's shape.
       const joined = await this.#o.store.acceptInvite(
         tokenHash,
@@ -542,7 +538,36 @@ export class AuthService {
         cookies: await this.#preMfaSession(account.userId, now),
       };
     }
-    const name = input.name;
+    const { name, passwordHash } = await this.#newPerson(input, invite.email);
+    // One definer call joins and sets the first password (F-M02e-04). Like newOnly, it may never
+    // join (or set the password of) an account that appeared for this email meanwhile.
+    const joined = await this.#o.store.acceptInviteNewUser(
+      tokenHash,
+      randomUUID(),
+      name,
+      now,
+      passwordHash,
+    );
+    if (joined === undefined) throw notFound();
+    await this.#auditJoined(joined.workspaceId, joined.userId, invite.role, ip);
+    return { body: { next: 'mfa_setup' }, cookies: await this.#preMfaSession(joined.userId, now) };
+  }
+
+  /** The account of a link's email, once its password is right: under the sign-in lock (USR-5). */
+  async #confirmedAccount(email: string, password: string, ip: string, now: Date) {
+    const key = this.emailKey(email);
+    await this.#refuseIfBlocked(key, ip, now);
+    const account = await this.#o.store.loginLookup(email);
+    const ok = await this.#o.passwords.check(account?.passwordHash, password);
+    if (!ok || account === undefined) return this.#failed(key, ip, now, account, 'password');
+    await this.#refuseIfLockedMeanwhile(key, ip, now);
+    await this.#o.store.clearFailures(key);
+    return account;
+  }
+
+  /** The name and first password of somebody new (USR-3). */
+  async #newPerson(input: { name?: string | undefined; password: string }, email: string) {
+    const { name, password } = input;
     if (name === undefined) {
       throw new ApiError({
         status: 422,
@@ -551,21 +576,9 @@ export class AuthService {
         errors: [{ location: 'body', path: 'name', message: 'required' }],
       });
     }
-    const rules = passwordProblems(input.password, { name, email: invite.email });
+    const rules = passwordProblems(password, { name, email });
     if (rules.length > 0) throw passwordRejected(rules);
-    const hash = await this.#o.passwords.hash(input.password);
-    // One definer call joins and sets the first password (F-M02e-04). Like newOnly, it may never
-    // join (or set the password of) an account that appeared for this email meanwhile.
-    const joined = await this.#o.store.acceptInviteNewUser(
-      tokenHash,
-      randomUUID(),
-      name,
-      now,
-      hash,
-    );
-    if (joined === undefined) throw notFound();
-    await this.#auditJoined(joined.workspaceId, joined.userId, invite.role, ip);
-    return { body: { next: 'mfa_setup' }, cookies: await this.#preMfaSession(joined.userId, now) };
+    return { name, passwordHash: await this.#o.passwords.hash(password) };
   }
 
   async #auditJoined(workspaceId: string, userId: string, role: string, ip: string): Promise<void> {
@@ -578,6 +591,108 @@ export class AuthService {
         ip,
       }),
     );
+  }
+
+  // ---- Open sign-up (T-0205: TEN-8) ----
+
+  /** 404 while the platform flag is off, as if the route were not there. */
+  async signupOpen(): Promise<void> {
+    if (!(await this.#o.store.signupOpen())) throw signupClosed();
+  }
+
+  /**
+   * Asks for a sign-up link. The answer is out before anything is counted, and nothing ever looks for
+   * an account, so it is the same for every email (USR-7).
+   */
+  async startSignup(input: string, ip: string): Promise<void> {
+    await this.signupOpen();
+    const email = input.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
+      throw new ApiError({
+        status: 422,
+        code: 'validation_failed',
+        detail: 'Enter an email address',
+        errors: [{ location: 'body', path: 'email', message: 'email' }],
+      });
+    }
+    this.#later('signup', 'sign-up', async () => {
+      const now = this.#now();
+      const verdict = await this.#o.store.requestSignup(email, this.emailKey(email), ip, now);
+      if (verdict === 'global_capped') {
+        this.#o.logger.warn(
+          { event: 'auth.signup_capped', cap: 'platform' },
+          'sign-up over the platform daily cap: not sent',
+        );
+      } else if (verdict === 'capped') {
+        this.#o.logger.info({ event: 'auth.signup_capped' }, 'sign-up over a cap: not sent');
+      }
+    });
+  }
+
+  async signupInfo(
+    rawToken: string,
+  ): Promise<{ email: string; expiresAt: string; existingUser: boolean }> {
+    const signup = await this.#o.store.findSignup(sha256(rawToken), this.#now());
+    if (signup === undefined) throw notFound();
+    return {
+      email: signup.email,
+      expiresAt: signup.expiresAt.toISOString(),
+      existingUser: signup.userExists,
+    };
+  }
+
+  /**
+   * Makes the workspace and its first admin from a verified email, once per link. As with an invite, a
+   * new person sets their first password (USR-3) and someone with a sign-in confirms it under the
+   * sign-in lock (USR-5). The session starts at MFA (USR-4), and the terms follow (WWW-7).
+   */
+  async completeSignup(
+    input: { token: string; workspaceName: string; name?: string | undefined; password: string },
+    ip: string,
+  ): Promise<WithCookies<{ next: 'mfa_code' | 'mfa_setup' }>> {
+    const now = this.#now();
+    const tokenHash = sha256(input.token);
+    const signup = await this.#o.store.findSignup(tokenHash, now);
+    const key = signup === undefined ? null : this.emailKey(signup.email);
+    const verdict = await this.#o.store.allowSignupCompletion(key, ip, now);
+    if (verdict === 'closed') throw signupClosed();
+    if (verdict !== 'ok') {
+      throw rateLimited(new Date(now.getTime() + 3_600_000), now, 'Too many attempts.');
+    }
+    if (signup === undefined || key === null) throw notFound();
+    const workspace = { id: randomUUID(), name: input.workspaceName };
+    if (signup.userExists) {
+      const account = await this.#confirmedAccount(signup.email, input.password, ip, now);
+      // An operator belongs to no workspace (PLAT-1); told only to who knows the password.
+      if (account.platformAdmin) throw forbidden('A platform operator has no workspace');
+      if (
+        !(await this.#o.store.completeSignup(tokenHash, workspace, { id: account.userId }, now))
+      ) {
+        throw notFound();
+      }
+      await this.#auditSignedUp(workspace.id, account.userId, ip);
+      return {
+        body: { next: account.mfaConfirmed ? 'mfa_code' : 'mfa_setup' },
+        cookies: await this.#preMfaSession(account.userId, now),
+      };
+    }
+    const { name, passwordHash } = await this.#newPerson(input, signup.email);
+    const person = { id: randomUUID(), new: { name, passwordHash } };
+    if (!(await this.#o.store.completeSignup(tokenHash, workspace, person, now))) throw notFound();
+    await this.#auditSignedUp(workspace.id, person.id, ip);
+    return { body: { next: 'mfa_setup' }, cookies: await this.#preMfaSession(person.id, now) };
+  }
+
+  async #auditSignedUp(workspaceId: string, userId: string, ip: string): Promise<void> {
+    await this.#o.tenancy.run({ workspaceId, companyIds: [], userId }, (ctx) =>
+      this.#o.audit.record(ctx, {
+        action: 'workspace.signed_up',
+        actor: { kind: 'user', userId },
+        entityId: workspaceId,
+        ip,
+      }),
+    );
+    await this.#auditJoined(workspaceId, userId, 'admin', ip);
   }
 
   // ---- (2) and (3) MFA ----
@@ -750,20 +865,26 @@ export class AuthService {
    * time to answer (USR-7, F-M02h-04). Errors are logged, never shown.
    */
   forgotPassword(email: string, ip: string): void {
-    // Bounded: a flood answers 202 as usual but starts no more work than this at once.
+    this.#later('reset', 'password reset', () =>
+      this.#forgotPassword(email.trim().toLowerCase(), ip, this.#now()),
+    );
+  }
+
+  /** Work after the answer. Bounded: a flood gets its answers but starts no more than this at once. */
+  #later(name: 'reset' | 'signup', what: string, start: () => Promise<void>): void {
     if (this.#background.size >= MAX_RESET_BACKLOG) {
-      this.#o.logger.warn({ event: 'auth.reset_backlog_full' }, 'password reset backlog full');
+      this.#o.logger.warn({ event: `auth.${name}_backlog_full` }, `${what} backlog full`);
       return;
     }
-    const work = this.#forgotPassword(email.trim().toLowerCase(), ip, this.#now())
+    const work = start()
       .catch((err: unknown) => {
-        this.#o.logger.error({ err, event: 'auth.reset_failed' }, 'password reset request failed');
+        this.#o.logger.error({ err, event: `auth.${name}_failed` }, `${what} request failed`);
       })
       .finally(() => this.#background.delete(work));
     this.#background.add(work);
   }
 
-  /** Resolves once every reset request started so far has finished (tests, shutdown). */
+  /** Resolves once every reset or sign-up request started so far has finished (tests, shutdown). */
   async idle(): Promise<void> {
     await Promise.all([...this.#background]);
   }

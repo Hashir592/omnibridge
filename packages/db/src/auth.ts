@@ -62,6 +62,8 @@ export type LockNotice = 'send' | 'recent' | 'platform_capped';
 
 /** A reset request: a mail may go, an email or address cap, or the platform-wide cap. */
 export type ResetVerdict = 'ok' | 'capped' | 'global_capped';
+/** What a sign-up attempt may do; `closed`: the platform flag is off. */
+export type SignupVerdict = 'closed' | 'ok' | 'capped' | 'global_capped';
 
 export interface FailureResult {
   lockedUntil: Date | null;
@@ -469,6 +471,71 @@ export class AuthStore {
     );
     const r = rows[0];
     return r === undefined ? undefined : { userId: r.user_id, workspaceId: r.workspace_id };
+  }
+
+  // ---- Open sign-up (T-0205: TEN-8) ------------------------------------------------------------
+
+  /** Whether the platform flag is on. */
+  async signupOpen(): Promise<boolean> {
+    const { rows } = await sql<{ open: boolean }>`SELECT app.signup_open() AS open`.execute(
+      this.#db,
+    );
+    return rows[0]?.open === true;
+  }
+
+  /** Counts one request for a link and, when it may go on, stores the email for the worker's mail. */
+  async requestSignup(email: string, key: Buffer, ip: string, now: Date): Promise<SignupVerdict> {
+    return this.#signupAllow('request', key, email, ip, now);
+  }
+
+  /** Counts one use of a link; `key` is null when nobody knows the link. */
+  async allowSignupCompletion(key: Buffer | null, ip: string, now: Date): Promise<SignupVerdict> {
+    return this.#signupAllow('complete', key, null, ip, now);
+  }
+
+  async #signupAllow(
+    kind: 'request' | 'complete',
+    key: Buffer | null,
+    email: string | null,
+    ip: string,
+    now: Date,
+  ): Promise<SignupVerdict> {
+    const { rows } = await sql<{ verdict: SignupVerdict }>`
+      SELECT app.signup_allow(${kind}, ${key}::bytea, ${email}::text, ${ip}::inet, ${now}) AS verdict`.execute(
+      this.#db,
+    );
+    return rows[0]?.verdict ?? 'closed';
+  }
+
+  /** What a sign-up link is for; undefined when unknown, used, run out or sign-up is off. */
+  async findSignup(
+    tokenHash: Buffer,
+    now: Date,
+  ): Promise<{ email: string; userExists: boolean; expiresAt: Date } | undefined> {
+    const { rows } = await sql<{ email: string; user_exists: boolean; expires_at: Date }>`
+      SELECT * FROM app.signup_find(${tokenHash}, ${now})`.execute(this.#db);
+    const r = rows[0];
+    return r === undefined
+      ? undefined
+      : { email: r.email, userExists: r.user_exists, expiresAt: r.expires_at };
+  }
+
+  /**
+   * Makes the workspace with this person as its admin, in one definer call: the link is never used up
+   * with half of it made. `person` is new with a first password, or has confirmed theirs. False, and
+   * nothing changed, when the link is not usable or the person is not who the link's email says.
+   */
+  async completeSignup(
+    tokenHash: Buffer,
+    workspace: { id: string; name: string },
+    person: { id: string; new?: { name: string; passwordHash: string } },
+    now: Date,
+  ): Promise<boolean> {
+    const { rows } = await sql<{ made: boolean }>`
+      SELECT app.signup_complete(${tokenHash}, ${workspace.id}::uuid, ${workspace.name},
+        ${person.id}::uuid, ${person.new?.name ?? null}::text,
+        ${person.new?.passwordHash ?? null}::text, ${now}) AS made`.execute(this.#db);
+    return rows[0]?.made === true;
   }
 
   async passwordHashes(userId: string): Promise<string[]> {

@@ -25,12 +25,15 @@ import { profitRoutes } from './routes/profit.ts';
 import { shippingRoutes } from './routes/shipping.ts';
 import { stockRoutes } from './routes/stock.ts';
 import {
+  addCompany,
   createCompany,
   createWorkspace,
   getCompany,
   getWorkspaceSettings,
+  getWorkspaceSetup,
   listCompanies,
   putWorkspaceSettings,
+  putWorkspaceSetupStep,
   updateCompany,
 } from './routes/tenancy.ts';
 import { userRoutes } from './routes/users.ts';
@@ -48,8 +51,11 @@ export const contractRoutes = [
   listCompanies,
   getCompany,
   updateCompany,
+  addCompany,
   getWorkspaceSettings,
   putWorkspaceSettings,
+  getWorkspaceSetup,
+  putWorkspaceSetupStep,
   createWorkspace,
   createCompany,
   listAuditEvents,

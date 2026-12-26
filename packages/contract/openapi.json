@@ -1541,6 +1541,27 @@
         },
         "required": ["group_midnight_grace_hours"]
       },
+      "WorkspaceSetupInput": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": ["mfa", "companies", "channels", "carriers", "users"]
+                },
+                "state": { "type": "string", "enum": ["todo", "done", "skipped"] }
+              },
+              "required": ["step", "state"]
+            }
+          },
+          "finished": { "type": "boolean" }
+        },
+        "required": ["steps", "finished"]
+      },
       "FigureRowInput": {
         "type": "object",
         "properties": {
@@ -5949,6 +5970,19 @@
         "type": "object",
         "properties": { "next": { "type": "string", "enum": ["workspace_picker", "app"] } },
         "required": ["next"]
+      },
+      "SignupInfoInput": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string" },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "existingUser": { "type": "boolean" }
+        },
+        "required": ["email", "expiresAt", "existingUser"]
       },
       "VatTypeInput": { "type": "string", "enum": ["standard", "reduced", "zero", "no_vat"] },
       "DimensionsInput": {
@@ -12560,6 +12594,29 @@
         "required": ["group_midnight_grace_hours"],
         "additionalProperties": false
       },
+      "WorkspaceSetup": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": ["mfa", "companies", "channels", "carriers", "users"]
+                },
+                "state": { "type": "string", "enum": ["todo", "done", "skipped"] }
+              },
+              "required": ["step", "state"],
+              "additionalProperties": false
+            }
+          },
+          "finished": { "type": "boolean" }
+        },
+        "required": ["steps", "finished"],
+        "additionalProperties": false
+      },
       "FigureRow": {
         "type": "object",
         "properties": {
@@ -17102,6 +17159,20 @@
         "type": "object",
         "properties": { "next": { "type": "string", "enum": ["workspace_picker", "app"] } },
         "required": ["next"],
+        "additionalProperties": false
+      },
+      "SignupInfo": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string" },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "existingUser": { "type": "boolean" }
+        },
+        "required": ["email", "expiresAt", "existingUser"],
         "additionalProperties": false
       },
       "VatType": { "type": "string", "enum": ["standard", "reduced", "zero", "no_vat"] },
@@ -22490,6 +22561,69 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "addCompany",
+        "summary": "Add a company to your own workspace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "legal_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "trading_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "company_number": {
+                    "anyOf": [{ "type": "string", "pattern": "^[A-Z0-9]{8}$" }, { "type": "null" }]
+                  },
+                  "vat_number": {
+                    "anyOf": [
+                      { "type": "string", "pattern": "^GB([0-9]{9}|[0-9]{12})$" },
+                      { "type": "null" }
+                    ]
+                  },
+                  "registered_address": { "$ref": "#/components/schemas/AddressInput" },
+                  "vat_period": {
+                    "type": "string",
+                    "enum": ["stagger_1", "stagger_2", "stagger_3", "monthly"]
+                  },
+                  "is_fulfilment_provider": { "type": "boolean" },
+                  "is_purchasing_company": { "type": "boolean" },
+                  "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
+                },
+                "required": ["legal_name", "trading_name", "registered_address"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Created" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
       }
     },
     "/companies/{companyId}": {
@@ -22644,6 +22778,94 @@
             "description": "Default Response",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSettings" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/setup": {
+      "get": {
+        "operationId": "getWorkspaceSetup",
+        "summary": "The first-run wizard: which steps are done or skipped",
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSetup" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/setup/steps/{step}": {
+      "put": {
+        "operationId": "putWorkspaceSetupStep",
+        "summary": "Skip a step of the first-run wizard, or take it up again",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "skipped": { "type": "boolean" } },
+                "required": ["skipped"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["mfa", "companies", "channels", "carriers", "users"]
+            },
+            "in": "path",
+            "name": "step",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSetup" } }
             }
           },
           "4XX": {
@@ -22878,6 +23100,9 @@
                 "workspace.status_changed",
                 "workspace.module_changed",
                 "workspace.settings_changed",
+                "workspace.signed_up",
+                "workspace.setup_step_changed",
+                "company.added",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -23117,6 +23342,9 @@
                 "workspace.status_changed",
                 "workspace.module_changed",
                 "workspace.settings_changed",
+                "workspace.signed_up",
+                "workspace.setup_step_changed",
+                "company.added",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -23990,6 +24218,159 @@
         },
         "responses": {
           "204": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup": {
+      "get": {
+        "operationId": "getSignup",
+        "summary": "Whether open sign-up is on",
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "204": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "startSignup",
+        "summary": "Email a sign-up link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "email": { "type": "string", "minLength": 3, "maxLength": 254 } },
+                "required": ["email"]
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "202": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup/{token}": {
+      "get": {
+        "operationId": "getSignupLink",
+        "summary": "A sign-up link",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 16, "maxLength": 128 },
+            "in": "path",
+            "name": "token",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SignupInfo" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup/complete": {
+      "post": {
+        "operationId": "completeSignup",
+        "summary": "Make a workspace from a sign-up link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": { "type": "string", "minLength": 16, "maxLength": 128 },
+                  "workspaceName": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "password": { "type": "string", "minLength": 1, "maxLength": 1024 }
+                },
+                "required": ["token", "workspaceName", "password"]
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SignInResult" } }
+            }
+          },
           "4XX": {
             "description": "Client error (RFC 9457 problem)",
             "content": {
