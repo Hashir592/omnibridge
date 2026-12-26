@@ -2277,7 +2277,11 @@ ${MARKER}-SKU,99`,
     });
     expect(own.statusCode).toBe(200);
     const list = await server.inject({ method: 'GET', url: '/api/companies', headers: sessionA });
-    expect(list.json()).toEqual({ items: [expect.objectContaining({ id: a.company })] });
+    // T-0205: the walk above added a company of A's own. Anything else in the list is a leak.
+    const companies = list.json<{ items: { id: string; legal_name: string }[] }>().items;
+    expect(companies.filter((c) => c.legal_name !== 'Walker Ltd').map((c) => c.id)).toEqual([
+      a.company,
+    ]);
     // T-0801: A's own Master SKU answers 200, and A's catalogue list holds only it.
     const sku = await server.inject({
       method: 'GET',
