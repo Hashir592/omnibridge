@@ -360,6 +360,14 @@ function conditionValue(c: AdsRuleCondition): string {
   if (unit === 'percent') return percentText(c.value);
   return unit === 'ratio' ? (c.value / 100).toFixed(2) : formatInt(c.value);
 }
+/** A condition as the audit log keeps it, "acos above 4000", in words: "ACOS above 40%". */
+export function auditedCondition(text: string): string {
+  const [metric, is, value] = text.split(' ');
+  if (!metric || !is || !Object.hasOwn(METRIC, metric) || !Object.hasOwn(IS, is)) return text;
+  if (!value || !/^\d+$/.test(value)) return text;
+  const c = { metric, is, value: Number(value) } as AdsRuleCondition;
+  return `${METRIC[c.metric]} ${IS[c.is]} ${conditionValue(c)}`;
+}
 /** What the user types for a condition, to the contract's whole number; null when it is not one. */
 export function conditionNumber(m: Metric, typed: string): number | null {
   const t = typed.trim().replace(/^£|%$/g, '').replaceAll(',', '');

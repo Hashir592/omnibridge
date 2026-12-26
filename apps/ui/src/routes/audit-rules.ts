@@ -7,6 +7,7 @@ import { NAV } from '../app/nav.ts';
 import type { AuditAction, AuditEntityType, AuditEvent, AuditFilter } from '../auth/api.ts';
 import { addDays, formatUkDate, londonDayStart } from '../lib/dates.ts';
 import { formatDateTime, formatPence } from '../lib/format.ts';
+import { auditedCondition } from './advertising/rules.ts';
 import { formatRate } from './catalogue/rules.ts';
 
 export interface AuditSearch {
@@ -215,6 +216,7 @@ function one(field: string, v: string | number | boolean, names: AuditNames): st
   if (field === 'tabs') return TAB_LABEL.get(v) ?? humanise(v);
   if (field === 'action') return actionLabel(v);
   if (field === 'entity_type') return recordLabel(v);
+  if (field === 'conditions') return auditedCondition(v);
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return formatUkDate(v);
   if (/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(v)) return formatDateTime(v);
   return v;
