@@ -195,7 +195,11 @@ export class GovernorWait extends Error {
   }
 }
 
-/** Options a caller may tune per worker; the rest is fixed by the job definition. */
+/**
+ * Options a caller may tune per worker; the rest is fixed by the job definition. With a
+ * `localConcurrency` above 1 only the first worker asks again at once after a job (see `work`);
+ * the others keep pg-boss's poll.
+ */
 export type WorkTuning = Pick<WorkOptions, 'localConcurrency' | 'pollingIntervalSeconds'>;
 
 /**
