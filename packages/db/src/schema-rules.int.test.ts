@@ -125,15 +125,19 @@ describe('schema rules: definer scope (F-M05e-02) and money columns (FIN-1)', ()
           AND c.confrelid::regclass::text NOT IN ('app.ads_profiles', 'app.ads_accounts')
         GROUP BY c.oid`,
     );
-    const { rows: indexes } = await owner.query<{ table: string; columns: string[] }>(
+    const { rows: indexes } = await owner.query<{
+      table: string;
+      columns: string[];
+      filter: string | null;
+    }>(
       `SELECT i.indrelid::regclass::text AS table,
+              pg_get_expr(i.indpred, i.indrelid) AS filter,
               array_agg(coalesce(a.attname::text, '(expression)') ORDER BY k.n) AS columns
          FROM pg_index i
         CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k (attnum, n)
          LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
-        WHERE i.indisvalid AND (i.indpred IS NULL
-              OR pg_get_expr(i.indpred, i.indrelid) ~ '^\\(\\w+ IS NOT NULL\\)$')
-        GROUP BY i.indexrelid, i.indrelid`,
+        WHERE i.indisvalid
+        GROUP BY i.indexrelid, i.indrelid, i.indpred`,
     );
     expect(keys.length).toBeGreaterThan(15);
     const needed = (columns: readonly string[]) => columns.filter((c) => c !== 'profile_id');
@@ -143,7 +147,9 @@ describe('schema rules: definer scope (F-M05e-02) and money columns (FIN-1)', ()
         const first = needed(i.columns)
           .filter((c) => c !== 'day')
           .slice(0, wanted.length);
-        return i.table === table && wanted.every((c) => first.includes(c));
+        // Rows without the key's own ID may be left out; nothing else may.
+        const whole = i.filter === null || wanted.some((c) => i.filter === `(${c} IS NOT NULL)`);
+        return i.table === table && whole && wanted.every((c) => first.includes(c));
       });
     });
     expect(missing.map((k) => k.key).sort()).toEqual([]);

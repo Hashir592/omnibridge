@@ -82,4 +82,4 @@ By calculation, 10,000 targets (negatives count too) and 1 million rows need abo
 
 Required fix: an index for `ads_term_days_target_fk`, `ads_term_days_campaign_fk`, `ads_product_days_campaign_fk`, `ads_changes_target_fk` and `ads_changes_ad_group_fk`, built concurrently, together with those of F-M19-T1903-02. One test for both that lists the foreign keys between Ads tables without a usable index. Measure the purge once at the largest size expected.
 
-Resolution: (S3 fills in)
+Resolution: fixed with F-M19-T1903-02. Migration 0119 builds eleven indexes concurrently: the five named here, the five of T1903-02, and `ads_targets_ad_group_fk`, which the test found. One test in `schema-rules.int.test.ts` lists every key between Ads tables without a usable index; it was red with exactly these eleven. Measured once (local PostgreSQL 18, a busy PC): 10,000 targets, 1,000,000 search-term rows, 600,000 target rows, 5,000 changes and 250,000 of 500,000 run log rows were deleted in 23 s; the limit is 9 minutes.
