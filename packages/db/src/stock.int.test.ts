@@ -8,7 +8,7 @@ import { CatalogueRepository } from './catalogue.ts';
 import { migrateMain } from './migrate.ts';
 import { OutboundWriteRepository } from './outbound.ts';
 import type { MainDb } from './schema.ts';
-import { StockEngine, StockRefused, type UnmappedDemand } from './stock.ts';
+import { pushProblemReason, StockEngine, StockRefused, type UnmappedDemand } from './stock.ts';
 import { withTenantTransaction } from './tenant.ts';
 
 const ROLES = ['ob_owner', 'ob_app'] as const;
@@ -1357,7 +1357,13 @@ describe('stock engine (T-0901)', () => {
       { skuId: w.sku, kind: 'reserve', offset: 0, limit: 5 },
       5,
     );
-    expect(log.items[0]?.pushes).toEqual({ pending: 2, sent: 0, held: 0, failed: 0 });
+    expect(log.items[0]?.pushes).toEqual({
+      pending: 2,
+      sent: 0,
+      held: 0,
+      failed: 0,
+      problems: [],
+    });
     expect(log.items[0]?.companyVisible).toBe(true);
     // A user without the order's company sees the movement but not its order (6.1).
     const child: TenantContext = { workspaceId: w.ctx.workspaceId, companyIds: [] };
@@ -1367,6 +1373,105 @@ describe('stock engine (T-0901)', () => {
       5,
     );
     expect(seen.items[0]?.companyVisible).toBe(false);
+  });
+
+  it('[INV-5][INV-8] the change log counts each listing by its own result, and names the ones that failed and why', async () => {
+    const w = await world(10);
+    const two = await secondSku(w, `BB-LOG-${randomUUID().slice(0, 6)}`);
+    await sendAll(w);
+    const lower = (sku: string) =>
+      engine().adjust(w.ctx, sku, {
+        delta: -1,
+        reason: 'damaged',
+        clientRef: randomUUID(),
+        userId: null,
+      });
+    let shared = '';
+    try {
+      // Past half the day's budget the two SKUs' eBay levels share one write (T-1503).
+      await budget(600);
+      await lower(w.sku);
+      await lower(two.sku);
+      shared = (await pendingOf(w, w.accounts.ebay1))[0]?.id ?? '';
+    } finally {
+      await budget(0);
+    }
+    const website = (await queued(w)).find(
+      (r) => r.listing_id === w.listings.website && r.state === 'pending',
+    );
+    await owner.query(
+      `UPDATE app.outbound_writes SET state = 'sent', result = $2::jsonb WHERE id = $1`,
+      [
+        shared,
+        JSON.stringify({
+          accepted: [],
+          refused: [{ sku: 'BB-BAM-M100', code: 'ebay.25002' }],
+        }),
+      ],
+    );
+    await owner.query(
+      `UPDATE app.outbound_writes SET state = 'failed', last_error_code = 'provider.auth_failed'
+        WHERE id = $1`,
+      [website?.id],
+    );
+
+    const pushesOf = async (ctx: TenantContext, skuId: string) =>
+      (await engine().listMovements(ctx, { skuId, kind: 'adjust', offset: 0, limit: 5 }, 5))
+        .items[0]?.pushes;
+    const refused = {
+      listingId: w.listings.ebay1,
+      provider: 'ebay',
+      channelAccountId: w.accounts.ebay1,
+      channelAccountName: 'ebay1',
+      externalSku: 'BB-BAM-M100',
+      reason: 'refused',
+      code: 'ebay.25002',
+    };
+    const signIn = {
+      listingId: w.listings.website,
+      provider: 'website',
+      channelAccountId: w.accounts.website,
+      channelAccountName: 'website',
+      externalSku: 'BB-BAM-M100',
+      reason: 'sign_in',
+      code: 'provider.auth_failed',
+    };
+    // The second eBay account's write still waits.
+    expect(await pushesOf(w.ctx, w.sku)).toEqual({
+      pending: 1,
+      sent: 0,
+      held: 0,
+      failed: 2,
+      problems: [refused, signIn],
+    });
+    // The other SKU's listing was taken by the same write, so nothing of it failed.
+    expect(await pushesOf(w.ctx, two.sku)).toMatchObject({ sent: 1, failed: 0, problems: [] });
+    // ARCHITECTURE 6.1: without the company, the account's name stays hidden.
+    const child: TenantContext = { workspaceId: w.ctx.workspaceId, companyIds: [] };
+    expect((await pushesOf(child, w.sku))?.problems).toEqual([
+      { ...refused, channelAccountName: null },
+      { ...signIn, channelAccountName: null },
+    ]);
+    // The export has the same answer.
+    const all = await engine().exportMovements(w.ctx, { skuId: w.sku, kind: 'adjust' }, 10);
+    expect(all?.map((m) => m.pushes.problems)).toEqual([[refused, signIn]]);
+  });
+
+  it.each([
+    ['provider.rejected', 'refused'],
+    ['provider.auth_failed', 'sign_in'],
+    ['provider.disconnected', 'sign_in'],
+    ['amazon.no_seller', 'sign_in'],
+    ['provider.unavailable', 'no_answer'],
+    ['provider.rate_limited', 'no_answer'],
+    ['provider.parser_failed', 'no_answer'],
+    ['outbound.attempts_exhausted', 'no_answer'],
+    ['amazon.feed_timeout', 'no_answer'],
+    ['amazon.feed_no_result', 'no_answer'],
+    ['provider.failed', 'other'],
+    [null, 'other'],
+  ])('[INV-5] a write that failed with %s reads as %s', (code, reason) => {
+    expect(pushProblemReason(code)).toBe(reason);
   });
 
   it('[CAT-6] mapping later back-fills the unmapped orders’ movements once', async () => {
