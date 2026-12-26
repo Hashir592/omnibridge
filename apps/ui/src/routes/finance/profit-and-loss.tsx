@@ -3,15 +3,15 @@
  * rows; what is not connected is never shown as 0, and what is left out is listed by itself.
  */
 import { getRouteApi, useNavigate } from '@tanstack/react-router';
+import { TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { Card, Figure } from '../../components/Card.tsx';
 import { LoadingRows } from '../../components/LoadingRows.tsx';
 import { FigureButton, Statement, type StatementLine } from '../../components/Statement.tsx';
-import { StatusLabel } from '../../kit/Badge.tsx';
 import { Switch } from '../../kit/Switch.tsx';
 import { EmptyState } from '../../kit/states.tsx';
 import { cn } from '../../lib/cn.ts';
-import { formatInt, formatPence } from '../../lib/format.ts';
+import { formatPence } from '../../lib/format.ts';
 import {
   figuresApi,
   type DayRange,
@@ -37,6 +37,7 @@ import {
   whereIncomeWent,
   type RangeSearch,
 } from './figures-rules.ts';
+import { counted } from '../sales-profit-rules.ts';
 import { FinancePageShell, useCompanies, useCompanyFilter } from './parts.tsx';
 
 export interface PnlSearch extends RangeSearch {
@@ -198,17 +199,7 @@ function Pnl({ pnl: d, company }: { pnl: ProfitAndLoss; company: string | undefi
           />
         </div>
         <IncomeBar pnl={d} />
-        {d.lines_without_cogs > 0 && (
-          <p className="border-t border-divider px-5 py-3 text-13">
-            <StatusLabel tone="warning">
-              <span className="whitespace-normal">
-                {formatInt(d.lines_without_cogs)} order{' '}
-                {d.lines_without_cogs === 1 ? 'line was' : 'lines were'} sold without a product
-                cost. Their cost counts as 0, so the profit shown is too high.
-              </span>
-            </StatusLabel>
-          </p>
-        )}
+        <NotFinal pnl={d} />
       </Card>
       <Card>
         <Statement
@@ -272,6 +263,31 @@ function Pnl({ pnl: d, company }: { pnl: ProfitAndLoss; company: string | undefi
         />
       )}
     </>
+  );
+}
+
+/** What can still move the profit shown: lines without a cost, and lines at a stand-in VAT rate. */
+function NotFinal({ pnl: d }: { pnl: ProfitAndLoss }) {
+  const notes = [
+    d.lines_without_cogs > 0 &&
+      `${counted(d.lines_without_cogs, 'order line was', 'order lines were')} sold without a product cost. Their cost counts as 0, so the profit shown is too high.`,
+    // PRF-5: the same lines the VAT settlement counts.
+    d.lines_with_provisional_vat > 0 &&
+      `${counted(d.lines_with_provisional_vat, 'order line has', 'order lines have')} no VAT rate yet, so a stand-in rate counts. Sales and profit can still change.`,
+  ].filter((n) => n !== false);
+  if (notes.length === 0) return null;
+  return (
+    <ul
+      aria-label="What can still change"
+      className="flex flex-col gap-2 border-t border-divider px-5 py-3.5"
+    >
+      {notes.map((n) => (
+        <li key={n} className="num flex items-start gap-2 text-13 leading-[18px]">
+          <TriangleAlert className="mt-px size-4 shrink-0 text-warning" aria-hidden />
+          <span className="max-w-[80ch]">{n}</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

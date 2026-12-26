@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { AdsFreshness, AdsRule } from './api.ts';
+import type { AdsFreshness, AdsRule, AdsRuleRun } from './api.ts';
 import { ruleBody, emptyRule, ruleForm, type RuleForm } from './rule-body.ts';
 import {
   adsSearch,
   amount,
   change,
   conditionNumber,
+  csvErrorLines,
   csvErrorText,
   freshnessNotes,
   freshnessText,
@@ -17,8 +18,11 @@ import {
   rangeQuery,
   roas,
   ruleLimits,
+  ruleRefused,
   ruleSentence,
+  runText,
   share,
+  stillRunning,
   switchBlocked,
 } from './rules.ts';
 import { campaignBody, emptyCampaign, stepErrors } from './wizard-body.ts';
@@ -107,6 +111,36 @@ describe('what a seller types', () => {
     expect(csvErrorText({ line: 1, code: 'column_missing', column: 'date' })).toBe(
       'The column “date” is missing.',
     );
+  });
+});
+
+describe('an uploaded report that cannot be saved', () => {
+  it('[ADS-5] each refusal of the server says what to do', () => {
+    const say = (code: string, column: string | null = null, line = 1) =>
+      csvErrorText({ line, code, column });
+    expect(say('other_report')).toMatch(/Choose the right one under Report/);
+    expect(say('report_unknown')).toMatch(/download a campaign, targeting, search term or/);
+    expect(say('not_daily', 'date')).toMatch(/set the time unit to Daily/);
+    expect(say('date_in_future', 'date', 4)).toMatch(/^Line 4: the date is after today/);
+    expect(say('not_gbp', 'currency', 2)).toMatch(/^Line 2: .*choose your UK account/);
+    expect(say('currency_missing', 'spend', 2)).toMatch(/with its Currency column/);
+    for (const code of ['other_report', 'report_unknown', 'not_daily', 'date_in_future'])
+      expect(say(code)).not.toMatch(/cannot be read/);
+  });
+
+  it('[ADS-5] another currency is said once for the file, a wrong date for its line', () => {
+    const at = (line: number, code: string, column: string) => ({ line, code, column });
+    const lines = csvErrorLines([
+      at(2, 'not_gbp', 'currency'),
+      at(3, 'not_gbp', 'currency'),
+      at(3, 'date_in_future', 'date'),
+      at(4, 'not_gbp', 'currency'),
+      at(4, 'date_in_future', 'date'),
+    ]);
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/^Line 2 and 2 more:/);
+    expect(lines[1]).toMatch(/^Line 3: the date/);
+    expect(lines[2]).toMatch(/^Line 4: the date/);
   });
 });
 
@@ -202,5 +236,21 @@ describe('the rules', () => {
     expect(switchBlocked({ on: false, dry_run: null }, true)).toMatch(/dry run first/);
     expect(switchBlocked({ on: false, dry_run: tested }, true)).toBeNull();
     expect(switchBlocked({ on: true, dry_run: tested }, false)).toMatch(/Only an admin/);
+  });
+
+  it('[AD-3] a refused change says what to do', () => {
+    expect(ruleRefused('dry_run_needed')).toMatch(/finished dry run first/);
+    expect(ruleRefused('conflict')).toMatch(/changed the list of rules/);
+    expect(ruleRefused('conflict', true)).toMatch(/Delete one first/);
+    expect(ruleRefused('edit_refused')).toMatch(/can only be read/);
+    expect(ruleRefused(undefined)).toBe('Try again in a few minutes.');
+  });
+
+  it('[AD-3] a dry run answers running first, and one that is lost is not waited for', () => {
+    const run = { state: 'running', started_at: '2026-12-26T09:00:00.000Z' } as AdsRuleRun;
+    expect(runText(run)).toBe('Working it out…');
+    expect(stillRunning(run, Date.parse('2026-12-26T09:00:05Z'))).toBe(true);
+    expect(stillRunning(run, Date.parse('2026-12-26T10:00:01Z'))).toBe(false);
+    expect(stillRunning({ ...run, state: 'done' }, Date.parse('2026-12-26T09:00:05Z'))).toBe(false);
   });
 });
