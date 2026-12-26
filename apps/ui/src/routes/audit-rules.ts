@@ -135,6 +135,7 @@ export const RECORD_LABEL: Record<AuditEntityType, string> = {
   outbound_write: 'Channel update',
   ebay_conversation: 'eBay conversation',
   amazon_conversation: 'Amazon conversation',
+  feedback: 'Feedback',
   master_sku: 'SKU',
   stock_take: 'Stock-take',
   stock_buffer: 'Safety buffer',
