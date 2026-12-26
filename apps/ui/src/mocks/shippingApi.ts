@@ -28,7 +28,7 @@ import type {
 import { addCarrierConnection, carrierSeeds, reauthoriseCarrier } from './connections.ts';
 import { orders } from './data.ts';
 import { orderDetail } from './detail.ts';
-import { computeGroups } from './groups.ts';
+import { computeGroups, groupNotes } from './groups.ts';
 import { uid } from './ids.ts';
 import { channelOn, currentSession } from './session.ts';
 import type { OrderRow } from './types.ts';
@@ -314,8 +314,10 @@ function deskRows(p: URLSearchParams): DeskRow[] {
               size: g.memberIds.length,
               position: g.memberIds.indexOf(o.id) + 1,
               hidden: 0,
+              ...groupNotes(g, orders),
             }
           : null,
+        same_buyer_dispatched: null,
         default_weight_g: weightOf(o),
         suggestion: suggestionFor(o),
         partial_dispatch: o.channel === 'ebay' && o.itemCount > 1,

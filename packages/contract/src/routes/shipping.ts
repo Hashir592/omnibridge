@@ -7,6 +7,7 @@ import {
   CappedCountSchema,
   MaskedBuyerSchema,
   OrderFlagSchema,
+  EarlierOrderSchema,
   OrderGroupRefSchema,
 } from './orders.ts';
 
@@ -180,6 +181,8 @@ export const DeskRowSchema = z
     flags: z.array(OrderFlagSchema),
     buyer: MaskedBuyerSchema.nullable(),
     group: OrderGroupRefSchema.nullable(),
+    /** SHP-9: this buyer's order that already has its label (C3.4), as on the Orders list. */
+    same_buyer_dispatched: EarlierOrderSchema.nullable(),
     /** SHP-2: SKU weights plus the packaging allowance; 0 when a SKU has no weight. */
     default_weight_g: z.number().int().min(0),
     suggestion: ServiceSuggestionSchema.nullable(),
@@ -494,6 +497,8 @@ export const getShippingDesk = defineRoute({
     channel_account_id: z.uuid().optional(),
     provider: ProviderSchema.optional(),
     ship_by: z.enum(['today', 'overdue', 'tomorrow']).optional(),
+    /** The members of one open same-buyer group, as on the Orders list (C3.3). */
+    group_id: z.uuid().optional(),
   }),
   responses: { 200: pagedOf(DeskRowSchema).extend({ counts: DeskCountsSchema }) },
   ...shippingTab,

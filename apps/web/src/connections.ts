@@ -134,6 +134,7 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
   if (options === undefined) {
     return {
       listConnections: notFound,
+      listAccountStates: notFound,
       getConnection: notFound,
       setKillSwitch: notFound,
       startAuthorisation: notFound,
@@ -267,6 +268,9 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
         },
       };
     },
+
+    // T-2104 (c).
+    listAccountStates: notFound,
 
     getConnection: async ({ tenant, params }) => {
       const found = await o.connections.get(tenant, params.accountId, now());

@@ -172,9 +172,13 @@ describe('list and change log', () => {
       'Pat Packer',
     );
     expect(sourceText({ type: 'user', user_id: 'u3', name: null }, 'u1')).toBe('A removed user');
-    expect(pushesText({ pending: 0, sent: 0, held: 0, failed: 0 }).tone).toBe('none');
-    expect(pushesText({ pending: 0, sent: 2, held: 0, failed: 1 }).text).toBe('1 of 3 failed');
-    expect(pushesText({ pending: 0, sent: 3, held: 0, failed: 0 }).text).toBe('3 sent');
+    expect(pushesText({ pending: 0, sent: 0, held: 0, failed: 0, problems: [] }).tone).toBe('none');
+    expect(pushesText({ pending: 0, sent: 2, held: 0, failed: 1, problems: [] }).text).toBe(
+      '1 of 3 failed',
+    );
+    expect(pushesText({ pending: 0, sent: 3, held: 0, failed: 0, problems: [] }).text).toBe(
+      '3 sent',
+    );
     expect(signed(-3)).toBe('−3');
   });
 });

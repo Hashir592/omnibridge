@@ -6,6 +6,7 @@
  * 20 per group. The real match runs inside pii-vault; here the scenario buyers stand in for it.
  */
 import { formatDate } from '../lib/format.ts';
+import type { OrderGroup as ContractGroup } from '../auth/api.ts';
 import { SCENARIO_BUYERS, type ScenarioBuyer } from './scenarios.ts';
 import type { OrderRow } from './types.ts';
 
@@ -73,6 +74,21 @@ function warningsFor(members: OrderRow[]): string[] {
     if (o.flags.includes('unmapped')) out.push(`Unmapped item on ${o.ref}`);
   }
   return out;
+}
+
+/** What the server says of a whole group, on its rows and in its panel (C3.3). */
+export function groupNotes(
+  g: OrderGroup,
+  scope: readonly OrderRow[],
+): Pick<ContractGroup, 'warnings' | 'earliest_ship_by'> {
+  const members = scope.filter((o) => g.memberIds.includes(o.id));
+  const warnings: ContractGroup['warnings'] = [];
+  if (new Set(members.map((m) => dayNumber(m.shipBy))).size > 1) warnings.push('different_ship_by');
+  if (new Set(members.map((m) => m.delivery)).size > 1) warnings.push('different_service');
+  if (members.some((m) => m.flags.includes('address_shortened')))
+    warnings.push('address_shortened');
+  if (members.some((m) => m.flags.includes('unmapped'))) warnings.push('unmapped');
+  return { warnings, earliest_ship_by: members.map((m) => m.shipBy).sort()[0] ?? null };
 }
 
 /** Groups among the given orders (one company scope); orders outside a group are left out. */

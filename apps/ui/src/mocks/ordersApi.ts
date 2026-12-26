@@ -17,7 +17,13 @@ import type {
 } from '../auth/api.ts';
 import { channelAccounts, orders } from './data.ts';
 import { orderDetail, orderSkus } from './detail.ts';
-import { computeGroups, dismissGroup, removeFromGroup, type OrderGroup } from './groups.ts';
+import {
+  computeGroups,
+  dismissGroup,
+  groupNotes,
+  removeFromGroup,
+  type OrderGroup,
+} from './groups.ts';
 import { uid } from './ids.ts';
 import { orderPage } from './orderList.ts';
 import { channelOn, currentSession } from './session.ts';
@@ -101,6 +107,7 @@ function toRow(o: OrderRow, group: ContractRow['group']): ContractRow {
     customer_state: state,
     buyer: state === 'present' ? { name: name ?? null, postcode: postcode ?? null } : null,
     group,
+    same_buyer_dispatched: null,
   };
 }
 
@@ -183,6 +190,11 @@ function page(base: OrderRow[], p: Query) {
   legacy.set('limit', String(limit));
   legacy.set('cursor', String((pageNo - 1) * limit));
   const res = orderPage(base, legacy);
+  const groups = computeGroups(base);
+  const notesOf = (id: string) => {
+    const g = groups.find((x) => x.id === id);
+    return g ? groupNotes(g, base) : { warnings: [], earliest_ship_by: null };
+  };
   const items = res.items.map((o) =>
     toRow(
       o,
@@ -192,6 +204,7 @@ function page(base: OrderRow[], p: Query) {
             size: o.group.size,
             position: o.group.index + 1,
             hidden: o.group.hidden,
+            ...notesOf(o.group.id),
           }
         : null,
     ),
@@ -204,16 +217,6 @@ function groupShape(g: OrderGroup, scope: OrderRow[]): ContractGroup {
     const m = scope.find((x) => x.id === id);
     return m ? [m] : [];
   });
-  const warnings: ContractGroup['warnings'] = [];
-  if (new Set(members.map((m) => dayOf(m.shipBy))).size > 1) warnings.push('different_ship_by');
-  if (new Set(members.map((m) => m.delivery)).size > 1) warnings.push('different_service');
-  if (members.some((m) => m.flags.includes('address_shortened')))
-    warnings.push('address_shortened');
-  if (members.some((m) => m.flags.includes('unmapped'))) warnings.push('unmapped');
-  const earliest = members.reduce<OrderRow | undefined>(
-    (a, m) => (!a || m.shipBy < a.shipBy ? m : a),
-    undefined,
-  );
   return {
     id: g.id,
     channel_account_id: g.channelAccountId,
@@ -225,8 +228,7 @@ function groupShape(g: OrderGroup, scope: OrderRow[]): ContractGroup {
       status: m.status,
       ship_by: m.shipBy,
     })),
-    warnings,
-    earliest_ship_by: earliest?.shipBy ?? null,
+    ...groupNotes(g, scope),
   };
 }
 
@@ -280,7 +282,13 @@ function detail(o: OrderRow): OrderDetail {
   return {
     ...toRow(o, null),
     group: g
-      ? { id: g.id, size: g.memberIds.length, position: g.memberIds.indexOf(o.id) + 1, hidden: 0 }
+      ? {
+          id: g.id,
+          size: g.memberIds.length,
+          position: g.memberIds.indexOf(o.id) + 1,
+          hidden: 0,
+          ...groupNotes(g, scope),
+        }
       : null,
     // ADR-096 (1): the labels live in the shipping mock.
     shipments: shipmentsOf(o.id),

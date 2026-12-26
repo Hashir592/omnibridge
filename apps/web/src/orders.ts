@@ -142,7 +142,9 @@ function rowBody(r: OrderListRow, masked: ReadonlyMap<string, Record<string, str
       r.customer === 'present'
         ? { name: mask?.name ?? null, postcode: mask?.postcode ?? null }
         : null,
-    group: r.group,
+    // T-2104 (a, b) fills the warnings and the earlier order.
+    group: r.group === null ? null : { ...r.group, warnings: [], earliest_ship_by: null },
+    same_buyer_dispatched: null,
   };
 }
 

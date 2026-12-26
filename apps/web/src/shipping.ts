@@ -437,7 +437,9 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
                   r.piiRef === null
                     ? null
                     : { name: mask?.name ?? null, postcode: mask?.postcode ?? null },
-                group: r.group,
+                group:
+                  r.group === null ? null : { ...r.group, warnings: [], earliest_ship_by: null },
+                same_buyer_dispatched: null,
                 default_weight_g: r.defaultWeightG,
                 suggestion:
                   rule === null

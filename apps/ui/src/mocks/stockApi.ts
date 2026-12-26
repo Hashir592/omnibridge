@@ -129,7 +129,13 @@ export function resetStockMock(): void {
           kind === 'stock_in' || kind === 'adjust'
             ? { type: 'user', ...r.pick(PEOPLE) }
             : { type: 'order', ref: `${order.companyId}|${order.ref}` },
-        pushes: { pending: 0, sent: change === 0 ? 0 : r.int(1, 3), held: 0, failed: 0 },
+        pushes: {
+          pending: 0,
+          sent: change === 0 ? 0 : r.int(1, 3),
+          held: 0,
+          failed: 0,
+          problems: [],
+        },
       });
       onHand -= change;
     }
@@ -401,6 +407,7 @@ function book(
       sent: 0,
       held: pushes.filter((x) => x.result === 'held').length,
       failed: 0,
+      problems: [],
     },
   };
   movements.unshift(m);
@@ -687,6 +694,7 @@ export const stockHandlers = [
         sent: 0,
         held: pushes.filter((x) => x.result === 'held').length,
         failed: 0,
+        problems: [],
       },
     });
     return HttpResponse.json({ stock: toDetail(s), pushes });

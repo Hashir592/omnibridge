@@ -55,6 +55,7 @@ function row(over: Partial<DeskRow> = {}): DeskRow {
     flags: [],
     buyer: { name: 'J. S***', postcode: 'G2' },
     group: null,
+    same_buyer_dispatched: null,
     default_weight_g: 490,
     suggestion: {
       carrier_account_id: EVRI,

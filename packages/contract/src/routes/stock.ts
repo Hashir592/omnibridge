@@ -132,6 +132,31 @@ export const AdjustReasonSchema = z
   .enum(['damaged', 'count_correction', 'lost', 'other'])
   .meta({ id: 'AdjustReason' });
 
+/**
+ * INV-5, INV-8: why a listing did not get its number. `refused`: the channel would not take it for
+ * this listing. `sign_in`: the account is not connected, or must sign in again. `no_answer`: the
+ * channel could not be reached, or gave no usable answer, until the retries ran out. `other`:
+ * anything else.
+ */
+export const PushProblemReasonSchema = z
+  .enum(['refused', 'sign_in', 'no_answer', 'other'])
+  .meta({ id: 'PushProblemReason' });
+
+/** INV-5: a listing whose write after this movement failed for good. */
+export const PushProblemSchema = z
+  .object({
+    listing_id: z.uuid(),
+    provider: ProviderSchema,
+    channel_account_id: z.uuid(),
+    /** Null when the user cannot see the account's company (ARCHITECTURE 6.1). */
+    channel_account_name: z.string().nullable(),
+    external_sku: z.string(),
+    reason: PushProblemReasonSchema,
+    /** The stable code behind the reason, for support; never the channel's own words. */
+    code: z.string().nullable(),
+  })
+  .meta({ id: 'PushProblem' });
+
 /** One change log row (INV-5). */
 export const MovementSchema = z
   .object({
@@ -161,12 +186,14 @@ export const MovementSchema = z
       }),
       z.object({ type: z.literal('system') }),
     ]),
-    /** The writes queued for listings after this movement, by their result now (INV-5). */
+    /** The listings written after this movement, by their result now (INV-5). */
     pushes: z.object({
       pending: z.number().int().min(0),
       sent: z.number().int().min(0),
       held: z.number().int().min(0),
       failed: z.number().int().min(0),
+      /** Which listings `failed` counts, and why; the CSV names them too. */
+      problems: z.array(PushProblemSchema),
     }),
   })
   .meta({ id: 'Movement' });
