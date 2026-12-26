@@ -70,10 +70,10 @@ describe('main backups from before a deletion (T-1904)', () => {
     expect(listed.stdout.match(/^old /gm)).toHaveLength(3);
     expect(listed.stdout.match(/^keep /gm)).toHaveLength(1);
     expect(listed.stdout).toContain('nothing removed');
-    expect(held('main')).toEqual(all);
     for (const wrong of ['', 'yesterday --go', `${time(-1)} --go`, `${time(3)} --yes`]) {
       expect([wrong, forget(wrong).status]).toEqual([wrong, 2]);
     }
+    // Neither the list nor a wrong call removed anything.
     expect(held('main')).toEqual(all);
 
     const gone = forget(`${time(3)} --go`);
