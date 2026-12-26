@@ -131,9 +131,14 @@ const profitRows = (scope: FigureScope, lines: readonly ProfitLine[] = LINES) =>
 
 /** ADR-115: only a marketplace sends fees. */
 const MARKETPLACE_ORDER = sql`o.provider IN ('amazon', 'ebay')`;
+/** A fee that the channel moved to another order since is no fee of this one (FEE-1). */
 const HAS_FEE = sql`EXISTS (SELECT 1 FROM app.channel_entries e
   WHERE e.workspace_id = o.workspace_id AND e.channel_account_id = o.channel_account_id
-    AND e.order_ref = o.external_order_id AND e.kind = 'fee')`;
+    AND e.order_ref = o.external_order_id AND e.kind = 'fee'
+    AND NOT EXISTS (SELECT 1 FROM app.channel_entries later
+      WHERE later.workspace_id = e.workspace_id AND later.channel_account_id = e.channel_account_id
+        AND later.transaction_ref = e.transaction_ref AND later.line = e.line
+        AND later.revision > e.revision AND later.order_ref IS DISTINCT FROM e.order_ref))`;
 const LABEL_DAY = sql`(s.created_at AT TIME ZONE 'Europe/London')::date`;
 
 const nothing = (ads: boolean): ProfitSums => ({
