@@ -159,8 +159,9 @@ const PROBLEM_REASONS: Readonly<Record<string, PushProblemReason>> = {
   'amazon.feed_no_result': 'no_answer',
 };
 
-export function pushProblemReason(code: string | null): PushProblemReason {
-  return (code === null ? undefined : PROBLEM_REASONS[code]) ?? 'other';
+/** `refused`: the channel's answer names this SKU; Amazon's missing feed answer is stored so too. */
+export function pushProblemReason(code: string | null, refused = false): PushProblemReason {
+  return (code === null ? undefined : PROBLEM_REASONS[code]) ?? (refused ? 'refused' : 'other');
 }
 
 type PushResult = 'pending' | 'sent' | 'held' | 'failed';
@@ -2225,6 +2226,17 @@ async function leaveWrite(
     DELETE FROM app.listing_writes
      WHERE workspace_id = ${ctx.workspaceId}::uuid AND outbound_write_id = ${writeId}::uuid
        AND listing_id = ${listingId}::uuid`.execute(trx);
+  // INV-5: a movement with no listing left in the write no longer answers for how it ends.
+  await sql`
+    DELETE FROM app.movement_pushes mp USING app.stock_movements m
+     WHERE mp.workspace_id = ${ctx.workspaceId}::uuid AND mp.outbound_write_id = ${writeId}::uuid
+       AND m.workspace_id = mp.workspace_id AND m.id = mp.movement_id
+       AND NOT EXISTS (
+         SELECT 1 FROM app.listing_writes lw
+           JOIN app.listings l ON l.workspace_id = lw.workspace_id AND l.id = lw.listing_id
+           JOIN app.master_skus s ON s.workspace_id = l.workspace_id AND s.id = l.master_sku_id
+          WHERE lw.workspace_id = mp.workspace_id AND lw.outbound_write_id = mp.outbound_write_id
+            AND coalesce(s.bundle_component_id, s.id) = m.master_sku_id)`.execute(trx);
 }
 
 async function cancelPending(
@@ -2515,7 +2527,7 @@ function toMovement(r: MovementSql): StockMovement {
         channelAccountId: p.channel_account_id,
         channelAccountName: p.channel_account_name,
         externalSku: p.external_sku,
-        reason: p.refused ? ('refused' as const) : pushProblemReason(p.code),
+        reason: pushProblemReason(p.code, p.refused),
         code: p.code,
       })),
     },
