@@ -41,7 +41,7 @@ In the same way Wednesday's weekday budget (1500) was still open for sending on 
 
 Required fix: after the look at Amazon, a rule's edit that was sent and is not there is sent again only if the same tests still hold as for an unsent one: rule on, same version, module on, not older than a day, its weekday not over. Otherwise it ends with a result. `restore` edits always go on, as now. The text of `rule_stopped` says "Nothing was sent", which would not be true here: use `not_confirmed` or change the text. Tests for the four cases and the weekday.
 
-Resolution: (S3 fills in)
+Resolution: fixed. `AdsChangeRepository.open` says for each change whether its rule still wants it (rule on, same version, module on, not older than a day, weekday not over: the one condition that also withdraws an unsent edit). After the look at Amazon, an edit that was sent, is not there and is no longer wanted ends with `not_confirmed`. `markSent` checks it again just before the send. `restore` always goes on. Seven tests in `ads-edits.int.test.ts`: switched off, changed, deleted, module off, 48 hours, weekday over (all red first), and the one that is still wanted and is sent again.
 
 ## F-M19-T1903-02 — Major — The run log makes deleting an Ads account slower every day
 
@@ -61,7 +61,7 @@ The time grows with edits times items. The log is never shortened: up to 200 ite
 
 Required fix: an index on `app.ads_rule_run_items (workspace_id, change_id)` where it is not null, and on every other foreign key of 0115 that a purge has to check: `campaign_id` of the run items and of `ads_rule_campaigns`, and `rule_id` and `change_id` of `ads_rule_budgets`. A test that fails when a foreign key to an Ads table has no index. S1 may want to say how long the run log is kept.
 
-Resolution: (S3 fills in)
+Resolution: fixed with F-M19-milestone-02, by migration 0119 and one test for both. How long the run log is kept is still S1's question.
 
 ## F-M19-T1903-03 — Minor — A weekday budget waits 7 days after a daily rule changed the same budget
 
@@ -71,4 +71,4 @@ Evidence: `planBudgets` in `packages/db/src/ads-rule-runs.ts` leaves a campaign 
 
 Required fix: S1 says which is right. Then either the code or PS-057 (6) and the runbook change, with a test.
 
-Resolution: (S3 fills in)
+Resolution: open, waits for S1's ruling.

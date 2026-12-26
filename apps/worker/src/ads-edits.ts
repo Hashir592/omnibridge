@@ -219,6 +219,9 @@ async function changeValues(run: Run): Promise<void> {
       results.push({ id: change.id, done: true });
     } else if (valueOf(change, row) !== wanted(change.old)) {
       results.push(problemOf(change, 'changed_at_amazon'));
+    } else if (change.sent && change.over) {
+      // It is not there, and its rule no longer wants it. Amazon may still be doing the first one.
+      results.push(problemOf(change, 'not_confirmed'));
     } else toSend.push(change);
   }
   const seen = (rows: ReadonlyMap<string, Current>, ours: (rowId: string) => boolean): AdsSeen => ({

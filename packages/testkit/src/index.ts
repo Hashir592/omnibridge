@@ -35,3 +35,4 @@ export {
   TEST_SESSION_HEADER,
   type StubAuth,
 } from './auth-stub.ts';
+export { wholeTransactions } from './transactions.ts';

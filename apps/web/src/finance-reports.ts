@@ -310,7 +310,10 @@ const PNL_TEXT: Record<PnlLine, string> = {
   transfer_expense: 'Transfers from other companies',
 };
 
-/** XP-1 (6): the P&L as the page shows it, and under it what it leaves out (PL-2), if anything. */
+/**
+ * XP-1 (6): the P&L as the page shows it, and under it what it leaves out (PL-2) and how many order
+ * lines stand at a provisional VAT rate (PRF-5), if any.
+ */
 export function pnlTable(pnl: ProfitAndLoss, names: Names): Table {
   const section = (title: string, lines: readonly string[]) =>
     pnl.figures
@@ -347,6 +350,16 @@ export function pnlTable(pnl: ProfitAndLoss, names: Names): Table {
       ...leftOut.flatMap(([what, amount]) =>
         amount === 0n ? [] : [['Left out', what, '', money(amount)]],
       ),
+      ...(pnl.linesWithProvisionalVat === 0
+        ? []
+        : [
+            [
+              'Check',
+              'Order lines at a provisional VAT rate',
+              String(pnl.linesWithProvisionalVat),
+              '',
+            ],
+          ]),
     ],
   };
 }

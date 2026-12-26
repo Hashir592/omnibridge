@@ -269,7 +269,8 @@ describe('Advertising rules (T-1903)', () => {
     for (const { write_id } of waiting) {
       const open = await changes.open(ctx, write_id);
       if (open === undefined) continue;
-      const ids = open.changes.map((c) => c.id);
+      // One that was sent and that its rule no longer wants is only looked for (F-M19-T1903-01).
+      const ids = open.changes.filter((c) => !(c.sent && c.over)).map((c) => c.id);
       if (!(await changes.markSent(ctx, ids, clock))) throw new Error('withdrawn');
       for (const c of open.changes) {
         const level = adsEditLevel(c.kind);

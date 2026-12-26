@@ -6,7 +6,7 @@ import {
   type PnlRowsLine,
   type TenantContext,
 } from '@omnibridge/core';
-import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
+import { startRoleCluster, wholeTransactions, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect, sql, type RawBuilder } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -70,13 +70,14 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     on: string;
     gross: number;
     vat: number;
-    type?: 'standard' | 'reduced' | 'zero' | 'no_vat';
+    /** Null: at a provisional 20%. */
+    type?: 'standard' | 'reduced' | 'zero' | 'no_vat' | null;
     cogs?: number | null;
     quantity?: number;
   }) => {
     const { on, gross, vat, type = 'standard', cogs = null, quantity = 1 } = o;
     const [orderId, account, company] = [randomUUID(), o.account ?? amazon, o.company ?? first];
-    const rate = { standard: 2_000, reduced: 500, zero: 0, no_vat: 0 }[type];
+    const rate = { standard: 2_000, reduced: 500, zero: 0, no_vat: 0 }[type ?? 'standard'];
     await owner.query(
       `INSERT INTO app.orders (workspace_id, id, company_id, channel_account_id, provider,
          external_order_id, pii_subject, status, raw_status, placed_at, source_updated_at,
@@ -100,11 +101,22 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
       `INSERT INTO app.order_lines (workspace_id, id, company_id, order_id, line_no,
          external_line_id, title, quantity, unit_gross_pence, line_gross_pence, vat_type,
          vat_rate_bp, snapshot_at, cogs_pence, provisional_rate_bp, stored_unmapped, created_at)
-       VALUES ($1, $2, $3, $4, 1, 'L1', 'Kettle', $5, $6, $6, $7, $8, now(), $9, 2000, false, now())`,
-      [ctx.workspaceId, randomUUID(), company, orderId, quantity, gross, type, rate, cogs],
+       VALUES ($1, $2, $3, $4, 1, 'L1', 'Kettle', $5, $6, $6, $7, $8::bigint,
+         CASE WHEN $8::bigint IS NULL THEN NULL ELSE now() END, $9, 2000, false, now())`,
+      [
+        ctx.workspaceId,
+        randomUUID(),
+        company,
+        orderId,
+        quantity,
+        gross,
+        type,
+        type === null ? null : rate,
+        cogs,
+      ],
     );
     await owner.query(`UPDATE app.orders SET vat_recorded_at = now() WHERE id = $1`, [orderId]);
-    await ledger({ orderId, company, on, gross, vat, type, rate });
+    await ledger({ orderId, company, on, gross, vat, type: type ?? 'standard', rate });
     return orderId;
   };
   const ledger = (r: {
@@ -181,7 +193,7 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     fees.storeEntries(
       ctx,
       { channelAccountId: amazon, companyId: first, provider: 'amazon' },
-      entries,
+      wholeTransactions(entries),
       NOW,
     );
   const bill = (over: {
@@ -747,6 +759,82 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     expect(await filing).toBe('figures_changed');
   });
 
+  it('[VQ-3][FEE-1] a fee moved out of a filed quarter, or taken away, is put right in the open one', async () => {
+    const moved = fee({
+      on: '2026-09-30',
+      transactionRef: 'T-moved',
+      postedAt: new Date('2026-09-30T22:59:00.000Z'),
+    });
+    const { transactionRef, orderRef, payoutRef, postedAt } = fee({
+      on: '2026-09-10',
+      transactionRef: 'T-gone',
+    });
+    await charge(moved, fee({ on: '2026-09-10', transactionRef: 'T-gone' }));
+    const claimed = (await file(Q3)).figures.find((f) => f.line === 'fees_vat')?.amount;
+    expect(claimed).toBe(400n);
+    await charge({ ...moved, postedAt: new Date('2026-09-30T23:00:00.000Z') });
+    await fees.storeEntries(
+      ctx,
+      { channelAccountId: amazon, companyId: first, provider: 'amazon' },
+      [{ transactionRef, orderRef, payoutRef, postedAt, parts: [] }],
+      NOW,
+    );
+    // Moved: 200 back and 200 again, now in the quarter it belongs to. Taken away: 200 back.
+    const q4 = await figures.settlement(ctx, first, Q4);
+    expect([line(q4, 'fees_vat'), q4.checks.lateRows]).toEqual([-200n, 2]);
+    expect((await figures.settlement(ctx, first, Q3)).figures).toEqual(
+      expect.arrayContaining([expect.objectContaining({ line: 'fees_vat', amount: 400n })]),
+    );
+    // The P&L counts each on its own day.
+    const costOf = async (range: DayRange) =>
+      (await figures.pnlRows(ctx, { ...range, companyId: first, line: 'channel_fees' }, ALL)).sum;
+    expect([await costOf(Q3), await costOf(Q4)]).toEqual([0n, 1_000n]);
+  });
+
+  it('[VQ-3][FEE-2] an old yes files nothing once there is something new to look at, also with the same amounts', async () => {
+    const unheard = (code: string) => fee({ on: '2026-08-12', line: `fee:${code}`, code });
+    const amounts = (s: VatSettlement) => s.figures.map((f) => [f.line, f.rateBp, f.amount]);
+    /** What changes only a check changes the key, and the filing with the old one is refused. */
+    const stopped = async (seen: VatSettlement) => {
+      const now = await figures.settlement(ctx, first, Q3);
+      expect(amounts(now)).toEqual(amounts(seen));
+      expect(await refusal(figures.file(ctx, by, first, Q3, seen.figuresKey))).toBe(
+        'figures_changed',
+      );
+      expect((await figures.settlement(ctx, first, Q3)).figuresKey).toBe(now.figuresKey);
+      return now;
+    };
+    const orderId = await sell({ on: '2026-08-01', gross: 1_200, vat: 200, type: null });
+    let seen = await figures.settlement(ctx, first, Q3);
+    expect(seen.checks).toEqual({ undecidedFeeTypes: 0, provisionalOrderLines: 1, lateRows: 0 });
+
+    await charge(unheard('NewThing'));
+    seen = await stopped(seen);
+    expect(seen.checks.undecidedFeeTypes).toBe(1);
+    // One is decided and another one is new: as many as before, and still another question.
+    const id = (await fees.listFeeTypes(ctx, { undecided: true })).items[0]?.id ?? '';
+    await fees.setFeeType(ctx, by, id, { treatment: 'no_vat', includesVat: null });
+    await charge(unheard('OtherThing'));
+    seen = await stopped(seen);
+    expect(seen.checks.undecidedFeeTypes).toBe(1);
+
+    await owner.query(
+      `UPDATE app.order_lines SET vat_type = 'standard', vat_rate_bp = 2000, snapshot_at = now()
+        WHERE order_id = $1`,
+      [orderId],
+    );
+    seen = await stopped(seen);
+    expect(seen.checks.provisionalOrderLines).toBe(0);
+
+    // Two late rows that cancel out.
+    const Q2 = { from: '2026-04-01', to: '2026-06-30' };
+    await file(Q2);
+    await charge(fee({ on: '2026-06-10' }), fee({ on: '2026-06-10', amount: 1_200 }));
+    seen = await stopped(seen);
+    expect(seen.checks.lateRows).toBe(2);
+    expect((await file(Q3)).fromFiling).toBe(true);
+  });
+
   it('[VQ-1] a new cycle leaves filed periods as they are and starts after them', async () => {
     await everything();
     expect(await figures.confirmCycle(ctx, by, first, 'stagger_1')).toEqual({
@@ -901,6 +989,38 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     expect(purchases).toMatchObject({ stockPurchasesLeftOut: 0n, linesWithoutCogs: 0 });
     expect(purchases.figures.some((f) => f.line === 'cogs')).toBe(false);
     await check(purchases);
+  });
+
+  it('[PL-1][PRF-5] the P&L says how many order lines stand at a provisional VAT rate', async () => {
+    await sell({ on: '2026-11-10', gross: 1_200, vat: 200, type: null });
+    await sell({ on: '2026-11-11', gross: 1_200, vat: 200, type: null, company: second });
+    await sell({ on: '2026-11-12', gross: 1_200, vat: 200 });
+    await sell({ on: '2026-10-31', gross: 1_200, vat: 200, type: null });
+    const november = { from: '2026-11-01', to: '2026-11-30' };
+    const count = async (filter: object, c = ctx) =>
+      (await figures.profitAndLoss(c, { ...november, ...filter })).linesWithProvisionalVat;
+    expect(await count({})).toBe(2);
+    expect(await count({ companyId: first })).toBe(1);
+    expect(await count({}, only(second))).toBe(1);
+    await figures.updateSettings(ctx, by, { costBasis: 'purchases' });
+    expect(await count({})).toBe(2);
+  });
+
+  it('[PL-1][XP-2] a refund of the last penny of VAT is in the P&L’s rows and in the journals', async () => {
+    const orderId = await sell({ on: '2026-11-10', gross: 1_200, vat: 200 });
+    await refund({ orderId, on: '2026-11-12', gross: 1, vat: 1 });
+    const november = { from: '2026-11-01', to: '2026-11-30' };
+    const rows = await figures.pnlRows(ctx, { ...november, line: 'refunds' }, ALL);
+    expect([rows.items.map((r) => [r.amount, r.vat]), rows.sum]).toEqual([[[0n, -1n]], 0n]);
+    await figures.updateSettings(ctx, by, { xeroJournals: true });
+    const { journals } = await figures.journals(ctx, first, november);
+    const owed = journals
+      .flatMap((j) => j.lines)
+      .filter((l) => l.account.kind === 'line' && l.account.line === 'vat_output')
+      .reduce((sum, l) => sum - l.amount, 0n);
+    expect(owed).toBe(199n);
+    for (const j of journals) expect(j.lines.reduce((sum, l) => sum + l.amount, 0n)).toBe(0n);
+    expect(line(await figures.settlement(ctx, first, Q4), 'refunds_vat')).toBe(-1n);
   });
 
   it('[PL-2][SHP-7] a carrier’s invoice for labels is no second cost, and its VAT is claimed', async () => {

@@ -207,6 +207,22 @@ describe('finance jobs (T-1601)', () => {
     sold([{ companyId: seller, cogs: 100n }]);
     await run(daily);
     expect((await drafts()).map((d) => d[4])).toEqual(['2026-12-31']);
+    // ADR-118 (2): more came back than was sold. The other way round, once, never a negative amount.
+    sold([
+      { companyId: company, cogs: -900n },
+      { companyId: seller, cogs: -450n },
+    ]);
+    day('2027-02-03');
+    await run(daily);
+    sold([{ companyId: seller, cogs: 70n }]);
+    await run(daily);
+    expect((await drafts()).filter((d) => d[4] === '2027-01-31')).toEqual([
+      ['draft', seller, company, 'stock_recharge', '2027-01-31', 450n, 0n],
+    ]);
+    const back = (await inWs((c) => transfers.list(c, {}, PAGE))).items.find(
+      (t) => t.fromCompanyId === seller,
+    );
+    expect(back?.description).toBe('Stock put back in 01/2027, at cost');
     vi.restoreAllMocks();
   });
 

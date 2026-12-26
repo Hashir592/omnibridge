@@ -29,7 +29,13 @@ const sale = {
   ],
 };
 const sum = (rows: readonly { amount: number }[]) => rows.reduce((a, r) => a + r.amount, 0);
-const read = (...transactions: unknown[]) => parseEbayTransactions({ transactions, total: 9 });
+const read = (...given: unknown[]) => {
+  const { transactions, setAside } = parseEbayTransactions({ transactions: given, total: 9 });
+  return {
+    entries: transactions.flatMap(({ parts, ...t }) => parts.map((p) => ({ ...t, ...p }))),
+    setAside,
+  };
+};
 
 describe('eBay finances (FEE-1, FEE-4, ADR-112)', () => {
   it('[FEE-1][FEE-4] a sale is its gross and its fees, which add up to what eBay books', () => {
@@ -116,6 +122,19 @@ describe('eBay finances (FEE-1, FEE-4, ADR-112)', () => {
     ]);
     const credit = { ...label, transactionType: 'CREDIT', bookingEntry: 'CREDIT' };
     expect(read(credit).entries).toMatchObject([{ kind: 'other', amount: 2500 }]);
+  });
+
+  it('[FEE-1] a transaction that is nothing any more is still said, without rows', () => {
+    const { transactionId, transactionDate } = sale;
+    const zero = {
+      transactionId,
+      transactionDate,
+      transactionType: 'NON_SALE_CHARGE',
+      bookingEntry: 'DEBIT',
+      amount: gbp('0.00'),
+    };
+    const { transactions } = parseEbayTransactions({ transactions: [zero], total: 1 });
+    expect(transactions).toMatchObject([{ transactionRef: 'NON_SALE_CHARGE:T-1', parts: [] }]);
   });
 
   it('[FEE-1][INT-5] a row in another currency or shape is counted, and the rest is kept', () => {

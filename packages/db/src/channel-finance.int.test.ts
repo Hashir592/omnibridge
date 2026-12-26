@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { feeAmounts, pence, type FeeRule, type TenantContext } from '@omnibridge/core';
-import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
+import { startRoleCluster, wholeTransactions, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect, sql } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -55,6 +55,8 @@ describe('channel finance and transfers (T-1701)', () => {
     postedAt: new Date('2026-12-10T09:00:00.000Z'),
     ...over,
   });
+  const store = (account: FinanceAccount, rows: readonly ChannelEntry[]) =>
+    finance.storeEntries(ctx, account, wholeTransactions(rows), NOW);
   const payout = (over: Partial<ChannelPayout> = {}): ChannelPayout => ({
     payoutRef: 'P-1',
     state: 'paid',
@@ -149,12 +151,12 @@ describe('channel finance and transfers (T-1701)', () => {
   });
 
   it('[FEE-1] a transaction read again is the same row; a corrected one adds rows and changes none', async () => {
-    expect(await finance.storeEntries(ctx, amazon, [entry()], NOW)).toEqual({ added: 1 });
-    expect(await finance.storeEntries(ctx, amazon, [entry()], NOW)).toEqual({ added: 0 });
+    expect(await store(amazon, [entry()])).toEqual({ added: 1 });
+    expect(await store(amazon, [entry()])).toEqual({ added: 0 });
     expect(await rowsOf(amazon)).toEqual([['fee:Commission', 1, -1_200]]);
 
-    await finance.storeEntries(ctx, amazon, [entry({ amount: -900 })], NOW);
-    await finance.storeEntries(ctx, amazon, [entry({ amount: -900 })], NOW);
+    await store(amazon, [entry({ amount: -900 })]);
+    await store(amazon, [entry({ amount: -900 })]);
     expect(await rowsOf(amazon)).toEqual([
       ['fee:Commission', 1, -1_200],
       ['fee:Commission', 2, 1_200],
@@ -163,27 +165,113 @@ describe('channel finance and transfers (T-1701)', () => {
 
     // A part the channel no longer names is taken back; it can come again.
     const sale = entry({ line: 'sale:Principal', kind: 'sale', code: 'Principal', amount: 5_000 });
-    await finance.storeEntries(ctx, amazon, [sale], NOW);
-    await finance.storeEntries(ctx, amazon, [sale], NOW);
+    await store(amazon, [sale]);
+    await store(amazon, [sale]);
     const { totals, total } = await finance.listFees(ctx, {}, ALL);
     expect([total, totals.gross]).toEqual([4, 0n]);
-    await finance.storeEntries(ctx, amazon, [sale, entry({ amount: -900 })], NOW);
+    await store(amazon, [sale, entry({ amount: -900 })]);
     expect((await finance.listFees(ctx, {}, ALL)).totals.gross).toBe(900n);
 
     // The same number on another account is another transaction.
-    await finance.storeEntries(ctx, ebay, [entry({ code: 'AD_FEE' })], NOW);
+    await store(ebay, [entry({ code: 'AD_FEE' })]);
     expect(await rowsOf(ebay)).toHaveLength(1);
   });
 
   it('[FEE-1] a transaction that comes twice in one answer is stored once, the last one', async () => {
     const twice = [entry(), entry({ amount: -900 })];
-    expect(await finance.storeEntries(ctx, amazon, twice, NOW)).toEqual({ added: 1 });
-    expect(await finance.storeEntries(ctx, amazon, twice, NOW)).toEqual({ added: 0 });
+    expect(await store(amazon, twice)).toEqual({ added: 1 });
+    expect(await store(amazon, twice)).toEqual({ added: 0 });
     expect(await rowsOf(amazon)).toEqual([['fee:Commission', 1, -900]]);
   });
 
+  /** Every row of the fee, as the sums of the Finance tab see them. */
+  const feeSums = async () => {
+    const { totals } = await finance.listFees(ctx, {}, ALL);
+    return [totals.net, totals.vat, totals.gross];
+  };
+
+  it('[FEE-1][FEE-2] a correction while an admin sets the VAT rule never mixes the old rule with the new', async () => {
+    await store(amazon, [entry({ line: 'fee:NewThing', code: 'NewThing' })]);
+    const id = (await finance.listFeeTypes(ctx, {})).items[0]?.id ?? '';
+    const holder = await owner.connect();
+    const waiting = async (sessions: number) => {
+      for (;;) {
+        const { rows } = await holder.query<{ n: string }>(
+          'SELECT count(DISTINCT pid) AS n FROM pg_locks WHERE NOT granted',
+        );
+        if (Number(rows[0]?.n) >= sessions) return;
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    };
+    // Both wait for the fee type, the admin first: the correction goes on once the rule is there.
+    await holder.query('BEGIN');
+    await holder.query('SELECT 1 FROM app.fee_types WHERE id = $1 FOR UPDATE', [id]);
+    const deciding = finance.setFeeType(ctx, by, id, { treatment: 'uk_vat', includesVat: true });
+    await waiting(1);
+    const correcting = store(amazon, [
+      entry({ line: 'fee:NewThing', code: 'NewThing', amount: -600 }),
+    ]);
+    await waiting(2);
+    await holder.query('COMMIT');
+    holder.release();
+    await Promise.all([deciding, correcting]);
+    expect(await feeSums()).toEqual([500n, 100n, 600n]);
+  });
+
+  it('[FEE-1] a fee the channel takes away is taken back, and nothing is stored for one never seen', async () => {
+    const gone = (over: Partial<ChannelEntry> = {}) => {
+      const { transactionRef, orderRef, payoutRef, postedAt } = entry(over);
+      return { transactionRef, orderRef, payoutRef, postedAt, parts: [] };
+    };
+    await store(amazon, [entry()]);
+    await finance.storeEntries(ctx, amazon, [gone(), gone({ transactionRef: 'T-new' })], NOW);
+    await finance.storeEntries(ctx, amazon, [gone()], NOW);
+    expect(await rowsOf(amazon)).toEqual([
+      ['fee:Commission', 1, -1_200],
+      ['fee:Commission', 2, 1_200],
+    ]);
+    expect(await feeSums()).toEqual([0n, 0n, 0n]);
+    // It can come back.
+    await store(amazon, [entry()]);
+    expect(await feeSums()).toEqual([1_000n, 200n, 1_200n]);
+  });
+
+  it('[FEE-1] of a transaction that comes twice in one answer the last copy counts whole', async () => {
+    const sale = entry({ line: 'sale:Principal', kind: 'sale', code: 'Principal', amount: 5_000 });
+    // The second copy has no fee any more.
+    await store(amazon, [sale, entry(), sale]);
+    expect(await rowsOf(amazon)).toEqual([['sale:Principal', 1, 5_000]]);
+    await store(amazon, [sale, entry()]);
+    await store(amazon, [sale, entry(), sale]);
+    expect(await feeSums()).toEqual([0n, 0n, 0n]);
+  });
+
+  it('[FEE-1][VQ-3] a charge moved to another day in London, or to another order, is a correction', async () => {
+    const at = (iso: string, over: Partial<ChannelEntry> = {}) =>
+      entry({ postedAt: new Date(iso), orderRef: 'A-1', ...over });
+    const april = { from: '2026-04-01', to: '2026-04-30' };
+    const may = { from: '2026-05-01', to: '2026-05-31' };
+    const gross = async (range: object) => (await finance.listFees(ctx, range, ALL)).totals.gross;
+    await store(amazon, [at('2026-04-30T22:59:00.000Z')]);
+    // Another minute, or the same one written differently, is the same day: no new row.
+    expect(await store(amazon, [at('2026-04-30T23:59:00.000+01:00')])).toEqual({ added: 0 });
+    expect(await store(amazon, [at('2026-04-30T08:00:00.000Z')])).toEqual({ added: 0 });
+    expect([await gross(april), await gross(may)]).toEqual([1_200n, 0n]);
+    expect(await store(amazon, [at('2026-04-30T23:00:00.000Z')])).toEqual({ added: 2 });
+    expect([await gross(april), await gross(may)]).toEqual([0n, 1_200n]);
+
+    const perOrder = async () => {
+      const { items } = await finance.listFees(ctx, {}, ALL);
+      const sum = (ref: string) =>
+        items.reduce((n, f) => (f.order?.orderRef === ref ? n + f.gross : n), 0n);
+      return [sum('A-1'), sum('A-2')];
+    };
+    await store(amazon, [at('2026-04-30T23:00:00.000Z', { orderRef: 'A-2' })]);
+    expect(await perOrder()).toEqual([0n, 1_200n]);
+  });
+
   it('[FEE-1] nobody can change or delete what the channel said', async () => {
-    await finance.storeEntries(ctx, amazon, [entry()], NOW);
+    await store(amazon, [entry()]);
     const run = (statement: ReturnType<typeof sql>) =>
       withTenantTransaction(db, ctx, (trx) => statement.execute(trx)).then(
         () => 'done',
@@ -207,7 +295,7 @@ describe('channel finance and transfers (T-1701)', () => {
         vat: -100,
       }),
     ];
-    await finance.storeEntries(ctx, amazon, rows, NOW);
+    await store(amazon, rows);
     const undecided = await finance.listFees(ctx, { vatSource: 'undecided' }, ALL);
     expect(undecided.items).toMatchObject([
       { net: 1_000n, vat: 0n, gross: 1_000n, reverseChargeVat: 0n, treatment: null },
@@ -253,7 +341,7 @@ describe('channel finance and transfers (T-1701)', () => {
         ),
       ),
     );
-    await finance.storeEntries(ctx, ebay, rows, NOW);
+    await store(ebay, rows);
     const id = (await finance.listFeeTypes(ctx, {})).items[0]?.id ?? '';
     const rules: FeeRule[] = [
       { treatment: 'reverse_charge', includesVat: null },
@@ -288,7 +376,7 @@ describe('channel finance and transfers (T-1701)', () => {
     const rows = Array.from({ length: 5 }, (_, i) =>
       entry({ transactionRef: `T-${String(i)}`, amount: -120 * (i + 1), orderRef: 'A-1' }),
     );
-    await finance.storeEntries(ctx, amazon, rows, NOW);
+    await store(amazon, rows);
     const page = await finance.listFees(ctx, {}, { offset: 0, limit: 2 });
     expect([page.items.length, page.total, page.totals.gross]).toEqual([2, 5, 1_800n]);
     expect(page.items[0]?.order).toEqual({ id: null, orderRef: 'A-1' });
@@ -300,23 +388,18 @@ describe('channel finance and transfers (T-1701)', () => {
     const inPayout = { transactionRef: 'T-9', payoutRef: 'P-1' };
     await finance.storePayouts(ctx, amazon, [payout({ opening: 500, net: 9_000 })], NOW);
     expect(await finance.payoutsToRead(ctx, amazon.channelAccountId, NOW, NOW)).toEqual(['P-1']);
-    await finance.storeEntries(
-      ctx,
-      amazon,
-      [
-        entry({
-          ...inPayout,
-          line: 'sale:Principal',
-          kind: 'sale',
-          code: 'Principal',
-          amount: 12_000,
-        }),
-        entry({ ...inPayout }),
-        entry({ ...inPayout, line: 'refund:x', kind: 'refund', code: 'Refund', amount: -2_000 }),
-        entry({ ...inPayout, line: 'reserve:x', kind: 'reserve', code: 'Reserve', amount: -400 }),
-      ],
-      NOW,
-    );
+    await store(amazon, [
+      entry({
+        ...inPayout,
+        line: 'sale:Principal',
+        kind: 'sale',
+        code: 'Principal',
+        amount: 12_000,
+      }),
+      entry({ ...inPayout }),
+      entry({ ...inPayout, line: 'refund:x', kind: 'refund', code: 'Refund', amount: -2_000 }),
+      entry({ ...inPayout, line: 'reserve:x', kind: 'reserve', code: 'Reserve', amount: -400 }),
+    ]);
     await finance.payoutRead(ctx, amazon.channelAccountId, 'P-1', new Date(NOW.getTime() - 1));
     const { items, totals } = await finance.listPayouts(ctx, {}, ALL);
     const want = {
@@ -347,18 +430,18 @@ describe('channel finance and transfers (T-1701)', () => {
   });
 
   it('[FEE-4] a row that learns its payout later joins it without a new row', async () => {
-    await finance.storeEntries(ctx, amazon, [entry()], NOW);
+    await store(amazon, [entry()]);
     await finance.storePayouts(ctx, amazon, [payout()], NOW);
-    await finance.storeEntries(ctx, amazon, [entry({ payoutRef: 'P-1' })], NOW);
+    await store(amazon, [entry({ payoutRef: 'P-1' })]);
     expect(await rowsOf(amazon)).toHaveLength(1);
     expect((await finance.listPayouts(ctx, {}, ALL)).items[0]?.fees).toBe(-1_200n);
     // Read by date again, without the payout: it stays in it.
-    await finance.storeEntries(ctx, amazon, [entry()], NOW);
+    await store(amazon, [entry()]);
     expect((await finance.listPayouts(ctx, {}, ALL)).items[0]?.fees).toBe(-1_200n);
   });
 
   it('[FEE-2] the channel’s own invoice total sits next to what the fees counted', async () => {
-    await finance.storeEntries(ctx, amazon, [entry()], NOW);
+    await store(amazon, [entry()]);
     const input = { channelAccountId: amazon.channelAccountId, month: '2026-12' };
     expect(await finance.setInvoiceVat(ctx, by, { ...input, vat: 210n })).toMatchObject({
       counted: 200n,
@@ -373,7 +456,7 @@ describe('channel finance and transfers (T-1701)', () => {
   });
 
   it('[TEN-1][PERM-3] nothing of another company or workspace is seen', async () => {
-    await finance.storeEntries(ctx, amazon, [entry()], NOW);
+    await store(amazon, [entry()]);
     await finance.storePayouts(ctx, amazon, [payout()], NOW);
     for (const other of [only(second), { ...ctx, workspaceId: randomUUID() }]) {
       expect((await finance.listFees(other, {}, ALL)).total).toBe(0);
