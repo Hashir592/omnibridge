@@ -18,6 +18,8 @@ import {
   type StockDetailView,
   type StockEngine,
   type StockListingView,
+  type PushProblem,
+  type PushProblemReason,
   type StockMovement,
   type StockRowView,
 } from '@omnibridge/db';
@@ -161,14 +163,38 @@ function movement(m: StockMovement) {
     source: ORDER_SOURCES.has(m.sourceKind)
       ? { type: 'order' as const, ref: m.orderRef }
       : { type: 'user' as const, user_id: m.actorUserId, name: m.actorName },
-    // T-2103 names the listings that failed.
-    pushes: { ...m.pushes, problems: [] },
+    pushes: {
+      ...m.pushes,
+      problems: m.pushes.problems.map((p) => ({
+        listing_id: p.listingId,
+        provider: p.provider,
+        channel_account_id: p.channelAccountId,
+        channel_account_name: p.channelAccountName,
+        external_sku: p.externalSku,
+        reason: p.reason,
+        code: p.code,
+      })),
+    },
   };
 }
 
 function sourceLabel(m: StockMovement): string {
   if (!ORDER_SOURCES.has(m.sourceKind)) return m.actorName ?? 'a removed user';
   return m.companyVisible ? `order ${m.orderRef ?? ''}`.trim() : 'another company';
+}
+
+const PROBLEM_WORDS: Record<PushProblemReason, string> = {
+  refused: 'the channel did not accept it',
+  sign_in: 'the account must be connected again',
+  no_answer: 'the channel could not be reached',
+  other: 'it could not be sent',
+};
+
+/** INV-5: which listing did not get its number, and why; the code is for support. */
+function problemText(p: PushProblem): string {
+  const where = p.channelAccountName ?? 'an account of another company';
+  const code = p.code === null ? '' : ` (${p.code})`;
+  return `${p.externalSku} on ${where}: ${PROBLEM_WORDS[p.reason]}${code}`;
 }
 
 export function stockHandlers(options?: StockOptions): Handlers<typeof stockRoutes> {
@@ -303,6 +329,7 @@ export function stockHandlers(options?: StockOptions): Handlers<typeof stockRout
             'pushed_held',
             'pushed_failed',
             'pushed_pending',
+            'pushed_failed_listings',
           ],
           rows.map((m) => [
             toUtcIso(m.at),
@@ -320,6 +347,7 @@ export function stockHandlers(options?: StockOptions): Handlers<typeof stockRout
             String(m.pushes.held),
             String(m.pushes.failed),
             String(m.pushes.pending),
+            m.pushes.problems.map(problemText).join('; '),
           ]),
         );
       const bytes = Buffer.from(text, 'utf8');
