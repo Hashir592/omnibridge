@@ -447,6 +447,26 @@ describe('eBay feedback', () => {
   const show = (f: EbayFeedback, onChanged = vi.fn()) =>
     render(<FeedbackDetail f={f} account="eBay One" onChanged={onChanged} />);
 
+  it('[DEL-4] a child cannot clear feedback even when allowed to reply', () => {
+    state.isAdmin = false;
+    show(feedback());
+    expect(box()).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
+  });
+
+  it('[DEL-4] only a comment with words offers clearing', () => {
+    const { rerender } = show(feedback());
+    expect(screen.getByRole('button', { name: 'Clear text' })).toBeTruthy();
+    for (const comment of [null, '  ']) {
+      rerender(
+        <QueryClientProvider client={qc}>
+          <FeedbackDetail f={feedback({ comment })} account="eBay One" onChanged={vi.fn()} />
+        </QueryClientProvider>,
+      );
+      expect(screen.queryByRole('button', { name: 'Clear text' })).toBeNull();
+    }
+  });
+
   it('[CS-3] a reply is posted only after a step that says it is public and final', async () => {
     const changed = vi.fn();
     const next = feedback({ can_reply: false });

@@ -35,6 +35,7 @@ import type { ForecastSearch } from './routes/forecasting.tsx';
 import type { NotesSearch } from './routes/notes.tsx';
 import type { NotificationsSearch } from './routes/notifications.tsx';
 import type { RemindersSearch } from './routes/reminders.tsx';
+import { auditSearch } from './routes/platform/audit-rules.ts';
 import type { PlatformSearch } from './routes/platform/console.tsx';
 import { isLaterStep, isSection, isSetup } from './routes/platform/rules.ts';
 import type { SettingsSearch } from './routes/settings.tsx';
@@ -833,6 +834,7 @@ const platform = createRoute({
   path: '/platform',
   validateSearch: (s: Record<string, unknown>): PlatformSearch => {
     const out: PlatformSearch = {};
+    if (s.section === 'audit') return { section: 'audit', ...auditSearch(s) };
     if (isSection(s.section)) out.section = s.section;
     // T-0326: the set-up path of one workspace is an address of its own, so Back and reload work.
     if (isSetup(s.setup)) out.setup = s.setup;

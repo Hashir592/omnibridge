@@ -4,6 +4,8 @@
  * names, statuses and dates only (PLAT-3); app secret values are taken and never returned (PLAT-4).
  * Synthetic data only.
  */
+import type { components } from '@omnibridge/contract/client';
+import { todayLondon } from '../lib/dates.ts';
 import { HttpResponse, http } from 'msw/http';
 import type {
   ApiUsage,
@@ -325,7 +327,76 @@ const MOVES = {
   archive: { from: ['active', 'suspended'], to: 'archived' },
 } as const;
 
+function auditRows(): components['schemas']['PlatformAuditEvent'][] {
+  const person = '6d4d7724-8bf5-4369-8437-f13f408bac20';
+  const workspace = {
+    id: MOCK_WS.demo,
+    name: workspaces.find((w) => w.id === MOCK_WS.demo)?.name ?? null,
+  };
+  const samples: Pick<
+    components['schemas']['PlatformAuditEvent'],
+    'user_id' | 'workspace' | 'action' | 'details'
+  >[] = [
+    {
+      user_id: null,
+      workspace: null,
+      action: 'operator.refused',
+      details: { command: 'add', reason: 'already_operator' },
+    },
+    { user_id: person, workspace, action: 'workspace.suspended', details: { from: 'active' } },
+    {
+      user_id: person,
+      workspace,
+      action: 'workspace.module_changed',
+      details: { module: 'advertising', enabled: false },
+    },
+    { user_id: person, workspace: null, action: 'platform.console_entered', details: {} },
+    {
+      user_id: person,
+      workspace: null,
+      action: 'platform.maintenance_changed',
+      details: { enabled: true },
+    },
+    { user_id: person, workspace: null, action: 'platform.future_action', details: {} },
+  ];
+  return Array.from({ length: 58 }, (_, i) => {
+    const row = samples[i % samples.length];
+    if (!row) throw new Error('Missing audit sample');
+    return {
+      ...row,
+      id: 'b3425b51-3abb-41fe-8bcb-' + String(i).padStart(12, '0'),
+      at: iso(-i * 3600000),
+      result: row.action === 'operator.refused' ? 'refused' : 'done',
+    };
+  });
+}
 export const platformHandlers = [
+  http.get('*/api/platform/audit', ({ request }) => {
+    const denied = gate();
+    if (denied) return denied;
+    const p = new URL(request.url).searchParams;
+    const page = Number(p.get('page') ?? 1);
+    const limit = Number(p.get('limit') ?? 50);
+    const rows = auditRows().filter((e) => {
+      const day = todayLondon(new Date(e.at));
+      return (
+        day >= (p.get('from') ?? '') &&
+        day <= (p.get('to') ?? '9999-12-31') &&
+        (!p.has('user_id') || e.user_id === p.get('user_id')) &&
+        (!p.has('workspace_id') || e.workspace?.id === p.get('workspace_id')) &&
+        (!p.has('result') || e.result === p.get('result')) &&
+        (!p.has('action') || e.action === p.get('action'))
+      );
+    });
+    return HttpResponse.json({
+      items: rows.slice((page - 1) * limit, page * limit),
+      page,
+      limit,
+      total: rows.length,
+      totalCapped: false,
+    });
+  }),
+
   http.get('*/api/platform/workspaces', () => gate() ?? HttpResponse.json({ items: workspaces })),
 
   // T-0326: setting up a client. The answers are the new ids only, as in the contract (PLAT-3).
