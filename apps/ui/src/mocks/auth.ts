@@ -27,6 +27,8 @@ import {
   mockVisible,
   personaSessionInfo,
   setSignedInModules,
+  setSignupWorkspace,
+  signupWorkspace,
 } from './session.ts';
 import { enterConsoleMock, inConsoleMock, mockIncident, resetPlatformMock } from './platform.ts';
 import type {
@@ -84,6 +86,8 @@ let demoSession = false;
 
 export function enableDemoSession(): void {
   demoSession = true;
+  if (typeof sessionStorage !== 'undefined')
+    setSignupWorkspace(sessionStorage.getItem('demo-new-workspace') ?? undefined);
 }
 
 /** False between the password and the code: /auth/session then answers the MFA step. */
@@ -123,6 +127,7 @@ export function resetAuthMock(): void {
   lockedUntil.clear();
   current = undefined;
   currentWorkspace = undefined;
+  setSignupWorkspace();
   demoSession = false;
   mfaDone = false;
   resetPlatformMock();
@@ -205,13 +210,68 @@ function refused(path: string, message: string) {
 function signedOut(): void {
   current = undefined;
   currentWorkspace = undefined;
+  setSignupWorkspace();
   demoSession = false;
   mfaDone = false;
 }
 
 const usable = (token: string | null | undefined) => !!token && token !== 'expired';
 
+// In a browser demo only. The default matches the closed launch flag.
+const signupOpen = () =>
+  typeof sessionStorage !== 'undefined' && sessionStorage.getItem('demo-signup') === 'on';
+const signupLinks = new Map([
+  ['demo-signup-link', 'new.user@example.test'],
+  ['existing-signup-link', 'pat.packer@example.test'],
+  ['limited-signup-link', 'pat.packer@example.test'],
+]);
+const unavailable = () => problem(404, 'not_found', 'link_unusable');
+
 export const authHandlers = [
+  http.get('*/api/auth/signup', () =>
+    signupOpen() ? new HttpResponse(null, { status: 204 }) : unavailable(),
+  ),
+  http.post('*/api/auth/signup', async ({ request }) => {
+    if (!signupOpen()) return unavailable();
+    const { email } = (await request.json()) as { email: string };
+    return email.includes('@')
+      ? new HttpResponse(null, { status: 202 })
+      : refused('email', 'invalid');
+  }),
+  http.get('*/api/auth/signup/:token', ({ params }) => {
+    const email = signupLinks.get(String(params.token));
+    if (!signupOpen() || !email) return unavailable();
+    return HttpResponse.json({
+      email,
+      existingUser: email === 'pat.packer@example.test',
+      expiresAt: new Date(Date.now() + 86400000).toISOString(),
+    });
+  }),
+  http.post('*/api/auth/signup/complete', async ({ request }) => {
+    const { token, password, name, workspaceName } = (await request.json()) as {
+      token: string;
+      password: string;
+      name?: string;
+      workspaceName: string;
+    };
+    const email = signupLinks.get(token);
+    if (!signupOpen() || !email) return unavailable();
+    if (!workspaceName.trim()) return refused('workspaceName', 'required');
+    if (token === 'limited-signup-link')
+      return problem(429, 'rate_limited', 'locked', { 'retry-after': '120' });
+    const existing = email === 'pat.packer@example.test';
+    if (existing && password !== DEMO_PASSWORD)
+      return problem(401, 'unauthorized', 'invalid_credentials');
+    if (!existing && !name) return refused('name', 'required');
+    if (!existing && password.includes('password')) return breached();
+    signupLinks.delete(token);
+    setSignupWorkspace(workspaceName);
+    current = email;
+    currentWorkspace = undefined;
+    mfaDone = false;
+    return HttpResponse.json<SignInResult>({ next: existing ? 'mfa_code' : 'mfa_setup' });
+  }),
+
   // The CSRF cookie (SEC-1), set as the server sets it, so the SPA asks only once. The mock
   // checks no token.
   http.get(
@@ -243,6 +303,7 @@ export const authHandlers = [
       return problem(401, 'unauthorized', 'invalid_credentials');
     }
     failures.delete(email);
+    setSignupWorkspace();
     current = email;
     mfaDone = false;
     currentWorkspace = undefined;
@@ -420,7 +481,10 @@ export const authHandlers = [
       next:
         ws !== undefined ? null : account.termsAccepted === false ? 'terms' : 'workspace_picker',
       platform: false,
-      workspace: ws === undefined ? null : { id: ws.id, name: ws.name, role: ws.role },
+      workspace:
+        ws === undefined
+          ? null
+          : { id: ws.id, name: signupWorkspace?.name ?? ws.name, role: ws.role },
       modules: ws?.modules ?? { website_connector: false, advertising: false },
       ...(ws === undefined ? NOTHING_VISIBLE : mockVisible()),
       incident: mockIncident(),

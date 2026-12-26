@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { useState, type SyntheticEvent } from 'react';
 import { Button } from '../../kit/Button.tsx';
 import { Field, Input } from '../../kit/Field.tsx';
+import { useSignupOpen } from '../../auth/onboarding.ts';
 import { authApi } from '../../auth/api.ts';
 import type { SignInResult } from '../../auth/shapes.ts';
 import { AuthFrame, Notice, authLink } from './layout.tsx';
@@ -14,6 +15,8 @@ type Failure = { kind: 'invalid' } | { kind: 'locked'; minutes: number } | { kin
  */
 export function SignInPage() {
   const navigate = useNavigate();
+  const signup = useSignupOpen();
+  const open = signup.data === true && !signup.isError && !signup.isFetching;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [missing, setMissing] = useState<{ email?: string; password?: string }>({});
@@ -55,9 +58,19 @@ export function SignInPage() {
   return (
     <AuthFrame
       title="Sign in"
-      intro="Use the email your workspace admin invited."
+      intro={
+        open
+          ? 'Enter the email you use for OmniBridge.'
+          : 'Use the email your workspace admin invited.'
+      }
       below={
-        <>OmniBridge is invite-only. If you do not have an account, ask your workspace admin.</>
+        open ? (
+          <Link to="/signup" className={authLink}>
+            Create an account
+          </Link>
+        ) : (
+          <>OmniBridge is invite-only. If you do not have an account, ask your workspace admin.</>
+        )
       }
     >
       <form noValidate onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">

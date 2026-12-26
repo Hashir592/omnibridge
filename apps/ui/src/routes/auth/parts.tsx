@@ -2,6 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import { Check, Circle, Clock } from 'lucide-react';
 import { useState } from 'react';
+import { getPersona } from '../../app/persona.ts';
+import { readSession } from '../../app/session.tsx';
+import type { SessionInfo } from '../../auth/shapes.ts';
+import { setupQuery } from '../../auth/onboarding.ts';
 import { authApi } from '../../auth/api.ts';
 import { Field, Input } from '../../kit/Field.tsx';
 import { cn } from '../../lib/cn.ts';
@@ -123,6 +127,20 @@ export function useEnterApp() {
   const navigate = useNavigate();
   return async (to: '/' | '/workspaces' | '/sign-in/terms' | '/sign-in/password-change') => {
     qc.removeQueries();
+    if (to === '/') {
+      // Only check setup after MFA, terms and workspace choice. Reuse the same session in the app.
+      const result = await qc
+        .query({ queryKey: ['auth-session', getPersona()], queryFn: readSession })
+        .catch(() => undefined);
+      const info = result?.ok ? (result.body as SessionInfo) : undefined;
+      if (!info?.next && info?.workspace?.role === 'admin') {
+        const setup = await qc.query(setupQuery).catch(() => undefined);
+        if (!setup?.finished) {
+          await navigate({ to: '/setup' });
+          return;
+        }
+      }
+    }
     await navigate({ to });
   };
 }
