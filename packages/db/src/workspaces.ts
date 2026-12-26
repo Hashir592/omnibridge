@@ -1,6 +1,6 @@
-import type { TenantContext } from '@omnibridge/core';
+import type { ProviderMode, TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
-import type { MainDb } from './schema.ts';
+import type { ChannelProvider, MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
 export interface NewWorkspace {
@@ -54,14 +54,26 @@ export async function setWorkspaceModule(
   return rows[0]?.ok === true;
 }
 
+/** A step of the first-run wizard (TEN-9); the contract's SETUP_STEPS gives their order. */
+export type SetupStep = 'mfa' | 'companies' | 'channels' | 'carriers' | 'users';
+
+/** For each step: whether the real thing exists now, and whether an admin skipped it. */
+export type WorkspaceSetup = Record<SetupStep, { done: boolean; skipped: boolean }>;
+
 const numberOrNull = (value: string | null) => (value === null ? null : Number(value));
 
 /** app.workspaces (TEN-6, TEN-10), behind forced RLS: a context sees its own workspace only. */
 export class WorkspaceRepository {
   readonly #db: Kysely<MainDb>;
+  readonly #environment: ProviderMode;
 
-  constructor(db: Kysely<MainDb>) {
+  /**
+   * `environment`: the provider environment this process talks to (PROVIDER_MODE); only `setup`
+   * uses it. Defaults to `mock` (dev and CI), as for the credential store.
+   */
+  constructor(db: Kysely<MainDb>, options: { environment?: ProviderMode } = {}) {
     this.#db = db;
+    this.#environment = options.environment ?? 'mock';
   }
 
   /** Creates the workspace `ctx.workspaceId`; the RLS check allows no other id. */
@@ -134,6 +146,77 @@ export class WorkspaceRepository {
         UPDATE app.workspaces SET group_midnight_grace_hours = ${hours}
          WHERE id = ${ctx.workspaceId}::uuid`.execute(trx);
       return Number(rows[0].hours);
+    });
+  }
+
+  /**
+   * TEN-9: the first-run wizard, worked out from what is there now; only a skip is stored. An
+   * account is connected as on the Connections page (connectionStatus): not archived, and with an
+   * active token of this environment; one that needs signing in again or is paused still counts.
+   */
+  async setup(ctx: TenantContext, now: Date): Promise<WorkspaceSetup | undefined> {
+    const connected = (providers: readonly ChannelProvider[]) => sql<boolean>`EXISTS (
+      SELECT 1 FROM app.channel_accounts a
+        JOIN app.credentials c ON c.workspace_id = a.workspace_id AND c.channel_account_id = a.id
+       WHERE a.workspace_id = w.id AND a.archived_at IS NULL
+         AND a.provider = ANY (${[...providers]}::text[])
+         AND c.slot = 'current' AND c.is_active AND c.environment = ${this.#environment})`;
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{
+        skipped: string[];
+        companies: boolean;
+        channels: boolean;
+        carriers: boolean;
+        users: boolean;
+      }>`
+        SELECT w.setup_skipped AS skipped,
+               EXISTS (SELECT 1 FROM app.companies c WHERE c.workspace_id = w.id) AS companies,
+               ${connected(['amazon', 'ebay', 'website'])} AS channels,
+               ${connected(['evri', 'dpd'])} AS carriers,
+               ((SELECT count(*) FROM app.memberships m WHERE m.workspace_id = w.id) > 1
+                OR EXISTS (SELECT 1 FROM app.invites i
+                            WHERE i.workspace_id = w.id AND i.accepted_at IS NULL
+                              AND i.revoked_at IS NULL AND i.expires_at > ${now})) AS users
+          FROM app.workspaces w
+         WHERE w.id = ${ctx.workspaceId}::uuid`.execute(trx),
+    );
+    const row = rows[0];
+    if (row === undefined) return undefined;
+    const step = (name: SetupStep, done: boolean) => ({
+      done,
+      skipped: row.skipped.includes(name),
+    });
+    return {
+      // Nobody is in a workspace before MFA (USR-4), so whoever asks has it.
+      mfa: step('mfa', true),
+      companies: step('companies', row.companies),
+      channels: step('channels', row.channels),
+      carriers: step('carriers', row.carriers),
+      users: step('users', row.users),
+    };
+  }
+
+  /**
+   * Skips a step of the wizard, or takes it up again. Says whether that changed anything;
+   * undefined when the workspace is not there.
+   */
+  async setSetupStep(
+    ctx: TenantContext,
+    step: SetupStep,
+    skipped: boolean,
+  ): Promise<boolean | undefined> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ steps: string[] }>`
+        SELECT setup_skipped AS steps FROM app.workspaces
+         WHERE id = ${ctx.workspaceId}::uuid FOR NO KEY UPDATE`.execute(trx);
+      const before = rows[0]?.steps;
+      if (before === undefined) return undefined;
+      if (before.includes(step) === skipped) return false;
+      const after = skipped ? [...before, step] : before.filter((s) => s !== step);
+      await sql`
+        UPDATE app.workspaces SET setup_skipped = ${after}::text[]
+         WHERE id = ${ctx.workspaceId}::uuid`.execute(trx);
+      return true;
     });
   }
 }

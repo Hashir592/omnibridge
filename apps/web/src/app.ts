@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import {
   contractRoutes,
+  SETUP_STEPS,
   type AuditEvent as AuditEventBody,
   type AuditFilters,
   type Company,
@@ -10,6 +11,7 @@ import {
   type AnyRoute,
   type JobProgress,
   type ModuleToggle,
+  type NewCompanyBody,
 } from '@omnibridge/contract';
 import {
   ApiError,
@@ -26,7 +28,9 @@ import {
   type Company as CompanyRecord,
   type CompanyAddress,
   type CompanyRepository,
+  type NewCompany,
   type WorkspaceRepository,
+  type WorkspaceSetup,
   type ChannelAccountRepository,
   type DeletionLog,
 } from '@omnibridge/db';
@@ -97,7 +101,7 @@ export interface JobProgressReader {
 export interface TenantDirectory {
   workspaces: Pick<
     WorkspaceRepository,
-    'create' | 'get' | 'groupGraceHours' | 'setGroupGraceHours'
+    'create' | 'get' | 'groupGraceHours' | 'setGroupGraceHours' | 'setup' | 'setSetupStep'
   >;
   companies: Pick<CompanyRepository, 'create' | 'list' | 'get' | 'update'>;
 }
@@ -221,6 +225,18 @@ async function check(fn: () => Promise<boolean>): Promise<Health['db_main']> {
   }
 }
 
+/** TEN-9: the wizard's steps in its order. What exists is done, also when it was skipped before. */
+const setupView = (setup: WorkspaceSetup) => {
+  const steps = SETUP_STEPS.map((step) => {
+    const { done, skipped } = setup[step];
+    return {
+      step,
+      state: done ? ('done' as const) : skipped ? ('skipped' as const) : ('todo' as const),
+    };
+  });
+  return { steps, finished: steps.every((s) => s.state !== 'todo') };
+};
+
 const companyView = (c: CompanyRecord): Company => ({
   id: c.id,
   legal_name: c.legalName,
@@ -258,6 +274,22 @@ const auditedCompany = (c: CompanyRecord) => {
     badge_colour: c.badgeColour,
   };
 };
+
+const newCompany = (body: NewCompanyBody): NewCompany => ({
+  legalName: body.legal_name,
+  tradingName: body.trading_name,
+  companyNumber: body.company_number ?? null,
+  vatNumber: body.vat_number ?? null,
+  registeredAddress: companyAddress(body.registered_address),
+  ...(body.vat_period === undefined ? {} : { vatPeriod: body.vat_period }),
+  ...(body.is_fulfilment_provider === undefined
+    ? {}
+    : { isFulfilmentProvider: body.is_fulfilment_provider }),
+  ...(body.is_purchasing_company === undefined
+    ? {}
+    : { isPurchasingCompany: body.is_purchasing_company }),
+  ...(body.badge_colour === undefined ? {} : { badgeColour: body.badge_colour }),
+});
 
 export function buildWebApp({
   logger,
@@ -491,6 +523,25 @@ export function buildWebApp({
       }
       return { status: 200, body: companyDetail(saved.after) };
     },
+    addCompany: async ({ body, tenant, session, request }) => {
+      const { companies } = needDirectory();
+      const id = await companies.create(tenant, newCompany(body));
+      // The new company is not yet in this request's own list, so it is read back over the workspace.
+      const added = await needTenancy().runWorkspace(
+        { workspaceId: tenant.workspaceId, userId: session.userId },
+        (ctx) => companies.get(ctx, id),
+      );
+      if (added !== undefined) {
+        await needAudit().record(tenant, {
+          action: 'company.added',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: id,
+          after: auditedCompany(added),
+          ip: request.ip,
+        });
+      }
+      return { status: 201, body: { id } };
+    },
     getWorkspaceSettings: async ({ tenant }) => {
       const hours = await needDirectory().workspaces.groupGraceHours(tenant);
       if (hours === undefined) throw new ApiError({ status: 404, code: 'not_found' });
@@ -512,6 +563,31 @@ export function buildWebApp({
         });
       }
       return { status: 200, body: { group_midnight_grace_hours: hours } };
+    },
+    getWorkspaceSetup: async ({ tenant }) => {
+      const setup = await needDirectory().workspaces.setup(tenant, new Date());
+      if (setup === undefined) throw new ApiError({ status: 404, code: 'not_found' });
+      return { status: 200, body: setupView(setup) };
+    },
+    putWorkspaceSetupStep: async ({ params, body, tenant, session, request }) => {
+      const { workspaces } = needDirectory();
+      const { step } = params;
+      const changed = await workspaces.setSetupStep(tenant, step, body.skipped);
+      // Skipping what is skipped is not an edit (AUD-1).
+      if (changed === true) {
+        await needAudit().record(tenant, {
+          action: 'workspace.setup_step_changed',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: tenant.workspaceId,
+          // The step on one side only: the log keeps what differs, so on both it would be lost.
+          before: { skipped: !body.skipped },
+          after: { step, skipped: body.skipped },
+          ip: request.ip,
+        });
+      }
+      const setup = await workspaces.setup(tenant, new Date());
+      if (setup === undefined) throw new ApiError({ status: 404, code: 'not_found' });
+      return { status: 200, body: setupView(setup) };
     },
     createWorkspace: async ({ body, platform }) => {
       const { workspaces } = needDirectory();
@@ -546,21 +622,7 @@ export function buildWebApp({
               detail: 'The workspace is archived',
             });
           }
-          return companies.create(ctx, {
-            legalName: body.legal_name,
-            tradingName: body.trading_name,
-            companyNumber: body.company_number ?? null,
-            vatNumber: body.vat_number ?? null,
-            registeredAddress: companyAddress(body.registered_address),
-            ...(body.vat_period === undefined ? {} : { vatPeriod: body.vat_period }),
-            ...(body.is_fulfilment_provider === undefined
-              ? {}
-              : { isFulfilmentProvider: body.is_fulfilment_provider }),
-            ...(body.is_purchasing_company === undefined
-              ? {}
-              : { isPurchasingCompany: body.is_purchasing_company }),
-            ...(body.badge_colour === undefined ? {} : { badgeColour: body.badge_colour }),
-          });
+          return companies.create(ctx, newCompany(body));
         },
       );
       if (id === undefined) throw new ApiError({ status: 404, code: 'not_found' });

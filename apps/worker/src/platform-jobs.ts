@@ -58,6 +58,7 @@ export async function startPlatformJobs({
   logger,
   onDbError,
   sendPlatformEmails,
+  sendSignupLinks,
   notices,
   sendDigest,
   scanPlatform,
@@ -85,6 +86,8 @@ export async function startPlatformJobs({
   onDbError: PoolErrorHandler;
   /** Emails critical platform notices to platform admins (T-0502); returns how many were sent. */
   sendPlatformEmails: () => Promise<number>;
+  /** T-0205 (TEN-8): mails the sign-up links that wait, every minute; returns how many were sent. */
+  sendSignupLinks: () => Promise<number>;
   /** Resolved platform notices past retention (ADR-071 4a), as ob_worker. */
   notices: Pick<PlatformHousekeeping, 'purgePlatformNotices'>;
   /** OPS-6: the daily health digest; returns how many were sent. */
@@ -220,6 +223,10 @@ export async function startPlatformJobs({
       'notify.platform-email-sweep': async () => {
         const sent = await sendPlatformEmails();
         if (sent > 0) logger.info({ event: 'notify.platform_emails', count: sent }, 'sent');
+      },
+      'auth.signup-mails': async () => {
+        const sent = await sendSignupLinks();
+        if (sent > 0) logger.info({ event: 'auth.signup_mails', count: sent }, 'sent');
       },
     },
     logger,

@@ -21,6 +21,7 @@ export {
   renderNotificationEmail,
   renderPasswordReset,
   renderPlatformDigest,
+  renderSignupLink,
   type DigestNumbers,
   type Email,
 } from './templates.ts';

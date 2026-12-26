@@ -199,7 +199,10 @@ const app = buildWebApp({
   checks,
   tenancy,
   directory: {
-    workspaces: new WorkspaceRepository(main.db),
+    // The first-run wizard asks whether an account is connected (TEN-9).
+    workspaces: new WorkspaceRepository(main.db, {
+      environment: providerModeFrom(process.env.PROVIDER_MODE),
+    }),
     companies: new CompanyRepository(main.db),
   },
   audit: new AuditLog(main.db),

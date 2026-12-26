@@ -839,6 +839,58 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/auth/signup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Whether open sign-up is on */
+    get: operations['getSignup'];
+    put?: never;
+    /** Email a sign-up link */
+    post: operations['startSignup'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/auth/signup/{token}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A sign-up link */
+    get: operations['getSignupLink'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/auth/signup/complete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Make a workspace from a sign-up link */
+    post: operations['completeSignup'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/auth/terms': {
     parameters: {
       query?: never;
@@ -1127,7 +1179,8 @@ export interface paths {
     /** Companies the signed-in user may see */
     get: operations['listCompanies'];
     put?: never;
-    post?: never;
+    /** Add a company to your own workspace */
+    post: operations['addCompany'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4634,6 +4687,40 @@ export interface paths {
     get: operations['getWorkspaceSettings'];
     /** Change the workspace settings */
     put: operations['putWorkspaceSettings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workspace/setup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The first-run wizard: which steps are done or skipped */
+    get: operations['getWorkspaceSetup'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/workspace/setup/steps/{step}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Skip a step of the first-run wizard, or take it up again */
+    put: operations['putWorkspaceSetupStep'];
     post?: never;
     delete?: never;
     options?: never;
@@ -11075,6 +11162,18 @@ export interface components {
       /** @enum {string} */
       next: 'mfa_code' | 'mfa_setup';
     };
+    SignupInfo: {
+      email: string;
+      existingUser: boolean;
+      /** Format: date-time */
+      expiresAt: string;
+    };
+    SignupInfoInput: {
+      email: string;
+      existingUser: boolean;
+      /** Format: date-time */
+      expiresAt: string;
+    };
     SkuListing: {
       /** Format: uuid */
       channel_account_id: string;
@@ -12228,6 +12327,24 @@ export interface components {
     };
     WorkspaceSettingsInput: {
       group_midnight_grace_hours: number;
+    };
+    WorkspaceSetup: {
+      finished: boolean;
+      steps: {
+        /** @enum {string} */
+        state: 'todo' | 'done' | 'skipped';
+        /** @enum {string} */
+        step: 'mfa' | 'companies' | 'channels' | 'carriers' | 'users';
+      }[];
+    };
+    WorkspaceSetupInput: {
+      finished: boolean;
+      steps: {
+        /** @enum {string} */
+        state: 'todo' | 'done' | 'skipped';
+        /** @enum {string} */
+        step: 'mfa' | 'companies' | 'channels' | 'carriers' | 'users';
+      }[];
     };
     WorkspaceStatusChange: {
       /** Format: uuid */
@@ -14253,6 +14370,9 @@ export interface operations {
           | 'workspace.status_changed'
           | 'workspace.module_changed'
           | 'workspace.settings_changed'
+          | 'workspace.signed_up'
+          | 'workspace.setup_step_changed'
+          | 'company.added'
           | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
@@ -14443,6 +14563,9 @@ export interface operations {
           | 'workspace.status_changed'
           | 'workspace.module_changed'
           | 'workspace.settings_changed'
+          | 'workspace.signed_up'
+          | 'workspace.setup_step_changed'
+          | 'company.added'
           | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
@@ -15238,6 +15361,171 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  getSignup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  startSignup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          email: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  getSignupLink: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        token: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SignupInfo'];
+        };
+      };
+    };
+  };
+  completeSignup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          name?: string;
+          password: string;
+          token: string;
+          workspaceName: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SignInResult'];
+        };
       };
     };
   };
@@ -16228,6 +16516,59 @@ export interface operations {
           'application/json': {
             items: components['schemas']['Company'][];
           };
+        };
+      };
+    };
+  };
+  addCompany: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          badge_colour?: string;
+          company_number?: string | null;
+          is_fulfilment_provider?: boolean;
+          is_purchasing_company?: boolean;
+          legal_name: string;
+          registered_address: components['schemas']['AddressInput'];
+          trading_name: string;
+          vat_number?: string | null;
+          /** @enum {string} */
+          vat_period?: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Created'];
         };
       };
     };
@@ -27039,6 +27380,90 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WorkspaceSettings'];
+        };
+      };
+    };
+  };
+  getWorkspaceSetup: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WorkspaceSetup'];
+        };
+      };
+    };
+  };
+  putWorkspaceSetupStep: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        step: 'mfa' | 'companies' | 'channels' | 'carriers' | 'users';
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          skipped: boolean;
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WorkspaceSetup'];
         };
       };
     };
