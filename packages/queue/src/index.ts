@@ -149,6 +149,7 @@ export {
   securityScanJob,
   securityScanSweepJob,
   workspaceCloseJob,
+  workspaceEndAccountsJob,
   syncPollJob,
   SYNC_STREAMS,
   type SyncStreamName,

@@ -29,7 +29,7 @@ const REFILL_MS = 5_000;
 
 export type AmazonReviewResult =
   | { skipped: 'disconnected' }
-  | { held: 'maintenance' | 'kill_switch' }
+  | { held: 'maintenance' | 'kill_switch' | 'closed' }
   | { sent: number; notEligible: number; refused: number };
 
 export interface AmazonReviewDeps {
@@ -40,7 +40,7 @@ export interface AmazonReviewDeps {
   gate(
     ctx: TenantContext,
     channelAccountId: string,
-  ): Promise<{ maintenance: boolean; paused: boolean }>;
+  ): Promise<{ maintenance: boolean; paused: boolean; closed: boolean }>;
   logger: Logger;
 }
 
@@ -63,9 +63,9 @@ export function amazonReviewHandler(
         deps.ports.tenancy.runWorkspace({ workspaceId }, fn);
       const held = async (
         ctx: TenantContext,
-      ): Promise<'maintenance' | 'kill_switch' | undefined> => {
-        const { maintenance, paused } = await deps.gate(ctx, id);
-        return maintenance ? 'maintenance' : paused ? 'kill_switch' : undefined;
+      ): Promise<'closed' | 'maintenance' | 'kill_switch' | undefined> => {
+        const { maintenance, paused, closed } = await deps.gate(ctx, id);
+        return closed ? 'closed' : maintenance ? 'maintenance' : paused ? 'kill_switch' : undefined;
       };
 
       const done = { sent: 0, notEligible: 0, refused: 0 };

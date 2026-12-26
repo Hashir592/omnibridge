@@ -13,7 +13,7 @@ import { OutboundWriteRepository } from './outbound.ts';
 import { RefundStock } from './refund-stock.ts';
 import type { MainDb } from './schema.ts';
 import { StockEngine } from './stock.ts';
-import { Tenancy, withTenantTransaction } from './tenant.ts';
+import { Tenancy, withBoundTenant, withTenantTransaction } from './tenant.ts';
 
 const ROLES = ['ob_owner', 'ob_app'] as const;
 const p = (n: number) => pence(BigInt(n));
@@ -3021,6 +3021,63 @@ describe('order ingest (T-1001)', () => {
       5,
     );
     expect(hidden.items.map((m) => [m.orderRef, m.companyVisible])).toEqual([[null, false]]);
+  });
+
+  it('[INV-5][CAP-8] the change log reads the orders of its page, not every order line of the workspace', async () => {
+    const LINES = 2_000;
+    const w = await world();
+    const owner = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
+    await ingest.apply(w.ctx, w.account, [order()]);
+    // The same order, line and movement again and again, each under its own IDs.
+    // Made-up history: paid orders take no new lines, so the triggers stay out of it.
+    await owner.query(`SET session_replication_role = 'replica'`);
+    const copies = (table: string, where: string, own: string) =>
+      owner.query(
+        `INSERT INTO app.${table}
+         SELECT (jsonb_populate_record(t, jsonb_build_object(${own}))).*
+           FROM app.${table} t CROSS JOIN generate_series(1, ${String(LINES)}) g
+          WHERE t.workspace_id = $1 AND ${where}`,
+        [w.ctx.workspaceId],
+      );
+    const id = (kind: string) => `md5(t.workspace_id::text || '${kind}' || g)::uuid`;
+    await copies(
+      'orders',
+      'TRUE',
+      `'id', ${id('order')}, 'external_order_id', 'COPY-' || g,
+       'pii_subject', 'COPY-' || g`,
+    );
+    const line = `(SELECT min(order_line_id) FROM app.stock_movements
+                    WHERE workspace_id = $1 AND kind = 'reserve')`;
+    await copies(
+      'order_lines',
+      `t.id::text = ${line}`,
+      `'id', ${id('line')}, 'order_id', ${id('order')}, 'external_line_id', 'COPY-' || g`,
+    );
+    await copies(
+      'stock_movements',
+      `t.kind = 'reserve' AND t.order_line_id = ${line}`,
+      `'id', ${id('move')}, 'order_line_id', ${id('line')}, 'source_id', ${id('line')}`,
+    );
+    await owner.query('ANALYZE app.orders, app.order_lines, app.stock_movements');
+    await owner.end();
+
+    const { refs, read } = await withBoundTenant(db, w.ctx, async (trx, bound) => {
+      // The difference: PostgreSQL also counts what this connection read just before.
+      const linesRead = async () => {
+        const { rows } = await sql<{ n: string }>`
+          SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS n
+            FROM pg_stat_xact_user_tables
+           WHERE schemaname = 'app' AND relname = 'order_lines'`.execute(trx);
+        return Number(rows[0]?.n);
+      };
+      const before = await linesRead();
+      const log = await stock.listMovements(bound, { kind: 'reserve', offset: 0, limit: 50 }, 100);
+      return { refs: log.items.map((m) => m.orderRef), read: (await linesRead()) - before };
+    });
+    expect(refs).toHaveLength(50);
+    expect(refs.every((ref) => ref !== null)).toBe(true);
+    expect(read).toBeGreaterThanOrEqual(50);
+    expect(read).toBeLessThan(LINES / 10);
   });
 
   it('[TEN-5][TEN-1] orders, lines, refunds and VAT rows are company-scoped: another company sees none', async () => {

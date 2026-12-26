@@ -96,10 +96,44 @@ describe('outbound writes, switches and rate limits (T-0702)', () => {
     expect(await asTenant(ctx, () => writes.gate(ctx, paused))).toEqual({
       maintenance: false,
       paused: true,
+      closed: false,
     });
     expect(await asTenant(ctx, () => writes.gate(ctx, other))).toEqual({
       maintenance: false,
       paused: false,
+      closed: false,
+    });
+  });
+
+  it('[PLAT-2] an archived workspace is closed at the gate and its waiting write is cancelled; a suspended one is not', async () => {
+    const ctx = tenant();
+    const account = await newAccount(ctx);
+    const writes = new OutboundWriteRepository(db);
+    const now = at('2026-11-21T12:00:00.000Z');
+    const { id } = await asTenant(ctx, () =>
+      writes.insert(
+        ctx,
+        {
+          channelAccountId: account,
+          provider: 'ebay',
+          operation: 'ebay.stock_push',
+          urgent: false,
+          idempotencyKey: randomUUID(),
+          payload: {},
+        },
+        now,
+      ),
+    );
+    const become = (status: string) =>
+      owner.query('UPDATE app.workspaces SET status = $2 WHERE id = $1', [ctx.workspaceId, status]);
+    await become('suspended');
+    expect(await asTenant(ctx, () => writes.gate(ctx, account))).toMatchObject({ closed: false });
+    await become('archived');
+    expect(await asTenant(ctx, () => writes.gate(ctx, account))).toMatchObject({ closed: true });
+    await asTenant(ctx, () => writes.cancel(ctx, id, now));
+    expect(await asTenant(ctx, () => writes.get(ctx, id))).toMatchObject({
+      state: 'cancelled',
+      attempts: 0,
     });
   });
 
@@ -122,10 +156,12 @@ describe('outbound writes, switches and rate limits (T-0702)', () => {
       expect(await asTenant(a, () => writes.gate(a, accountA))).toEqual({
         maintenance: true,
         paused: false,
+        closed: false,
       });
       expect(await asTenant(b, () => writes.gate(b, accountB))).toEqual({
         maintenance: true,
         paused: false,
+        closed: false,
       });
       const { rows } = await owner.query<{ maintenance: boolean }>(
         'SELECT maintenance FROM app.maintenance_state()',

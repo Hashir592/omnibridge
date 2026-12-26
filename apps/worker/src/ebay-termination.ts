@@ -8,7 +8,12 @@
  * day is left with accounts not done.
  */
 import type { Notifier, TenantContext } from '@omnibridge/core';
-import type { AuditLog, CatalogueRepository, ChannelAccountRepository } from '@omnibridge/db';
+import type {
+  AuditLog,
+  CatalogueRepository,
+  ChannelAccount,
+  ChannelAccountRepository,
+} from '@omnibridge/db';
 import {
   ebayAccountPurgeJob,
   ebayTerminateJob,
@@ -39,6 +44,36 @@ export interface TerminationProgress {
   accountsDone: number;
 }
 
+/** What Disconnect does, by the system: the account is archived and its listings end. */
+export async function endConnection(
+  deps: {
+    accounts: Pick<ChannelAccountRepository, 'archive'>;
+    listings: Pick<CatalogueRepository, 'endAll'>;
+    stock: { onListingsEnded(ctx: TenantContext, listingIds: readonly string[]): Promise<unknown> };
+    audit: Pick<AuditLog, 'record'>;
+  },
+  ctx: TenantContext,
+  account: Pick<ChannelAccount, 'id' | 'provider' | 'companyId' | 'displayName'>,
+  at: Date,
+): Promise<boolean> {
+  const archived = await deps.accounts.archive(ctx, account.id);
+  const ended = await deps.listings.endAll(ctx, account.id, at);
+  if (ended.length > 0) await deps.stock.onListingsEnded(ctx, ended);
+  if (archived) {
+    await deps.audit.record(ctx, {
+      action: 'connection.removed',
+      actor: { kind: 'system' },
+      entityId: account.id,
+      before: {
+        provider: account.provider,
+        company_id: account.companyId,
+        display_name: account.displayName,
+      },
+    });
+  }
+  return archived;
+}
+
 /**
  * ebay.terminate for one workspace: every eBay account that was there when the termination started is
  * archived, as Disconnect does it, so no job reads or writes eBay for it any more; those archived
@@ -57,21 +92,7 @@ export function ebayTerminateHandler(deps: {
     const at = (deps.now ?? (() => new Date()))();
     const ebay = await deps.accounts.listTerminated(ctx);
     for (const account of ebay) {
-      const archived = await deps.accounts.archive(ctx, account.id);
-      const ended = await deps.listings.endAll(ctx, account.id, at);
-      if (ended.length > 0) await deps.stock.onListingsEnded(ctx, ended);
-      if (archived) {
-        await deps.audit.record(ctx, {
-          action: 'connection.removed',
-          actor: { kind: 'system' },
-          entityId: account.id,
-          before: {
-            provider: 'ebay',
-            company_id: account.companyId,
-            display_name: account.displayName,
-          },
-        });
-      }
+      await endConnection(deps, ctx, account, at);
       await deps.queue.send(ebayAccountPurgeJob, {
         ctx,
         channelAccountId: account.id,
@@ -86,14 +107,15 @@ export function ebayTerminateHandler(deps: {
 
 /**
  * ebay.account_purge for one account, in the job's one transaction: its data goes from db-main, and
- * the ebay_termination deletion of its buyer records is queued, seen only when the data is gone. The
+ * the deletion of its buyer records is queued, seen only when the data is gone: the termination's, or
+ * without one the closure's of its workspace (db-main refuses the purge of any other account). The
  * vault journals that run, which is where a restore of an older db-main learns of both.
  */
 export function ebayAccountPurgeHandler(deps: {
   accounts: Pick<ChannelAccountRepository, 'archive' | 'purgeEbay'>;
   queue: Pick<JobQueue, 'send'>;
   now?: () => Date;
-}): JobHandler<{ termination_id: string }> {
+}): JobHandler<{ termination_id?: string | undefined }> {
   return async ({ ctx, envelope, payload }) => {
     const accountId = envelope.channel_account_id;
     if (accountId === undefined) throw new Error('ebay.account_purge needs a channel account');
@@ -104,9 +126,9 @@ export function ebayAccountPurgeHandler(deps: {
       (deps.now ?? (() => new Date()))(),
     );
     await requestDeletion(deps.queue, ctx, {
-      trigger: 'ebay_termination',
+      trigger: payload.termination_id === undefined ? 'workspace_closure' : 'ebay_termination',
       scope: { type: 'channel_account', channel_account_id: accountId },
-      idempotencyKey: `${payload.termination_id}:${accountId}`,
+      idempotencyKey: `${payload.termination_id ?? 'closure'}:${accountId}`,
     });
     return { deleted: Object.values(deleted).reduce((sum, n) => sum + n, 0) };
   };

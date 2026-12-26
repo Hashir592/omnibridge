@@ -13,11 +13,13 @@ import {
   StockEngine,
   Tenancy,
   UserRepository,
+  withTenantTransaction,
   WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
+import { sql } from 'kysely';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
 
@@ -273,6 +275,54 @@ describe('stock routes (T-0901)', () => {
     expect(csv.body).toContain(',RT-1,stock_take,');
     // INV-5: a hand movement's source is the person's name.
     expect(csv.body).toMatch(/,RT-1,stock_take,.*,Admin,/);
+    await server.close();
+  });
+
+  it('[INV-5] the change log and its export name the listing that did not get its number, and why', async () => {
+    const server = app();
+    const made = await call(server, 'POST', `/stock/${W.sku}/adjustments`, {
+      delta: -1,
+      reason: 'damaged',
+      client_ref: randomUUID(),
+    });
+    expect(made.status).toBe(201);
+    const failed = await inW((c) =>
+      withTenantTransaction(db.db, c, (trx) =>
+        sql`UPDATE app.outbound_writes w SET state = 'failed', last_error_code = 'provider.rejected'
+              FROM app.movement_pushes p
+             WHERE p.workspace_id = w.workspace_id AND p.outbound_write_id = w.id
+               AND p.movement_id = ${made.body.id}::uuid`.execute(trx),
+      ),
+    );
+    expect(Number(failed.numAffectedRows)).toBe(1);
+    const log = await call(server, 'GET', `/stock/movements?sku_id=${W.sku}&kind=adjust`);
+    const row = (log.body.items as { id: string; pushes: unknown }[]).find(
+      (m) => m.id === made.body.id,
+    );
+    expect(row?.pushes).toEqual({
+      pending: 0,
+      sent: 0,
+      held: 0,
+      failed: 1,
+      problems: [
+        {
+          listing_id: W.listing,
+          provider: 'ebay',
+          channel_account_id: W.account,
+          channel_account_name: 'eBay main',
+          external_sku: 'RT-1',
+          reason: 'refused',
+          code: 'provider.rejected',
+        },
+      ],
+    });
+    const csv = await server.inject({
+      method: 'GET',
+      url: `/api/stock/movements/export?sku_id=${W.sku}`,
+      headers,
+    });
+    expect(csv.body.split('\r\n')[0]).toMatch(/,pushed_failed_listings$/);
+    expect(csv.body).toContain('RT-1 on eBay main: the channel did not accept it');
     await server.close();
   });
 });

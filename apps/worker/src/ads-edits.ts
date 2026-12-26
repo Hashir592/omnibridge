@@ -61,7 +61,7 @@ export interface AdsEditDeps {
   gate: (
     ctx: TenantContext,
     channelAccountId: string,
-  ) => Promise<{ maintenance: boolean; paused: boolean }>;
+  ) => Promise<{ maintenance: boolean; paused: boolean; closed: boolean }>;
   now?: () => Date;
 }
 
@@ -625,8 +625,10 @@ export function adsEditOperations(
     const gate = await deps.inWorkspace(write.workspaceId, (ctx) =>
       deps.gate(ctx, write.channelAccountId),
     );
-    // Back to the queue, where the switch holds it until it is turned off.
-    if (gate.maintenance || gate.paused) throw new ProviderPending('amazon_ads', now(), {});
+    // Back to the queue, where the switch holds it until it is turned off, or the closed workspace
+    // ends it.
+    if (gate.maintenance || gate.paused || gate.closed)
+      throw new ProviderPending('amazon_ads', now(), {});
   };
 
   const changes: OutboundOperation<{ batch_id: string }> = {

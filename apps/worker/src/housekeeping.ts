@@ -6,6 +6,7 @@ import {
   jobsRetentionJob,
   notifyRetentionJob,
   stockRetentionJob,
+  workspaceEndAccountsJob,
   type JobHandler,
   type JobQueue,
 } from '@omnibridge/queue';
@@ -43,7 +44,9 @@ export function jobsRetentionHandler(deps: {
 /**
  * The daily housekeeping sweep (T-0207). Sessions, reset links and platform notices belong to no
  * workspace, so they are purged here in short calls; every workspace gets one of each of
- * WORKSPACE_JOBS, keyed by the London date (a second sweep that day sends none).
+ * WORKSPACE_JOBS, keyed by the London date (a second sweep that day sends none). An archived one
+ * also gets the end of its connections (PLAT-2): that finds what a restore or an earlier version left,
+ * and its eBay accounts on their day 10.
  */
 export async function sweepHousekeeping({
   auth,
@@ -56,7 +59,7 @@ export async function sweepHousekeeping({
   auth: Pick<AuthStore, 'purgeExpired'>;
   /** ADR-071 4a: resolved platform notices past retention. */
   notices: Pick<PlatformHousekeeping, 'purgePlatformNotices'>;
-  directory: { listIds(): Promise<string[]> };
+  directory: { listIds(): Promise<string[]>; listOpenIds(): Promise<string[]> };
   queue: Pick<JobQueue, 'send'>;
   logger: Logger;
   now?: Date;
@@ -77,11 +80,19 @@ export async function sweepHousekeeping({
   }
   const day = londonDate(now);
   const ids = await directory.listIds();
+  const open = new Set(await directory.listOpenIds());
   for (const workspaceId of ids) {
     for (const job of WORKSPACE_JOBS) {
       await queue.send(job, {
         ctx: { workspaceId, companyIds: [] },
         idempotencyKey: `${job.type}:${day}`,
+        payload: {},
+      });
+    }
+    if (!open.has(workspaceId)) {
+      await queue.send(workspaceEndAccountsJob, {
+        ctx: { workspaceId, companyIds: [] },
+        idempotencyKey: `${workspaceEndAccountsJob.type}:${day}`,
         payload: {},
       });
     }

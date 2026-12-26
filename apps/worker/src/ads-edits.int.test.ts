@@ -10,6 +10,9 @@ import {
   AdsRuleEngine,
   AdsRuleRepository,
   AdsWarehouse,
+  AmazonAccountRepository,
+  AuditLog,
+  CatalogueRepository,
   ChannelAccountRepository,
   CompanyRepository,
   ConnectionRepository,
@@ -38,7 +41,7 @@ import {
   buildMockServer,
   ScenarioStore,
 } from '@omnibridge/provider-mocks';
-import { OutboundQueue } from '@omnibridge/queue';
+import { OutboundQueue, type JobQueue } from '@omnibridge/queue';
 import { startRoleCluster, TOKEN_MARKER, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -50,7 +53,10 @@ import {
   sweepAdsRules,
 } from './ads-rules.ts';
 import { adsProfilesHandler, adsStructureHandler } from './ads.ts';
+import { adsWatchHandler } from './ads-watch.ts';
+import { ebayAccountPurgeHandler } from './ebay-termination.ts';
 import { outboundSendHandler } from './outbound.ts';
+import { workspaceEndAccountsHandler } from './platform-console.ts';
 
 const logger = createLogger({ service: 'test', version: '0', level: 'silent' });
 /** The mock starts campaigns from today on. */
@@ -1153,5 +1159,213 @@ describe('Edits and new campaigns at Amazon Ads (AD-2, SAFE-1, SAFE-2)', () => {
         }
       },
     );
+
+    describe('a workspace that is not active (PLAT-2, DEL-1, AD-5)', () => {
+      const become = (status: 'active' | 'suspended' | 'archived') =>
+        root.query('UPDATE app.workspaces SET status = $2 WHERE id = $1', [A, status]);
+      const sweep = () =>
+        sweepAdsRules({
+          directory: { listIds: () => Promise.resolve([A]) },
+          tenancy,
+          rules: engine(),
+          queue: { send: () => Promise.resolve({ id: randomUUID(), created: true }) },
+          now: clock,
+        });
+      const sent: { type: string; account: string | undefined; payload: unknown }[] = [];
+      const keys: string[] = [];
+      const queue: Pick<JobQueue, 'send'> = {
+        send: (def, input) => {
+          keys.push(input.idempotencyKey);
+          sent.push({ type: def.type, account: input.channelAccountId, payload: input.payload });
+          return Promise.resolve({ id: randomUUID(), created: true });
+        },
+      };
+      const endAccounts = () =>
+        inA((ctx) =>
+          workspaceEndAccountsHandler({
+            workspaces: new WorkspaceRepository(db.db),
+            rules: engine(),
+            accounts: new ChannelAccountRepository(db.db),
+            credentials,
+            listings: new CatalogueRepository(db.db),
+            stock: { onListingsEnded: () => Promise.resolve() },
+            amazon: new AmazonAccountRepository(db.db, { environment: 'mock' }),
+            ads,
+            audit: new AuditLog(db.db),
+            queue,
+            logger,
+            now,
+          })({ ...job('workspace.end_accounts', '', {}), ctx }),
+        );
+      const count = async (from: string) =>
+        (await one<{ n: number }>(`SELECT count(*)::int AS n FROM ${from}`, [A])).n;
+
+      it('[PLAT-2][AD-3] a rule of an archived workspace does not run, and nothing reaches Amazon', async () => {
+        const s = await shop();
+        const k = await keywordOf(s);
+        await figures(s, k.id);
+        const rule = await live(s);
+        clock = rule.nextRunAt;
+        await become('archived');
+        try {
+          expect(await sweep()).toBe(0);
+          expect(await runRule(s, rule.id)).toEqual({ skipped: 'not_due' });
+          expect(jobs).toEqual([]);
+        } finally {
+          await become('active');
+        }
+      });
+
+      it('[PLAT-2][SAFE-2] an edit that waits, or that is looked up when the workspace is archived, is cancelled', async () => {
+        const s = await shop();
+        const c = await campaignOf(s, ADS_CAMPAIGNS.manual);
+        await send([budget(c, c.budget + 100)]);
+        await become('archived');
+        try {
+          expect(await work()).toEqual({ skipped: 'workspace_closed' });
+          await become('active');
+          await send([budget(c, c.budget + 200)]);
+          onLook = async () => {
+            await become('archived');
+          };
+          await workAll();
+          expect(reached).toEqual([]);
+          // Both writes of this shop: the one that waited, and the one that was looked up.
+          const { rows } = await root.query<{ state: string }>(
+            `SELECT state FROM app.outbound_writes
+              WHERE channel_account_id = (SELECT channel_account_id FROM app.ads_profiles
+                                           WHERE workspace_id = $1 AND id = $2)`,
+            [A, s.profile],
+          );
+          expect(rows).toEqual([{ state: 'cancelled' }, { state: 'cancelled' }]);
+        } finally {
+          onLook = () => Promise.resolve();
+          await become('active');
+        }
+      });
+
+      it('[PLAT-2][AD-3] a workspace made active again after a suspension works as before', async () => {
+        const s = await shop();
+        const k = await keywordOf(s);
+        await figures(s, k.id);
+        const rule = await live(s);
+        await become('suspended');
+        await become('active');
+        clock = rule.nextRunAt;
+        expect(await runRule(s, rule.id)).toMatchObject({ changes: 1 });
+        await workAll();
+        expect(reached).toEqual(['update/targets']);
+        await inA((c) => rules().switch(c, by, rule.id, { on: false, expectedVersion: 1 }));
+      });
+
+      // Last: it ends the workspace of this file.
+      it('[PLAT-2][DEL-1][AD-5][EBAY-11] closing stops every rule, deletes every sign-in at once and the marketplace data on day 10', async () => {
+        const s = await shop();
+        const k = await keywordOf(s);
+        await figures(s, k.id);
+        const rule = await live(s);
+        const ebay = randomUUID();
+        await root.query(
+          `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
+           SELECT $1, workspace_id, company_id, 'ebay', 'eBay UK' FROM app.channel_accounts
+            WHERE id = $2`,
+          [ebay, s.account],
+        );
+        await inA((c) => credentials.replace(c, ebay, 'ebay', new Secret(`${TOKEN_MARKER}ebay`)));
+        await root.query(
+          `INSERT INTO app.sync_cursors (workspace_id, channel_account_id, stream, updated_at)
+           VALUES ($1, $2, 'ebay.orders', $3)`,
+          [A, ebay, clock],
+        );
+        const signIns = 'app.credentials WHERE workspace_id = $1';
+        const held = await count(signIns);
+        expect(held).toBeGreaterThan(1);
+
+        // A workspace in use, or suspended, is refused and loses nothing.
+        for (const status of ['active', 'suspended'] as const) {
+          await become(status);
+          await expect(endAccounts()).rejects.toThrow(/archived/);
+        }
+        expect(await count(signIns)).toBe(held);
+
+        await become('archived');
+        // Until its accounts have ended, the hourly watch reads none of them.
+        const watched = () => inA((c) => ads.watched(c));
+        expect(await watched()).toEqual([]);
+        expect(await endAccounts()).toMatchObject({ sign_ins: held, purges: 0 });
+        expect(await count(signIns)).toBe(0);
+        expect(
+          await count('app.channel_accounts WHERE workspace_id = $1 AND archived_at IS NULL'),
+        ).toBe(0);
+        expect(await count('app.ads_rules WHERE workspace_id = $1 AND is_on')).toBe(0);
+        expect(
+          (await watched()).find((a) => a.channelAccountId === s.account)?.deletion,
+        ).toMatchObject({ cause: 'disconnected', startedAt: clock });
+        const { rows } = await root.query(
+          `SELECT action, actor_kind FROM app.audit_events
+            WHERE workspace_id = $1 AND entity_id = ANY ($2) AND actor_kind = 'system'
+              AND action IN ('advertising.rule_switched', 'connection.removed') ORDER BY action`,
+          [A, [rule.id, s.account]],
+        );
+        expect(rows).toEqual([
+          { action: 'advertising.rule_switched', actor_kind: 'system' },
+          { action: 'connection.removed', actor_kind: 'system' },
+        ]);
+        expect(sent).toEqual([]);
+        // Every later day finds nothing to end.
+        const nothing = { rules: 0, accounts: 0, sign_ins: 0, purges: 0 };
+        expect(await endAccounts()).toEqual(nothing);
+
+        // Day 10: the Ads data by its own clock, eBay's by this job.
+        await root.query(
+          `UPDATE app.channel_accounts SET archived_at = $2 WHERE workspace_id = $1`,
+          [A, clock],
+        );
+        clock = new Date(clock.getTime() + 10 * 24 * HOUR);
+        await inA((ctx) =>
+          adsWatchHandler({
+            ads,
+            accounts: new ChannelAccountRepository(db.db),
+            audit: new AuditLog(db.db),
+            notifier: notifier(),
+            queue,
+            logger,
+            now,
+          })({ ...job('ads.watch', '', {}), ctx }),
+        );
+        expect(await count('app.ads_rules WHERE workspace_id = $1')).toBe(0);
+        expect(await count('app.ads_campaigns WHERE workspace_id = $1')).toBe(0);
+        sent.length = 0;
+        expect(await endAccounts()).toMatchObject({ purges: 1 });
+        expect(sent).toEqual([{ type: 'ebay.account_purge', account: ebay, payload: {} }]);
+        // A purge that failed for good is sent again the next day: the queue drops a repeated key.
+        const [first] = keys.splice(0).slice(-1);
+        clock = new Date(clock.getTime() + 24 * HOUR);
+        expect(await endAccounts()).toMatchObject({ purges: 1 });
+        expect(keys).toHaveLength(1);
+        expect(keys).not.toContain(first);
+        sent.length = 0;
+        const purge = { ...job('ebay.account_purge', ebay, {}) };
+        await inA((ctx) =>
+          ebayAccountPurgeHandler({
+            accounts: new ChannelAccountRepository(db.db),
+            queue,
+            now,
+          })({ ...purge, ctx }),
+        );
+        expect(await count(`app.sync_cursors WHERE workspace_id = $1`)).toBe(0);
+        expect(sent).toEqual([
+          {
+            type: 'pii.delete',
+            account: ebay,
+            payload: {
+              trigger: 'workspace_closure',
+              scope: { type: 'channel_account', channel_account_id: ebay },
+            },
+          },
+        ]);
+        expect(await endAccounts()).toEqual(nothing);
+      });
+    });
   });
 });

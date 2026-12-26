@@ -129,6 +129,9 @@ export async function startPlatformJobs({
 }): Promise<() => Promise<void>> {
   const platformDb = createMainDb(platformDbConfig('omnibridge-worker-fanout'), onDbError);
   const directory = new WorkspaceDirectory(platformDb.db);
+  // PLAT-2: what reads or writes at a provider is not sent for an archived workspace. amazon.watch
+  // and ads.watch are: they bring its accounts to their day 10, and read nothing for it.
+  const open = { listIds: () => directory.listOpenIds() };
   await registerPlatformHandlers(
     boss,
     {
@@ -166,13 +169,13 @@ export async function startPlatformJobs({
         if (ended > 0) logger.warn({ event: 'queue.released', count: ended }, 'failed jobs ended');
       },
       'outbound.recover-sweep': async () => {
-        await recoverOutbound(directory);
+        await recoverOutbound(open);
       },
       'shipping.watch-sweep': async () => {
         await watchShipping(directory);
       },
       'connections.token-watch-sweep': async () => {
-        await watchTokens(directory);
+        await watchTokens(open);
       },
       'finance.daily-sweep': async () => {
         const workspaces = await runFinance(directory);
@@ -182,7 +185,7 @@ export async function startPlatformJobs({
         await tellReminders(directory);
       },
       'ebay.hourly-sweep': async () => {
-        await runEbayHourly(directory);
+        await runEbayHourly(open);
       },
       'amazon.watch-sweep': async () => {
         await watchAmazon(directory);
@@ -191,7 +194,7 @@ export async function startPlatformJobs({
         await watchAds(directory);
       },
       'ads.rules-sweep': async () => {
-        await runAdsRules(directory);
+        await runAdsRules(open);
       },
       'ads.queue': async () => {
         await askNextAdsReport();
@@ -209,12 +212,12 @@ export async function startPlatformJobs({
           logger.error({ event: 'ebay.termination_overdue' }, 'eBay termination overdue');
       },
       'listings.discover-sweep': async () => {
-        const workspaces = await discoverListings(directory);
+        const workspaces = await discoverListings(open);
         logger.info({ event: 'listings.discover_sweep', count: workspaces }, 'discovery sent');
       },
       // M10: order polls every 5 minutes (CAP-6) and the nightly orphan sweep (FA-10).
       'orders.sync-sweep': async () => {
-        await sweepOrdersSync({ directory, queue });
+        await sweepOrdersSync({ directory: open, queue });
       },
       'orders.orphan-sweep': async () => {
         const workspaces = await sweepOrderOrphans({ directory, queue });

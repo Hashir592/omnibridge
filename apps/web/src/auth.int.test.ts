@@ -1432,6 +1432,37 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     await server.close();
   });
 
+  it('[TEN-8][USR-7][CAP-3] S5-20261226-03: a flood of sign-ups drops no password reset', async () => {
+    const user = await makeUser();
+    await signupFlag(true);
+    let go = () => {};
+    const held = new Promise<void>((resolve) => {
+      go = resolve;
+    });
+    let started = 0;
+    // Sign-ups that wait for the database.
+    const slow = new Proxy(store, {
+      get: (target, name) => {
+        if (name === 'requestSignup') {
+          return () => {
+            started += 1;
+            return held.then(() => 'capped' as const);
+          };
+        }
+        const value: unknown = Reflect.get(target, name, target);
+        return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+      },
+    });
+    const auth = new AuthService({ ...serviceOptions(), store: slow });
+    for (let i = 0; i < 70; i += 1) await auth.startSignup(signupEmail(), '203.0.113.60');
+    expect(started).toBe(64);
+    notified.reset.length = 0;
+    auth.forgotPassword(user.email, '203.0.113.61');
+    go();
+    await auth.idle();
+    expect(notified.reset).toHaveLength(1);
+  });
+
   it('[TEN-8] guessing links from one address stops at 30 an hour', async () => {
     await signupFlag(true);
     const server = app();

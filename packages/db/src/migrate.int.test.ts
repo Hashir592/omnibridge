@@ -180,6 +180,9 @@ describe('db-main roles and migrations', () => {
       '0120_public_signup',
       '0121_validate_setup_skipped',
       '0122_platform_audit_read',
+      '0123_closed_workspaces',
+      '0124_signup_counter',
+      '0125_signup_counter_indexes',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });
