@@ -396,6 +396,25 @@ describe('Amazon review requests (CS-5, SAFE-2, SAFE-3)', () => {
     expect(await run(id)).toMatchObject({ sent: 1 });
   });
 
+  it('[PLAT-2] an archived workspace asks for no review', async () => {
+    const { id } = await connect();
+    const o = await order(id);
+    const become = (status: string) =>
+      root.query(
+        `UPDATE app.workspaces w SET status = $2 FROM app.channel_accounts c
+          WHERE c.id = $1 AND w.id = c.workspace_id`,
+        [id, status],
+      );
+    await become('archived');
+    try {
+      expect(await run(id)).toEqual({ held: 'closed' });
+    } finally {
+      await become('active');
+    }
+    expect(calls).not.toContain(LOOK);
+    expect(await result(o)).toBeUndefined();
+  });
+
   it('[SAFE-2][RL-1] a request tried again after a 429 reads the switches again', async () => {
     const { id, seller } = await connect();
     const o = await order(id);

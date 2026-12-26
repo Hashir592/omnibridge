@@ -443,7 +443,7 @@ export const DeletionScope = z.discriminatedUnion('type', [
     .strict(),
   /** These records (erasure and eBay account deletion, after a search). */
   z.object({ type: z.literal('refs'), pii_refs: z.array(uuid).min(1).max(5000) }).strict(),
-  /** Every record of one channel account (Amazon revocation, eBay termination). */
+  /** Every record of one channel account (Amazon revocation, eBay termination, closure). */
   z.object({ type: z.literal('channel_account'), channel_account_id: uuid }).strict(),
   /** Every record and key of the workspace (closure). */
   z.object({ type: z.literal('workspace') }).strict(),
@@ -458,7 +458,7 @@ export const TRIGGER_SCOPES: Readonly<Record<DeletionTrigger, readonly DeletionS
   ebay_account_deletion: ['refs'],
   amazon_revocation: ['channel_account'],
   ebay_termination: ['channel_account'],
-  workspace_closure: ['workspace'],
+  workspace_closure: ['workspace', 'channel_account'],
 };
 
 export const DeleteRequest = z

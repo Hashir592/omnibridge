@@ -194,9 +194,17 @@ describe('deletion service in the vault [DEL-1][DEL-2][DEL-3][AT-8]', () => {
     const [ended, endedRun] = [randomUUID(), randomUUID()];
     await del({ type: 'channel_account', channel_account_id: ended }, 'ebay_termination', endedRun);
     expect(accounts()).toEqual([...before, [runId, empty], [endedRun, ended]]);
+    // DEL-1 (7): so does the closure of its workspace, for each eBay account.
+    const [closed, closedRun] = [randomUUID(), randomUUID()];
+    await del(
+      { type: 'channel_account', channel_account_id: closed },
+      'workspace_closure',
+      closedRun,
+    );
+    expect(accounts().slice(before.length + 2)).toEqual([[closedRun, closed]]);
     // No other trigger does.
     await del({ type: 'expiry' }, 'expiry');
-    expect(accounts()).toHaveLength(before.length + 2);
+    expect(accounts()).toHaveLength(before.length + 3);
   });
 
   it('[AT-8] expiry deletes at day 25 after delivery and not at day 24', async () => {

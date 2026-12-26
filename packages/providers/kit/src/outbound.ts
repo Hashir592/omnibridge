@@ -130,7 +130,9 @@ export interface OutboundPorts {
     gate(
       ctx: TenantContext,
       channelAccountId: string,
-    ): Promise<{ maintenance: boolean; paused: boolean }>;
+    ): Promise<{ maintenance: boolean; paused: boolean; closed: boolean }>;
+    /** PLAT-2: the workspace is archived, so the write never goes. */
+    cancel(ctx: TenantContext, id: string, at: Date): Promise<void>;
     pause(
       ctx: TenantContext,
       id: string,
@@ -309,6 +311,10 @@ export async function runOutboundSend(
       if (op.provider !== write.provider) return wrongProvider(ctx, write.id);
       // Invariant 20: the switches as they are now, just before the send.
       const gate = await ports.writes.gate(ctx, write.channelAccountId);
+      if (gate.closed) {
+        await ports.writes.cancel(ctx, write.id, now());
+        return { skipped: 'workspace_closed' };
+      }
       if (gate.maintenance || gate.paused) {
         const reason = gate.maintenance ? 'maintenance' : 'kill_switch';
         await ports.writes.pause(ctx, write.id, reason, now());

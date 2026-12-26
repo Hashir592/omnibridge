@@ -176,14 +176,27 @@ export const notifyRetentionJob = defineJob({
 
 /**
  * Closing an archived workspace (PLAT-2, DEL-1): queues the workspace_closure deletion, removes
- * every membership, then deletes the terms of people left with no workspace (ADR-058b). Sent once
- * by the console's archive, keyed `closure:<workspace>`; every step is safe to repeat.
+ * every membership, then deletes the terms of people left with no workspace (ADR-058b), and queues
+ * the end of its connections. Sent once by the console's archive, keyed `closure:<workspace>`; every
+ * step is safe to repeat.
  */
 export const workspaceCloseJob = defineJob({
   type: 'workspace.close',
   payload: z.object({}).strict(),
   retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
   expireInSeconds: 300,
+});
+
+/**
+ * The connections of an archived workspace (PLAT-2, DEL-1, AD-5): its advertising rules stop, every
+ * account is archived and its sign-in deleted, and its marketplace data goes on day 10. Queued by
+ * workspace.close, then daily, which is what brings the eBay accounts to their day 10.
+ */
+export const workspaceEndAccountsJob = defineJob({
+  type: 'workspace.end_accounts',
+  payload: z.object({}).strict(),
+  retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 600,
 });
 
 /** The incremental sync streams (INT-8); each adds its name here with its module. */
@@ -678,12 +691,12 @@ export const ebayTerminateJob = defineJob({
 
 /**
  * T-1805 (EBAY-11, DEL-1 6, PRD 7.3): one terminated eBay account: its data goes from db-main, and
- * the ebay_termination deletion of its buyer records is queued with it. Longer than the purge's own
- * 9 minutes.
+ * the ebay_termination deletion of its buyer records is queued with it. Without a termination it is
+ * an account of an archived workspace (DEL-1 7). Longer than the purge's own 9 minutes.
  */
 export const ebayAccountPurgeJob = defineJob({
   type: 'ebay.account_purge',
-  payload: z.object({ termination_id: z.uuid() }).strict(),
+  payload: z.object({ termination_id: z.uuid().optional() }).strict(),
   retry: { limit: 10, delaySeconds: 60, backoff: true, maxDelaySeconds: 3_600 },
   expireInSeconds: 600,
 });
@@ -710,6 +723,7 @@ export const JOBS: readonly JobDefinition[] = [
   securityScanJob,
   notifyRetentionJob,
   workspaceCloseJob,
+  workspaceEndAccountsJob,
   syncPollJob,
   outboundSendJob,
   outboundRecoverJob,

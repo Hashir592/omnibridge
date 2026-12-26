@@ -57,7 +57,7 @@ export interface LabelJobDeps {
   gate: (
     ctx: TenantContext,
     carrierAccountId: string,
-  ) => Promise<{ maintenance: boolean; paused: boolean }>;
+  ) => Promise<{ maintenance: boolean; paused: boolean; closed: boolean }>;
   /** RL-4: one of the carrier account's 4 slots around each call; throws SlotsFull when full. */
   slot: <T>(workspaceId: string, carrierAccountId: string, fn: () => Promise<T>) => Promise<T>;
   now?: () => Date;
@@ -209,10 +209,12 @@ function factory(deps: LabelJobDeps) {
 
   /**
    * SAFE-2, SAFE-3 (invariant 20): maintenance or the carrier account's kill switch is a governor
-   * wait: the job comes back in a minute, no attempt spent.
+   * wait: the job comes back in a minute, no attempt spent. An archived workspace (PLAT-2) buys
+   * nothing any more.
    */
   const held = async (ws: string, carrierAccountId: string): Promise<void> => {
     const gate = await run(ws, (ctx) => deps.gate(ctx, carrierAccountId));
+    if (gate.closed) throw new PermanentJobError('workspace.closed');
     if (gate.maintenance || gate.paused) {
       throw new GovernorWait(new Date(now().getTime() + SWITCH_WAIT_MS));
     }

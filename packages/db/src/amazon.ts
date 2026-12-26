@@ -262,7 +262,10 @@ export class AmazonAccountRepository {
     return rows.length > 0;
   }
 
-  /** Every Amazon account of the workspace whose data is still held, for the hourly watch. */
+  /**
+   * Every Amazon account of the workspace whose data is still held, for the hourly watch. Of an
+   * archived workspace (PLAT-2) only those with a clock: the others are not read any more.
+   */
   async watched(ctx: TenantContext): Promise<AmazonWatchedAccount[]> {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<{
@@ -288,6 +291,9 @@ export class AmazonAccountRepository {
             ON r.workspace_id = a.workspace_id AND r.channel_account_id = a.channel_account_id
          WHERE a.workspace_id = ${ctx.workspaceId}::uuid
            AND a.deleted_at IS NULL
+           AND (a.deletion_started_at IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM app.workspaces w
+                  WHERE w.id = a.workspace_id AND w.status <> 'archived'))
          ORDER BY a.channel_account_id`.execute(trx),
     );
     return rows.map((r) => ({

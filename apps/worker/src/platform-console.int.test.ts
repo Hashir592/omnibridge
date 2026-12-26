@@ -222,6 +222,13 @@ describe('platform console jobs (PLAT-2, OPS-6)', () => {
         payload: { trigger: 'workspace_closure', scope: { type: 'workspace' } },
         workspaceId: closing,
       },
+      // Its connections end in a job of their own.
+      {
+        type: 'workspace.end_accounts',
+        key: `workspace.end_accounts:${closing}`,
+        payload: {},
+        workspaceId: closing,
+      },
     ]);
     expect(
       await count('SELECT count(*) AS n FROM app.memberships WHERE workspace_id = $1', [closing]),

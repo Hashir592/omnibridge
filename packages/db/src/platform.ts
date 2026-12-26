@@ -23,6 +23,14 @@ export class WorkspaceDirectory {
     this.#db = db;
   }
 
+  /** The workspaces that are not archived (PLAT-2): all that a job may read or write a provider for. */
+  async listOpenIds(): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT id FROM app.open_workspace_ids() AS id`.execute(this.#db);
+    return rows.map((row) => row.id);
+  }
+
+  /** Every workspace, archived ones too: deletion and retention go on for them. */
   async listIds(): Promise<string[]> {
     // Any other role sees no workspace through RLS, so an all-workspace job would silently do
     // nothing and report success. Refuse instead.
