@@ -8,13 +8,13 @@
  */
 import {
   defineParser,
-  financeEntries,
+  financeTransaction,
   GbpNumber,
   parseEach,
-  type FinanceEntry,
   type FinanceKind,
   type FinancePage,
   type FinancePayout,
+  type FinanceTransaction,
 } from '@omnibridge/provider-kit';
 import { z } from 'zod';
 
@@ -128,7 +128,7 @@ const isPayout = (type: string) => /^(transfer|disbursement)$/i.test(type);
 const isDeferred = (raw: unknown): boolean =>
   z.object({ transactionStatus: z.string().regex(/^deferred$/i) }).safeParse(raw).success;
 
-export function parseAmazonTransactions(body: unknown): FinancePage<FinanceEntry> {
+export function parseAmazonTransactions(body: unknown): FinancePage<FinanceTransaction> {
   const { payload } = TransactionsV1.parse(body);
   const given = (payload.transactions ?? []).filter((raw) => !isDeferred(raw));
   const { items, setAside } = parseEach(TransactionV1, given, {
@@ -141,17 +141,19 @@ export function parseAmazonTransactions(body: unknown): FinancePage<FinanceEntry
       const related = (name: string) =>
         t.relatedIdentifiers?.find((r) => r.relatedIdentifierName === name)
           ?.relatedIdentifierValue ?? null;
-      return financeEntries(
-        {
-          transactionRef: t.transactionId,
-          orderRef: related('ORDER_ID'),
-          payoutRef: related('FINANCIAL_EVENT_GROUP_ID'),
-          postedAt: t.postedDate,
-        },
-        t.totalAmount,
-        feesOf(t.breakdowns ?? []),
-        { kind: kindOf(t.transactionType), code: t.transactionType },
-      );
+      return [
+        financeTransaction(
+          {
+            transactionRef: t.transactionId,
+            orderRef: related('ORDER_ID'),
+            payoutRef: related('FINANCIAL_EVENT_GROUP_ID'),
+            postedAt: t.postedDate,
+          },
+          t.totalAmount,
+          feesOf(t.breakdowns ?? []),
+          { kind: kindOf(t.transactionType), code: t.transactionType },
+        ),
+      ];
     }),
     next: payload.nextToken ?? undefined,
     setAside,

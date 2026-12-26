@@ -75,7 +75,8 @@ const RECHARGE_FROM_DAY = 3;
 /**
  * ICT-5: what each other company sold last month, at the cost the purchasing company paid, as a
  * draft transfer for an admin. Each company and month has one draft ever, also when an admin said
- * no, so any day of the month catches up. Internal: whether VAT is due is the admin's choice.
+ * no, so any day of the month catches up. Internal: whether VAT is due is the admin's choice. A
+ * month in which more came back than was sold gets it the other way round (ADR-118 2).
  */
 async function suggestStockRecharges(
   { figures, transfers, companies, now = () => new Date() }: StockRechargeOptions,
@@ -90,15 +91,24 @@ async function suggestStockRecharges(
   const label = `${month.from.slice(5, 7)}/${month.from.slice(0, 4)}`;
   let drafts = 0;
   for (const { companyId, cogs } of await figures.stockSold(ctx, month)) {
-    if (companyId === buyer.id || cogs <= 0n) continue;
+    if (companyId === buyer.id || cogs === 0n) continue;
+    const sold = cogs > 0n;
     const made = await transfers.suggest(ctx, {
       clientRef: rechargeRef(ctx.workspaceId, companyId, month.from),
-      fromCompanyId: buyer.id,
-      toCompanyId: companyId,
+      fromCompanyId: sold ? buyer.id : companyId,
+      toCompanyId: sold ? companyId : buyer.id,
       type: 'stock_recharge',
       date: month.to,
-      description: `Stock sold in ${label}, at cost`,
-      lines: [{ description: `Cost of goods sold in ${label}`, net: cogs, vat: 'internal' }],
+      description: `Stock ${sold ? 'sold' : 'put back'} in ${label}, at cost`,
+      lines: [
+        {
+          description: sold
+            ? `Cost of goods sold in ${label}`
+            : `Cost of goods put back in ${label}, less those sold`,
+          net: sold ? cogs : -cogs,
+          vat: 'internal',
+        },
+      ],
     });
     if (made) drafts += 1;
   }

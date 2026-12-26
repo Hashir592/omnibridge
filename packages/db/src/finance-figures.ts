@@ -163,6 +163,8 @@ export interface ProfitAndLoss extends DayRange {
   adPayoutChargesLeftOut: bigint;
   adInvoicesLeftOut: bigint;
   linesWithoutCogs: number;
+  /** Sold at a provisional VAT rate: what they owe can still change (PRF-5). */
+  linesWithProvisionalVat: number;
 }
 
 export type VatAccounting = 'seller_accounts_for_vat' | 'marketplace_accounts_for_vat';
@@ -445,16 +447,16 @@ export class FinanceFigureRepository {
     const exact = own.from === range.from && own.to === range.to;
     const filings = exact ? await activeFilings(trx, ctx, companyId) : [];
     const filing = filings.find((f) => f.from === range.from && f.to === range.to);
-    const now =
+    const { asks, ...now } =
       filing === undefined
         ? await readFigures(trx, ctx, companyId, range)
-        : fromSnapshot(filing.figures);
+        : { ...fromSnapshot(filing.figures), asks: '' };
     return {
       companyId,
       ...range,
       ...now,
       period: exact ? period(companyId, own, now.settlement, filings, today) : null,
-      figuresKey: filing?.key ?? keyOf(companyId, range, now),
+      figuresKey: filing?.key ?? keyOf(companyId, range, now, asks),
       fromFiling: filing !== undefined,
       history: await filingHistory(trx, ctx, companyId, range),
     };
@@ -492,7 +494,7 @@ export class FinanceFigureRepository {
         totalsBefore: then === undefined ? null : pnlTotals(then.figures),
         transfersRemoved: filter.companyId === undefined ? await removed(trx, range, basis) : 0n,
         ...now.leftOut,
-        linesWithoutCogs: basis === 'cogs' ? await linesWithoutCogs(trx, scope) : 0,
+        ...(await unfinishedLines(trx, scope, basis)),
       };
     });
   }
@@ -909,13 +911,15 @@ async function settlementByMonth(
 }
 
 type Figures = VatFigures & Pick<VatSettlement, 'accounts' | 'checks'>;
+/** `asks` stands for which fee types and order lines the checks count. */
+type OpenFigures = Figures & { asks: string };
 
 async function readFigures(
   trx: Trx,
   ctx: TenantContext,
   companyId: string,
   range: DayRange,
-): Promise<Figures> {
+): Promise<OpenFigures> {
   // One statement: the company's figures and the accounts' always belong together.
   const { rows } = await sql<{
     line: SettlementLine;
@@ -947,6 +951,7 @@ async function readFigures(
   const accounts = [...new Map(all.map((r) => [r.accountId, r.name]))]
     .filter((a): a is [string, string] => a[0] !== null)
     .sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+  const { asks, ...checks } = await readChecks(trx, ctx, companyId, range);
   return {
     ...figuresOf(all, true),
     accounts: accounts.map(([id]) => ({
@@ -956,10 +961,8 @@ async function readFigures(
         false,
       ),
     })),
-    checks: {
-      ...(await readChecks(trx, ctx, companyId, range)),
-      lateRows: all.reduce((sum, r) => sum + r.late, 0),
-    },
+    checks: { ...checks, lateRows: all.reduce((sum, r) => sum + r.late, 0) },
+    asks,
   };
 }
 
@@ -1003,13 +1006,17 @@ async function readChecks(
   ctx: TenantContext,
   companyId: string,
   range: DayRange,
-): Promise<Omit<VatChecks, 'lateRows'>> {
-  const { rows } = await sql<{ types: string; lines: string }>`
-    SELECT (SELECT count(DISTINCT e.fee_type_id) FROM app.channel_entries e
+): Promise<Omit<VatChecks, 'lateRows'> & { asks: string }> {
+  const { rows } = await sql<{ types: string; lines: string; asks: string }>`
+    SELECT t.n::text AS types, p.n::text AS lines, concat_ws(':', t.ids, p.ids) AS asks
+      FROM (SELECT count(DISTINCT e.fee_type_id) AS n,
+                   md5(string_agg(DISTINCT e.fee_type_id::text, ',' ORDER BY e.fee_type_id::text)) AS ids
+              FROM app.channel_entries e
              WHERE e.workspace_id = ${ctx.workspaceId}::uuid AND e.company_id = ${companyId}::uuid
                AND e.kind = 'fee' AND e.vat_source = 'undecided'
-               AND e.period_date BETWEEN ${range.from}::date AND ${range.to}::date)::text AS types,
-           (SELECT count(*) FROM app.orders o
+               AND e.period_date BETWEEN ${range.from}::date AND ${range.to}::date) t,
+           (SELECT count(*) AS n, md5(string_agg(l.id::text, ',' ORDER BY l.id)) AS ids
+              FROM app.orders o
               JOIN app.order_lines l ON l.workspace_id = o.workspace_id AND l.order_id = o.id
              WHERE o.workspace_id = ${ctx.workspaceId}::uuid AND o.company_id = ${companyId}::uuid
                AND ${SOLD} AND l.vat_type IS NULL
@@ -1017,16 +1024,23 @@ async function readChecks(
                             WHERE v.workspace_id = o.workspace_id AND v.order_id = o.id
                               AND v.refund_id IS NULL
                               AND v.period_date BETWEEN ${range.from}::date AND ${range.to}::date)
-           )::text AS lines`.execute(trx);
+           ) p`.execute(trx);
   const row = one(rows);
-  return { undecidedFeeTypes: Number(row.types), provisionalOrderLines: Number(row.lines) };
+  return {
+    undecidedFeeTypes: Number(row.types),
+    provisionalOrderLines: Number(row.lines),
+    asks: row.asks,
+  };
 }
 
-/** Stands for every figure of the settlement: another figure, another key. */
-function keyOf(companyId: string, range: DayRange, now: Figures): string {
-  const { figures, accounts } = snapshotOf(now);
+/**
+ * Stands for all the admin sees before filing (ADR-120): every figure, and every check with what it
+ * counts. Something new to look at gives another key, also when no amount changed.
+ */
+function keyOf(companyId: string, range: DayRange, now: Figures, asks: string): string {
+  const { figures, accounts, checks } = snapshotOf(now);
   return createHash('sha256')
-    .update(JSON.stringify([companyId, range.from, range.to, figures, accounts]))
+    .update(JSON.stringify([companyId, range.from, range.to, figures, accounts, checks, asks]))
     .digest('hex');
 }
 
@@ -1206,16 +1220,26 @@ async function removed(trx: Trx, range: DayRange, basis: CostBasis): Promise<big
   return BigInt(one(rows).amount);
 }
 
-async function linesWithoutCogs(trx: Trx, { ctx, companyId, range }: FigureScope): Promise<number> {
-  const { rows } = await sql<{ n: string }>`
-    SELECT count(*)::text AS n
+/** The order lines sold whose figures are not final: without COGS, or at a provisional VAT rate. */
+async function unfinishedLines(
+  trx: Trx,
+  { ctx, companyId, range }: FigureScope,
+  basis: CostBasis,
+): Promise<Pick<ProfitAndLoss, 'linesWithoutCogs' | 'linesWithProvisionalVat'>> {
+  const { rows } = await sql<{ uncosted: string; unrated: string }>`
+    SELECT (count(*) FILTER (WHERE l.cogs_pence IS NULL))::text AS uncosted,
+           (count(*) FILTER (WHERE l.vat_type IS NULL))::text AS unrated
       FROM app.orders o
       JOIN app.order_lines l ON l.workspace_id = o.workspace_id AND l.order_id = o.id
      WHERE o.workspace_id = ${ctx.workspaceId}::uuid
        AND ${companyId === undefined ? sql`true` : sql`o.company_id = ${companyId}::uuid`}
        AND o.tax_point_date BETWEEN ${range.from}::date AND ${range.to}::date
-       AND ${SOLD} AND l.cogs_pence IS NULL`.execute(trx);
-  return Number(one(rows).n);
+       AND ${SOLD} AND (l.cogs_pence IS NULL OR l.vat_type IS NULL)`.execute(trx);
+  const { uncosted, unrated } = one(rows);
+  return {
+    linesWithoutCogs: basis === 'cogs' ? Number(uncosted) : 0,
+    linesWithProvisionalVat: Number(unrated),
+  };
 }
 
 // ---- The rows behind a figure (FIN-2) ------------------------------------------------------------

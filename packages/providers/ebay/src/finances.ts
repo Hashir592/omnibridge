@@ -8,17 +8,17 @@
 import {
   AuthFailed,
   defineParser,
-  financeEntries,
+  financeTransaction,
   GbpAmount,
   GbpSignedAmount,
   parseEach,
   ProviderRejected,
   type AccessToken,
-  type FinanceEntry,
   type FinanceKind,
   type FinancePage,
   type FinancePayout,
   type FinancePayoutState,
+  type FinanceTransaction,
   type ProviderHttp,
 } from '@omnibridge/provider-kit';
 import { z } from 'zod';
@@ -95,7 +95,7 @@ const KINDS: Readonly<Record<string, FinanceKind>> = {
 /** What a fee eBay counts in the total but does not name is called: nobody decided its VAT. */
 const UNNAMED_FEE = 'UNNAMED_FEE';
 
-function entriesOf(t: ReturnType<typeof TransactionV1.parse>): FinanceEntry[] {
+function transactionOf(t: ReturnType<typeof TransactionV1.parse>): FinanceTransaction {
   const sign = t.bookingEntry === 'CREDIT' ? 1 : -1;
   // A sale's fees are taken from it; the fees of a refund come back.
   const fees = (t.orderLineItems ?? []).flatMap((l) =>
@@ -112,7 +112,7 @@ function entriesOf(t: ReturnType<typeof TransactionV1.parse>): FinanceEntry[] {
   // Only an order's money has fees taken from it: a charge is the fee itself.
   if ((fees.length > 0 || kind === 'sale' || kind === 'refund') && all !== named)
     fees.push({ code: UNNAMED_FEE, amount: all - named, vat: null });
-  return financeEntries(
+  return financeTransaction(
     {
       transactionRef: `${t.transactionType}:${t.transactionId}`,
       orderRef: t.orderId ?? null,
@@ -138,9 +138,9 @@ const PAYOUT_STATES: Readonly<Record<string, FinancePayoutState>> = {
   REVERSED: 'failed',
 };
 
-/** One page of transactions as rows. The transactions that cannot be read are counted. */
+/** One page of transactions. Those that cannot be read are counted. */
 export function parseEbayTransactions(body: unknown): {
-  entries: FinanceEntry[];
+  transactions: FinanceTransaction[];
   setAside: FinancePage<never>['setAside'];
   total: number;
   given: number;
@@ -155,7 +155,7 @@ export function parseEbayTransactions(body: unknown): {
     linesField: '',
   });
   return {
-    entries: items.flatMap(entriesOf),
+    transactions: items.map(transactionOf),
     setAside,
     total: total ?? given.length,
     given: given.length,
@@ -203,7 +203,7 @@ export interface EbayFinancesApi {
     key: EbaySigningKey,
     which: { from: Date; to: Date } | { payoutRef: string },
     page?: string,
-  ): Promise<FinancePage<FinanceEntry>>;
+  ): Promise<FinancePage<FinanceTransaction>>;
   financePayouts(
     access: AccessToken,
     key: EbaySigningKey,
@@ -278,7 +278,7 @@ export function ebayFinances(
         await read(access, key, 'transaction', { filter, sort: 'transactionDate' }, offset),
       );
       return {
-        items: r.entries,
+        items: r.transactions,
         next: next(offset, r.given, r.total),
         setAside: r.setAside,
         total: r.total,

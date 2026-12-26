@@ -411,6 +411,7 @@ export {
 export {
   ChannelFinanceRepository,
   type ChannelEntry,
+  type ChannelTransaction,
   type ChannelPayout,
   type EntryKind,
   type FeeFilter,

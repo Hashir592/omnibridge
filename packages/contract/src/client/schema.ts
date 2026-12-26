@@ -120,6 +120,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/advertising/campaign-drafts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** New campaigns that are not finished */
+    get: operations['listAdsCampaignDrafts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/advertising/campaign-drafts/{draftId}': {
     parameters: {
       query?: never;
@@ -10059,6 +10076,7 @@ export interface components {
       /** Format: date */
       from: string;
       income: components['schemas']['PnlFigure'][];
+      lines_with_provisional_vat: number;
       lines_without_cogs: number;
       overheads: components['schemas']['PnlFigure'][];
       stock_purchases_left_out_pence: number;
@@ -10088,6 +10106,7 @@ export interface components {
       /** Format: date */
       from: string;
       income: components['schemas']['PnlFigureInput'][];
+      lines_with_provisional_vat: number;
       lines_without_cogs: number;
       overheads: components['schemas']['PnlFigureInput'][];
       stock_purchases_left_out_pence: number;
@@ -12615,6 +12634,57 @@ export interface operations {
               metrics: components['schemas']['AdsMetrics'];
               provisional: boolean;
             };
+          };
+        };
+      };
+    };
+  };
+  listAdsCampaignDrafts: {
+    parameters: {
+      query?: {
+        company_id?: string;
+        /** @description Rows per page: 20, 50, 100 (default 50) */
+        limit?: number;
+        /** @description Page number, from 1 to 500 */
+        page?: number;
+        profile_id?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': {
+            items: components['schemas']['AdsCampaignDraft'][];
+            limit: number;
+            page: number;
+            total: number;
+            totalCapped: boolean;
           };
         };
       };

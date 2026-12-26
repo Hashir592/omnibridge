@@ -410,6 +410,7 @@ export function advertisingHandlers(
     listAdsChanges: notFound,
     listAdsListings: notFound,
     createAdsCampaign: notFound,
+    listAdsCampaignDrafts: notFound,
     getAdsCampaignDraft: notFound,
     resumeAdsCampaignDraft: notFound,
     listAdsNegativeSuggestions: notFound,
@@ -670,6 +671,8 @@ export function advertisingHandlers(
         .catch(adsRefused);
       return { status: 202, body: draft(made) };
     },
+    // T-1904.
+    listAdsCampaignDrafts: notFound,
     getAdsCampaignDraft: async ({ tenant, params }) => ({
       status: 200,
       body: draft(await drafts.get(tenant, params.draftId).catch(adsRefused)),

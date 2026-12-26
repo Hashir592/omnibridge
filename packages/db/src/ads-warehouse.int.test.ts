@@ -1025,6 +1025,12 @@ describe('Amazon Ads warehouse and report queue (ADS-2 to ADS-4)', () => {
         await inWs(s.ws, (c) => warehouse.storeStructure(c, s.profile, structure, NOW));
         await makingCampaign(s);
         await withRule(s);
+        await root.query('INSERT INTO app.ads_profile_sellers VALUES ($1, $2, $3, $4)', [
+          s.ws,
+          s.profile,
+          s.account,
+          s.company,
+        ]);
       }
       // Every table with a profile in it, also one that a later migration adds.
       const { rows: tables } = await root.query<{ name: string }>(

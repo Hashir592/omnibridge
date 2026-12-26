@@ -347,6 +347,9 @@ export const OrderProfitSchema = z
     /**
      * AD-6: this order's share of what its SKUs' adverts cost that day, always labelled "Allocated
      * estimate". Not in `profit`. Null: no Ads account, or not a channel it advertises on.
+     *
+     * `amount_pence` is a cost, so above zero it is money spent (the rows above show a cost below
+     * zero). `profit_after_pence` is `profit.ex_vat_pence` less that amount.
      */
     ad_spend_estimate: z
       .object({ amount_pence: SignedPence, profit_after_pence: SignedPence })
