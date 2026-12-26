@@ -15,7 +15,7 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AdsChangeRepository, AdsEditRefused } from './ads-changes.ts';
+import { AdsChangeRepository, AdsEditRefused, type AdsEnqueue } from './ads-changes.ts';
 import { AdsDraftRepository } from './ads-drafts.ts';
 import { AdsFigureRepository, readFreshness, type AdsListAsked } from './ads-figures.ts';
 import { AdsImportRepository } from './ads-import.ts';
@@ -853,7 +853,8 @@ describe('Amazon Ads figures (T-1901)', () => {
       enqueue: (c, write) => new OutboundWriteRepository(db).insert(c, write, NOW),
       now: () => NOW,
     });
-    return { changes, drafts: new AdsDraftRepository(db, { changes, now: () => NOW }) };
+    const enqueue: AdsEnqueue = (c, write) => new OutboundWriteRepository(db).insert(c, write, NOW);
+    return { changes, drafts: new AdsDraftRepository(db, { changes, enqueue, now: () => NOW }) };
   };
   const adsRefusal = (p: Promise<unknown>) =>
     p.then(
@@ -1096,6 +1097,29 @@ describe('Amazon Ads figures (T-1901)', () => {
     });
     expect((await changes.list(ctx, { page: PAGE })).total).toBe(1);
     expect(await suggested()).toHaveLength(1);
+    // T-1904: a new campaign that is not finished.
+    const made = await drafts.create(ctx, by.actor, {
+      profileId: p.id,
+      name: 'Kettles',
+      targeting: 'auto',
+      dailyBudgetPence: 500,
+      startDate: '2026-12-01',
+      bidStrategy: 'down_only',
+      adGroupName: 'All',
+      defaultBidPence: 40,
+      listingIds: [],
+      keywords: [],
+      negatives: [],
+      switchOn: false,
+    });
+    const unfinished = async (c: TenantContext, scope: object = {}) =>
+      (await drafts.list(c, { ...scope, page: PAGE })).items.map((d) => d.id);
+    for (const scope of [{}, { companyId: first }, { profileId: p.id }]) {
+      expect(await unfinished(ctx, scope)).toEqual([made.id]);
+      expect(await unfinished(only(first), scope)).toEqual([made.id]);
+    }
+    expect(await unfinished(ctx, { companyId: second })).toEqual([]);
+    expect(await unfinished(ctx, { profileId: randomUUID() })).toEqual([]);
 
     for (const c of [only(second), only(), { ...ctx, workspaceId: randomUUID() }]) {
       expect(await suggested(c)).toEqual([]);
@@ -1108,12 +1132,16 @@ describe('Amazon Ads figures (T-1901)', () => {
       expect(await adsRefusal(changes.send(c, by.actor, [mine], { confirmed: true }))).toBe(
         'not_found',
       );
+      expect(await unfinished(c)).toEqual([]);
+      expect(await unfinished(c, { profileId: p.id })).toEqual([]);
+      expect(await adsRefusal(unfinished(c, { companyId: first }))).not.toBe('done');
+      expect(await adsRefusal(drafts.get(c, made.id))).toBe('not_found');
       const listed = drafts.listings(c, { profileId: p.id, page: PAGE });
       expect(await adsRefusal(listed)).toBe('not_found');
       expect(await adsRefusal(drafts.get(c, randomUUID()))).toBe('not_found');
       const input = { companyId: first, report: 'campaigns' as const, rows: [], apply: true };
       expect(await adsRefusal(imports.run(c, by, input))).toBe('not_found');
     }
-    expect((await changes.list(ctx, { page: PAGE })).total).toBe(1);
+    expect((await changes.list(ctx, { page: PAGE })).total).toBe(2);
   });
 });

@@ -182,7 +182,32 @@ Amazon can ask for all Ads data of all sellers to go. We have **72 hours** from 
 
    If a number is not 0, look for failed jobs in the console. Profiles filled by uploaded files (`source` is `csv`) also count here: ask S1 whether the request covers them.
 6. Download the deletion certificates.
-7. **Backups still hold the data for up to 14 days.** Ask S1 before you answer Amazon whether the request covers them, and say in the answer how it is.
+7. **Then the backups** (ADR-120). The main backups of the last 14 days still hold the data. After this step we cannot go back to a day before the deletion; Hashir's "go" of step 2 covers that. Do it well before the 72 hours end.
+
+   1. Write down the time in UTC at which step 5 showed three times 0, for example `2027-03-01T14:05:00Z`.
+   2. On the server, make a fresh main backup, and check that it restores. The drill must end with `drill: done`:
+
+      ```bash
+      infra/backup/main-6h.sh
+      infra/backup/restore-drill.sh
+      ```
+
+      If the drill fails, stop here: the older backups are all we have. Tell S1.
+   3. From the place that runs `retention.sh` (GitHub Actions, environment `backup-admin`; the server's keys cannot delete), look at what would go. Each line says `old` or `keep`:
+
+      ```bash
+      infra/backup/forget-main-before.sh 2027-03-01T14:05:00Z
+      ```
+
+   4. When only backups from before that time say `old`, remove them. This cannot be undone:
+
+      ```bash
+      infra/backup/forget-main-before.sh 2027-03-01T14:05:00Z --go
+      ```
+
+   5. Run the command of 3 again. It must say `no backup from before ... is left`.
+
+   The script does nothing when there is no backup from after that time, or when the newest one cannot be read back. It leaves the buyer data backups and the deletion journal alone: neither holds Ads data. The rehearsal is `tests/backup/forget-main-before.int.test.ts`.
 8. Answer Amazon with the time it was done. Tell the sellers that their advertising figures are gone and that the payouts' charges count again.
 
 ### A security incident with Ads data
