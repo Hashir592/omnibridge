@@ -28,9 +28,9 @@ import {
   type AccessToken,
   type CallSession,
   type ChannelAdapter,
-  type FinanceEntry,
   type FinancePage,
   type FinancePayout,
+  type FinanceTransaction,
   type SetAside,
   type SyncPorts,
 } from '@omnibridge/provider-kit';
@@ -65,7 +65,7 @@ type Which = { from: Date; to: Date } | { payoutRef: string };
 interface Reader {
   /** More rows than this for one question: it is asked in two halves (eBay pages by position). */
   max: number;
-  transactions(which: Which, page?: string): Promise<FinancePage<FinanceEntry>>;
+  transactions(which: Which, page?: string): Promise<FinancePage<FinanceTransaction>>;
   payouts(which: { from: Date; to: Date }, page?: string): Promise<FinancePage<FinancePayout>>;
 }
 
@@ -235,9 +235,9 @@ export function financeReadHandler(
     const setAside = (page: FinancePage<unknown>) => {
       for (const s of page.setAside) asides.set(s.externalId ?? `?${String(asides.size)}`, s);
     };
-    const store = async (page: FinancePage<FinanceEntry>) => {
+    const store = async (page: FinancePage<FinanceTransaction>) => {
       setAside(page);
-      seen += page.items.length;
+      seen += page.items.reduce((n, t) => n + t.parts.length, 0);
       const stored = await inW((ctx) => finance.storeEntries(ctx, account, page.items, now()));
       added += stored.added;
     };

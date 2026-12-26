@@ -15,9 +15,9 @@ import {
   type AccessToken,
   type ChannelAdapter,
   type ChannelOrder,
-  type FinanceEntry,
   type FinancePage,
   type FinancePayout,
+  type FinanceTransaction,
   type ListingInfo,
   type OrderSource,
   type Page,
@@ -268,7 +268,7 @@ export type AmazonAdapter = Omit<ChannelAdapter, 'ordersUpdatedSince'> &
       access: AccessToken,
       which: { from: Date; to: Date } | { payoutRef: string },
       page?: string,
-    ): Promise<FinancePage<FinanceEntry>>;
+    ): Promise<FinancePage<FinanceTransaction>>;
     /** FEE-4: payouts whose period starts in this time. */
     financePayouts(
       access: AccessToken,

@@ -6,7 +6,7 @@ import {
   type PnlRowsLine,
   type TenantContext,
 } from '@omnibridge/core';
-import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
+import { startRoleCluster, wholeTransactions, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect, sql, type RawBuilder } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -181,7 +181,7 @@ describe('VAT periods, settlement and P&L (T-1702)', () => {
     fees.storeEntries(
       ctx,
       { channelAccountId: amazon, companyId: first, provider: 'amazon' },
-      entries,
+      wholeTransactions(entries),
       NOW,
     );
   const bill = (over: {

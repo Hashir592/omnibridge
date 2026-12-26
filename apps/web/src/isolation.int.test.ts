@@ -79,6 +79,7 @@ import {
   stubAuth,
   walkIsolation,
   walkPlatform,
+  wholeTransactions,
   type RoleCluster,
 } from '@omnibridge/testkit';
 import pg from 'pg';
@@ -1049,11 +1050,11 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       await channelMoney().storeEntries(
         ctx,
         account,
-        [
+        wholeTransactions([
           {
             transactionRef: `${MARKER}-T1`,
             line: 'fee:Commission',
-            kind: 'fee',
+            kind: 'fee' as const,
             code: 'Commission',
             amount: -300,
             vat: null,
@@ -1061,7 +1062,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             payoutRef: `${MARKER}-P1`,
             postedAt: at,
           },
-        ],
+        ]),
         at,
       );
       const payout = { payoutRef: `${MARKER}-P1`, state: 'paid' as const, net: -300, opening: 0 };

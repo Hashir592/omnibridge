@@ -33,9 +33,16 @@ import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 
 export type EntryKind = 'sale' | 'refund' | 'fee' | 'reserve' | 'other';
 
-/** One row as a channel gives it (provider-kit's FinanceEntry). */
-export interface ChannelEntry {
+/** What a transaction is besides its rows. */
+export interface ChannelHead {
   transactionRef: string;
+  orderRef: string | null;
+  payoutRef: string | null;
+  postedAt: Date;
+}
+
+/** One row of a transaction as a channel gives it (provider-kit's FinancePart). */
+export interface ChannelPart {
   line: string;
   kind: EntryKind;
   code: string;
@@ -43,10 +50,15 @@ export interface ChannelEntry {
   amount: number;
   /** The VAT in it when the channel says so, with the same sign. */
   vat: number | null;
-  orderRef: string | null;
-  payoutRef: string | null;
-  postedAt: Date;
 }
+
+/** A transaction whole, as the channel has it now: a part that is not in it is gone. */
+export interface ChannelTransaction extends ChannelHead {
+  parts: readonly ChannelPart[];
+}
+
+/** A row with the transaction it is of. */
+export type ChannelEntry = ChannelHead & ChannelPart;
 
 export type PayoutState = 'open' | 'on_its_way' | 'paid' | 'failed';
 
@@ -255,9 +267,10 @@ export class ChannelFinanceRepository {
   storeEntries(
     ctx: TenantContext,
     account: FinanceAccount,
-    entries: readonly ChannelEntry[],
+    transactions: readonly ChannelTransaction[],
     now: Date,
   ): Promise<{ added: number }> {
+    const entries = transactions.flatMap(({ parts, ...t }) => parts.map((p) => ({ ...t, ...p })));
     if (entries.length === 0) return Promise.resolve({ added: 0 });
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const refs = [...new Set(entries.map((e) => e.transactionRef))];

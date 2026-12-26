@@ -29,7 +29,13 @@ const sale = {
   ],
 };
 const sum = (rows: readonly { amount: number }[]) => rows.reduce((a, r) => a + r.amount, 0);
-const read = (...transactions: unknown[]) => parseEbayTransactions({ transactions, total: 9 });
+const read = (...given: unknown[]) => {
+  const { transactions, setAside } = parseEbayTransactions({ transactions: given, total: 9 });
+  return {
+    entries: transactions.flatMap(({ parts, ...t }) => parts.map((p) => ({ ...t, ...p }))),
+    setAside,
+  };
+};
 
 describe('eBay finances (FEE-1, FEE-4, ADR-112)', () => {
   it('[FEE-1][FEE-4] a sale is its gross and its fees, which add up to what eBay books', () => {
