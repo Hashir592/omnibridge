@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { ApiProblem, ApiReply } from '../../auth/api.ts';
 import { useToast } from '../../kit/Toast.tsx';
+import { ruleRefused } from './rules.ts';
 
 /** Changes a rule on the server, and says so when it did not work. */
 export function useRuleAction() {
@@ -17,12 +18,7 @@ export function useRuleAction() {
     const code = (r?.body as ApiProblem | undefined)?.code;
     toast({
       title: failed,
-      description:
-        code === 'version_conflict' || code === 'conflict'
-          ? 'Somebody else changed the rules. Look at them again and repeat it.'
-          : code === 'dry_run_needed'
-            ? 'This version of the rule needs a dry run first.'
-            : 'Try again in a few minutes.',
+      description: ruleRefused(code),
       tone: 'error',
     });
     return undefined;

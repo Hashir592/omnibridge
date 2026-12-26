@@ -22,7 +22,7 @@ import {
   type ConditionForm,
   type RuleForm,
 } from './rule-body.ts';
-import { dayName, IS, METRIC, ruleLimits, ruleSentence, unitOf } from './rules.ts';
+import { dayName, IS, METRIC, ruleLimits, ruleRefused, ruleSentence, unitOf } from './rules.ts';
 
 const options = <K extends string>(names: Record<K, string>, of?: readonly K[]) =>
   (of ?? (Object.keys(names) as K[])).map((value) => ({ value, label: names[value] }));
@@ -68,11 +68,7 @@ export function RuleDialog({
     setBusy(false);
     if (!r?.ok) {
       setFailure(
-        (r?.body as ApiProblem | undefined)?.code === 'version_conflict'
-          ? 'Somebody else changed this rule. Close it, look at the new version and change it again.'
-          : r?.status === 403
-            ? 'Only an admin can change rules.'
-            : 'The rule could not be saved. Try again in a few minutes.',
+        `The rule could not be saved. ${ruleRefused((r?.body as ApiProblem | undefined)?.code, !rule)}`,
       );
       return;
     }

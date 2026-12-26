@@ -71,6 +71,9 @@ Manual allocation (C7, `routes/stock/allocation.tsx`): the Auto / Manual switch 
 - An edit goes through one path (`edits.tsx`): preview, a question when it needs one, send, then watch it. The row says it waits, and says when the last one was not done.
 - A rule is shown as one sentence, also while it is being made. Its switch works only after a dry run of that version, and the reason stands beside it.
 - The wizard keeps its draft in the address (`draft`), a run its ID (`run`), so a reload finds both again.
+- A new campaign that is not finished stands above the figures of the Campaigns page (`drafts.tsx`, T-0336): its name, the step it stopped at, why, and Resume. The list comes from the server, so it is there after a reload. With none, or with a 404, nothing shows.
+- A dry run answers `running` first. The window and the run log read it again until it is done.
+- An upload that is refused says what to do next (`csvErrorText` in `rules.ts`), one text per server code.
 - Demo: an edit in "Competitor targets" is refused, and a campaign with "stop" in its name stops half way.
 
 ## Built screens and mock-ups (T-0323, ADR-103)

@@ -132,6 +132,9 @@ export const adsApi = {
     reply<AdsCampaignDraft>(
       api.POST('/advertising/campaigns', { headers: await csrfHeaders(), body }),
     ),
+  /** The new campaigns that are not finished: being made, or stopped. */
+  drafts: (query: Query<'listAdsCampaignDrafts'>) =>
+    read<AdsPage<AdsCampaignDraft>>(api.GET('/advertising/campaign-drafts', { params: { query } })),
   draft: (draftId: string) =>
     read<AdsCampaignDraft>(
       api.GET('/advertising/campaign-drafts/{draftId}', { params: { path: { draftId } } }),

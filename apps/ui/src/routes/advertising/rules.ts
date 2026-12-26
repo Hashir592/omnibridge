@@ -5,6 +5,7 @@ import { PAGE_SIZES, type PageSize } from '../../lib/paging.ts';
 import { RANGE_MAX_DAYS } from '../sales-profit-rules.ts';
 import type {
   AdProduct,
+  AdsCampaignDraft,
   AdsChange,
   AdsEdit,
   AdsEditProblem,
@@ -236,8 +237,30 @@ export const PROBLEM: Record<AdsEditProblem, string> = {
   not_confirmed:
     'Amazon never confirmed it, and it was not found there. Check it at Amazon before you try again.',
   rule_stopped:
-    'The rule was switched off or changed first, or it waited too long. Nothing was sent.',
+    'The rule was switched off, changed or deleted first, or it waited too long. Nothing was sent.',
 };
+
+/** The parts of a new campaign, in the order they are made. */
+export const DRAFT_PART: Record<AdsCampaignDraft['step'], string> = {
+  campaign: 'The campaign',
+  ad_group: 'The ad group',
+  products: 'The products',
+  keywords: 'The bids and keywords',
+  negatives: 'The negatives',
+  switch_on: 'Switching it on',
+};
+/** Why a new campaign stopped. */
+export const draftProblem = (p: AdsEditProblem): string =>
+  p === 'refused_by_amazon'
+    ? 'Amazon refused this part. If it stops here again, look at the campaign in the Amazon Ads console.'
+    : PROBLEM[p];
+/** Why Resume did not work, from the server's code. */
+export const resumeFailed = (code: string | undefined): string =>
+  code === 'edit_refused'
+    ? 'This Ads profile can only be read now, so the campaign cannot go on. Check the connection of Amazon Ads.'
+    : code === 'conflict'
+      ? 'Somebody resumed it already.'
+      : 'It could not go on. Try again in a few minutes.';
 
 export const CHANGE_KIND: Record<AdsChange['kind'], string> = {
   campaign_state: 'Campaign on or paused',
@@ -337,6 +360,14 @@ function conditionValue(c: AdsRuleCondition): string {
   if (unit === 'percent') return percentText(c.value);
   return unit === 'ratio' ? (c.value / 100).toFixed(2) : formatInt(c.value);
 }
+/** A condition as the audit log keeps it, "acos above 4000", in words: "ACOS above 40%". */
+export function auditedCondition(text: string): string {
+  const [metric, is, value] = text.split(' ');
+  if (!metric || !is || !Object.hasOwn(METRIC, metric) || !Object.hasOwn(IS, is)) return text;
+  if (!value || !/^\d+$/.test(value)) return text;
+  const c = { metric, is, value: Number(value) } as AdsRuleCondition;
+  return `${METRIC[c.metric]} ${IS[c.is]} ${conditionValue(c)}`;
+}
 /** What the user types for a condition, to the contract's whole number; null when it is not one. */
 export function conditionNumber(m: Metric, typed: string): number | null {
   const t = typed.trim().replace(/^£|%$/g, '').replaceAll(',', '');
@@ -409,6 +440,33 @@ export function switchBlocked(r: Pick<AdsRule, 'on' | 'dry_run'>, isAdmin: boole
   return 'Do a dry run first. Every change to a rule needs a new one.';
 }
 
+/** Why a change to a rule was refused, from the server's code, with what to do. */
+export function ruleRefused(code: string | undefined, making = false): string {
+  switch (code) {
+    case 'version_conflict':
+      return 'Somebody else changed this rule. Look at the new version and do it again.';
+    case 'conflict':
+      return making
+        ? 'This Ads profile has as many rules as it can have. Delete one first.'
+        : 'Somebody else changed the list of rules. Look at it again and repeat it.';
+    case 'dry_run_needed':
+      return 'This version of the rule needs a finished dry run first.';
+    case 'edit_refused':
+      return 'This Ads profile can only be read now, so its rules cannot run. Check the connection of Amazon Ads.';
+    case 'not_found':
+      return 'The rule, or a campaign it names, is no longer there. Look at the list again.';
+    case 'forbidden':
+      return 'Only an admin can change rules.';
+    default:
+      return 'Try again in a few minutes.';
+  }
+}
+
+/** A run that takes longer than this is lost, so the screen stops waiting for it. */
+const RUN_LOST_MS = 3_600_000;
+export const stillRunning = (r: Pick<AdsRuleRun, 'state' | 'started_at'>, now = Date.now()) =>
+  r.state === 'running' && now - Date.parse(r.started_at) < RUN_LOST_MS;
+
 export const STOPPED: Record<NonNullable<AdsRuleRun['stopped']>, string> = {
   old_data: 'Stopped: the figures were too old. Nothing was changed.',
   missing_data: 'Stopped: some days of figures were missing. Nothing was changed.',
@@ -442,8 +500,43 @@ export function runText(r: AdsRuleRun): string {
 
 // ---- Uploaded reports --------------------------------------------------------------------------
 
-export function csvErrorText(e: { line: number; code: string; column: string | null }): string {
+interface CsvError {
+  line: number;
+  code: string;
+  column: string | null;
+}
+/** What is wrong with an uploaded report, and what to do about it. */
+export function csvErrorText(e: CsvError, more = 0): string {
   const col = e.column ? ` “${e.column}”` : '';
-  if (e.code === 'column_missing') return `The column${col} is missing.`;
-  return `Line ${formatInt(e.line)}: the value${col ? ` in${col}` : ''} cannot be read.`;
+  const line =
+    more > 0
+      ? `Line ${formatInt(e.line)} and ${formatInt(more)} more:`
+      : `Line ${formatInt(e.line)}:`;
+  switch (e.code) {
+    case 'column_missing':
+      return `The column${col} is missing.`;
+    case 'other_report':
+      return 'This file is another report than the one you chose. Choose the right one under Report, then check the file again.';
+    case 'report_unknown':
+      return 'The columns fit none of the four reports. In the Ads console, download a campaign, targeting, search term or advertised product report.';
+    case 'not_daily':
+      return 'The file has no date for each row, so it is a summary. In the Ads console, set the time unit to Daily and download the report again.';
+    case 'date_in_future':
+      return `${line} the date is after today. If the day and the month changed places, download the report again and do not save it in a spreadsheet first.`;
+    case 'not_gbp':
+      return `${line} the money${col ? ` in${col}` : ''} is not in pounds. Only figures in GBP count here: choose your UK account in the Ads console and download the report again.`;
+    case 'currency_missing':
+      return `${line} nothing says that the money${col ? ` in${col}` : ''} is in pounds. Download the report again with its Currency column.`;
+    default:
+      return `${line} the value${col ? ` in${col}` : ''} cannot be read.`;
+  }
+}
+
+/** The errors as lines to read: what is wrong with the whole file is said once, not per row. */
+export function csvErrorLines(errors: readonly CsvError[]): string[] {
+  const whole = (e: CsvError) => e.code === 'not_gbp' || e.code === 'currency_missing';
+  const same = (a: CsvError, b: CsvError) => a.code === b.code && a.column === b.column;
+  return errors
+    .filter((e, i) => !whole(e) || errors.findIndex((x) => same(x, e)) === i)
+    .map((e) => csvErrorText(e, whole(e) ? errors.filter((x) => same(x, e)).length - 1 : 0));
 }
