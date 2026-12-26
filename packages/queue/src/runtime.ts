@@ -303,6 +303,11 @@ export class JobQueue {
   /**
    * Runs jobs of one type. The handler's return value (a phased handler's `commit` value) is
    * stored as the job's result.
+   *
+   * After each job the worker asks for the next one at once (T-2103, CAP-5), so a queue with work
+   * is not held to one job per pg-boss poll. An empty answer puts it back on the poll. It still
+   * runs one job at a time, so a kind with a long queue takes one of the global places, not all.
+   * (pg-boss's own `burstWhenBatchFull` does nothing at a batch size of 1.)
    */
   async work<P extends z.ZodType, O = never>(
     def: JobDefinition<P>,
@@ -321,22 +326,51 @@ export class JobQueue {
       includeMetadata: true,
       ...(def.perAccountCap === undefined ? {} : { groupConcurrency: def.perAccountCap }),
     };
-    return this.#boss.work<unknown, unknown, typeof options>(
+    const worker: { id?: string } = {};
+    worker.id = await this.#boss.work<unknown, unknown, typeof options>(
       def.type,
       options,
       async (jobs: JobWithMetadata<unknown>[]) => {
-        for (const job of jobs) {
-          await this.#gate?.enter();
-          const ran = def.serialPerAccount ? this.#started(job.id) : undefined;
-          try {
-            await this.#run(def, handler, job);
-          } finally {
-            ran?.();
-            this.#gate?.leave();
-          }
+        try {
+          for (const job of jobs) await this.#inTurn(def, handler, job);
+        } finally {
+          if (worker.id !== undefined) this.#boss.notifyWorker(worker.id);
         }
       },
     );
+    return worker.id;
+  }
+
+  /** Runs a job once this process has a place for it. */
+  async #inTurn<P extends z.ZodType, O>(
+    def: JobDefinition<P>,
+    handler: JobHandler<z.infer<P>> | PhasedHandler<z.infer<P>, O>,
+    job: JobWithMetadata<unknown>,
+  ): Promise<void> {
+    await this.#gate?.enter();
+    try {
+      // Its time at pg-boss already runs while it waits for a place. Once that is over pg-boss has
+      // given the job to its next try, or ended it: started now, it could run beside that try.
+      if (this.#gate !== undefined && job.signal.aborted) {
+        this.#log.warn(
+          { event: 'job.too_late', jobId: job.id, jobName: def.type },
+          'job ran out of time before it had a place; not started',
+        );
+        // `releaseFailed` does this for a serial job.
+        if (!def.serialPerAccount && job.retryCount >= job.retryLimit) {
+          await this.#recordFailed(def, handler, job);
+        }
+        throw new Error('job ran out of time before it had a place');
+      }
+      const ran = def.serialPerAccount ? this.#started(job.id) : undefined;
+      try {
+        await this.#run(def, handler, job);
+      } finally {
+        ran?.();
+      }
+    } finally {
+      this.#gate?.leave();
+    }
   }
 
   async #run<P extends z.ZodType, O>(
