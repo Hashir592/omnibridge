@@ -14,7 +14,7 @@ test('[NFR-8] a short wide table reserves its horizontal scrollbar after resizin
       .poll(() =>
         t.evaluate((el) => ({
           overflow: el.scrollWidth > el.clientWidth,
-          bar: el.offsetHeight > el.clientHeight,
+          bar: el instanceof HTMLElement && el.offsetHeight > el.clientHeight,
           vertical: el.scrollHeight - el.clientHeight,
         })),
       )
