@@ -4,6 +4,9 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AdsAccountRepository } from './ads-accounts.ts';
+import { AdsImportRepository } from './ads-import.ts';
+import { AmazonAccountRepository } from './amazon.ts';
 import { ChannelFinanceRepository } from './channel-finance.ts';
 import { FinanceFigureRepository } from './finance-figures.ts';
 import { FinanceRepository, type FinanceOptions } from './finance.ts';
@@ -1088,6 +1091,142 @@ describe('Sales & Profit (T-2001)', () => {
     await named(sellerId);
     expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 0n, charges: 700n });
     expect((await summary()).current).toMatchObject({ adSpend: 401n, channelFees: 0n });
+  });
+
+  describe('a seller account that was deleted and connected again (F-M19-milestone-01)', () => {
+    const later = new Date('2026-12-14T09:00:00.000Z');
+    /** The seller account Amazon knows by this ID; `null` makes a new one. */
+    const seller = async (id: string | null, sellerId: string) => {
+      const account = id ?? randomUUID();
+      if (id === null) {
+        await owner.query(
+          `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
+           VALUES ($1, $2, $3, 'amazon', 'Marketplace, again')`,
+          [account, ctx.workspaceId, first],
+        );
+      }
+      await owner.query(
+        `INSERT INTO app.amazon_accounts (workspace_id, channel_account_id, company_id,
+           selling_partner_id, uk_confirmed_at, authorised_at, created_at)
+         VALUES ($1, $2, $3, $4, now(), now(), now())`,
+        [ctx.workspaceId, account, first, sellerId],
+      );
+      return account;
+    };
+    const leave = async (account: string) => {
+      await owner.query('UPDATE app.channel_accounts SET archived_at = now() WHERE id = $1', [
+        account,
+      ]);
+      expect(
+        await new AmazonAccountRepository(db).startDeletion(ctx, account, 'disconnected', NOW),
+      ).toBe(true);
+    };
+    const dayTen = async (account: string) => {
+      expect(await new AmazonAccountRepository(db).markDeleted(ctx, account, NOW, later)).toBe(
+        true,
+      );
+    };
+    const pick = async (p: Profile, amazonAccountId: string | null) => {
+      const { rows } = await owner.query<{ id: string }>(
+        'SELECT amazon_profile_id AS id FROM app.ads_profiles WHERE id = $1',
+        [p.id],
+      );
+      await new AdsAccountRepository(db).setProfiles(
+        ctx,
+        by,
+        {
+          channelAccountId: p.account,
+          profiles: [{ amazonProfileId: rows[0]?.id ?? '', amazonAccountId }],
+          deleteRemoved: false,
+        },
+        later,
+      );
+    };
+    const sellerId = () => `A${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
+    /** The reports hold the adverts: the charge of 7.00 is named and is no cost. */
+    const once = async (what: string) => {
+      expect(await adLines(), what).toMatchObject({
+        adSpend: 401n,
+        fees: 0n,
+        charges: 700n,
+        netProfit: -401n,
+      });
+      expect((await summary()).current, what).toMatchObject({
+        adSpend: 401n,
+        channelFees: 0n,
+        contributionProfit: -401n,
+      });
+    };
+
+    it.each([true, false])(
+      '[AD-6][PRF-2][PL-2] past advert charges still count once (linked: %s)',
+      async (linked) => {
+        const id = sellerId();
+        const p = await adsProfile(linked ? amazon : null);
+        await owner.query('UPDATE app.ads_profiles SET seller_id = $1 WHERE id = $2', [id, p.id]);
+        await seller(amazon, id);
+        await held(p, '2026-11-01');
+        await spent(p, await campaign(p), '2026-11-15', 401);
+        await adCharge(700, '2026-11-15');
+        await once('at the start');
+        await leave(amazon);
+        await dayTen(amazon);
+        await once('after day 10');
+        await pick(p, await seller(null, id));
+        await once('connected again');
+        await pick(p, null);
+        await once('profiles saved once more');
+      },
+    );
+
+    it('[AD-6][PRF-2] the new account is picked before day 10, by a profile that names no seller', async () => {
+      const p = await adsProfile(amazon);
+      await seller(amazon, sellerId());
+      await held(p, '2026-11-01');
+      await spent(p, await campaign(p), '2026-11-15', 401);
+      await adCharge(700, '2026-11-15');
+      await leave(amazon);
+      await pick(p, await seller(null, sellerId()));
+      await once('picked');
+      await dayTen(amazon);
+      await once('after day 10');
+    });
+
+    it('[AD-6][ADS-5] an uploaded report points to the new account and keeps the old one', async () => {
+      const upload = (day: string) =>
+        new AdsImportRepository(db, { now: () => later }).run(ctx, by, {
+          companyId: first,
+          report: 'campaigns',
+          apply: true,
+          rows: [
+            {
+              ...{ day, campaign: 'Mugs', adGroup: null, target: null, matchType: null },
+              ...{ searchTerm: null, asin: null, sku: null, impressions: 10, clicks: 1 },
+              ...{ spend: pence(401n), sales: pence(0n), orders: 0, units: 0 },
+            },
+          ],
+        });
+      const id = sellerId();
+      await seller(amazon, id);
+      await adCharge(700, '2026-11-15');
+      await upload('2026-11-15');
+      await once('uploaded');
+      await leave(amazon);
+      await dayTen(amazon);
+      await seller(null, id);
+      await upload('2026-11-15');
+      await once('uploaded again');
+    });
+
+    it('[AD-6][PRF-2] a wrong seller account that is put right is let go: its adverts are its own', async () => {
+      const p = await adsProfile(amazon);
+      await seller(amazon, sellerId());
+      await held(p, '2026-11-01');
+      await spent(p, await campaign(p), '2026-11-15', 401);
+      await adCharge(700, '2026-11-15');
+      await pick(p, await seller(null, sellerId()));
+      expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 700n, charges: 0n });
+    });
   });
 
   it('[AD-6][PRF-3][FIN-2] on three muddles with adverts the P&L, Sales & Profit, every breakdown and the rows agree to the penny', async () => {
