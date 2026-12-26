@@ -124,6 +124,19 @@ describe('eBay finances (FEE-1, FEE-4, ADR-112)', () => {
     expect(read(credit).entries).toMatchObject([{ kind: 'other', amount: 2500 }]);
   });
 
+  it('[FEE-1] a transaction that is nothing any more is still said, without rows', () => {
+    const { transactionId, transactionDate } = sale;
+    const zero = {
+      transactionId,
+      transactionDate,
+      transactionType: 'NON_SALE_CHARGE',
+      bookingEntry: 'DEBIT',
+      amount: gbp('0.00'),
+    };
+    const { transactions } = parseEbayTransactions({ transactions: [zero], total: 1 });
+    expect(transactions).toMatchObject([{ transactionRef: 'NON_SALE_CHARGE:T-1', parts: [] }]);
+  });
+
   it('[FEE-1][INT-5] a row in another currency or shape is counted, and the rest is kept', () => {
     const euro = { ...sale, amount: { value: '1.00', currency: 'EUR' } };
     const { entries, setAside } = read(euro, { transactionId: 'T-3' }, sale);

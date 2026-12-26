@@ -163,6 +163,8 @@ export interface ProfitAndLoss extends DayRange {
   adPayoutChargesLeftOut: bigint;
   adInvoicesLeftOut: bigint;
   linesWithoutCogs: number;
+  /** Sold at a provisional VAT rate: what they owe can still change (PRF-5). */
+  linesWithProvisionalVat: number;
 }
 
 export type VatAccounting = 'seller_accounts_for_vat' | 'marketplace_accounts_for_vat';
@@ -493,6 +495,7 @@ export class FinanceFigureRepository {
         transfersRemoved: filter.companyId === undefined ? await removed(trx, range, basis) : 0n,
         ...now.leftOut,
         linesWithoutCogs: basis === 'cogs' ? await linesWithoutCogs(trx, scope) : 0,
+        linesWithProvisionalVat: 0,
       };
     });
   }

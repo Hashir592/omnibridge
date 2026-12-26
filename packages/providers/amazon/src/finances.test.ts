@@ -79,6 +79,24 @@ describe('Amazon finances (FEE-1, FEE-4, ADR-112)', () => {
     expect(rows({ ...shipment, transactionType: 'Transfer', breakdowns: [] })).toEqual([]);
   });
 
+  it('[FEE-1] a transaction that is nothing any more is still said, without rows; an unread or a held one is not', () => {
+    const zero = { ...shipment, totalAmount: gbp(0), breakdowns: [] };
+    expect(read(zero).items).toEqual([
+      {
+        transactionRef: 'A-1',
+        orderRef: '202-1',
+        payoutRef: 'G-1',
+        postedAt: new Date('2026-12-01T10:00:00.000Z'),
+        parts: [],
+      },
+    ]);
+    expect(read({ ...zero, transactionStatus: 'DEFERRED' }).items).toEqual([]);
+    expect(read({ ...zero, transactionType: 'Transfer' }).items).toEqual([]);
+    expect(
+      read({ ...zero, totalAmount: { currencyCode: 'EUR', currencyAmount: 0 } }).items,
+    ).toEqual([]);
+  });
+
   it('[FIN-1][INT-5] an amount is read by its text; another currency or a third decimal is counted', () => {
     const at = (totalAmount: unknown) =>
       read({ ...shipment, transactionType: 'Adjustment', breakdowns: null, totalAmount });

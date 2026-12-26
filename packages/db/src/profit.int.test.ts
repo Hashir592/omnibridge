@@ -641,6 +641,50 @@ describe('Sales & Profit (T-2001)', () => {
     expect(row(rows, bowl)?.figures).toMatchObject({ refunds: 50n, outputVat: 192n, cogs: 500n });
   });
 
+  it('[PRF-3] a refund that names only some of its lines gives them that, and the others the rest', async () => {
+    const a = { sku: mug, gross: 12_000, vat: 2_000 };
+    const b = { sku: bowl, gross: 6_000, vat: 1_000 };
+    const refunds = async () => {
+      const rows = await breakdown('sku');
+      return [mug, bowl].map((id) => row(rows, id)?.figures.refunds);
+    };
+    const named = (line: string | undefined, amount: number) => ({
+      lines: [{ line: line ?? '', amount, quantity: 1 }],
+    });
+    const o = await sell({ lines: [a, b] });
+    await refund(o, { gross: 18_000, vat: 3_000, ...named(o.lines[0], 12_000) });
+    expect(await refunds()).toEqual([12_000n, 6_000n]);
+    const all = row(await breakdown('sku'), bowl)?.figures;
+    expect(all).toMatchObject({ grossSales: 6_000n, outputVat: 0n, contributionProfit: 0n });
+
+    // What earlier refunds took is gone: A has 2,000 left of the 5,000 that names it, B gets the rest.
+    const p = await sell({ lines: [a, b] });
+    await refund(p, { gross: 10_000, vat: 1_667, on: '2026-10-20', ...named(p.lines[0], 10_000) });
+    await refund(p, { gross: 5_000, vat: 833, ...named(p.lines[0], 5_000) });
+    expect(await refunds()).toEqual([12_000n + 2_000n, 6_000n + 3_000n]);
+  });
+
+  it('[PRF-2][PRF-3][PRF-6] a refund of the last penny of VAT is not lost', async () => {
+    const o = await sell({ lines: [{ sku: mug, gross: 1_200, vat: 200, cogs: 100 }] });
+    await fee(amazon, o.ref, 0);
+    await refund(o, { gross: 1, vat: 1 });
+    const want = { refunds: 1n, outputVat: 199n, contributionProfit: 900n };
+    expect((await summary()).current).toMatchObject(want);
+    for (const by of BY) {
+      const rows = await breakdown(by);
+      expect(
+        rows.reduce((n, r) => n + r.figures.outputVat, 0n),
+        by,
+      ).toBe(199n);
+    }
+    expect(row(await breakdown('sku'), mug)?.figures).toMatchObject(want);
+    expect((await profit.order(ctx, o.id)).sales).toEqual({
+      exVat: 1_000n,
+      vat: 199n,
+      incVat: 1_199n,
+    });
+  });
+
   /** Orders, refunds, fees and labels of every shape, in October and November. */
   const muddle = async (seed: number, orders = 60) => {
     const upTo = prng(seed);
