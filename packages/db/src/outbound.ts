@@ -46,6 +46,13 @@ export interface NewOutboundWrite {
  */
 const firstAttempt = (at: Date) => sql<Date>`coalesce(first_attempted_at, ${at})`;
 
+/** What may hold a write back, as it is now. */
+export interface OutboundGate {
+  maintenance: boolean;
+  paused: boolean;
+  closed: boolean;
+}
+
 export class OutboundWriteRepository {
   readonly #db: Kysely<MainDb>;
 
@@ -118,15 +125,16 @@ export class OutboundWriteRepository {
 
   /**
    * The two switches as they are now (SAFE-2, SAFE-3), read just before a send (invariant 20):
-   * the platform's maintenance switch, and this account's kill switch.
+   * the platform's maintenance switch, and this account's kill switch. `closed`: the workspace is
+   * archived (PLAT-2), which is final, so its write never goes.
    */
-  gate(
-    ctx: TenantContext,
-    channelAccountId: string,
-  ): Promise<{ maintenance: boolean; paused: boolean }> {
+  gate(ctx: TenantContext, channelAccountId: string): Promise<OutboundGate> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const { rows } = await sql<{ maintenance: boolean }>`
-        SELECT maintenance FROM app.maintenance_state()`.execute(trx);
+      const { rows } = await sql<{ maintenance: boolean; closed: boolean }>`
+        SELECT m.maintenance, EXISTS (
+                 SELECT 1 FROM app.workspaces w
+                  WHERE w.id = ${ctx.workspaceId}::uuid AND w.status = 'archived') AS closed
+          FROM app.maintenance_state() m`.execute(trx);
       const account = await trx
         .selectFrom('app.channel_accounts')
         .select('paused_at')
@@ -137,8 +145,22 @@ export class OutboundWriteRepository {
         maintenance: rows[0]?.maintenance === true,
         // An account this context cannot see is treated as paused: nothing is sent blind.
         paused: account === undefined || account.paused_at !== null,
+        closed: rows[0]?.closed === true,
       };
     });
+  }
+
+  /** PLAT-2: a waiting write of an archived workspace, which never goes. */
+  async cancel(ctx: TenantContext, id: string, at: Date): Promise<void> {
+    await withTenantTransaction(this.#db, ctx, (trx) =>
+      trx
+        .updateTable('app.outbound_writes')
+        .set({ state: 'cancelled', paused_reason: null, updated_at: at })
+        .where('workspace_id', '=', ctx.workspaceId)
+        .where('id', '=', id)
+        .where('state', '=', 'pending')
+        .execute(),
+    );
   }
 
   /** Held by a switch: it waits, pending, and costs no attempt (SAFE-2, SAFE-3). */

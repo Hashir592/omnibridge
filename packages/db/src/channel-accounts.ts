@@ -156,7 +156,24 @@ export class ChannelAccountRepository {
     return (await this.list(ctx)).filter((a) => a.provider === 'ebay' && a.createdAt <= startedAt);
   }
 
-  /** EBAY-11: the data of an archived eBay account, once a termination is started. Rows per store. */
+  /** PLAT-2, DEL-1: the eBay accounts archived by `before` whose data is still in db-main. */
+  async ebayToPurge(ctx: TenantContext, before: Date): Promise<string[]> {
+    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
+      sql<{ id: string }>`
+        SELECT c.id FROM app.channel_accounts c
+         WHERE c.workspace_id = ${ctx.workspaceId}::uuid AND c.provider = 'ebay'
+           AND c.archived_at <= ${before}
+           AND NOT EXISTS (SELECT 1 FROM app.account_deletions d
+                            WHERE d.workspace_id = c.workspace_id AND d.channel_account_id = c.id)
+         ORDER BY c.id`.execute(trx),
+    );
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * EBAY-11, DEL-1: the data of an archived eBay account, once a termination is started or its
+   * workspace is archived. Rows per store.
+   */
   purgeEbay(
     ctx: TenantContext,
     channelAccountId: string,

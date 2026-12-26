@@ -111,6 +111,7 @@ import {
   notifyRetentionHandler,
   sendPlatformDigest,
   workspaceCloseHandler,
+  workspaceEndAccountsHandler,
 } from './platform-console.ts';
 import { notifyEmailHandler, sweepPlatformEmails } from './notify-mail.ts';
 import {
@@ -490,6 +491,20 @@ await registerHandlers(queue, {
   }),
   'notify.retention': notifyRetentionHandler({ housekeeping, logger: log }),
   'workspace.close': workspaceCloseHandler({ queue, housekeeping, logger: log }),
+  // PLAT-2, DEL-1, AD-5: a closed workspace's rules stop, and its connections end as Disconnect's.
+  'workspace.end_accounts': workspaceEndAccountsHandler({
+    workspaces: new WorkspaceRepository(handlerDb.db),
+    rules: adsRules,
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    credentials: syncPorts.credentials,
+    listings: catalogueRepo,
+    stock: stockEngine,
+    amazon: amazonAccounts,
+    ads: adsAccounts,
+    audit: new AuditLog(handlerDb.db),
+    queue,
+    logger: log,
+  }),
   'sync.poll': syncPollHandler({
     ports: syncPorts,
     streams: {

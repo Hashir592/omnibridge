@@ -144,6 +144,19 @@ export class AdsRuleEngine {
     });
   }
 
+  /** PLAT-2: a closed workspace's rules go off, and what they asked for and is not sent goes too. */
+  stopAll(ctx: TenantContext): Promise<{ ruleId: string; version: number }[]> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const { rows } = await sql<{ id: string; version: string }>`
+        UPDATE app.ads_rules
+           SET is_on = false, next_run_at = NULL, updated_at = ${this.#now()}
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND is_on
+        RETURNING id, version`.execute(trx);
+      await withdrawRuleEdits(trx, ctx, sql`true`);
+      return rows.map((r) => ({ ruleId: r.id, version: Number(r.version) }));
+    });
+  }
+
   /** The rules whose time has come, in their order. */
   due(ctx: TenantContext): Promise<{ ruleId: string; channelAccountId: string; dueAt: Date }[]> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {

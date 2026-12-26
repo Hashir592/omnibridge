@@ -416,6 +416,7 @@ export class AdsAccountRepository {
     return rows.length > 0;
   }
 
+  /** For the hourly watch. Of an archived workspace (PLAT-2) only the accounts with a clock. */
   async watched(ctx: TenantContext): Promise<AdsWatchedAccount[]> {
     const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
       sql<{
@@ -435,6 +436,9 @@ export class AdsAccountRepository {
           JOIN app.channel_accounts c
             ON c.workspace_id = a.workspace_id AND c.id = a.channel_account_id
          WHERE a.workspace_id = ${ctx.workspaceId}::uuid AND a.deleted_at IS NULL
+           AND (a.deletion_started_at IS NOT NULL OR EXISTS (
+                 SELECT 1 FROM app.workspaces w
+                  WHERE w.id = a.workspace_id AND w.status <> 'archived'))
          ORDER BY a.channel_account_id`.execute(trx),
     );
     return rows.map((r) => ({
