@@ -352,6 +352,7 @@ export {
   type OrderIngestPorts,
   type StoredOrderPii,
 } from './orders.ts';
+export type { OrderGroupWarning } from './group-facts.ts';
 export {
   OrderGroupRefused,
   OrderReads,

@@ -57,7 +57,7 @@ Every other new test was seen red first.
 
 1. **a, `different_service` is never raised.** No order stores the delivery service its buyer chose, so it cannot be known.
 2. **l:** without an order number that both accounts have, nothing says that it is the same seller, and nothing is guessed. The charge then counts twice, as before.
-3. **CAP-7, a year of 100,000 orders:** the speed test in `profit.int.test.ts` still takes 2.0 to 2.5 s on this PC against 2 s, as before these changes. CI is the judge.
+3. **CAP-7, a year of 100,000 orders:** the speed test in `profit.int.test.ts` still takes 2.0 to 2.5 s on this PC against 2 s, as before these changes. Once, with other tests running beside it, one page took 4.5 s. CI is the judge.
 
 ## Risks
 
