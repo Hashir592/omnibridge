@@ -3300,6 +3300,84 @@
       "status": "review"
     },
     {
+      "id": "T-2103",
+      "module": "M21",
+      "session": "S3",
+      "title": "The worker keeps up, and a fast stock movements list (ADR-121)",
+      "goal": "Orders, stock and labels go out as fast as the plan asks, before the servers come.",
+      "prd_ids": [],
+      "supports": [
+        "CAP-2",
+        "CAP-5",
+        "CAP-6",
+        "CAP-7",
+        "CAP-8",
+        "OPS-10",
+        "INV-5"
+      ],
+      "scope": [
+        "PS-058 (8): a queue that still has work goes on at once instead of once every 2 seconds, inside the limit of 8 jobs, the per-account order and caps, and the governors",
+        "No queue starves the others: a burst of one kind leaves room for labels, tracking and orders",
+        "Database connections stay inside their pools; an idle worker asks the database no more often than today",
+        "PS-058 (9): the stock movements list takes its page first and looks up the orders after; it also says which listing did not get its number, with the reason (INV-5), in the list and the CSV"
+      ],
+      "out_of_scope": [
+        "A second worker container",
+        "New packages"
+      ],
+      "depends_on": [
+        "T-2101"
+      ],
+      "acceptance": [
+        "The small load run is green on every line: CAP-5 at 20 orders a minute, CAP-8 with room to spare, stock movements p95 under the limit",
+        "A test with a full queue of one kind and one label job: the label does not wait for the queue to empty",
+        "Per-account order, caps, the kill switch, a deferred job and a retry behave as before, by the existing tests",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-2104",
+      "module": "M21",
+      "session": "S3",
+      "title": "Server gaps from the check of every requirement (ADR-121)",
+      "goal": "What the requirement check found missing on the server is there.",
+      "prd_ids": [],
+      "supports": [
+        "ORD-9",
+        "SHP-9",
+        "SAFE-2",
+        "EBAY-10",
+        "USR-9",
+        "NTF-1",
+        "AUD-1",
+        "FIN-3",
+        "WWW-1",
+        "WWW-5",
+        "AD-3",
+        "AD-6",
+        "DEL-4"
+      ],
+      "scope": [
+        "docs/handoffs/20261226-2000-S1-to-S3.md, points 2 and 4: one contract PR first, then the points a to l"
+      ],
+      "out_of_scope": [
+        "Screens (T-0340)",
+        "What ADR-121 (2) to (4) leaves as it is"
+      ],
+      "depends_on": [
+        "T-2103"
+      ],
+      "acceptance": [
+        "Each point has a test that is red without it and cites its IDs",
+        "A new route is proven on another workspace and another company by the route walker",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-2102",
       "module": "M21",
       "session": "S3",
@@ -3335,6 +3413,7 @@
       ],
       "depends_on": [
         "T-2101",
+        "T-2103",
         "T-2202"
       ],
       "acceptance": [
@@ -4048,7 +4127,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0335",
@@ -4081,7 +4160,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "light",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0336",
@@ -4116,6 +4195,137 @@
       ],
       "risk": "normal",
       "status": "review"
+    },
+    {
+      "id": "T-0337",
+      "module": "M03",
+      "session": "S6",
+      "title": "Screens: sign-up, first-run wizard, add a company (ADR-121)",
+      "goal": "A new client can open an account and is led through the first set-up.",
+      "prd_ids": [],
+      "supports": [
+        "TEN-2",
+        "TEN-8",
+        "TEN-9",
+        "USR-3",
+        "NFR-8"
+      ],
+      "scope": [
+        "docs/handoffs/20261226-2003-S1-to-S6.md"
+      ],
+      "out_of_scope": [
+        "Server logic",
+        "Files of T-0338 and T-0339"
+      ],
+      "depends_on": [
+        "T-0205"
+      ],
+      "acceptance": [
+        "Every point of the handoff has a test that cites its ID",
+        "axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-0338",
+      "module": "M03",
+      "session": "S6",
+      "title": "Screens: the platform audit, and clearing one feedback text (ADR-121)",
+      "goal": "An operator can read what was done on the platform, and an admin can remove one buyer comment.",
+      "prd_ids": [],
+      "supports": [
+        "PLAT-2",
+        "PLAT-3",
+        "DEL-4",
+        "NFR-8"
+      ],
+      "scope": [
+        "docs/handoffs/20261226-2004-S1-to-S6.md"
+      ],
+      "out_of_scope": [
+        "Server logic",
+        "Files of T-0337 and T-0339"
+      ],
+      "depends_on": [
+        "T-2101"
+      ],
+      "acceptance": [
+        "Every point of the handoff has a test that cites its ID",
+        "axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-0339",
+      "module": "M03",
+      "session": "S6",
+      "title": "Screen gaps from the check of every requirement (ADR-121)",
+      "goal": "Seven small gaps between the plan and the screens are closed.",
+      "prd_ids": [],
+      "supports": [
+        "TEN-5",
+        "SAFE-1",
+        "HOME-2",
+        "INV-10",
+        "USR-1",
+        "USR-9",
+        "ADS-5",
+        "NFR-8"
+      ],
+      "scope": [
+        "docs/handoffs/20261226-2005-S1-to-S6.md"
+      ],
+      "out_of_scope": [
+        "Server logic",
+        "Files of T-0337 and T-0338"
+      ],
+      "depends_on": [],
+      "acceptance": [
+        "Every point of the handoff has a test that cites its ID",
+        "axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-0340",
+      "module": "M03",
+      "session": "S2",
+      "title": "Screens for the server gaps, and sign-up on the real server (ADR-121)",
+      "goal": "The marks and warnings that need new server data are shown, and the way in is proven for real.",
+      "prd_ids": [],
+      "supports": [
+        "ORD-9",
+        "SHP-9",
+        "SAFE-2",
+        "EBAY-10",
+        "INV-5",
+        "TEN-8",
+        "TEN-9",
+        "NFR-8"
+      ],
+      "scope": [
+        "docs/handoffs/20261226-2006-S1-to-S2.md"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-2104",
+        "T-0337"
+      ],
+      "acceptance": [
+        "Every point of the handoff has a test that cites its ID",
+        "axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
     },
     {
       "id": "T-2001",

@@ -118,7 +118,7 @@ The hierarchy is Platform → Workspace → Company → Channel account. Inside 
 - **TEN-3** A company has 0..n channel accounts. Each channel account belongs to exactly one company. Once a channel account has any orders, its company MUST NOT change (client decision). An admin may archive it instead.
 - **TEN-4** No workspace, company or account name is hard-coded anywhere. All appear from data.
 - **TEN-5** A company switcher sits in the top bar: each company the user may see, plus **Combined** (all of the user's permitted companies). Every list, chart and report respects it.
-- **TEN-6** Workspace settings: timezone (default Europe/London), currency fixed GBP, default VAT rate 20%, PII retention (fixed and shown read-only: live copy deleted 25 days after delivery so every copy, including backups, is gone by day 30; section 7.3), notification preferences.
+- **TEN-6** Workspace settings: timezone Europe/London, currency GBP and default VAT rate 20%, all fixed in this version (ADR-121), PII retention (fixed and shown read-only: live copy deleted 25 days after delivery so every copy, including backups, is gone by day 30; section 7.3), notification preferences.
 
 ### 2.2 Onboarding and sign-up
 
@@ -183,7 +183,7 @@ OmniBridge connects to six outside systems. Amazon, Amazon Ads and eBay are link
 - **INT-5** Every API response used for business data is validated against a schema. Unknown fields are ignored; missing required fields raise a parser alert instead of a crash. Parsers are versioned.
 - **INT-6** Each record keeps its **origin tag** (`amazon`, `amazon_ads`, `ebay`, `website`, `evri`, `dpd`, `manual`) and `channel_account_id`, so all data from one source can be found and deleted.
 - **INT-7** No scraping, no headless browsers, no screen automation of any marketplace or carrier website, ever. If the API cannot do it, the feature is out of scope.
-- **INT-8** All polling uses incremental cursors ("updated since") stored per account, with a 5-minute overlap window and de-duplication by external ID.
+- **INT-8** All polling uses incremental cursors ("updated since") stored per account, with an overlap window of at least 5 minutes (longer where a source shows rows late, ADR-121) and de-duplication by external ID.
 
 ### 3.1 Amazon Selling Partner API (SP-API)
 
@@ -238,7 +238,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 - **AMZ-9** Rate limits are token buckets per app–seller–region and per operation. On HTTP 429, retry with exponential backoff and full jitter (base 1 s, max 60 s, up to 8 attempts), then requeue. Use `x-amzn-RateLimit-Limit` when present, but never depend on it. Run jobs for different sellers in parallel.
 - **AMZ-10** The LWA client secret expires every 180 days. Rotation is manual in the Solution Provider Portal. The secrets store holds `current` and `next` during Amazon's 7-day overlap. Platform reminders go out on day 150, 165 and 173, and on every Amazon notice email. Runbook: rotate early in the week, never on a Friday.
 - **AMZ-11** Access keys unused for 90 days are deleted by Amazon. The weekly keepalive per account prevents this.
-- **AMZ-12** Amazon sends no revocation signal. If token refresh fails with `invalid_grant`, or calls fail with authorisation errors 3 times in 1 hour, mark the account **Needs re-authorisation** and alert the workspace admins and platform admins. Refresh-token lifetime is disputed in Amazon's docs, so also warn admins 330 days after authorisation to re-authorise.
+- **AMZ-12** Amazon sends no revocation signal. If token refresh fails with `invalid_grant`, or calls fail with authorisation errors 3 times in 1 hour with no good call in between (ADR-121), mark the account **Needs re-authorisation** and alert the workspace admins and platform admins. Refresh-token lifetime is disputed in Amazon's docs, so also warn admins 330 days after authorisation to re-authorise.
 - **AMZ-13** Revoked or disconnected account: all data from that Amazon account MUST be deleted within 30 days (DPP 1.7). The deletion service schedules it for day 10, with warnings on days 1, 5 and 9; main backups keep 14 days (SEC-11), so every copy is gone by day 24 (P-013). Re-authorising before then cancels it. The only exception is the statutory finance subset (section 7.3), with no PII; 7.3 lists it. Everything else from the account goes on day 10 (listing details and report data, sync cursors, stock writes and their payloads, feed records, the tokens and the seller ID), and the account is archived (v1.4 addendum, 20 Dec 2026).
 - **AMZ-14** Own Evri/DPD labels on Amazon orders do not get Buy Shipping claims protection. The tracking loop (3.8) must therefore be reliable, and the UI shows a one-line note on Amazon orders.
 
@@ -304,7 +304,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 
 ### 3.5 Evri
 
-- **EVRI-1** Uses the Evri Business Accounts API (myHermes spec v1.4). The base URL is a setting, defaulting to `https://api.myhermes.co.uk`; Evri's test (SIT) host is added when the client supplies it (verify-live). The platform `client_id` and `client_secret` are app secrets (`evri.client_id`, `evri.client_secret`). The account must be a live **credit** account; the client will switch before integration testing. Spec credentials are secrets and never appear in code, the repo or client documents.
+- **EVRI-1** Uses the Evri Business Accounts API (myHermes spec v1.4). The host is `https://api.myhermes.co.uk`, in the code's allowlist and not a setting (ADR-121); Evri's test (SIT) host is added when the client supplies it (verify-live). The platform `client_id` and `client_secret` are app secrets (`evri.client_id`, `evri.client_secret`). The account must be a live **credit** account; the client will switch before integration testing. Spec credentials are secrets and never appear in code, the repo or client documents.
 - **EVRI-2** Connect flow:
   1. OmniBridge gives the admin the link `https://www.myhermes.co.uk/customer/authorize?response_type=code&client_id=…&redirect_uri=…` (the redirect URI is allowlisted through evriclientdesk, EVRI-7).
   2. The admin logs into Evri and copies the single-use authorisation code from the browser address bar. It is valid 72 h.
@@ -999,7 +999,7 @@ The coding agent chooses the stack. These constraints are fixed:
 - **NFR-2** One main relational database (multi-tenant, `workspace_id` on every row) and one separate PII database (7.2). There is no shared-database link to JeezMart.
 - **NFR-3** A durable job queue that persists jobs across restarts. Jobs are idempotent, retry with backoff, have a dead-letter queue and are scheduled with cron-like timing. Each job records its workspace, channel account and attempt count.
 - **NFR-4** Long work (syncs, reports, exports, label batches, imports) always runs in workers. The UI shows progress and the result when done.
-- **NFR-5** File storage for labels, invoice attachments and export files: encrypted, served only through signed short-lived links after a permission check. Generated labels carry the delivery name and address, so they count as PII. They are stored only inside the PII boundary (section 7.2), encrypted with the PII keys and never backed up. They are deleted at the earlier of 30 days after creation or the order's PII deletion, and are regenerated from the carrier on demand.
+- **NFR-5** File storage for labels, invoice attachments and export files: encrypted, served only through signed short-lived links, or a signed-in route, after a permission check on each download (ADR-121). Generated labels carry the delivery name and address, so they count as PII. They are stored only inside the PII boundary (section 7.2), encrypted with the PII keys and never backed up. They are deleted at the earlier of 30 days after creation or the order's PII deletion, and are regenerated from the carrier on demand.
 - **NFR-6** Server-side caching may be used for dashboards. Cache keys include `workspace_id` and the user's permitted companies.
 - **NFR-7** Times are stored in UTC and shown in Europe/London. Dates for VAT use the London date.
 - **NFR-8** The UI is responsive. It is built for desktop first, and the shipping desk and orders also work on a tablet. It meets WCAG 2.1 AA for contrast and keyboard use. It uses a professional, calm back-office style. The design system is chosen with the client from mock-ups.
