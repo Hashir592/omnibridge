@@ -43,7 +43,11 @@ export function escapeHtml(value: string): string {
 }
 
 /** The plain branded frame every system email shares. `bodyHtml` must already be escaped. */
-function baseTemplate(title: string, bodyHtml: string): string {
+function baseTemplate(
+  title: string,
+  bodyHtml: string,
+  footer = 'Sent by OmniBridge. You get this email because of your account.',
+): string {
   return [
     '<!doctype html>',
     '<html lang="en-GB"><head><meta charset="utf-8">',
@@ -53,7 +57,7 @@ function baseTemplate(title: string, bodyHtml: string): string {
     '<table role="presentation" width="560" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:8px">',
     '<tr><td style="background:#0F6B66;color:#ffffff;padding:16px 24px;font-weight:600;border-radius:8px 8px 0 0">OmniBridge</td></tr>',
     `<tr><td style="padding:24px;font-size:15px;line-height:1.5">${bodyHtml}</td></tr>`,
-    '<tr><td style="padding:16px 24px;font-size:12px;color:#5c6370">Sent by OmniBridge. You get this email because of your account.</td></tr>',
+    `<tr><td style="padding:16px 24px;font-size:12px;color:#5c6370">${escapeHtml(footer)}</td></tr>`,
     '</table></td></tr></table></body></html>',
   ].join('');
 }
@@ -180,6 +184,39 @@ export function renderPasswordReset(values: {
       `<p>The link works once, until ${escapeHtml(values.expiresAt)} (UK time). You will still need your authenticator app to sign in.</p>`,
       '<p>If you did not ask for this, you can ignore this email: your password stays as it is.</p>',
     ].join(''),
+  );
+  return { subject, text, html };
+}
+
+/**
+ * Open sign-up (TEN-8): the link to set up a workspace. `validForMs` is the link's real lifetime
+ * (SIGNUP_LINK_MS). Whoever reads it may not be the one who asked, so it never says whether the
+ * email has an account.
+ */
+export function renderSignupLink(values: {
+  link: string;
+  appOrigin: string;
+  validForMs: number;
+}): Email {
+  const link = checkAppUrl(values.link, values.appOrigin);
+  const validFor = lifetimeText(values.validForMs);
+  const subject = 'Set up your OmniBridge workspace';
+  const text = [
+    'Someone asked to set up a workspace on OmniBridge with this email address.',
+    '',
+    `Set up your workspace: ${link}`,
+    '',
+    `The link works once, for ${validFor}. If it was not you, you can ignore this email.`,
+  ].join('\n');
+  const html = baseTemplate(
+    subject,
+    [
+      '<p>Someone asked to set up a workspace on OmniBridge with this email address.</p>',
+      `<p><a href="${escapeHtml(link)}" style="background:#0F6B66;color:#ffffff;padding:10px 16px;border-radius:6px;text-decoration:none">Set up your workspace</a></p>`,
+      `<p>The link works once, for ${validFor}. If it was not you, you can ignore this email.</p>`,
+    ].join(''),
+    // Not the usual footer, which speaks of an account.
+    'Sent by OmniBridge.',
   );
   return { subject, text, html };
 }

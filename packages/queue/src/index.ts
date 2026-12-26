@@ -75,6 +75,7 @@ export {
   jobsRetentionJob,
   authInviteJob,
   authPasswordResetJob,
+  authSignupMailsJob,
   auditRetentionSweepJob,
   filesScanJob,
   JOBS,

@@ -181,6 +181,9 @@ export const AUDIT_EVENTS = {
   'workspace.module_changed': spec('workspace', ['module', 'enabled']),
   // An admin's workspace settings (T-0902, ORD-9).
   'workspace.settings_changed': spec('workspace', ['group_midnight_grace_hours']),
+  // T-0205: a workspace that its first admin made at open sign-up (TEN-8), and the wizard (TEN-9).
+  'workspace.signed_up': spec('workspace', []),
+  'workspace.setup_step_changed': spec('workspace', ['step', 'skipped']),
   // Settings, Edit company (TEN-2, T-1804). `registered_office` is the company's own address, line
   // by line; never a buyer's.
   'company.edited': spec('company', [

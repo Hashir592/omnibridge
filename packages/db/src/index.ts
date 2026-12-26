@@ -146,6 +146,8 @@ export {
   setWorkspaceModule,
   WorkspaceRepository,
   type NewWorkspace,
+  type SetupStep,
+  type WorkspaceSetup,
   type Workspace,
   type WorkspaceModule,
 } from './workspaces.ts';
@@ -162,6 +164,7 @@ export {
   type NewChannelAccount,
 } from './channel-accounts.ts';
 export { MembershipRepository, UserRepository, type User } from './users.ts';
+export { SIGNUP_LINK_MS, SignupMails } from './signup-mails.ts';
 export {
   DeletionLog,
   type DeletionCertificate,

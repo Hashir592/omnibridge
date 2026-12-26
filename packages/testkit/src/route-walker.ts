@@ -59,6 +59,11 @@ export interface WalkCall {
    * so it cannot aim at B: any status is allowed and the leak check still runs on the answer.
    */
   searchText?: true;
+  /**
+   * The path parameters are words from the contract's own list (a wizard's step, T-0205), not ids,
+   * so they cannot aim at B either. Each must be an enum in the contract, or the walk throws.
+   */
+  fixedParams?: true;
 }
 
 export interface InjectRequest {
@@ -118,10 +123,16 @@ function expectedFor(route: AnyRoute, caller: WalkOutcome['caller'], call: WalkC
   if (caller === 'anonymous') return [401];
   if (route.auth !== 'session') return [401, 403];
   const aimed =
-    Object.keys(call.params ?? {}).length > 0 ||
+    (Object.keys(call.params ?? {}).length > 0 && call.fixedParams !== true) ||
     Object.keys(call.query ?? {}).length > 0 ||
     (call.body !== undefined && call.searchText !== true);
   return aimed ? [403, 404] : [];
+}
+
+/** Whether every path parameter of the route is one word of a fixed list. */
+function hasFixedParams(route: AnyRoute): boolean {
+  const params = Object.values<{ type?: unknown }>(route.params?.shape ?? {});
+  return params.length > 0 && params.every((param) => param.type === 'enum');
 }
 
 /** Calls every route as anonymous and as workspace A against B; returns one outcome per call. */
@@ -134,6 +145,9 @@ export async function walkIsolation(walk: IsolationWalk): Promise<WalkOutcome[]>
   const outcomes: WalkOutcome[] = [];
   for (const route of walk.routes) {
     const call = walk.againstB[route.id] ?? {};
+    if (call.fixedParams === true && !hasFixedParams(route)) {
+      throw new Error(`${route.id}: fixedParams, but a path parameter is not an enum`);
+    }
     for (const caller of ['anonymous', 'workspace-a'] as const) {
       const res = await walk.inject({
         method: route.method,

@@ -203,3 +203,45 @@ export const putWorkspaceSettings = defineRoute({
   responses: { 200: WorkspaceSettingsSchema },
   ...workspaceSettings,
 });
+
+// ---- The first-run wizard (T-0205: TEN-9) ----------------------------------------------------------
+
+/** In the order of the wizard. */
+export const SETUP_STEPS = ['mfa', 'companies', 'channels', 'carriers', 'users'] as const;
+
+export const WorkspaceSetupSchema = z
+  .object({
+    /**
+     * In the order of the wizard. `done`: the real thing exists now (this admin's MFA, a company, a
+     * connected Amazon, eBay or website account, a connected carrier account, a second member or an
+     * open invite), also when it was skipped before. `skipped`: an admin put it off; it can be taken
+     * up again at any time.
+     */
+    steps: z.array(
+      z.object({ step: z.enum(SETUP_STEPS), state: z.enum(['todo', 'done', 'skipped']) }),
+    ),
+    /** No step is `todo`: the wizard need not be shown. */
+    finished: z.boolean(),
+  })
+  .meta({ id: 'WorkspaceSetup' });
+
+export const getWorkspaceSetup = defineRoute({
+  id: 'getWorkspaceSetup',
+  method: 'GET',
+  path: '/workspace/setup',
+  summary: 'The first-run wizard: which steps are done or skipped',
+  responses: { 200: WorkspaceSetupSchema },
+  ...workspaceSettings,
+});
+
+/** Skips a step, or takes it up again. The same again changes nothing. Audited (AUD-1). */
+export const putWorkspaceSetupStep = defineRoute({
+  id: 'putWorkspaceSetupStep',
+  method: 'PUT',
+  path: '/workspace/setup/steps/:step',
+  summary: 'Skip a step of the first-run wizard, or take it up again',
+  params: z.object({ step: z.enum(SETUP_STEPS) }),
+  body: z.object({ skipped: z.boolean() }).strict(),
+  responses: { 200: WorkspaceSetupSchema },
+  ...workspaceSettings,
+});

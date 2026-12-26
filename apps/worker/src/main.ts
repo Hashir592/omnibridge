@@ -61,6 +61,7 @@ import {
   RecurringRepository,
   TransferRepository,
   SecuritySignals,
+  SignupMails,
   Tenancy,
   UserRepository,
   WorkspaceDataKeys,
@@ -125,6 +126,7 @@ import { createWorkerBoss, startHeartbeat } from './heartbeat.ts';
 import { startMetricsServer } from './metrics-server.ts';
 import { startPlatformJobs } from './platform-jobs.ts';
 import { scanFileHandler } from './scan.ts';
+import { sendSignupLinks } from './signup-mails.ts';
 import { syncPollHandler } from './sync.ts';
 import {
   orderIngestPorts,
@@ -814,6 +816,14 @@ const closePlatformJobs = await startPlatformJobs({
   logger: log,
   onDbError,
   sendPlatformEmails: () => sweepPlatformEmails({ notifications, mailer, appOrigin, logger: log }),
+  // T-0205 (TEN-8): the sign-up links, every minute.
+  sendSignupLinks: () =>
+    sendSignupLinks({
+      signups: new SignupMails(bookkeepingDb.db),
+      mailer,
+      appOrigin,
+      logger: log,
+    }),
   notices: new PlatformHousekeeping(bookkeepingDb.db),
   sendDigest: () =>
     sendPlatformDigest({

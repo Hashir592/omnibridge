@@ -9,7 +9,7 @@ import {
 } from '@omnibridge/contract';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
-import { walkIsolation, walkPlatform, walkRoutes } from './route-walker.ts';
+import { walkIsolation, walkPlatform, walkRoutes, type WalkCall } from './route-walker.ts';
 
 describe('route walker metadata', () => {
   it('[SEC-3] enumerates every registry route with its permission metadata', () => {
@@ -107,6 +107,41 @@ describe('isolation walk (TEN-1, AT-1)', () => {
     expect(outcomes.filter((o) => !o.ok)).toEqual([
       expect.objectContaining({ route: 'claimThing', caller: 'workspace-a', status: 200 }),
     ]);
+  });
+
+  it('[TEN-1] a path parameter is free only when the contract lists its words: never for an id', async () => {
+    const putStep = defineRoute({
+      ...meta,
+      auth: 'session',
+      id: 'putStep',
+      method: 'PUT',
+      path: '/steps/:step',
+      params: z.object({ step: z.enum(['one', 'two']) }),
+      responses: { 200: z.object({}) },
+    });
+    const walk = (route: AnyRoute, call: WalkCall, body = '{}') =>
+      walkIsolation({
+        ...base,
+        routes: [route],
+        againstB: { [route.id]: call },
+        inject: (req) =>
+          Promise.resolve(
+            req.headers['x-test-session'] === undefined
+              ? { statusCode: 401, body: '{}' }
+              : { statusCode: 200, body },
+          ),
+      });
+    const failed = async (...args: Parameters<typeof walk>) =>
+      (await walk(...args)).filter((o) => !o.ok).map((o) => o.caller);
+    expect(await failed(putStep, { params: { step: 'one' } })).toEqual(['workspace-a']);
+    expect(await failed(putStep, { params: { step: 'one' }, fixedParams: true })).toEqual([]);
+    // What it answers is still searched for B's data.
+    expect(
+      await failed(putStep, { params: { step: 'one' }, fixedParams: true }, '"B-MARKER"'),
+    ).toEqual(['workspace-a']);
+    await expect(walk(getThing, { params: { id: 'b1' }, fixedParams: true })).rejects.toThrow(
+      /getThing: fixedParams/,
+    );
   });
 
   it('[SEC-3] calls each route at its served URL: under /api, /healthz at the root', async () => {

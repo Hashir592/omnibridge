@@ -340,6 +340,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           buffers: await stockEngine().buffers(ctx),
           // M10: B's orders (notes, status), returns and group, and its hours for groups.
           graceHours: await new WorkspaceRepository(main.db).groupGraceHours(ctx),
+          // T-0205: its first-run wizard, with what was skipped.
+          setup: await new WorkspaceRepository(main.db).setup(ctx, new Date()),
           orders: await new OrderReads(main.db).list(ctx, {}, { offset: 0, limit: 100 }, 1000),
           order: await new OrderReads(main.db).detail(ctx, ordersB.first),
           group: await new OrderReads(main.db).group(ctx, ordersB.group),
@@ -1467,6 +1469,14 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getWorkspaceSettings: {},
         // A's own settings: nothing of B's in the body (the snapshot proves B's are untouched).
         putWorkspaceSettings: { body: { group_midnight_grace_hours: 1 }, searchText: true },
+        // T-0205 (TEN-9): A's own wizard, and a step is a word of the contract, no id of B's.
+        getWorkspaceSetup: {},
+        putWorkspaceSetupStep: {
+          params: { step: 'users' },
+          body: { skipped: true },
+          fixedParams: true,
+          searchText: true,
+        },
         createWorkspace: { body: { name: `${MARKER} new` } },
         createCompany: {
           params: { workspaceId: B },
@@ -1515,6 +1525,18 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         acceptInvite: {
           body: {
             token: `${MARKER}-not-a-real-token`,
+            name: MARKER,
+            password: 'a long enough password 1',
+          },
+        },
+        // Open sign-up (T-0205, TEN-8): public, and B's admin's email tells nothing.
+        getSignup: {},
+        startSignup: { body: { email: `${userB}@example.test` } },
+        getSignupLink: { params: { token: `${MARKER}-not-a-real-token` } },
+        completeSignup: {
+          body: {
+            token: `${MARKER}-not-a-real-token`,
+            workspaceName: MARKER,
             name: MARKER,
             password: 'a long enough password 1',
           },
