@@ -8,6 +8,8 @@ CADDY_IMAGE='caddy:2.11.7-alpine@sha256:d8542f48d34a9cf4e4c11a478865229840e87e4c
 SOPS_IMAGE='ghcr.io/getsops/sops:v3.13.3-alpine@sha256:ae501277bf742f1662e0f881f43dd8fd6798b489a8058e921dbf6cda597140ea'
 # Local dev tool only: refreshes the Linux UI reference screenshots (ADR-039, scripts/ui-refs.sh).
 PLAYWRIGHT_IMAGE='mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf'
+# Load test only, never part of the product (ADR-018, AGPL; scripts/load-test.sh).
+K6_IMAGE='grafana/k6:2.3.0@sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8'
 
 # The repo path as Docker on this host wants it for a bind mount (Git Bash on Windows needs the
 # Windows form).
