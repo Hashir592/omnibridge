@@ -77,6 +77,8 @@ const cappedJob = defineJob({
 
 const wideA = defineJob({ type: 'test.wide_a', payload: z.object({}) });
 const wideB = defineJob({ type: 'test.wide_b', payload: z.object({}) });
+const queuedJob = defineJob({ type: 'test.queued', payload: z.object({}) });
+const labelJob = defineJob({ type: 'test.label', payload: z.object({}) });
 const idleJob = defineJob({ type: 'test.idle', payload: z.object({}) });
 const stuckJob = defineJob({
   type: 'test.stuck',
@@ -164,6 +166,8 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
       cappedJob,
       wideA,
       wideB,
+      queuedJob,
+      labelJob,
       idleJob,
       stuckJob,
     ]);
@@ -562,6 +566,41 @@ describe('durable job queue (NFR-3, OPS-10)', () => {
     await expect.poll(() => done, { timeout: 60_000 }).toBe(12);
     expect(peak).toBeLessThanOrEqual(3);
     expect(peak).toBeGreaterThan(1);
+  });
+
+  // T-2103 (PS-058 8), at pg-boss's own pace, as the worker runs: one question every 2 seconds.
+  it('[CAP-5] [CAP-8] a full queue is worked without a pause, and a label does not wait for it', async () => {
+    const JOBS = 30;
+    const queue = queueOn(await startBoss());
+    await Promise.all(
+      Array.from({ length: JOBS }, (_, n) =>
+        queue.send(queuedJob, { ctx: ws, idempotencyKey: `queued-${String(n)}`, payload: {} }),
+      ),
+    );
+    await queue.send(labelJob, { ctx: ws, idempotencyKey: 'label', payload: {} });
+
+    let done = 0;
+    let running = 0;
+    let peak = 0;
+    let before: number | undefined;
+    const began = Date.now();
+    await queue.work(queuedJob, async () => {
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      running -= 1;
+      done += 1;
+    });
+    await queue.work(labelJob, () => {
+      before = done;
+      return Promise.resolve();
+    });
+    await expect.poll(() => done, { timeout: 90_000 }).toBe(JOBS);
+    // One every 2 seconds would take a minute.
+    expect(Date.now() - began).toBeLessThan(20_000);
+    // One kind takes one place, however long its queue is.
+    expect(peak).toBe(1);
+    expect(before).toBeLessThan(JOBS / 2);
   });
 
   it('[NFR-3] /metrics reports queue depth and dead-letter size per job type', async () => {

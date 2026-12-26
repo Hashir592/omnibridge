@@ -120,7 +120,48 @@ export interface StockMovement {
   companyVisible: boolean;
   /** INV-5: the order's reference, or null when there is none or its company is not visible. */
   orderRef: string | null;
-  pushes: { pending: number; sent: number; held: number; failed: number };
+  /** The listings written after it, by their result now (INV-5). */
+  pushes: {
+    pending: number;
+    sent: number;
+    held: number;
+    failed: number;
+    /** The ones `failed` counts. */
+    problems: PushProblem[];
+  };
+}
+
+/** INV-5: a listing that did not get its number after a movement, and why. */
+export interface PushProblem {
+  listingId: string;
+  provider: ChannelProvider;
+  channelAccountId: string;
+  /** Null when the user cannot see the account's company (ARCHITECTURE 6.1). */
+  channelAccountName: string | null;
+  externalSku: string;
+  reason: PushProblemReason;
+  code: string | null;
+}
+
+export type PushProblemReason = 'refused' | 'sign_in' | 'no_answer' | 'other';
+
+/** The stable codes a failed write ends with (packages/providers/kit), as a person needs them. */
+const PROBLEM_REASONS: Readonly<Record<string, PushProblemReason>> = {
+  'provider.rejected': 'refused',
+  'provider.auth_failed': 'sign_in',
+  'provider.disconnected': 'sign_in',
+  'amazon.no_seller': 'sign_in',
+  'provider.unavailable': 'no_answer',
+  'provider.rate_limited': 'no_answer',
+  'provider.parser_failed': 'no_answer',
+  'outbound.attempts_exhausted': 'no_answer',
+  'amazon.feed_timeout': 'no_answer',
+  'amazon.feed_no_result': 'no_answer',
+};
+
+/** `refused`: the channel's answer names this SKU; Amazon's missing feed answer is stored so too. */
+export function pushProblemReason(code: string | null, refused = false): PushProblemReason {
+  return (code === null ? undefined : PROBLEM_REASONS[code]) ?? (refused ? 'refused' : 'other');
 }
 
 type PushResult = 'pending' | 'sent' | 'held' | 'failed';
@@ -275,6 +316,12 @@ const refusedFor = (write: string, sku: string) =>
              CASE WHEN jsonb_typeof(${write}.result -> 'refused') = 'array'
                   THEN ${write}.result -> 'refused' ELSE '[]'::jsonb END) e
            WHERE jsonb_typeof(e) <> 'object' OR e ->> 'sku' = ${sku})`);
+
+/** The code of that refusal; an older result has only a list of codes. */
+const refusalCode = (write: string, sku: string) =>
+  sql.raw(`(SELECT CASE WHEN jsonb_typeof(e) = 'object' THEN e ->> 'code' ELSE e #>> '{}' END
+              FROM jsonb_array_elements(${write}.result -> 'refused') e
+             WHERE jsonb_typeof(e) <> 'object' OR e ->> 'sku' = ${sku} LIMIT 1)`);
 
 export class StockEngine {
   readonly #db: Kysely<MainDb>;
@@ -1122,11 +1169,13 @@ export class StockEngine {
   ): Promise<{ items: StockMovement[]; total: number }> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
       const where = movementWhere(ctx, filter);
-      const { rows } = await sql<MovementSql>`
-        ${movementSelect(ctx)} AND ${where}
-         ORDER BY m.created_at DESC, m.id LIMIT ${filter.limit} OFFSET ${filter.offset}`.execute(
-        trx,
-      );
+      const { rows } = await movementRows(
+        ctx,
+        where,
+        sql`m.created_at DESC, m.id`,
+        filter.limit,
+        filter.offset,
+      ).execute(trx);
       const count = await sql<{ n: string }>`
         SELECT count(*) AS n FROM (SELECT 1 FROM app.stock_movements m WHERE ${where}
                                    LIMIT ${countUpTo}) t`.execute(trx);
@@ -1141,9 +1190,12 @@ export class StockEngine {
     cap: number,
   ): Promise<StockMovement[] | undefined> {
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const { rows } = await sql<MovementSql>`
-        ${movementSelect(ctx)} AND ${movementWhere(ctx, filter)}
-         ORDER BY m.created_at, m.id LIMIT ${cap + 1}`.execute(trx);
+      const { rows } = await movementRows(
+        ctx,
+        movementWhere(ctx, filter),
+        sql`m.created_at, m.id`,
+        cap + 1,
+      ).execute(trx);
       return rows.length > cap ? undefined : rows.map(toMovement);
     });
   }
@@ -1297,9 +1349,13 @@ export class StockEngine {
       });
       if (moved !== undefined) await this.#recompute(trx, ctx, sku.id, moved.id, now);
       // The movement this client_ref made, now or the first time (a resend returns it again).
-      const { rows } = await sql<MovementSql>`
-        ${movementSelect(ctx)} AND m.source_kind = 'user' AND m.source_id = ${clientRef}
-                               AND m.kind = ${kind}`.execute(trx);
+      const { rows } = await movementRows(
+        ctx,
+        sql`m.workspace_id = ${ctx.workspaceId}::uuid AND m.source_kind = 'user'
+            AND m.source_id = ${clientRef} AND m.kind = ${kind}`,
+        sql`m.created_at, m.id`,
+        1,
+      ).execute(trx);
       const row = rows[0];
       if (row === undefined || row.master_sku_id !== sku.id) throw new StockRefused('not_found');
       return toMovement(row);
@@ -2170,6 +2226,17 @@ async function leaveWrite(
     DELETE FROM app.listing_writes
      WHERE workspace_id = ${ctx.workspaceId}::uuid AND outbound_write_id = ${writeId}::uuid
        AND listing_id = ${listingId}::uuid`.execute(trx);
+  // INV-5: a movement with no listing left in the write no longer answers for how it ends.
+  await sql`
+    DELETE FROM app.movement_pushes mp USING app.stock_movements m
+     WHERE mp.workspace_id = ${ctx.workspaceId}::uuid AND mp.outbound_write_id = ${writeId}::uuid
+       AND m.workspace_id = mp.workspace_id AND m.id = mp.movement_id
+       AND NOT EXISTS (
+         SELECT 1 FROM app.listing_writes lw
+           JOIN app.listings l ON l.workspace_id = lw.workspace_id AND l.id = lw.listing_id
+           JOIN app.master_skus s ON s.workspace_id = l.workspace_id AND s.id = l.master_sku_id
+          WHERE lw.workspace_id = mp.workspace_id AND lw.outbound_write_id = mp.outbound_write_id
+            AND coalesce(s.bundle_component_id, s.id) = m.master_sku_id)`.execute(trx);
 }
 
 async function cancelPending(
@@ -2326,10 +2393,39 @@ interface MovementSql {
   sent: string;
   held: string;
   failed: string;
+  problems:
+    | {
+        listing_id: string;
+        provider: ChannelProvider;
+        channel_account_id: string;
+        channel_account_name: string | null;
+        external_sku: string;
+        refused: boolean;
+        code: string | null;
+      }[]
+    | null;
 }
 
-function movementSelect(ctx: TenantContext) {
-  return sql`
+/**
+ * Change log rows: the page first, then what belongs to its rows (T-2103, PS-058 9). The order
+ * line's ID is a text here, and it becomes a uuid inside `page`: row-level security lets no index
+ * be used for a comparison with a cast in it, so done in the join each row read every order line.
+ */
+function movementRows(
+  ctx: TenantContext,
+  where: ReturnType<typeof movementWhere>,
+  order: ReturnType<typeof movementWhere>,
+  limit: number,
+  offset = 0,
+) {
+  return sql<MovementSql>`
+    WITH page AS MATERIALIZED (
+      SELECT m.*,
+             CASE WHEN m.order_line_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+                  THEN m.order_line_id::uuid END AS line
+        FROM app.stock_movements m
+       WHERE ${where}
+       ORDER BY ${order} LIMIT ${limit} OFFSET ${offset})
     SELECT m.id, m.created_at, m.master_sku_id, s.sku, m.kind, m.on_hand_change,
            m.reserved_change, m.on_hand_after, m.reason, m.note, m.supplier, m.source_kind,
            m.actor_user_id, u.name AS actor_name,
@@ -2337,34 +2433,53 @@ function movementSelect(ctx: TenantContext) {
               coalesce(nullif(current_setting('app.company_ids', true), '')::uuid[],
                        '{}'::uuid[]))) AS company_visible,
            o.external_order_id AS order_ref,
-           coalesce(p.pending, 0) AS pending, coalesce(p.sent, 0) AS sent,
-           coalesce(p.held, 0) AS held, coalesce(p.failed, 0) AS failed
-      FROM app.stock_movements m
+           p.pending, p.sent, p.held, p.failed, p.problems
+      FROM page m
       JOIN app.master_skus s ON s.workspace_id = m.workspace_id AND s.id = m.master_sku_id
       LEFT JOIN app.users u ON u.id = m.actor_user_id
       -- INV-5 (M10): the order reference. Order rows are company-scoped, so a user who cannot see
       -- the order's company gets null here ("another company", ARCHITECTURE 6.1).
-      LEFT JOIN app.order_lines ol
-        ON ol.workspace_id = m.workspace_id
-       AND ol.id = CASE WHEN m.order_line_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                        THEN m.order_line_id::uuid END
+      LEFT JOIN app.order_lines ol ON ol.workspace_id = m.workspace_id AND ol.id = m.line
       LEFT JOIN app.orders o ON o.workspace_id = ol.workspace_id AND o.id = ol.order_id
-      LEFT JOIN LATERAL (
-        SELECT count(*) FILTER (WHERE w.state IN ('pending', 'sending')
-                                  AND w.paused_reason IS NULL) AS pending,
-               count(*) FILTER (WHERE w.state = 'sent'
-                                  AND coalesce(jsonb_array_length(w.result -> 'refused'), 0) = 0)
-                 AS sent,
-               count(*) FILTER (WHERE w.state = 'pending' AND w.paused_reason IS NOT NULL) AS held,
-               count(*) FILTER (WHERE w.state = 'failed'
-                                   OR (w.state = 'sent'
-                                       AND jsonb_array_length(w.result -> 'refused') > 0))
-                 AS failed
-          FROM app.movement_pushes mp
-          JOIN app.outbound_writes w
-            ON w.workspace_id = mp.workspace_id AND w.id = mp.outbound_write_id
-         WHERE mp.workspace_id = m.workspace_id AND mp.movement_id = m.id) p ON TRUE
-     WHERE m.workspace_id = ${ctx.workspaceId}::uuid`;
+      -- One result for each listing. A write can carry other SKUs' listings too (T-1503): those
+      -- are left out, and a listing alone in its write counts even if it was mapped away since.
+      CROSS JOIN LATERAL (
+        SELECT count(*) FILTER (WHERE x.state IN ('pending', 'sending')
+                                  AND x.paused_reason IS NULL) AS pending,
+               count(*) FILTER (WHERE x.state = 'sent' AND NOT x.refused) AS sent,
+               count(*) FILTER (WHERE x.state = 'pending' AND x.paused_reason IS NOT NULL) AS held,
+               count(*) FILTER (WHERE x.state = 'failed' OR x.refused) AS failed,
+               jsonb_agg(jsonb_build_object(
+                   'listing_id', x.id, 'provider', x.provider,
+                   'channel_account_id', x.channel_account_id,
+                   'channel_account_name', x.display_name, 'external_sku', x.external_sku,
+                   'refused', x.refused, 'code', x.code)
+                 ORDER BY x.provider, x.display_name, x.external_sku, x.id)
+                 FILTER (WHERE x.state = 'failed' OR x.refused) AS problems
+          FROM (SELECT l.id, l.provider, l.channel_account_id, l.external_sku, a.display_name,
+                       w.state, w.paused_reason, r.refused,
+                       CASE WHEN r.refused THEN ${refusalCode('w', 'l.external_sku')}
+                            ELSE w.last_error_code END AS code
+                  FROM app.movement_pushes mp
+                  JOIN app.outbound_writes w
+                    ON w.workspace_id = mp.workspace_id AND w.id = mp.outbound_write_id
+                  JOIN app.listing_writes lw
+                    ON lw.workspace_id = w.workspace_id AND lw.outbound_write_id = w.id
+                  JOIN app.listings l ON l.workspace_id = lw.workspace_id AND l.id = lw.listing_id
+                  LEFT JOIN app.master_skus ls
+                    ON ls.workspace_id = l.workspace_id AND ls.id = l.master_sku_id
+                  LEFT JOIN app.channel_accounts a
+                    ON a.workspace_id = l.workspace_id AND a.id = l.channel_account_id
+                 CROSS JOIN LATERAL (
+                   SELECT w.state = 'sent' AND ${refusedFor('w', 'l.external_sku')} AS refused) r
+                 WHERE mp.workspace_id = m.workspace_id AND mp.movement_id = m.id
+                   AND (coalesce(ls.bundle_component_id, ls.id) = m.master_sku_id
+                        OR NOT EXISTS (
+                          SELECT 1 FROM app.listing_writes other
+                           WHERE other.workspace_id = lw.workspace_id
+                             AND other.outbound_write_id = lw.outbound_write_id
+                             AND other.listing_id <> lw.listing_id))) x) p
+     ORDER BY ${order}`;
 }
 
 function movementWhere(ctx: TenantContext, f: MovementFilter) {
@@ -2401,6 +2516,20 @@ function toMovement(r: MovementSql): StockMovement {
     actorName: r.actor_name,
     companyVisible: r.company_visible,
     orderRef: r.company_visible ? r.order_ref : null,
-    pushes: { pending: n(r.pending), sent: n(r.sent), held: n(r.held), failed: n(r.failed) },
+    pushes: {
+      pending: n(r.pending),
+      sent: n(r.sent),
+      held: n(r.held),
+      failed: n(r.failed),
+      problems: (r.problems ?? []).map((p) => ({
+        listingId: p.listing_id,
+        provider: p.provider,
+        channelAccountId: p.channel_account_id,
+        channelAccountName: p.channel_account_name,
+        externalSku: p.external_sku,
+        reason: pushProblemReason(p.code, p.refused),
+        code: p.code,
+      })),
+    },
   };
 }

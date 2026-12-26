@@ -103,6 +103,7 @@ describe('JobQueue per-account lease', () => {
           run = cb;
           return Promise.resolve('worker-1');
         },
+        notifyWorker: () => undefined,
       } as unknown as PgBoss;
       const logger = createLogger({
         service: 'test',
@@ -165,6 +166,7 @@ describe('JobQueue final failure of a phased handler (A-006)', () => {
         run = cb;
         return Promise.resolve('worker-1');
       },
+      notifyWorker: () => undefined,
     } as unknown as PgBoss;
     const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
     const { tenancy, opened } = spyTenancy();
@@ -211,6 +213,7 @@ describe('JobQueue tenant transactions (TEN-1)', () => {
         run = cb;
         return Promise.resolve('worker-1');
       },
+      notifyWorker: () => undefined,
       send: (name: string) => {
         sent.push(name);
         return Promise.resolve('dlq-id');
@@ -336,6 +339,7 @@ describe('JobQueue permanent failure (INT-5)', () => {
         run = cb;
         return Promise.resolve('worker-1');
       },
+      notifyWorker: () => undefined,
       send: (name: string) => {
         sent.push(name);
         return Promise.resolve('dlq-id');
@@ -403,6 +407,7 @@ describe('JobQueue governor wait (RL-4)', () => {
         run = cb;
         return Promise.resolve('worker-1');
       },
+      notifyWorker: () => undefined,
       send: (name: string, body: unknown, options: Record<string, unknown>) => {
         sent.push({ name, data: body, options });
         return Promise.resolve('job-later');
@@ -483,6 +488,7 @@ describe('JobQueue and jobs that did not finish (NFR-3)', () => {
         run = cb;
         return Promise.resolve('worker-1');
       },
+      notifyWorker: () => undefined,
       send: (name: string) => {
         sent.push(name);
         return Promise.resolve('sent');
@@ -590,6 +596,130 @@ describe('JobQueue and jobs that did not finish (NFR-3)', () => {
       await expect(t.start([lateJob('late')])).rejects.toBe(err);
       expect(t.sent).toEqual([]);
       expect(t.patches).toEqual(['active']);
+    },
+  );
+});
+
+// T-2103 (PS-058 8): one worker per kind of job, which asks again at once after a job.
+describe('JobQueue keeps up with a queue that has work (CAP-5, CAP-8)', () => {
+  const busy = defineJob({
+    type: 'test.busy',
+    payload: z.object({}),
+    retry: { limit: 1, delaySeconds: 0 },
+  });
+  const other = defineJob({ type: 'test.other', payload: z.object({}) });
+  const logger = createLogger({ service: 'test', version: '0', destination: { write: () => 0 } });
+
+  type Run = (jobs: JobWithMetadata<unknown>[]) => Promise<void>;
+
+  function setUp(globalConcurrency?: number) {
+    const runs = new Map<string, Run>();
+    const options = new Map<string, Record<string, unknown>>();
+    const woken: string[] = [];
+    const patches: string[] = [];
+    const recorded: string[] = [];
+    const boss = {
+      work: (name: string, opts: Record<string, unknown>, cb: Run) => {
+        runs.set(name, cb);
+        options.set(name, opts);
+        return Promise.resolve(`worker of ${name}`);
+      },
+      notifyWorker: (id: string) => {
+        woken.push(id);
+      },
+    } as unknown as PgBoss;
+    const records: JobRecordStore = {
+      createAndEnqueue: () => Promise.reject(new Error('unused')),
+      update: (_ctx, _key, patch) => {
+        patches.push(patch.state);
+        return Promise.resolve();
+      },
+      fail: (_ctx, key, code) => {
+        recorded.push(`${key.idempotencyKey}:${code}`);
+        return Promise.resolve(true);
+      },
+    };
+    const queue = new JobQueue({
+      boss,
+      records,
+      tenancy: spyTenancy().tenancy,
+      ...(globalConcurrency === undefined ? {} : { globalConcurrency }),
+      logger,
+    });
+    return { queue, runs, options, woken, patches, recorded };
+  }
+
+  const jobOf = (type: string, key: string, signal: AbortSignal, retryCount = 0) =>
+    ({
+      id: key,
+      name: type,
+      data: { workspace_id: WORKSPACE, idempotency_key: key, attempt: 0, type, payload: {} },
+      retryCount,
+      retryLimit: 1,
+      signal,
+    }) as unknown as JobWithMetadata<unknown>;
+  const inTime = () => new AbortController().signal;
+
+  it('[CAP-5] a worker asks for the next job at once when a job is done, and also when it failed', async () => {
+    const t = setUp();
+    let fail = false;
+    await t.queue.work(busy, () => (fail ? Promise.reject(new Error('no')) : Promise.resolve()));
+    // An idle worker keeps pg-boss's own pace: one worker for the kind, and nothing wakes it.
+    expect(t.options.get(busy.type)).toEqual({ batchSize: 1, includeMetadata: true });
+    expect(t.woken).toEqual([]);
+
+    await t.runs.get(busy.type)?.([jobOf(busy.type, 'k1', inTime())]);
+    expect(t.woken).toEqual(['worker of test.busy']);
+    fail = true;
+    await expect(t.runs.get(busy.type)?.([jobOf(busy.type, 'k2', inTime())])).rejects.toThrow('no');
+    expect(t.woken).toEqual(['worker of test.busy', 'worker of test.busy']);
+  });
+
+  it.each([
+    { what: 'with a try left is left to its retry', retryCount: 0, recorded: [], told: [] },
+    {
+      what: 'on its last try is recorded as failed',
+      retryCount: 1,
+      recorded: ['late:not_finished'],
+      told: ['late'],
+    },
+  ])(
+    '[NFR-3] a job whose time ran out while it waited for a place never starts, and $what',
+    async ({ retryCount, recorded, told }) => {
+      const t = setUp(1);
+      let release: () => void = () => undefined;
+      await t.queue.work(other, () => new Promise<void>((resolve) => (release = resolve)));
+      const started: string[] = [];
+      const failed: string[] = [];
+      await t.queue.work(busy, {
+        prepare: (job) => {
+          started.push(job.jobId);
+          return Promise.resolve();
+        },
+        commit: () => Promise.resolve(),
+        failed: (job) => {
+          failed.push(job.jobId);
+          return Promise.resolve();
+        },
+      });
+
+      const holder = t.runs.get(other.type)?.([jobOf(other.type, 'holder', inTime())]);
+      await vi.waitFor(() => {
+        expect(t.patches).toEqual(['active']);
+      });
+      const time = new AbortController();
+      const late = t.runs.get(busy.type)?.([jobOf(busy.type, 'late', time.signal, retryCount)]);
+      time.abort();
+      release();
+      await holder;
+      await expect(late).rejects.toThrow(/time/);
+      expect(started).toEqual([]);
+      expect(t.recorded).toEqual(recorded);
+      expect(failed).toEqual(told);
+
+      // The place is free again.
+      await t.runs.get(busy.type)?.([jobOf(busy.type, 'next', inTime())]);
+      expect(started).toEqual(['next']);
     },
   );
 });
