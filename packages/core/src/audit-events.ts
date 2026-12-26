@@ -184,8 +184,16 @@ export const AUDIT_EVENTS = {
   // T-0205: a workspace that its first admin made at open sign-up (TEN-8), and the wizard (TEN-9).
   'workspace.signed_up': spec('workspace', []),
   'workspace.setup_step_changed': spec('workspace', ['step', 'skipped']),
-  // Settings, Edit company (TEN-2, T-1804). `registered_office` is the company's own address, line
+  // An admin adds a company (TEN-9, T-0205), or edits one (TEN-2, T-1804). `registered_office` is the company's own address, line
   // by line; never a buyer's.
+  'company.added': spec('company', [
+    'legal_name',
+    'trading_name',
+    'company_number',
+    'vat_number',
+    'registered_office',
+    'badge_colour',
+  ]),
   'company.edited': spec('company', [
     'legal_name',
     'trading_name',

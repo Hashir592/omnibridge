@@ -1179,7 +1179,8 @@ export interface paths {
     /** Companies the signed-in user may see */
     get: operations['listCompanies'];
     put?: never;
-    post?: never;
+    /** Add a company to your own workspace */
+    post: operations['addCompany'];
     delete?: never;
     options?: never;
     head?: never;
@@ -14283,6 +14284,7 @@ export interface operations {
           | 'workspace.settings_changed'
           | 'workspace.signed_up'
           | 'workspace.setup_step_changed'
+          | 'company.added'
           | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
@@ -14473,6 +14475,7 @@ export interface operations {
           | 'workspace.settings_changed'
           | 'workspace.signed_up'
           | 'workspace.setup_step_changed'
+          | 'company.added'
           | 'company.edited'
           | 'kill_switch.changed'
           | 'stock.adjusted'
@@ -16422,6 +16425,59 @@ export interface operations {
           'application/json': {
             items: components['schemas']['Company'][];
           };
+        };
+      };
+    };
+  };
+  addCompany: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          badge_colour?: string;
+          company_number?: string | null;
+          is_fulfilment_provider?: boolean;
+          is_purchasing_company?: boolean;
+          legal_name: string;
+          registered_address: components['schemas']['AddressInput'];
+          trading_name: string;
+          vat_number?: string | null;
+          /** @enum {string} */
+          vat_period?: 'stagger_1' | 'stagger_2' | 'stagger_3' | 'monthly';
+        };
+      };
+    };
+    responses: {
+      /** @description Client error (RFC 9457 problem) */
+      '4XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Server error (RFC 9457 problem) */
+      '5XX': {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Default Response */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Created'];
         };
       };
     };

@@ -22561,6 +22561,69 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "addCompany",
+        "summary": "Add a company to your own workspace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "legal_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "trading_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "company_number": {
+                    "anyOf": [{ "type": "string", "pattern": "^[A-Z0-9]{8}$" }, { "type": "null" }]
+                  },
+                  "vat_number": {
+                    "anyOf": [
+                      { "type": "string", "pattern": "^GB([0-9]{9}|[0-9]{12})$" },
+                      { "type": "null" }
+                    ]
+                  },
+                  "registered_address": { "$ref": "#/components/schemas/AddressInput" },
+                  "vat_period": {
+                    "type": "string",
+                    "enum": ["stagger_1", "stagger_2", "stagger_3", "monthly"]
+                  },
+                  "is_fulfilment_provider": { "type": "boolean" },
+                  "is_purchasing_company": { "type": "boolean" },
+                  "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
+                },
+                "required": ["legal_name", "trading_name", "registered_address"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Created" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
       }
     },
     "/companies/{companyId}": {
@@ -23039,6 +23102,7 @@
                 "workspace.settings_changed",
                 "workspace.signed_up",
                 "workspace.setup_step_changed",
+                "company.added",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -23280,6 +23344,7 @@
                 "workspace.settings_changed",
                 "workspace.signed_up",
                 "workspace.setup_step_changed",
+                "company.added",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",

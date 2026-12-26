@@ -37,6 +37,7 @@ export {
   CompanyDetailSchema,
   CompanyEditSchema,
   CompanySchema,
+  addCompany,
   createCompany,
   createWorkspace,
   getCompany,
@@ -53,6 +54,7 @@ export {
   type Company,
   type CompanyDetail,
   type CompanyEdit,
+  type NewCompanyBody,
 } from './routes/tenancy.ts';
 export { FileDownloadSchema, type FileDownload } from './download.ts';
 export {

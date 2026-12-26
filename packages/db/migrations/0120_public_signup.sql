@@ -187,6 +187,10 @@ BEGIN
   PERFORM set_config('app.workspace_id', p_workspace::text, true);
   PERFORM set_config('app.auth_email', s.email, true);
   SELECT u.id INTO uid FROM app.users u WHERE u.email = s.email;
+  -- A sign-up only ever makes a workspace: it never joins one that has people already.
+  IF EXISTS (SELECT 1 FROM app.memberships m WHERE m.workspace_id = p_workspace) THEN
+    RAISE EXCEPTION 'the workspace is there already' USING ERRCODE = 'unique_violation';
+  END IF;
   IF p_hash IS NOT NULL AND uid IS NULL THEN
     INSERT INTO app.users (id, email, name) VALUES (p_user, s.email, p_user_name);
     PERFORM app.auth_password_set(p_user, p_hash, p_now);

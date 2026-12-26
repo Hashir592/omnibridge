@@ -103,17 +103,24 @@ describe('the first-run wizard (TEN-9)', () => {
     const asAdmin = <T>(fn: (ctx: TenantContext) => Promise<T>) =>
       tenancy.runWorkspace({ workspaceId: id, userId: admin }, fn);
 
-    const call = async (method: 'GET' | 'PUT', url: string, user: string, payload?: object) => {
+    const send = async (
+      method: 'GET' | 'PUT' | 'POST',
+      url: string,
+      user: string,
+      payload?: object,
+    ) => {
       const server = app();
       const res = await server.inject({
         method,
-        url: `/api/workspace/setup${url}`,
+        url: `/api${url}`,
         headers: sessionHeaders({ workspaceId: id, userId: user, sessionId: 'session-setup' }),
         ...(payload === undefined ? {} : { payload }),
       });
       await server.close();
       return res;
     };
+    const call = (method: 'GET' | 'PUT', url: string, user: string, payload?: object) =>
+      send(method, `/workspace/setup${url}`, user, payload);
     /** The answer's steps by name; their order and `finished` are checked on the way. */
     const states = (res: Awaited<ReturnType<typeof call>>): States => {
       expect(res.statusCode).toBe(200);
@@ -127,6 +134,7 @@ describe('the first-run wizard (TEN-9)', () => {
       admin,
       asAdmin,
       call,
+      send,
       child: () => join(randomUUID(), 'member'),
       read: async () => states(await call('GET', '', admin)),
       put: async (step: keyof States, skipped: boolean) =>
@@ -200,6 +208,60 @@ describe('the first-run wizard (TEN-9)', () => {
     expect((await w.put('companies', true)).companies).toBe('skipped');
     await w.company();
     expect(await w.read()).toEqual({ ...FRESH, companies: 'done' });
+  });
+
+  const NEW_COMPANY = {
+    legal_name: 'Wizard Two Ltd',
+    trading_name: 'Wizard Two',
+    vat_number: 'GB123456789',
+    registered_address: { line1: '2 Example Street', city: 'Testville', postcode: 'te1 1st' },
+  };
+  const companiesOf = async (workspace: string) =>
+    (
+      await root.query<{ id: string; legal_name: string; is_fulfilment_provider: boolean }>(
+        `SELECT id, legal_name, is_fulfilment_provider FROM app.companies
+          WHERE workspace_id = $1 ORDER BY created_at, id`,
+        [workspace],
+      )
+    ).rows;
+
+  it('[TEN-9][TEN-2][AUD-1] an admin adds the first company themselves: the step is done, and it is in the log', async () => {
+    const w = await newWorkspace();
+    const other = await newWorkspace();
+    const res = await w.send('POST', '/companies', w.admin, NEW_COMPANY);
+    expect(res.statusCode).toBe(201);
+    const { id } = res.json<{ id: string }>();
+    // The first company of a workspace is its fulfilment provider too (TEN-2).
+    expect(await companiesOf(w.id)).toEqual([
+      { id, legal_name: 'Wizard Two Ltd', is_fulfilment_provider: true },
+    ]);
+    expect(await companiesOf(other.id)).toEqual([]);
+    expect((await w.read()).companies).toBe('done');
+    expect((await w.send('GET', `/companies/${id}`, w.admin)).json()).toMatchObject({
+      legal_name: 'Wizard Two Ltd',
+      registered_address: { postcode: 'TE1 1ST', country: 'GB' },
+    });
+    const { rows } = await root.query<{ user_id: string; entity_id: string; after: object }>(
+      `SELECT user_id, entity_id, after FROM app.audit_events
+        WHERE workspace_id = $1 AND action = 'company.added'`,
+      [w.id],
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      user_id: w.admin,
+      entity_id: id,
+      after: { legal_name: 'Wizard Two Ltd', vat_number: 'GB123456789' },
+    });
+  });
+
+  it('[TEN-9][PERM-4] a child adds no company, and no body names another workspace', async () => {
+    const [w, other] = [await newWorkspace(), await newWorkspace()];
+    const child = await w.child();
+    expect((await w.send('POST', '/companies', child, NEW_COMPANY)).statusCode).toBe(403);
+    const aimed = { ...NEW_COMPANY, workspace_id: other.id };
+    expect((await w.send('POST', '/companies', w.admin, aimed)).statusCode).toBe(400);
+    expect(await companiesOf(w.id)).toEqual([]);
+    expect(await companiesOf(other.id)).toEqual([]);
   });
 
   it('[TEN-9] a connected Amazon, eBay or website account makes channels done; without it the skip is back', async () => {

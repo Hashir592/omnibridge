@@ -11,6 +11,7 @@ import {
   type AnyRoute,
   type JobProgress,
   type ModuleToggle,
+  type NewCompanyBody,
 } from '@omnibridge/contract';
 import {
   ApiError,
@@ -27,6 +28,7 @@ import {
   type Company as CompanyRecord,
   type CompanyAddress,
   type CompanyRepository,
+  type NewCompany,
   type WorkspaceRepository,
   type WorkspaceSetup,
   type ChannelAccountRepository,
@@ -273,6 +275,22 @@ const auditedCompany = (c: CompanyRecord) => {
   };
 };
 
+const newCompany = (body: NewCompanyBody): NewCompany => ({
+  legalName: body.legal_name,
+  tradingName: body.trading_name,
+  companyNumber: body.company_number ?? null,
+  vatNumber: body.vat_number ?? null,
+  registeredAddress: companyAddress(body.registered_address),
+  ...(body.vat_period === undefined ? {} : { vatPeriod: body.vat_period }),
+  ...(body.is_fulfilment_provider === undefined
+    ? {}
+    : { isFulfilmentProvider: body.is_fulfilment_provider }),
+  ...(body.is_purchasing_company === undefined
+    ? {}
+    : { isPurchasingCompany: body.is_purchasing_company }),
+  ...(body.badge_colour === undefined ? {} : { badgeColour: body.badge_colour }),
+});
+
 export function buildWebApp({
   logger,
   version,
@@ -505,6 +523,25 @@ export function buildWebApp({
       }
       return { status: 200, body: companyDetail(saved.after) };
     },
+    addCompany: async ({ body, tenant, session, request }) => {
+      const { companies } = needDirectory();
+      const id = await companies.create(tenant, newCompany(body));
+      // The new company is not yet in this request's own list, so it is read back over the workspace.
+      const added = await needTenancy().runWorkspace(
+        { workspaceId: tenant.workspaceId, userId: session.userId },
+        (ctx) => companies.get(ctx, id),
+      );
+      if (added !== undefined) {
+        await needAudit().record(tenant, {
+          action: 'company.added',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: id,
+          after: auditedCompany(added),
+          ip: request.ip,
+        });
+      }
+      return { status: 201, body: { id } };
+    },
     getWorkspaceSettings: async ({ tenant }) => {
       const hours = await needDirectory().workspaces.groupGraceHours(tenant);
       if (hours === undefined) throw new ApiError({ status: 404, code: 'not_found' });
@@ -585,21 +622,7 @@ export function buildWebApp({
               detail: 'The workspace is archived',
             });
           }
-          return companies.create(ctx, {
-            legalName: body.legal_name,
-            tradingName: body.trading_name,
-            companyNumber: body.company_number ?? null,
-            vatNumber: body.vat_number ?? null,
-            registeredAddress: companyAddress(body.registered_address),
-            ...(body.vat_period === undefined ? {} : { vatPeriod: body.vat_period }),
-            ...(body.is_fulfilment_provider === undefined
-              ? {}
-              : { isFulfilmentProvider: body.is_fulfilment_provider }),
-            ...(body.is_purchasing_company === undefined
-              ? {}
-              : { isPurchasingCompany: body.is_purchasing_company }),
-            ...(body.badge_colour === undefined ? {} : { badgeColour: body.badge_colour }),
-          });
+          return companies.create(ctx, newCompany(body));
         },
       );
       if (id === undefined) throw new ApiError({ status: 404, code: 'not_found' });

@@ -1466,6 +1466,11 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // T-1804 (TEN-2): B's company is neither read with its address nor edited from A.
         getCompany: { params: { companyId: b.company } },
         updateCompany: { params: { companyId: b.company }, body: companyEdit },
+        // T-0205 (TEN-9): goes into A's own workspace.
+        addCompany: {
+          body: { legal_name: 'Walker Ltd', trading_name: 'Walker', registered_address: address },
+          searchText: true,
+        },
         getWorkspaceSettings: {},
         // A's own settings: nothing of B's in the body (the snapshot proves B's are untouched).
         putWorkspaceSettings: { body: { group_midnight_grace_hours: 1 }, searchText: true },
