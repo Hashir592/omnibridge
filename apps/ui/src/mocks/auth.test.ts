@@ -120,7 +120,7 @@ describe('mock auth API', () => {
     await call('POST', '/api/auth/workspace', { workspaceId: 'ws_1' });
     expect((await call('GET', '/api/auth/session')).body).toMatchObject({
       workspace: { id: 'ws_1', role: 'admin' },
-      modules: { website_connector: true, advertising: false },
+      modules: { website_connector: true, advertising: true },
     });
   });
 

@@ -23,6 +23,7 @@ export const SCENARIOS = [
    * Evri: the parcel is created but the answer is lost (502), so a retry meets a duplicate.
    * Amazon: the shipment confirmation or review request is kept but its answer is lost (502).
    * eBay: the fulfilment, the message or the feedback reply is kept but its answer is lost (502).
+   * Ads: the change is made but its answer is lost (502).
    */
   'lost_answer',
   /** Amazon: the seller does not sell on the UK marketplace (AMZ-6). */
@@ -55,6 +56,24 @@ export const SCENARIOS = [
   'no_seller_profile',
   /** Amazon: a JSON_LISTINGS_FEED ends FATAL. */
   'feed_fatal',
+  /** Ads: the sign-in may view the profiles but not edit them; changes answer 403. */
+  'ads_view_only',
+  /** Ads: no advertiser account names a profile, so no report can be asked for. */
+  'ads_no_advertiser_account',
+  /** Ads: a report ends FAILED with 001 (Amazon's own fault). A count limits how many. */
+  'ads_report_failed',
+  /** Ads: a report of more than 30 days ends FAILED with 002 (too large). */
+  'ads_report_too_large',
+  /** Ads: a report is ready but its sales are null, with the warning NO_PERMISSION. */
+  'ads_report_blanked',
+  /** Ads: a report's file comes in a format we do not know. */
+  'ads_report_changed_format',
+  /** Ads: asking for a report answers 403. */
+  'ads_no_reports',
+  /** Ads: the first item of a change is refused; the others are made. */
+  'ads_edit_refused',
+  /** Ads: the first item of a change is not made, and the answer does not mention it. */
+  'ads_edit_silent',
 ] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 

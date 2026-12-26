@@ -391,6 +391,9 @@ importers:
       '@omnibridge/order-ingest':
         specifier: workspace:*
         version: link:../../packages/order-ingest
+      '@omnibridge/provider-ads':
+        specifier: workspace:*
+        version: link:../../packages/providers/ads
       '@omnibridge/provider-amazon':
         specifier: workspace:*
         version: link:../../packages/providers/amazon
@@ -479,6 +482,9 @@ importers:
       '@omnibridge/order-ingest':
         specifier: workspace:*
         version: link:../../packages/order-ingest
+      '@omnibridge/provider-ads':
+        specifier: workspace:*
+        version: link:../../packages/providers/ads
       '@omnibridge/provider-amazon':
         specifier: workspace:*
         version: link:../../packages/providers/amazon

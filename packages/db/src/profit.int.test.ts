@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { DayRange, TenantContext } from '@omnibridge/core';
+import { addDays, pence, type DayRange, type TenantContext } from '@omnibridge/core';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FinanceFigureRepository } from './finance-figures.ts';
+import { FinanceRepository, type FinanceOptions } from './finance.ts';
 import { FinanceRefused } from './finance-shared.ts';
 import { migrateMain } from './migrate.ts';
 import { ProfitRepository, type ProfitBreakdownBy, type ProfitBreakdownRow } from './profit.ts';
@@ -54,6 +55,8 @@ describe('Sales & Profit (T-2001)', () => {
   let mug = '';
   let bowl = '';
   let feeType = '';
+  let adFeeType = '';
+  let costs: FinanceRepository;
 
   const only = (...companyIds: string[]): TenantContext => ({ ...ctx, companyIds });
   const refusal = (p: Promise<unknown>) =>
@@ -174,7 +177,7 @@ describe('Sales & Profit (T-2001)', () => {
     account: string,
     ref: string | null,
     net: number,
-    over: { vat?: number; on?: string; source?: 'channel' | 'derived' } = {},
+    over: { vat?: number; on?: string; source?: 'channel' | 'derived'; type?: string } = {},
   ) =>
     owner.query(
       `INSERT INTO app.channel_entries (workspace_id, id, company_id, channel_account_id,
@@ -193,7 +196,7 @@ describe('Sales & Profit (T-2001)', () => {
         over.on ?? DAY,
         net,
         over.vat ?? 0,
-        feeType,
+        over.type ?? feeType,
         over.source ?? 'channel',
       ],
     );
@@ -230,6 +233,128 @@ describe('Sales & Profit (T-2001)', () => {
       );
     }
     return id;
+  };
+
+  // ---- Amazon Ads (T-1901) ----
+
+  /** An Ads account of Alpha with one picked profile, and the seller account it belongs to. */
+  const adsProfile = async (seller: string | null = amazon, company = first) => {
+    const [account, id] = [randomUUID(), randomUUID()];
+    await owner.query(
+      `INSERT INTO app.channel_accounts (id, workspace_id, company_id, provider, display_name)
+       VALUES ($1, $2, $3, 'amazon_ads', 'Adverts')`,
+      [account, ctx.workspaceId, company],
+    );
+    await owner.query(
+      `INSERT INTO app.ads_accounts (workspace_id, channel_account_id, company_id, authorised_at,
+         created_at) VALUES ($1, $2, $3, now(), now())`,
+      [ctx.workspaceId, account, company],
+    );
+    await owner.query(
+      `INSERT INTO app.ads_profiles (workspace_id, id, company_id, source, channel_account_id,
+         amazon_profile_id, name, picked, amazon_account_id, created_at, updated_at)
+       VALUES ($1, $2, $3, 'amazon', $4, $5, 'UK', true, $6, now(), now())`,
+      [
+        ctx.workspaceId,
+        id,
+        company,
+        account,
+        String(parseInt(id.replaceAll('-', '').slice(0, 12), 16)),
+        seller,
+      ],
+    );
+    return { id, account, company };
+  };
+  type Profile = Awaited<ReturnType<typeof adsProfile>>;
+  /** OmniBridge holds these days of the profile's reports. */
+  const held = async (p: Profile, from: string, to = '2026-12-14') => {
+    for (const dataset of ['campaigns', 'products']) {
+      await owner.query(
+        `INSERT INTO app.ads_coverage (workspace_id, profile_id, dataset, company_id, from_day, to_day,
+           read_at) VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT (workspace_id, profile_id, dataset)
+         DO UPDATE SET from_day = excluded.from_day, to_day = excluded.to_day`,
+        [ctx.workspaceId, p.id, dataset, p.company, from, to],
+      );
+    }
+  };
+  const campaign = async (p: Profile, name = 'Mugs') => {
+    const id = randomUUID();
+    await owner.query(
+      `INSERT INTO app.ads_campaigns (workspace_id, id, company_id, profile_id, amazon_campaign_id,
+         name, ad_product, state, read_at)
+       VALUES ($1, $2::uuid, $3, $4, $2::text, $5, 'sponsored_products', 'enabled', now())`,
+      [ctx.workspaceId, id, p.company, p.id, name],
+    );
+    return id;
+  };
+  const spent = (p: Profile, campaignId: string, day: string, amount: number) =>
+    owner.query(
+      `INSERT INTO app.ads_campaign_days (workspace_id, profile_id, day, campaign_id, company_id,
+         impressions, clicks, spend_pence, orders, units, sales_pence)
+       VALUES ($1, $2, $3, $4, $5, 0, 0, $6, 0, 0, 0)`,
+      [ctx.workspaceId, p.id, day, campaignId, p.company, amount],
+    );
+  /** What one product cost, as the report on advertised products has it. */
+  const spentOn = (
+    p: Profile,
+    campaignId: string,
+    day: string,
+    sku: string | null,
+    amount: number,
+  ) =>
+    owner.query(
+      `INSERT INTO app.ads_product_days (workspace_id, profile_id, day, n, campaign_id, seller_sku,
+         company_id, impressions, clicks, spend_pence, orders, units, sales_pence)
+       SELECT $1, $2, $3::date, count(*), $4, $5, $6, 0, 0, $7, 0, 0, 0
+         FROM app.ads_product_days WHERE workspace_id = $1 AND profile_id = $2 AND day = $3::date`,
+      [ctx.workspaceId, p.id, day, campaignId, sku, p.company, amount],
+    );
+  const listing = (externalSku: string, sku: string | null, account = amazon) =>
+    owner.query(
+      `INSERT INTO app.listings (workspace_id, id, channel_account_id, provider, origin, external_sku,
+         external_id, title, fulfilment, channel_qty, master_sku_id, mapping_source, mapped_at,
+         stock_mode, discovered_at, last_seen_at, updated_at)
+       VALUES ($1, $2, $3, 'amazon', 'amazon', $4, 'A' || $4, 'Item', 'mfn', 1, $5::uuid,
+         CASE WHEN $5::uuid IS NULL THEN NULL ELSE 'manual' END,
+         CASE WHEN $5::uuid IS NULL THEN NULL ELSE now() END, 'auto', now(), now(), now())`,
+      [ctx.workspaceId, randomUUID(), account, externalSku, sku],
+    );
+  /** Amazon took it from a payout for adverts. */
+  const adCharge = (net: number, on: string, vat = 0) =>
+    fee(amazon, null, net, { on, vat, type: adFeeType });
+  const bill = (net: number, on: string, over: { ads?: boolean; company?: string } = {}) =>
+    costs.createExpense(ctx, by, {
+      companyId: over.company ?? first,
+      supplier: { name: 'A supplier' },
+      supplierVatNumber: null,
+      category: { name: 'Bills' },
+      invoiceDate: on,
+      dueDate: null,
+      money: { basis: 'exclusive', amount: pence(BigInt(net)), rateBp: 2_000 },
+      invoiceNumber: null,
+      status: 'unpaid',
+      paidDate: null,
+      notes: null,
+      carrierInvoice: false,
+      adInvoice: over.ads ?? false,
+    });
+  /** The P&L's lines about adverts and what holds them otherwise. */
+  const adLines = async (range = NOV, c = ctx, companyId?: string) => {
+    const p = await pnl.profitAndLoss(c, {
+      ...range,
+      ...(companyId === undefined ? {} : { companyId }),
+    });
+    const sum = (line: string) =>
+      p.figures.filter((f) => f.line === line).reduce((n, f) => n + (f.amount ?? 0n), 0n);
+    return {
+      adSpend: p.figures.find((f) => f.line === 'ad_spend')?.amount,
+      fees: sum('channel_fees'),
+      expenses: sum('expenses'),
+      charges: p.adPayoutChargesLeftOut,
+      invoices: p.adInvoicesLeftOut,
+      netProfit: p.totals.netProfit,
+    };
   };
 
   const breakdown = (what: ProfitBreakdownBy, c = ctx, range = NOV, companyId?: string) =>
@@ -270,6 +395,10 @@ describe('Sales & Profit (T-2001)', () => {
     owner = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
     profit = new ProfitRepository(db, { now: () => NOW });
     pnl = new FinanceFigureRepository(db, { now: () => NOW });
+    costs = new FinanceRepository(db, {
+      dataKeys: {} as FinanceOptions['dataKeys'],
+      now: () => NOW,
+    });
   }, 300_000);
 
   afterAll(async () => {
@@ -329,6 +458,13 @@ describe('Sales & Profit (T-2001)', () => {
        VALUES ($1, $2, 'amazon', 'Commission', 'uk_vat', true, 'default', now(), now())`,
       [workspaceId, feeType],
     );
+    adFeeType = randomUUID();
+    await owner.query(
+      `INSERT INTO app.fee_types (workspace_id, id, provider, code, treatment, amount_includes_vat,
+         decided_by, decided_at, created_at)
+       VALUES ($1, $2, 'amazon', 'ProductAdsPayment', 'uk_vat', true, 'default', now(), now())`,
+      [workspaceId, adFeeType],
+    );
   });
 
   it('[PRF-1][PRF-2] an order worked out by hand: every figure, by day, with the comparison', async () => {
@@ -354,6 +490,7 @@ describe('Sales & Profit (T-2001)', () => {
       channelFees: 401n,
       cogs: 1_300n,
       labelCost: 595n,
+      adSpend: null,
       contributionProfit: 1_204n, // 4800 - 600 - 700 - 401 - 1300 - 595
       marginBp: 3_440, // 1204 / 3500
     });
@@ -431,6 +568,36 @@ describe('Sales & Profit (T-2001)', () => {
     const rows = await breakdown('sku');
     expect(row(rows, mug)).toMatchObject({ allocated: false, figures: { channelFees: 150n } });
     expect(row(rows, null)?.figures).toMatchObject({ grossSales: 0n, channelFees: 2_570n });
+  });
+
+  it('[PRF-5] the row without a SKU is an estimate only when it holds a share of a split', async () => {
+    const alone = await sell({ lines: [{ sku: null, gross: 1_200, vat: 200 }] });
+    await fee(amazon, alone.ref, 150);
+    await label([alone], 595);
+    await fee(amazon, null, 2_500); // the monthly subscription
+    // Two lines, and nothing to split over them.
+    const lines = [
+      { sku: mug, gross: 1_200, vat: 200 },
+      { sku: null, gross: 1_200, vat: 200 },
+    ];
+    const shared = await sell({ lines });
+    expect(row(await breakdown('sku'), null)).toMatchObject({
+      allocated: false,
+      figures: { channelFees: 2_650n, labelCost: 595n },
+    });
+
+    await fee(amazon, shared.ref, 100);
+    const rows = await breakdown('sku');
+    expect(row(rows, mug)).toMatchObject({ allocated: true, figures: { channelFees: 50n } });
+    expect(row(rows, null)).toMatchObject({ allocated: true, figures: { channelFees: 2_700n } });
+
+    // A split label alone does the same.
+    const october = await sell({ on: '2026-10-05', lines });
+    await label([october], 400, { on: '2026-10-05' });
+    expect(row(await breakdown('sku', ctx, OCT), null)).toMatchObject({
+      allocated: true,
+      figures: { channelFees: 0n, labelCost: 200n },
+    });
   });
 
   it('[PRF-3][SHP-7] one label on several orders goes to each by its share, and a part shipment to its lines', async () => {
@@ -630,6 +797,7 @@ describe('Sales & Profit (T-2001)', () => {
       linesWithoutCogs: 0,
       labelsWithoutCost: 0,
       linesWithProvisionalVat: 0,
+      adSpendProvisional: false,
     };
     expect((await summary()).signals).toEqual(none);
 
@@ -650,6 +818,7 @@ describe('Sales & Profit (T-2001)', () => {
       linesWithoutCogs: 2,
       labelsWithoutCost: 1,
       linesWithProvisionalVat: 1,
+      adSpendProvisional: false,
     });
   });
 
@@ -668,6 +837,7 @@ describe('Sales & Profit (T-2001)', () => {
       cogs: line(-1_937n, -387n),
       profit: line(1_343n, 270n),
       marginBp: 2_829,
+      adSpendEstimate: null,
       signals: {
         feesEstimated: false,
         feesMissing: false,
@@ -726,6 +896,284 @@ describe('Sales & Profit (T-2001)', () => {
     expect(card.sales).toEqual({ exVat: 1_000n, vat: 0n, incVat: 1_000n });
     expect(card.signals.marketplaceVat).toBe(true);
     expect((await summary()).current).toMatchObject({ grossSales: 1_000n, outputVat: 0n });
+  });
+
+  // ---- Ad spend counts once (T-1901, ADR-116 11) ----
+
+  it('[AD-6][PRF-2] ad spend counts once: payout charges and a marked invoice step aside from the first day held, and come back', async () => {
+    await adCharge(500, '2026-11-05', 100);
+    await adCharge(700, '2026-11-15', 140);
+    await fee(amazon, null, 90, { on: '2026-11-15' }); // no advert
+    await bill(900, '2026-11-20', { ads: true });
+    await bill(60, '2026-11-20');
+    const without = {
+      adSpend: null,
+      fees: 1_290n,
+      expenses: 960n,
+      charges: 0n,
+      invoices: 0n,
+      netProfit: -2_250n,
+    };
+    expect(await adLines()).toEqual(without);
+    expect((await summary()).current).toMatchObject({ adSpend: null, channelFees: 1_290n });
+    const vat = await pnl.settlement(ctx, first, { from: '2026-10-01', to: '2026-12-31' });
+
+    // Connected, and no report read yet: nothing changes.
+    const p = await adsProfile();
+    const c = await campaign(p);
+    expect(await adLines()).toEqual(without);
+
+    await held(p, '2026-11-10');
+    await spent(p, c, '2026-11-10', 300);
+    await spent(p, c, '2026-11-15', 401);
+    expect(await adLines()).toEqual({
+      adSpend: 701n,
+      fees: 590n,
+      expenses: 60n,
+      charges: 700n,
+      invoices: 900n,
+      netProfit: -1_351n,
+    });
+    expect((await summary()).current).toMatchObject({
+      adSpend: 701n,
+      channelFees: 590n,
+      contributionProfit: -1_291n,
+    });
+    // Before the first day the payout and the invoice are all there is.
+    expect(await adLines({ from: '2026-11-01', to: '2026-11-09' })).toMatchObject({
+      adSpend: 0n,
+      fees: 500n,
+      charges: 0n,
+    });
+    // An older day read later moves the first day back.
+    await held(p, '2026-11-01');
+    expect(await adLines()).toMatchObject({ adSpend: 701n, fees: 90n, charges: 1_200n });
+    // VQ-2: the VAT of all three is claimed as always.
+    expect(
+      (await pnl.settlement(ctx, first, { from: '2026-10-01', to: '2026-12-31' })).figures,
+    ).toEqual(vat.figures);
+
+    await owner.query(
+      `SELECT set_config('app.workspace_id', $1, false), app.ads_profile_data_purge($2)`,
+      [ctx.workspaceId, p.id],
+    );
+    expect(await adLines()).toEqual(without);
+    expect((await summary()).current).toMatchObject({ adSpend: null, channelFees: 1_290n });
+  });
+
+  it('[ADS-5][AD-6][PRF-2] uploaded reports count once too: a charge steps aside only for days that were uploaded, and all of them for a connection', async () => {
+    const id = randomUUID();
+    await owner.query(
+      `INSERT INTO app.ads_profiles (workspace_id, id, company_id, source, amazon_account_id,
+         created_at, updated_at) VALUES ($1, $2, $3, 'csv', $4, now(), now())`,
+      [ctx.workspaceId, id, first, amazon],
+    );
+    const p = { id, account: randomUUID(), company: first };
+    await adCharge(700, '2026-11-15');
+    await adCharge(500, '2026-11-30');
+    await bill(900, '2026-11-15', { ads: true });
+    const c = await campaign(p);
+    await held(p, '2026-11-01', '2026-11-14');
+    await spent(p, c, '2026-11-14', 650);
+    // Nothing was uploaded for the two weeks before the 30th: its charge stays a cost.
+    expect(await adLines()).toMatchObject({
+      adSpend: 650n,
+      fees: 500n,
+      charges: 700n,
+      invoices: 900n,
+    });
+    expect((await summary()).current).toMatchObject({ adSpend: 650n, channelFees: 500n });
+
+    const live = await adsProfile();
+    expect(await adLines()).toMatchObject({ adSpend: null, fees: 1_200n, charges: 0n });
+    expect((await summary()).current).toMatchObject({ adSpend: null, channelFees: 1_200n });
+    await held(live, '2026-11-20');
+    await spent(live, await campaign(live), '2026-11-20', 480);
+    expect(await adLines()).toMatchObject({ adSpend: 480n, fees: 700n, charges: 500n });
+    for (const what of BY) {
+      const rows = await breakdown(what);
+      expect(
+        rows.reduce((n, r) => n + (r.figures.adSpend ?? 0n), 0n),
+        what,
+      ).toBe(480n);
+    }
+  });
+
+  it('[AD-6][PRF-2] a payout charge of the profile’s own seller counts once, also where nobody linked the two', async () => {
+    const sellerId = `A${randomUUID().replaceAll('-', '').slice(0, 14).toUpperCase()}`;
+    const p = await adsProfile(null);
+    await held(p, '2026-11-01');
+    await spent(p, await campaign(p), '2026-11-15', 401);
+    await adCharge(700, '2026-11-15', 140);
+    const named = (id: string) =>
+      owner.query('UPDATE app.ads_profiles SET seller_id = $1 WHERE id = $2', [id, p.id]);
+    await owner.query(
+      `INSERT INTO app.amazon_accounts (workspace_id, channel_account_id, company_id,
+         selling_partner_id, authorised_at, created_at) VALUES ($1, $2, $3, $4, now(), now())`,
+      [ctx.workspaceId, amazon, first, sellerId],
+    );
+    // Another seller's adverts are not in these reports: its charge is a cost of its own.
+    await named('A0OTHERSELLER');
+    expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 700n, charges: 0n });
+    await named(sellerId);
+    expect(await adLines()).toMatchObject({ adSpend: 401n, fees: 0n, charges: 700n });
+    expect((await summary()).current).toMatchObject({ adSpend: 401n, channelFees: 0n });
+  });
+
+  it('[AD-6][PRF-3][FIN-2] on three muddles with adverts the P&L, Sales & Profit, every breakdown and the rows agree to the penny', async () => {
+    await listing('AD-MUG', mug);
+    await listing('AD-BOWL', bowl);
+    await listing('AD-LOOSE', null);
+    const linked = await adsProfile();
+    const loose = await adsProfile(null, second);
+    const campaigns = [await campaign(linked, 'One'), await campaign(linked, 'Two')];
+    const other = await campaign(loose, 'Three');
+    for (const seed of [11, 12, 13]) {
+      const upTo = prng(seed);
+      const day = () =>
+        `2026-${upTo(1) === 0 ? '10' : '11'}-${String(1 + upTo(29)).padStart(2, '0')}`;
+      await owner.query('DELETE FROM app.ads_product_days');
+      await owner.query('DELETE FROM app.ads_campaign_days');
+      await muddle(seed, 15);
+      for (let i = 0; i < 6; i += 1) {
+        await adCharge(upTo(900), day(), upTo(150));
+        await bill(1 + upTo(900), day(), {
+          ads: upTo(1) === 0,
+          company: upTo(2) === 0 ? second : first,
+        });
+      }
+      const from = addDays('2026-10-01', upTo(45));
+      await held(linked, from);
+      await held(loose, addDays(from, 5));
+      for (let d = from; d <= '2026-11-30'; d = addDays(d, 1 + upTo(3))) {
+        for (const c of campaigns) {
+          const products = ['AD-MUG', 'AD-BOWL', 'AD-LOOSE', 'NO-LISTING', null].filter(
+            () => upTo(1) === 0,
+          );
+          let sum = 0;
+          for (const sku of products) {
+            const amount = upTo(300);
+            sum += amount;
+            await spentOn(linked, c, d, sku, amount);
+          }
+          await spent(linked, c, d, sum + upTo(2) * upTo(100));
+        }
+        if (d >= addDays(from, 5)) await spent(loose, other, d, upTo(400));
+      }
+      const { rows: spend } = await owner.query<{ company_id: string; n: string }>(
+        `SELECT company_id, sum(spend_pence)::text AS n FROM app.ads_campaign_days
+          WHERE workspace_id = $1 AND day BETWEEN $2 AND $3 GROUP BY 1`,
+        [ctx.workspaceId, NOV.from, NOV.to],
+      );
+      for (const companyId of [undefined, first, second]) {
+        const s = await summary(ctx, companyId);
+        const p = await adLines(NOV, ctx, companyId);
+        const all = spend
+          .filter((r) => companyId === undefined || r.company_id === companyId)
+          .reduce((n, r) => n + BigInt(r.n), 0n);
+        expect(p.adSpend, String(seed)).toBe(all);
+        expect(s.current.adSpend).toBe(all);
+        expect(s.current.channelFees).toBe(p.fees);
+        // Nothing but Sales & Profit's own lines and the bills is in this P&L.
+        expect(s.current.contributionProfit - p.expenses).toBe(p.netProfit);
+        expect(s.series.reduce((n, d) => n + (d.figures.adSpend ?? 0n), 0n)).toBe(all);
+        for (const what of BY) {
+          const rows = await breakdown(what, ctx, NOV, companyId);
+          const sum = (of: (r: ProfitBreakdownRow) => bigint) =>
+            rows.reduce((n, r) => n + of(r), 0n);
+          expect(
+            sum((r) => r.figures.adSpend ?? 0n),
+            what,
+          ).toBe(all);
+          expect(
+            sum((r) => r.figures.contributionProfit),
+            what,
+          ).toBe(s.current.contributionProfit);
+        }
+        for (const [line, figure] of [
+          ['ad_spend', p.adSpend],
+          ['ad_payout_charges', p.charges],
+          ['ad_invoices', p.invoices],
+        ] as const) {
+          const rows = await pnl.pnlRows(
+            ctx,
+            { ...NOV, line, ...(companyId === undefined ? {} : { companyId }) },
+            { limit: 200, offset: 0 },
+          );
+          expect(rows.sum, line).toBe(figure);
+          expect(
+            rows.items.reduce((n, r) => n + r.amount, 0n),
+            line,
+          ).toBe(figure);
+        }
+      }
+    }
+  }, 120_000);
+
+  it('[AD-6][PRF-3] by SKU the spend is where the listing points, and what has no SKU is the row without one', async () => {
+    await listing('AD-MUG', mug);
+    const p = await adsProfile();
+    const [sp, brand] = [await campaign(p, 'Mugs'), await campaign(p, 'Brand')];
+    await held(p, '2026-11-01');
+    await spent(p, sp, DAY, 1_000);
+    await spentOn(p, sp, DAY, 'AD-MUG', 600);
+    await spentOn(p, sp, DAY, 'NO-LISTING', 250); // 150 more has no product at all
+    await spent(p, brand, DAY, 333);
+    const rows = await breakdown('sku');
+    expect(row(rows, mug)?.figures).toMatchObject({ adSpend: 600n, contributionProfit: -600n });
+    expect(row(rows, null)?.figures.adSpend).toBe(733n);
+    // A listing mapped later counts at once.
+    await listing('NO-LISTING', bowl);
+    expect(row(await breakdown('sku'), bowl)?.figures.adSpend).toBe(250n);
+    // An Ads account without a seller account has a row of its own.
+    const alone = await adsProfile(null, second);
+    await held(alone, '2026-11-01');
+    await spent(alone, await campaign(alone), DAY, 50);
+    expect(
+      (await breakdown('channel_account')).map((r) => [r.name, r.provider, r.figures.adSpend]),
+    ).toEqual([
+      ['Adverts', 'amazon_ads', 50n],
+      ['Marketplace', 'amazon', 1_333n],
+    ]);
+  });
+
+  it("[AD-6][PRF-6] an order's share of its SKUs' adverts is an estimate beside the profit, never in it", async () => {
+    await listing('AD-MUG', mug);
+    const p = await adsProfile();
+    const c = await campaign(p);
+    const o = await sell({
+      lines: [
+        { sku: mug, gross: 2_400, vat: 400, quantity: 2 },
+        { sku: bowl, gross: 1_200, vat: 200 },
+      ],
+    });
+    await sell({ lines: [{ sku: mug, gross: 1_200, vat: 200, quantity: 1 }] });
+    const onEbay = await sell({ account: ebay, lines: [{ sku: mug, gross: 1_200, vat: 200 }] });
+    expect((await profit.order(ctx, o.id)).adSpendEstimate).toBeNull();
+    await held(p, '2026-11-01');
+    await spent(p, c, DAY, 500);
+    await spentOn(p, c, DAY, 'AD-MUG', 500);
+    const card = await profit.order(ctx, o.id);
+    // 500 over the 3 mugs Amazon sold that day, 2 of them here.
+    expect(card.adSpendEstimate).toEqual({ amount: 333n, profitAfter: 2_667n });
+    expect(card.profit.exVat).toBe(3_000n);
+    expect((await profit.order(ctx, onEbay.id)).adSpendEstimate).toBeNull();
+    const old = await sell({ on: '2026-10-20', lines: [{ sku: mug, gross: 1_200, vat: 200 }] });
+    expect((await profit.order(ctx, old.id)).adSpendEstimate).toBeNull();
+  });
+
+  it('[AD-5][ADS-3] the last days are Provisional, and a user without the company sees no advert of it', async () => {
+    const p = await adsProfile();
+    await held(p, '2026-10-01');
+    await spent(p, await campaign(p), DAY, 500);
+    expect((await summary()).signals.adSpendProvisional).toBe(false);
+    const december = { range: { from: '2026-12-01', to: '2026-12-14' }, before: NOV };
+    expect((await profit.summary(ctx, december)).signals.adSpendProvisional).toBe(true);
+    const beta = only(second);
+    expect((await summary(beta)).current.adSpend).toBeNull();
+    expect((await profit.summary(beta, december)).signals.adSpendProvisional).toBe(false);
+    expect((await adLines(NOV, beta)).adSpend).toBeNull();
+    expect((await breakdown('sku', beta)).length).toBe(0);
   });
 
   it('[PRF-3] a cluster: one name, an account in one cluster only, and no overwriting', async () => {

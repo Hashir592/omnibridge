@@ -42,7 +42,12 @@
               "period_filed",
               "figures_changed",
               "account_codes_missing",
-              "not_set_up"
+              "not_set_up",
+              "already_connected",
+              "confirmation_required",
+              "edit_refused",
+              "ads_connected",
+              "dry_run_needed"
             ]
           },
           "detail": { "type": "string" },
@@ -3166,7 +3171,8 @@
           "no_change",
           "changed_at_amazon",
           "refused_by_amazon",
-          "not_confirmed"
+          "not_confirmed",
+          "rule_stopped"
         ]
       },
       "AdsEditPreviewInput": {
@@ -11022,7 +11028,12 @@
               "period_filed",
               "figures_changed",
               "account_codes_missing",
-              "not_set_up"
+              "not_set_up",
+              "already_connected",
+              "confirmation_required",
+              "edit_refused",
+              "ads_connected",
+              "dry_run_needed"
             ]
           },
           "detail": { "type": "string" },
@@ -14213,7 +14224,8 @@
           "no_change",
           "changed_at_amazon",
           "refused_by_amazon",
-          "not_confirmed"
+          "not_confirmed",
+          "rule_stopped"
         ]
       },
       "AdsEditPreview": {
@@ -22911,7 +22923,15 @@
                 "export.created",
                 "audit_log.exported",
                 "deletion.run",
-                "ads.changed"
+                "ads.changed",
+                "advertising.rule_created",
+                "advertising.rule_changed",
+                "advertising.rule_deleted",
+                "advertising.rule_switched",
+                "advertising.rules_ordered",
+                "advertising.profiles_changed",
+                "advertising.report_imported",
+                "advertising.settings_changed"
               ]
             },
             "in": "query",
@@ -22955,7 +22975,9 @@
                 "export",
                 "audit_log",
                 "deletion_request",
-                "ad_entity"
+                "ad_entity",
+                "ads_rule",
+                "ads_profile"
               ]
             },
             "in": "query",
@@ -23140,7 +23162,15 @@
                 "export.created",
                 "audit_log.exported",
                 "deletion.run",
-                "ads.changed"
+                "ads.changed",
+                "advertising.rule_created",
+                "advertising.rule_changed",
+                "advertising.rule_deleted",
+                "advertising.rule_switched",
+                "advertising.rules_ordered",
+                "advertising.profiles_changed",
+                "advertising.report_imported",
+                "advertising.settings_changed"
               ]
             },
             "in": "query",
@@ -23184,7 +23214,9 @@
                 "export",
                 "audit_log",
                 "deletion_request",
-                "ad_entity"
+                "ad_entity",
+                "ads_rule",
+                "ads_profile"
               ]
             },
             "in": "query",

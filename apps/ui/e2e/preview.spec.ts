@@ -58,9 +58,6 @@ const screens = [
   { name: 'connections', path: '/connections', ready: 'Sales channels' },
   { name: 'eBay messages', path: '/customer-service', ready: 'Choose a conversation' },
   { name: 'eBay feedback', path: '/customer-service/ebay-feedback', ready: 'of 25 ratings' },
-  { name: 'ad campaigns', path: '/advertising', ready: 'Budget / day' },
-  { name: 'ad rules', path: '/advertising?section=rules', ready: 'Safety caps' },
-  { name: 'negative keywords', path: '/advertising?section=negatives', ready: 'Search term' },
   { name: 'forecasting', path: '/forecasting', ready: 'Suggested order' },
   { name: 'reminders', path: '/reminders', ready: 'Coming up' },
   { name: 'notes', path: '/notes', ready: 'Save note' },
@@ -83,6 +80,18 @@ for (const s of screens) {
     await walkWithKeyboard(page);
   });
 }
+
+test('[NFR-8] sales and profit on a phone: the keyboard reaches the profit table, axe clean', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page, '/sales-profit', 'How contribution profit is made');
+  const table = page.getByRole('region', { name: 'Contribution profit', exact: true });
+  await table.focus();
+  await expect(table).toBeFocused();
+  await expect(page.getByRole('table', { name: 'Profit breakdown' })).toBeVisible();
+  await expectNoSeriousA11yIssues(page);
+});
 
 test('[USR-3] password change by keyboard: the wrong current password, then signed out', async ({
   page,

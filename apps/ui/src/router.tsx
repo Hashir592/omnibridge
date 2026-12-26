@@ -14,7 +14,7 @@ import type { ConnectionsSearch } from './routes/connections/page.tsx';
 import type { OrdersSearch } from './routes/orders.tsx';
 import type { ReturnsSearch } from './routes/returns.tsx';
 import type { ShippingSearch } from './routes/shipping/desk.tsx';
-import type { AdsSearch } from './routes/advertising.tsx';
+import { adsSearch } from './routes/advertising/rules.ts';
 import { isAction, isRecord, type AuditSearch } from './routes/audit-rules.ts';
 import type { AmazonFeedbackSearch } from './routes/service/amazon-feedback.tsx';
 import type { AmazonInboxSearch } from './routes/service/amazon-messages.tsx';
@@ -722,33 +722,15 @@ const forecasting = createRoute({
   component: lazyRouteComponent(() => import('./routes/forecasting.tsx'), 'ForecastingPage'),
 });
 
-/**
- * The mock-up screens of modules that are not built yet (ADR-103). Development only: a production
- * build never calls this, so it drops the routes and their code. A module that lands moves its
- * route out of here and adds its screen to BUILT (app/nav.ts).
- */
-function mockupRoutes() {
-  const advertising = createRoute({
-    getParentRoute: () => root,
-    path: '/advertising',
-    validateSearch: (s: Record<string, unknown>): AdsSearch => {
-      const out: AdsSearch = {};
-      const section = oneOf(s.section, ['rules', 'negatives'] as const);
-      if (section) out.section = section;
-      const days = Number(s.days);
-      if (days === 7 || days === 14) out.days = days;
-      return out;
-    },
-    component: lazyRouteComponent(() => import('./routes/advertising.tsx'), 'AdvertisingPage'),
-  });
-  return [advertising] as const;
-}
-// The empty list keeps the routes' types, so links between mock-up screens still type-check.
-const mockups = import.meta.env.DEV
-  ? mockupRoutes()
-  : ([] as unknown as ReturnType<typeof mockupRoutes>);
+const advertising = createRoute({
+  getParentRoute: () => root,
+  path: '/advertising',
+  validateSearch: adsSearch,
+  component: lazyRouteComponent(() => import('./routes/advertising/page.tsx'), 'AdvertisingPage'),
+});
 
 const preview = [
+  advertising,
   salesProfit,
   forecasting,
   stock,
@@ -877,7 +859,6 @@ const routeTree = root.addChildren([
   shippingRules,
   shippingSettings,
   ...preview,
-  ...mockups,
   ...gallery,
   ...auth,
   resetPassword,

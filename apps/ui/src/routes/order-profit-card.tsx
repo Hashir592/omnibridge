@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useAppState } from '../app/session.tsx';
-import { Card } from '../components/Card.tsx';
+import { Card, DetailRow } from '../components/Card.tsx';
 import { Statement, type StatementLine } from '../components/Statement.tsx';
 import { SignalLabel } from '../kit/Badge.tsx';
 import { ErrorState } from '../kit/states.tsx';
@@ -69,6 +69,11 @@ function Figures({ p }: { p: OrderProfit }) {
   const estimate = s.fees_estimated && (
     <SignalLabel signal="Estimate" title="The VAT in the fees was worked out here" />
   );
+  const vat =
+    s.vat_provisional && 'An unmapped item counts at the default VAT rate until it is mapped';
+  const provisional = [p.channel_fees === null && 'The channel fees are not in it yet', vat]
+    .filter((why) => why !== false)
+    .join('. ');
   const line = (
     label: string,
     of: OrderProfitLine | null,
@@ -91,12 +96,7 @@ function Figures({ p }: { p: OrderProfit }) {
             'Sales',
             p.sales,
             'Paid by buyer, less refunds',
-            s.vat_provisional && (
-              <SignalLabel
-                signal="Provisional"
-                title="An unmapped item counts at the default VAT rate until it is mapped"
-              />
-            ),
+            vat && <SignalLabel signal="Provisional" title={vat} />,
           ),
           line('Channel fees', p.channel_fees, note.fees, estimate),
           line('Label cost', p.label_cost, note.label),
@@ -108,14 +108,35 @@ function Figures({ p }: { p: OrderProfit }) {
             signal: (
               <>
                 {estimate}
-                {p.channel_fees === null && (
-                  <SignalLabel signal="Provisional" title="The channel fees are not in it yet" />
-                )}
+                {provisional !== '' && <SignalLabel signal="Provisional" title={provisional} />}
               </>
             ),
           },
         ]}
       />
+      {p.ad_spend_estimate && (
+        <dl className="border-b border-divider px-5 py-1">
+          <DetailRow
+            label={
+              <span className="flex flex-wrap items-center gap-2">
+                Adverts
+                <SignalLabel
+                  signal="Allocated estimate"
+                  title="This order's share of what the adverts for its SKUs cost that day"
+                />
+              </span>
+            }
+          >
+            {/* A cost, whichever sign it comes with. */}
+            <span className="num">{formatPence(-Math.abs(p.ad_spend_estimate.amount_pence))}</span>
+          </DetailRow>
+          <DetailRow label="Profit after adverts">
+            <span className="num font-medium">
+              {formatPence(p.ad_spend_estimate.profit_after_pence)}
+            </span>
+          </DetailRow>
+        </dl>
+      )}
       <div className="px-5 py-3 text-xs text-ink-muted">
         <p className="num font-medium text-ink">
           {p.margin_bp === null

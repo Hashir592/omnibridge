@@ -80,6 +80,9 @@ const CarrierInvoice = z.boolean();
  * it already. Label it "Amazon's invoice for these adverts". An expense has one mark at most.
  */
 const AdInvoice = z.boolean();
+const oneMark = (b: { carrier_invoice?: boolean | undefined; ad_invoice?: boolean | undefined }) =>
+  b.carrier_invoice !== true || b.ad_invoice !== true;
+const ONE_MARK = { path: ['ad_invoice'], message: 'an expense has one mark at most' };
 
 const ExpenseParams = z.object({ expenseId: z.uuid() });
 const AttachmentParams = z.object({ expenseId: z.uuid(), attachmentId: z.uuid() });
@@ -379,6 +382,7 @@ export const createExpense = defineRoute({
       paid_date: Day.nullable().optional(),
     })
     .strict()
+    .refine(oneMark, ONE_MARK)
     .meta({ id: 'ExpenseCreate' }),
   responses: { 201: ExpenseSchema },
   ...financeTab,
@@ -411,6 +415,7 @@ export const updateExpense = defineRoute({
       paid_date: Day.nullable().optional(),
     })
     .strict()
+    .refine(oneMark, ONE_MARK)
     .meta({ id: 'ExpenseUpdate' }),
   responses: { 200: ExpenseSchema },
   ...financeTab,
@@ -689,6 +694,7 @@ export const createRecurringExpense = defineRoute({
       auto_paid: z.boolean().default(false),
     })
     .strict()
+    .refine(oneMark, ONE_MARK)
     .meta({ id: 'RecurringExpenseCreate' }),
   responses: { 201: RecurringExpenseSchema },
   ...financeTab,
@@ -717,6 +723,7 @@ export const updateRecurringExpense = defineRoute({
       auto_paid: z.boolean().optional(),
     })
     .strict()
+    .refine(oneMark, ONE_MARK)
     .meta({ id: 'RecurringExpenseUpdate' }),
   responses: { 200: RecurringExpenseSchema },
   ...financeTab,

@@ -84,6 +84,7 @@ export const BUILT: ReadonlySet<Screen> = new Set<Screen>([
   'service-ebay-feedback',
   'account-health', // Amazon, and:
   'account-health-ebay',
+  'advertising',
   'finance',
   'finance-vat',
   'finance-pnl',
@@ -103,6 +104,8 @@ export const isShown = (screen: string, mockups: boolean = import.meta.env.DEV):
 export interface NavUser {
   tabs: readonly string[];
   user: { isAdmin: boolean };
+  /** ADS-1: while the Amazon Ads module is off, there is no Advertising in the menu. */
+  modules?: { advertising: boolean };
 }
 
 /**
@@ -114,7 +117,11 @@ export function visibleNav(
   mockups?: boolean,
 ): { main: NavItem[]; admin: NavItem[] } {
   if (!session) return { main: [], admin: [] };
-  const shown = NAV.filter((n) => isShown(n.key, mockups));
+  const shown = NAV.filter(
+    (n) =>
+      isShown(n.key, mockups) &&
+      (n.key !== 'advertising' || session.modules?.advertising !== false),
+  );
   return {
     main: shown.filter((n) => !n.adminOnly && session.tabs.includes(n.key)),
     admin: session.user.isAdmin ? shown.filter((n) => n.adminOnly) : [],

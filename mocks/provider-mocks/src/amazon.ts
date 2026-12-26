@@ -44,7 +44,7 @@ import { amazonFinanceRoutes } from './finances.ts';
  *   resultFeedDocumentId? }; GET documents/{id} { url, compressionAlgorithm? }.
  * - JSON_LISTINGS_FEED and its processing report (version 2.0): messages { messageId, sku,
  *   operationType, productType, patches }; the report's issues { messageId, code, severity }.
- * - Amazon Ads (amazon_ads): the same LWA grants; GET v2/profiles; PUT sp/campaigns (v3).
+ * - Amazon Ads (ads.ts) uses the same LWA grants.
  *
  * A SKU starting MOCK-BAD is refused, by a patch and in a feed, as Amazon refuses a SKU it does not
  * hold for the seller.
@@ -705,42 +705,4 @@ export function amazonRoutes(app: MockApp, scenarios: ScenarioStore): void {
             : listingsReport(),
       );
   });
-}
-
-export function adsRoutes(app: MockApp, scenarios: ScenarioStore): void {
-  lwaToken(app, scenarios, 'amazon_ads');
-  const account = (authorization: string | undefined, reply: FastifyReply) => {
-    const found = accountOf('amazon_ads', authorization?.replace(/^Bearer /, ''));
-    if (found === undefined || scenarios.on('amazon_ads', found, 'revoked')) {
-      void reply.code(401).send({ code: 'UNAUTHORIZED', details: 'Not authorized' });
-      return undefined;
-    }
-    if (scenarios.take('amazon_ads', found, 'rate_limit_storm')) {
-      void reply.code(429).header('retry-after', '1').send({ code: 'THROTTLED' });
-      return undefined;
-    }
-    return found;
-  };
-  app.get('/amazon_ads/v2/profiles', (request, reply) => {
-    if (account(request.headers.authorization, reply) === undefined) return reply;
-    return [
-      {
-        profileId: 1234567890,
-        countryCode: 'UK',
-        currencyCode: 'GBP',
-        accountInfo: { type: 'seller' },
-      },
-    ];
-  });
-  app.put<{ Body: { campaigns?: { campaignId?: string }[] } }>(
-    '/amazon_ads/sp/campaigns',
-    (request, reply) => {
-      if (account(request.headers.authorization, reply) === undefined) return reply;
-      const success = (request.body.campaigns ?? []).map((c, index) => ({
-        campaignId: c.campaignId ?? '',
-        index,
-      }));
-      return { campaigns: { success, error: [] } };
-    },
-  );
 }

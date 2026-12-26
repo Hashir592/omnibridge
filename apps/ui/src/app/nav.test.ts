@@ -24,6 +24,7 @@ describe('the list of built screens (ADR-103)', () => {
       'stock-catalogue',
       'customer-service',
       'account-health',
+      'advertising',
       'sales-profit',
       'forecasting',
       'finance',
@@ -42,17 +43,24 @@ describe('the list of built screens (ADR-103)', () => {
     const packer = child('home', 'shipping', 'orders');
     expect(keys(packer, false)).toEqual(['home', 'orders', 'shipping']);
     expect(keys(child('notes'), false)).toEqual(['notes']);
-    expect(keys(child('advertising'), false)).toEqual([]);
+    expect(keys(child('advertising'), false)).toEqual(['advertising']);
     expect(keys(undefined, false)).toEqual([]);
   });
 
   it('[PERM-3] a refused page leads to the first screen the user may see', () => {
     expect(startItem(admin, false)?.path).toBe('/');
     expect(startItem(admin, true)?.path).toBe('/');
-    expect(startItem(child('advertising', 'finance'), false)?.path).toBe('/finance');
-    // A new child has no tabs (PERM-6), and one with only unbuilt tabs has nothing to open yet.
+    expect(startItem(child('advertising', 'finance'), false)?.path).toBe('/advertising');
+    // A new child has no tabs (PERM-6).
     expect(startItem(child(), false)).toBeUndefined();
-    expect(startItem(child('advertising'), false)).toBeUndefined();
+  });
+
+  it('[ADS-1] a workspace without the advertising module has no Advertising in the menu', () => {
+    const off = { ...admin, modules: { website_connector: true, advertising: false } };
+    expect(keys(off, false)).not.toContain('advertising');
+    expect(keys({ ...off, modules: { ...off.modules, advertising: true } }, false)).toContain(
+      'advertising',
+    );
   });
 
   it('[VQ-1] [PL-1] VAT and the P&L are built', () => {
@@ -70,10 +78,9 @@ describe('the list of built screens (ADR-103)', () => {
       expect(isShown(s, false), s).toBe(true);
   });
 
-  it('[NTF-1] a notice about an unbuilt screen does not link to a missing page', () => {
+  it('[NTF-1] a notice links to the screen it is about', () => {
     const ads = notice('ads.rule_changes', 'advertising', 'ads_rule');
-    expect(targetOf(ads, undefined, false)).toEqual({ to: '/notifications' });
-    expect(targetOf(ads, undefined, true).to).toBe('/advertising');
+    expect(targetOf(ads, undefined, false).to).toBe('/advertising');
     const oversold = notice('inventory.oversold', 'stock-catalogue', 'sku');
     expect(targetOf(oversold, undefined, false).to).toBe('/stock');
     expect(targetOf(notice('platform.queue_depth', null, 'queue'), undefined, false).to).toBe(

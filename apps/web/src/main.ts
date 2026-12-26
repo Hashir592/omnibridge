@@ -4,6 +4,13 @@ import { loadKeyring } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AdsAccountRepository,
+  AdsChangeRepository,
+  AdsDraftRepository,
+  AdsFigureRepository,
+  AdsImportRepository,
+  AdsRuleRepository,
+  type AdsEnqueue,
   AmazonAccountRepository,
   AmazonHealthRepository,
   AmazonInboxRepository,
@@ -69,11 +76,15 @@ import {
   shippingDispatchPorts,
   QUEUE_SCHEMA,
   listingMappedJob,
+  adsProfilesJob,
+  adsRuleDryJob,
+  adsStructureJob,
   amazonFirstCallJob,
   listingsDiscoverJob,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
+import type { AdvertisingOptions } from './advertising.ts';
 import { buildWebApp } from './app.ts';
 import { parseIpAllowlist } from './auth/ip-allowlist.ts';
 import { queueNotifier } from './auth/notifier.ts';
@@ -292,6 +303,27 @@ const app = buildWebApp({
           });
         },
       },
+      // Connecting Amazon Ads (T-1901): the worker reads the profiles, and what is picked of them.
+      ads: {
+        accounts: new AdsAccountRepository(main.db),
+        channelAccounts: new ChannelAccountRepository(main.db),
+        readProfiles: async (ctx, channelAccountId, at) => {
+          await queue.send(adsProfilesJob, {
+            ctx,
+            channelAccountId,
+            idempotencyKey: `ads.profiles:${channelAccountId}:${String(at.getTime())}`,
+            payload: {},
+          });
+        },
+        readFigures: async (ctx, profile, at) => {
+          await queue.send(adsStructureJob, {
+            ctx,
+            channelAccountId: profile.channelAccountId,
+            idempotencyKey: `ads.structure:${profile.id}:${String(at.getTime())}`,
+            payload: { profile_id: profile.id },
+          });
+        },
+      },
       logger,
     };
   })(),
@@ -335,6 +367,7 @@ const app = buildWebApp({
         listings: catalogue,
         stock: stockEngine,
         amazon: new AmazonAccountRepository(main.db, { environment: mode }),
+        ads: new AdsAccountRepository(main.db),
       },
       logger,
     };
@@ -509,6 +542,28 @@ const app = buildWebApp({
     audit: new AuditLog(main.db),
   },
   profit: { repo: new ProfitRepository(main.db), audit: new AuditLog(main.db) },
+  // T-1902 (AD-2): an edit is queued in the request, and the worker sends it.
+  advertising: ((): AdvertisingOptions => {
+    const outbound = new OutboundQueue({ queue, writes: new OutboundWriteRepository(main.db) });
+    const enqueue: AdsEnqueue = (ctx, write) => outbound.enqueue(ctx, write);
+    const changes = new AdsChangeRepository(main.db, { enqueue });
+    return {
+      figures: new AdsFigureRepository(main.db),
+      changes,
+      drafts: new AdsDraftRepository(main.db, { changes, enqueue }),
+      imports: new AdsImportRepository(main.db),
+      // T-1903 (AD-3): the worker works a dry run out, with the code of a real run.
+      rules: new AdsRuleRepository(main.db, { changes }),
+      tryRule: async (ctx, run) => {
+        await queue.send(adsRuleDryJob, {
+          ctx,
+          channelAccountId: run.channelAccountId,
+          idempotencyKey: `ads.rule_dry:${run.id}`,
+          payload: { run_id: run.id },
+        });
+      },
+    };
+  })(),
   forecast: { repo: new ForecastRepository(main.db), audit: new AuditLog(main.db) },
   // Home (T-2002) counts with the repositories of the lists it opens (HOME-2).
   home: {

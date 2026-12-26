@@ -1,9 +1,9 @@
 -- Applies again to a restored db-main what was deleted from it after its backup (T-1804, T-1805;
--- AMZ-13, EBAY-11, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 or by an eBay
--- termination, and the feedback words of every buyer an eBay deletion notice or an erasure request
--- named (on Amazon an erasure request only, HLT-6). Runs as the cluster superuser (restore tooling
--- only; it reads every workspace) BEFORE any app starts on the restored data. The caller fills one
--- temporary table first:
+-- AMZ-13, EBAY-11, AD-5, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 (an
+-- Amazon Ads account too) or by an eBay termination, and the feedback words of every buyer an eBay
+-- deletion notice or an erasure request named (on Amazon an erasure request only, HLT-6). Runs as the
+-- cluster superuser (restore tooling only; it reads every workspace) BEFORE any app starts on the
+-- restored data. The caller fills one temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 
@@ -63,6 +63,16 @@ BEGIN
     UPDATE app.channel_accounts c SET archived_at = d.at
      WHERE c.workspace_id = d.workspace_id AND c.id = d.channel_account_id
        AND c.archived_at IS NULL;
+    IF d.provider = 'amazon_ads' THEN
+      UPDATE app.ads_accounts a
+         SET deletion_cause = coalesce(a.deletion_cause, 'disconnected'),
+             deletion_started_at = coalesce(a.deletion_started_at, d.at - interval '10 days'),
+             deleted_at = coalesce(a.deleted_at, d.at)
+       WHERE a.workspace_id = d.workspace_id AND a.channel_account_id = d.channel_account_id;
+      PERFORM app.ads_account_data_purge(d.channel_account_id, d.at);
+      applied := applied + 1;
+      CONTINUE;
+    END IF;
     -- The rule itself, not a channel's own function: a copy from before an eBay termination does not
     -- know that one was started.
     PERFORM app.account_data_purge(d.channel_account_id, d.at);

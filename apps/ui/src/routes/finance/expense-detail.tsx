@@ -226,6 +226,11 @@ function Detail({ expense: e }: { expense: ExpenseDetail }) {
                   Yes. The P&L leaves its cost out.
                 </DetailRow>
               )}
+              {e.ad_invoice && (
+                <DetailRow label="Amazon’s invoice for adverts">
+                  Yes. The P&L leaves its cost out from the first day of the advert reports.
+                </DetailRow>
+              )}
               <DetailRow label="Notes">
                 {e.notes ? (
                   <span className="break-words whitespace-pre-wrap">{e.notes}</span>

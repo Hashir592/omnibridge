@@ -214,6 +214,8 @@ export interface CostForm {
   notes: string;
   /** ADR-115: the carrier's invoice for labels bought here; the P&L leaves its cost out. */
   carrierInvoice: boolean;
+  /** ADR-116: Amazon's invoice for adverts whose spend counts already. One of the two marks at most. */
+  adInvoice: boolean;
 }
 
 export interface ExpenseForm extends CostForm {
@@ -259,6 +261,7 @@ function costBody(f: CostForm, names: Names) {
       supplier_vat_number: orNull(f.supplierVat),
       notes: orNull(f.notes),
       carrier_invoice: f.carrierInvoice,
+      ad_invoice: f.adInvoice,
     },
   };
 }
@@ -289,6 +292,7 @@ export function expenseForm(e: Expense): ExpenseForm {
     supplierVat: e.supplier_vat_number ?? '',
     notes: e.notes ?? '',
     carrierInvoice: e.carrier_invoice,
+    adInvoice: e.ad_invoice,
     invoiceDate: e.invoice_date,
     dueDate: e.due_date,
     status: e.status,
@@ -317,6 +321,7 @@ export function expensePatch(
   if (f.supplierVat !== before.supplierVat) patch.supplier_vat_number = orNull(f.supplierVat);
   if (f.notes !== before.notes) patch.notes = orNull(f.notes);
   if (f.carrierInvoice !== before.carrierInvoice) patch.carrier_invoice = f.carrierInvoice;
+  if (f.adInvoice !== before.adInvoice) patch.ad_invoice = f.adInvoice;
   if (f.status !== before.status || f.paidDate !== before.paidDate) {
     patch.status = f.status;
     patch.paid_date = f.status === 'paid' ? f.paidDate : null;
@@ -372,6 +377,7 @@ export function recurringForm(r: RecurringExpense): RecurringForm {
     supplierVat: r.supplier_vat_number ?? '',
     notes: r.notes ?? '',
     carrierInvoice: r.carrier_invoice,
+    adInvoice: r.ad_invoice,
     frequency: r.frequency,
     startDate: r.start_date,
     endDate: r.end_date,
@@ -550,6 +556,7 @@ const FIELD_LABEL: Record<string, string> = {
   vat_edited: 'VAT typed from the invoice',
   supplier_vat_number: 'Supplier VAT number',
   carrier_invoice: 'Carrier’s invoice for labels',
+  ad_invoice: 'Amazon’s invoice for adverts',
 };
 
 export const fieldLabel = (field: string): string =>
@@ -569,7 +576,8 @@ export function historyValue(
   if (field.endsWith('_pence') && /^-?\d+$/.test(value)) return formatPence(Number(value));
   if (field.endsWith('_bp') && /^\d+$/.test(value)) return formatRate(Number(value));
   if (field.endsWith('date') && /^\d{4}-\d{2}-\d{2}$/.test(value)) return formatUkDate(value);
-  if (field === 'vat_edited' || field === 'carrier_invoice') return value === 'true' ? 'Yes' : 'No';
+  if (field === 'vat_edited' || field === 'carrier_invoice' || field === 'ad_invoice')
+    return value === 'true' ? 'Yes' : 'No';
   return field === 'status' ? value.replace(/^./, (c) => c.toUpperCase()) : value;
 }
 

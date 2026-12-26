@@ -165,12 +165,27 @@ function Name({ r, by }: { r: ProfitBreakdownRow; by: ProfitBreakdownBy }) {
     r.channel_accounts === null
       ? undefined
       : counted(r.channel_accounts, 'channel account', 'channel accounts');
+  const estimate = r.allocated && (
+    <span className="shrink-0">
+      <SignalLabel
+        signal="Allocated estimate"
+        title="An order's fees and label cost are shared over its items by net sales"
+      />
+    </span>
+  );
   if (r.id === null)
     return (
-      <Stack
-        value={by === 'sku' ? 'Not linked to a SKU' : 'Not in a cluster'}
-        sub={by === 'sku' ? 'Unmapped items, and fees that belong to no order' : accounts}
-      />
+      <span className="flex min-w-0 items-center gap-2">
+        <Stack
+          value={by === 'sku' ? 'Not linked to a SKU' : 'Not in a cluster'}
+          sub={
+            by === 'sku'
+              ? 'Unmapped items, and fees and adverts that belong to no order or SKU'
+              : accounts
+          }
+        />
+        {estimate}
+      </span>
     );
   const co = by === 'company' ? company(r.id) : undefined;
   const sub =
@@ -184,14 +199,7 @@ function Name({ r, by }: { r: ProfitBreakdownRow; by: ProfitBreakdownBy }) {
       )}
       {co && <CompanySwatch company={co} />}
       <Stack value={<span className={cn(by === 'sku' && 'ref')}>{r.name}</span>} sub={sub} />
-      {r.allocated && (
-        <span className="shrink-0">
-          <SignalLabel
-            signal="Allocated estimate"
-            title="An order's fees and label cost are shared over its items by net sales"
-          />
-        </span>
-      )}
+      {estimate}
     </span>
   );
 }

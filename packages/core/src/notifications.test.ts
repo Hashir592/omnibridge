@@ -22,9 +22,9 @@ describe('notification types', () => {
     // overdue eBay termination (EBAY-11); 44 with T-1801's Amazon re-authorisation notice for
     // platform admins (AMZ-12); 46 with T-1803's new Amazon message, and one not shown (CS-6).
     // 47 with T-1701's money rows that could not be stored (INT-5); 48 with the end of eBay's
-    // signing key (T-1704).
-    expect(NOTIFICATION_TYPES).toHaveLength(48);
-    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(48);
+    // signing key (T-1704); 49 with T-1903's advertising rule that did not run (AD-3).
+    expect(NOTIFICATION_TYPES).toHaveLength(49);
+    expect(new Set(NOTIFICATION_TYPES.map((t) => t.code)).size).toBe(49);
     expect(NOTIFICATION_TYPES.map((t) => t.code)).toEqual(
       expect.arrayContaining([
         'inventory.allocation_used_up',
@@ -40,6 +40,7 @@ describe('notification types', () => {
         'ebay.termination_overdue',
         'cs.amazon_message',
         'cs.amazon_message_refused',
+        'ads.rule_stopped',
       ]),
     );
     for (const t of NOTIFICATION_TYPES) {

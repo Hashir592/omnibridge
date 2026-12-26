@@ -1,11 +1,13 @@
-import type {
-  CostBasis,
-  DayRange,
-  PnlRowsLine,
-  TenantContext,
-  SettlementLine,
+import {
+  ADS_DEFAULTS,
+  type CostBasis,
+  type DayRange,
+  type PnlRowsLine,
+  type TenantContext,
+  type SettlementLine,
 } from '@omnibridge/core';
 import { sql, type RawBuilder } from 'kysely';
+import type { Trx } from './finance-shared.ts';
 
 /*
  * The rows behind every finance figure (T-1702: FIN-2, VQ-2, PL-1, ADR-112). A figure is the sum of
@@ -235,6 +237,35 @@ export function vatRows(
   );
 }
 
+/** ADS-5: uploaded reports count while no Ads profile of the company is read from Amazon. */
+export const ADS_COUNTS = sql`(p.source = 'amazon' OR NOT EXISTS (
+  SELECT 1 FROM app.ads_profiles q
+   WHERE q.workspace_id = p.workspace_id AND q.company_id = p.company_id AND q.picked))`;
+/** ADS-5: Amazon takes the money for adverts from a payout within two weeks. */
+const UPLOAD_COVERS_DAYS = 14;
+
+/**
+ * ADR-116 (11): whether the campaign reports hold the adverts a charge is for. From the first day held
+ * they count from the reports, and no longer from payouts or invoices. When the Ads data is deleted
+ * there is no such day any more, and payouts and invoices count again. Uploads can have holes, so they
+ * stand for a charge only when they have a day in the two weeks up to it.
+ */
+const adsHeld = (
+  { workspaceId }: TenantContext,
+  /** `p` belongs to the charge: by its seller account when Amazon reads it, else by the company. */
+  { read, uploaded }: { read: RawBuilder<unknown>; uploaded: RawBuilder<unknown> },
+  day: RawBuilder<unknown>,
+) =>
+  sql`EXISTS (
+    SELECT 1 FROM app.ads_coverage held
+      JOIN app.ads_profiles p ON p.workspace_id = held.workspace_id AND p.id = held.profile_id
+     WHERE held.workspace_id = ${workspaceId}::uuid AND held.dataset = 'campaigns'
+       AND held.from_day <= ${day}
+       AND CASE p.source WHEN 'amazon' THEN ${read} ELSE ${uploaded} AND ${ADS_COUNTS} AND EXISTS (
+             SELECT 1 FROM app.ads_campaign_days u
+              WHERE u.workspace_id = p.workspace_id AND u.profile_id = p.id
+                AND u.day BETWEEN ${day} - ${sql.lit(UPLOAD_COVERS_DAYS)}::integer AND ${day}) END)`;
+
 /** PL-1: an order that was paid for and not cancelled; what it sold is a cost on its tax point. */
 export const SOLD = sql`o.vat_recorded_at IS NOT NULL AND o.status <> 'cancelled'
   AND l.removed_at IS NULL`;
@@ -247,8 +278,8 @@ const IS_STOCK = sql`(c.name_key = 'stock purchases')`;
  * A transfer whose two companies are both in it is left out (PL-3).
  *
  * What a P&L names but never adds has its own lines (PL-2, ADR-115): carrier invoices, and on the
- * COGS basis both sides of a stock recharge. The basis picks no other row: a caller leaves out COGS
- * or stock purchases.
+ * COGS basis both sides of a stock recharge, and what paid for adverts whose reports are held. The
+ * basis picks no other row: a caller leaves out COGS or stock purchases.
  */
 export function pnlRows(
   scope: FigureScope & { basis: CostBasis },
@@ -257,6 +288,31 @@ export function pnlRows(
   const { mine, during } = parts(scope);
   const { from, to } = scope.range;
   const recharge = sql`(t.type = 'stock_recharge' AND ${scope.basis === 'cogs'})`;
+  // What Amazon took from a payout for adverts whose reports are held: the profile's seller account,
+  // or one with its seller ID that the seller connected later.
+  const adCharge = sql`(ft.provider = 'amazon' AND ft.code = 'ProductAdsPayment' AND ${adsHeld(
+    scope.ctx,
+    {
+      read: sql`(p.amazon_account_id = e.channel_account_id OR EXISTS (
+        SELECT 1 FROM app.amazon_accounts s
+         WHERE s.workspace_id = p.workspace_id AND s.channel_account_id = e.channel_account_id
+           AND s.company_id = p.company_id AND s.selling_partner_id = p.seller_id))`,
+      uploaded: sql`p.company_id = e.company_id
+        AND coalesce(p.amazon_account_id, e.channel_account_id) = e.channel_account_id`,
+    },
+    sql`e.posted_on`,
+  )})`;
+  const fees = (line: PnlRowsLine, which: RawBuilder<unknown>): Source => ({
+    lines: [line],
+    rows: sql`
+      SELECT e.id::text, e.company_id, e.channel_account_id, 'channel_fee', e.id,
+             coalesce(e.order_ref, e.transaction_ref), ft.code, ft.provider, e.posted_on,
+             e.period_date, ${line}, NULL::bigint, NULL::uuid, e.net_pence, e.vat_pence,
+             e.reverse_charge_vat_pence, e.net_pence, e.vat_source = 'derived', NULL::uuid
+        FROM app.channel_entries e
+        JOIN app.fee_types ft ON ft.workspace_id = e.workspace_id AND ft.id = e.fee_type_id
+       WHERE ${mine('e')} AND e.kind = 'fee' AND ${during(sql`e.posted_on`)} AND ${which}`,
+  });
   const above = sql`coalesce(-sum(v.gross_pence), 0)::bigint - f.amount_pence`;
   return union(
     [
@@ -315,11 +371,20 @@ export function pnlRows(
              AND l.cogs_pence IS NOT NULL`,
       },
       {
-        lines: ['stock_purchases', 'expenses', 'carrier_invoices'],
+        lines: ['stock_purchases', 'expenses', 'carrier_invoices', 'ad_invoices'],
         rows: sql`
           SELECT x.id::text, x.company_id, NULL::uuid, 'expense', x.id, x.invoice_number, s.name,
                  NULL, x.invoice_date, x.invoice_date,
                  CASE WHEN x.carrier_invoice THEN 'carrier_invoices'
+                      WHEN x.ad_invoice AND ${adsHeld(
+                        scope.ctx,
+                        {
+                          read: sql`p.company_id = x.company_id`,
+                          uploaded: sql`p.company_id = x.company_id`,
+                        },
+                        sql`x.invoice_date`,
+                      )}
+                      THEN 'ad_invoices'
                       WHEN ${IS_STOCK} THEN 'stock_purchases' ELSE 'expenses' END, NULL::bigint,
                  x.category_id, x.net_pence, x.vat_pence, 0::bigint, x.net_pence, false, NULL::uuid
             FROM app.expenses x
@@ -328,16 +393,20 @@ export function pnlRows(
               ON c.workspace_id = x.workspace_id AND c.id = x.category_id
            WHERE ${mine('x')} AND ${during(sql`x.invoice_date`)}`,
       },
+      fees('channel_fees', sql`NOT ${adCharge}`),
+      fees('ad_payout_charges', adCharge),
       {
-        lines: ['channel_fees'],
+        // AD-6: by the day of the click, for the seller account whose payouts pay for it.
+        lines: ['ad_spend'],
         rows: sql`
-          SELECT e.id::text, e.company_id, e.channel_account_id, 'channel_fee', e.id,
-                 coalesce(e.order_ref, e.transaction_ref), ft.code, ft.provider, e.posted_on,
-                 e.period_date, 'channel_fees', NULL::bigint, NULL::uuid, e.net_pence, e.vat_pence,
-                 e.reverse_charge_vat_pence, e.net_pence, e.vat_source = 'derived', NULL::uuid
-            FROM app.channel_entries e
-            JOIN app.fee_types ft ON ft.workspace_id = e.workspace_id AND ft.id = e.fee_type_id
-           WHERE ${mine('e')} AND e.kind = 'fee' AND ${during(sql`e.posted_on`)}`,
+          SELECT d.campaign_id::text || ':' || d.day::text, d.company_id,
+                 coalesce(p.amazon_account_id, p.channel_account_id), 'ad_campaign', d.campaign_id,
+                 NULL, c.name, NULL, d.day, d.day, 'ad_spend', NULL::bigint, NULL::uuid,
+                 d.spend_pence, 0::bigint, 0::bigint, d.spend_pence, false, NULL::uuid
+            FROM app.ads_campaign_days d
+            JOIN app.ads_campaigns c ON c.workspace_id = d.workspace_id AND c.id = d.campaign_id
+            JOIN app.ads_profiles p ON p.workspace_id = d.workspace_id AND p.id = d.profile_id
+           WHERE ${mine('d')} AND ${during(sql`d.day`)} AND ${ADS_COUNTS}`,
       },
       {
         // More VAT claimed back is less cost.
@@ -394,4 +463,37 @@ export function pnlRows(
     ],
     lines,
   );
+}
+
+const adsOf = ({ ctx, companyId }: Pick<FigureScope, 'ctx' | 'companyId'>) =>
+  sql`c.workspace_id = ${ctx.workspaceId}::uuid AND c.dataset = 'campaigns'
+    AND ${companyId === undefined ? sql`true` : sql`c.company_id = ${companyId}::uuid`}
+    AND EXISTS (SELECT 1 FROM app.ads_profiles p
+                 WHERE p.workspace_id = c.workspace_id AND p.id = c.profile_id AND ${ADS_COUNTS})`;
+
+/** Whether the companies have any Ads report: without one, ad spend is "not connected" and never 0. */
+export async function holdsAds(
+  trx: Trx,
+  scope: Pick<FigureScope, 'ctx' | 'companyId'>,
+): Promise<boolean> {
+  const { rows } = await sql`
+    SELECT 1 FROM app.ads_coverage c WHERE ${adsOf(scope)} LIMIT 1`.execute(trx);
+  return rows.length > 0;
+}
+
+/** AD-5: whether the range has days held which Amazon still corrects. */
+export async function adsProvisional(
+  trx: Trx,
+  scope: FigureScope,
+  today: string,
+): Promise<boolean> {
+  const { rows } = await sql`
+    SELECT 1 FROM app.ads_coverage c
+      LEFT JOIN app.ads_settings s ON s.workspace_id = c.workspace_id
+     WHERE ${adsOf(scope)} AND c.from_day <= ${scope.range.to}::date
+       AND least(c.to_day, ${scope.range.to}::date)
+           >= greatest(${scope.range.from}::date, ${today}::date
+                - coalesce(s.provisional_days, ${ADS_DEFAULTS.provisionalDays})::integer)
+     LIMIT 1`.execute(trx);
+  return rows.length > 0;
 }

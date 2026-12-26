@@ -70,24 +70,30 @@ describe('the periods of Sales & Profit (T-2001)', () => {
 });
 
 describe('contribution profit (T-2001)', () => {
-  it('[PRF-2] gross sales less refunds, VAT, fees, COGS and labels', () => {
-    const figures = profitMoney({
+  it('[PRF-2] gross sales less refunds, VAT, fees, ad spend, COGS and labels', () => {
+    const sums = {
       sales: { net: 10_000n, vat: 2_000n },
       refunds: { net: -1_000n, vat: -200n },
       fees: 1_500n,
       cogs: 3_000n,
       labels: 595n,
-    });
-    expect(figures).toEqual({
+    };
+    expect(profitMoney({ ...sums, adSpend: null })).toEqual({
       grossSales: 12_000n,
       refunds: 1_200n,
       outputVat: 1_800n,
       channelFees: 1_500n,
+      adSpend: null,
       cogs: 3_000n,
       labelCost: 595n,
       // 12000 - 1200 - 1800 - 1500 - 3000 - 595
       contributionProfit: 3_905n,
       marginBp: 4_339, // 3905 / 9000
+    });
+    expect(profitMoney({ ...sums, adSpend: 905n })).toMatchObject({
+      adSpend: 905n,
+      contributionProfit: 3_000n,
+      marginBp: 3_333,
     });
   });
 

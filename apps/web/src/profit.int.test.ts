@@ -16,6 +16,7 @@ import {
 } from '@omnibridge/db';
 import { createLogger } from '@omnibridge/logger';
 import { sessionHeaders, startRoleCluster, stubAuth, type RoleCluster } from '@omnibridge/testkit';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildWebApp } from './app.ts';
 
@@ -123,7 +124,6 @@ describe('Sales & Profit routes (T-2001)', () => {
       });
     }
     // One order of the first company on 10 June, London time: 12.00 with 2.00 of VAT, COGS 3.00.
-    const { default: pg } = await import('pg');
     const root = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
     await root.query(
       `INSERT INTO app.orders (workspace_id, id, company_id, channel_account_id, provider,
@@ -275,5 +275,79 @@ describe('Sales & Profit routes (T-2001)', () => {
     });
     expect((await call(W.admin, 'DELETE', url)).status).toBe(204);
     expect((await call(W.admin, 'DELETE', url)).status).toBe(404);
+  });
+
+  it('[PRF-5] a share of split fees is marked on the row without a SKU, on screen and in the CSV', async () => {
+    // An order of March: a mug and an unmapped item of 12.00 each, and a fee of 1.00 for both.
+    const [order, mug, feeType] = [randomUUID(), randomUUID(), randomUUID()];
+    const { default: pg } = await import('pg');
+    const root = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
+    await root.query(
+      `INSERT INTO app.master_skus (workspace_id, id, sku, title, short_description, created_at,
+         updated_at) VALUES ($1, $2, 'MUG', 'A mug', 'Mug', now(), now())`,
+      [W.id, mug],
+    );
+    await root.query(
+      `INSERT INTO app.orders (workspace_id, id, company_id, channel_account_id, provider,
+         external_order_id, pii_subject, status, raw_status, placed_at, source_updated_at,
+         tax_point_date, goods_pence, gross_pence, vat_pence, vat_recorded_at, stock_moves, origin,
+         created_at, updated_at)
+       VALUES ($1, $2, $3, $4, 'amazon', 'O-2', 'S-2', 'dispatched', 'Shipped', '2026-03-10',
+         '2026-03-10', '2026-03-10', 2400, 2400, 400, NULL, false, 'amazon', now(), now())`,
+      [W.id, order, W.first, W.amazon],
+    );
+    for (const [no, sku] of [
+      [1, mug],
+      [2, null],
+    ] as const) {
+      await root.query(
+        `INSERT INTO app.order_lines (workspace_id, id, company_id, order_id, line_no,
+           external_line_id, title, quantity, unit_gross_pence, line_gross_pence, vat_pence,
+           vat_type, vat_rate_bp, snapshot_at, master_sku_id, provisional_rate_bp,
+           stored_unmapped, created_at)
+         VALUES ($1, gen_random_uuid(), $2, $3, $4::bigint, $4::text, 'Item', 1, 1200, 1200, 200,
+           'standard', 2000, now(), $5, 2000, false, now())`,
+        [W.id, W.first, order, no, sku],
+      );
+    }
+    await root.query(`UPDATE app.orders SET vat_recorded_at = now() WHERE id = $1`, [order]);
+    await root.query(
+      `INSERT INTO app.vat_ledger (workspace_id, id, company_id, order_id, entry_key, kind,
+         group_key, vat_type, rate_bp, provisional, gross_pence, vat_pence, net_pence,
+         tax_point_date, period_date, created_at)
+       VALUES ($1, gen_random_uuid(), $2, $3, 'e2', 'sale', 'g', 'standard', 2000, false, 2400,
+         400, 2000, '2026-03-10', '2026-03-10', now())`,
+      [W.id, W.first, order],
+    );
+    await root.query(
+      `INSERT INTO app.fee_types (workspace_id, id, provider, code, treatment, amount_includes_vat,
+         decided_by, decided_at, created_at)
+       VALUES ($1, $2, 'amazon', 'Commission', 'uk_vat', true, 'default', now(), now())`,
+      [W.id, feeType],
+    );
+    await root.query(
+      `INSERT INTO app.channel_entries (workspace_id, id, company_id, channel_account_id,
+         transaction_ref, line, revision, kind, code, order_ref, posted_at, posted_on, period_date,
+         amount_pence, fee_type_id, treatment, vat_source, net_pence, vat_pence, gross_pence,
+         reverse_charge_vat_pence, created_at)
+       VALUES ($1, gen_random_uuid(), $2, $3, 'T-2', 'fee', 1, 'fee', 'Commission', 'O-2',
+         '2026-03-10', '2026-03-10', '2026-03-10', -100, $4, 'uk_vat', 'channel', 100, 0, 100, 0,
+         now())`,
+      [W.id, W.first, W.amazon, feeType],
+    );
+    await root.end();
+
+    const march = 'by=sku&period=custom&from=2026-03-10&to=2026-03-10';
+    const page = await call(W.sales, 'GET', `/sales-profit/breakdown?${march}`);
+    expect(page.body.items).toMatchObject([
+      { id: mug, allocated: true },
+      { id: null, allocated: true },
+    ]);
+    const res = await send(W.sales, 'GET', `/sales-profit/breakdown/export?${march}`);
+    const figures = '1,12.00,0.00,2.00,0.50,Not connected,0.00,0.00,9.50,95.00%,0.00,Yes';
+    expect(res.payload.trimEnd().split('\r\n').slice(1)).toEqual([
+      `MUG,A mug,${figures}`,
+      `Not linked to a SKU,,${figures}`,
+    ]);
   });
 });
