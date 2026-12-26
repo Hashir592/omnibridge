@@ -12,9 +12,10 @@ import type {
   ConnectionDetail,
   Provider,
 } from '../auth/api.ts';
+import type { AmazonAdsConnection } from '../routes/advertising/api.ts';
 import { channelAccounts, newAccounts } from './data.ts';
 import { maintenanceMock } from './platform.ts';
-import { channelOn, currentSession } from './session.ts';
+import { advertisingOn, channelOn, currentSession } from './session.ts';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -43,6 +44,8 @@ interface Seed {
   disconnected: boolean;
   /** Amazon only (T-0324): the getAmazonConnection fields. */
   amazon?: AmazonConnection;
+  /** Amazon Ads only (T-0333): the getAmazonAdsConnection fields. */
+  ads?: AmazonAdsConnection;
 }
 
 const PROVIDER = { amazon: 'amazon', ebay: 'ebay', website: 'website' } as const;
@@ -60,6 +63,79 @@ function amazonOf(n: number, authorisedDaysAgo: number): AmazonConnection {
     uk_confirmed_at: ago((authorisedDaysAgo - 0.01) * DAY),
     deletion: null,
   };
+}
+
+const EMPTY_FRESH = {
+  last_read_at: null,
+  from: null,
+  to: null,
+  provisional_from: null,
+  history: 'reading',
+  late: false,
+} as const;
+
+/** One Ads consent: the UK profile in use, and a second one that may only be read. */
+function adsOf(authorisedDaysAgo: number, picked: boolean): AmazonAdsConnection {
+  const day = (n: number) => ago(n * DAY).slice(0, 10);
+  return {
+    authorised_at: ago(authorisedDaysAgo * DAY),
+    consent_ends_at: ago((authorisedDaysAgo - 365) * DAY),
+    warn_at: ago((authorisedDaysAgo - 335) * DAY),
+    deletion: null,
+    profiles_state: 'ready',
+    profiles: [
+      {
+        amazon_profile_id: '1000200030004001',
+        name: 'Northfield UK',
+        can_edit: true,
+        picked,
+        amazon_account_id: 'ca_1',
+        freshness: picked
+          ? {
+              last_read_at: ago(2.4 * HOUR),
+              from: day(160),
+              to: day(1),
+              provisional_from: day(14),
+              history: 'reading',
+              late: false,
+            }
+          : null,
+      },
+      {
+        amazon_profile_id: '1000200030004002',
+        name: 'Northfield outlet UK',
+        can_edit: false,
+        picked: false,
+        amazon_account_id: null,
+        freshness: null,
+      },
+    ],
+  };
+}
+const ADS_READ_MS = 4_000;
+/** Amazon's list of profiles comes a few seconds after a consent. */
+function readProfiles(s: Seed): void {
+  if (!s.ads) return;
+  const had = s.ads.profiles;
+  const fresh: (typeof had)[number] = {
+    amazon_profile_id: '1000200030004003',
+    name: 'Northfield gifts UK',
+    can_edit: true,
+    picked: false,
+    amazon_account_id: 'ca_1',
+    freshness: null,
+  };
+  // Asked again, Amazon has one more: a profile that was made since.
+  const profiles =
+    had.length === 0
+      ? adsOf(0, false).profiles
+      : had.some((p) => p.amazon_profile_id === fresh.amazon_profile_id)
+        ? had
+        : [...had, fresh];
+  s.ads = { ...s.ads, profiles_state: 'reading' };
+  setTimeout(() => {
+    if (s.ads) s.ads = { ...s.ads, profiles_state: 'ready', profiles };
+  }, ADS_READ_MS);
 }
 
 let seeds: Seed[] = [];
@@ -104,6 +180,7 @@ export function resetConnectionsMock(): void {
       display_name: 'Amazon Ads · Northfield',
       company_id: 'co_1',
       lastSuccess: ago(52 * MIN),
+      ads: adsOf(341, true),
     }),
     base({
       id: 'car_evri',
@@ -190,6 +267,16 @@ export function disconnectConnection(
       },
     };
   }
+  if (s.ads && first)
+    s.ads = {
+      ...s.ads,
+      deletion: {
+        cause: 'disconnected',
+        started_at: s.ads.deletion?.started_at ?? new Date().toISOString(),
+        delete_at: s.ads.deletion?.delete_at ?? ago(-10 * DAY),
+        deleted_at: null,
+      },
+    };
   return { connection: toConnection(s), first };
 }
 
@@ -286,6 +373,9 @@ function inScope(): Seed[] | null {
   return seeds.filter((x) => allowed.has(x.company_id) && on(x.provider));
 }
 
+const adsSeed = (id: unknown) =>
+  advertisingOn() ? inScope()?.find((x) => x.id === id) : undefined;
+
 /** Bulk preview tokens: single use, 10 minutes, this user only (SAFE-1). */
 const tokens = new Map<
   string,
@@ -353,6 +443,67 @@ export const connectionHandlers = [
     }
     return HttpResponse.json({ redirect_url: `${location.origin}/connections?connected=${id}` });
   }),
+  // ADS-2: the mock "Amazon" agrees at once and lists the profiles a few seconds later.
+  http.post('*/api/connections/amazon-ads', async ({ request }) => {
+    if (!advertisingOn()) return problem(404, 'not_found');
+    if (!inScope()) return problem(403, 'forbidden');
+    const body = (await request.json()) as { company_id: string; display_name: string };
+    const id = `ads_${String(seeds.length + 1)}`;
+    const s: Seed = {
+      id,
+      provider: 'amazon_ads',
+      display_name: body.display_name.trim(),
+      company_id: body.company_id,
+      usage: [],
+      failures: 0,
+      lastSuccess: null,
+      paused_at: null,
+      needsReauth: null,
+      lastError: null,
+      disconnected: false,
+      ads: { ...adsOf(0, false), profiles: [] },
+    };
+    seeds = [...seeds, s];
+    readProfiles(s);
+    return HttpResponse.json({ redirect_url: `${location.origin}/connections?connected=${id}` });
+  }),
+  http.get('*/api/connections/:id/amazon-ads', ({ params }) => {
+    const s = adsSeed(params.id);
+    return s?.ads ? HttpResponse.json(s.ads) : problem(404, 'not_found');
+  }),
+  http.post('*/api/connections/:id/amazon-ads/profiles/refresh', ({ params }) => {
+    const s = adsSeed(params.id);
+    if (!s?.ads) return problem(404, 'not_found');
+    readProfiles(s);
+    return HttpResponse.json(s.ads, { status: 202 });
+  }),
+  http.put('*/api/connections/:id/amazon-ads/profiles', async ({ params, request }) => {
+    const s = adsSeed(params.id);
+    if (!s?.ads) return problem(404, 'not_found');
+    const b = (await request.json()) as {
+      profiles: Array<{ amazon_profile_id: string; amazon_account_id: string | null }>;
+      delete_removed?: boolean;
+    };
+    const kept = (id: string) => b.profiles.find((p) => p.amazon_profile_id === id);
+    if (
+      s.ads.profiles.some((p) => p.picked && !kept(p.amazon_profile_id)) &&
+      b.delete_removed !== true
+    )
+      return problem(409, 'confirmation_required');
+    s.ads = {
+      ...s.ads,
+      profiles: s.ads.profiles.map((p) => {
+        const k = kept(p.amazon_profile_id);
+        return {
+          ...p,
+          picked: k !== undefined,
+          amazon_account_id: k ? k.amazon_account_id : p.amazon_account_id,
+          freshness: k ? (p.freshness ?? EMPTY_FRESH) : null,
+        };
+      }),
+    };
+    return HttpResponse.json(s.ads);
+  }),
   http.put('*/api/connections/:id/kill-switch', async ({ params, request }) => {
     const s = inScope()?.find((x) => x.id === params.id);
     if (!s) return problem(404, 'not_found');
@@ -365,6 +516,9 @@ export const connectionHandlers = [
     if (!s) return problem(404, 'not_found');
     if (!['amazon', 'amazon_ads', 'ebay'].includes(s.provider))
       return problem(409, 'api_key_provider');
+    // An Ads account that was disconnected is connected again as a new one.
+    if (s.ads?.deletion?.cause === 'disconnected') return problem(409, 'conflict');
+    if (s.ads) s.ads = { ...adsOf(0, true), profiles: s.ads.profiles };
     // The mock "provider" says yes at once and sends the browser back, as the callback would.
     s.needsReauth = null;
     s.failures = 0;

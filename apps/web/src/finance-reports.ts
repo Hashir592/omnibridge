@@ -330,6 +330,8 @@ export function pnlTable(pnl: ProfitAndLoss, names: Names): Table {
     ['Stock recharges to other companies', pnl.stockRechargesLeftOut.income],
     ['Stock recharges from other companies', pnl.stockRechargesLeftOut.expense],
     ['Carrier invoices for labels', pnl.carrierInvoicesLeftOut],
+    ['Advert charges in payouts', pnl.adPayoutChargesLeftOut],
+    ['Amazon’s invoices for adverts', pnl.adInvoicesLeftOut],
   ];
   return {
     header: ['section', 'line', 'detail', 'amount'],

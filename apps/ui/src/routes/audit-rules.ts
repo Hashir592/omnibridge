@@ -110,6 +110,14 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'audit_log.exported': 'Audit log exported',
   'deletion.run': 'Deletion run',
   'ads.changed': 'Ad changed',
+  'advertising.profiles_changed': 'Amazon Ads profiles changed',
+  'advertising.report_imported': 'Amazon Ads report uploaded',
+  'advertising.settings_changed': 'Advertising settings changed',
+  'advertising.rule_created': 'Advertising rule created',
+  'advertising.rule_changed': 'Advertising rule changed',
+  'advertising.rule_deleted': 'Advertising rule deleted',
+  'advertising.rule_switched': 'Advertising rule switched on or off',
+  'advertising.rules_ordered': 'Advertising rules put in order',
 };
 
 export const RECORD_LABEL: Record<AuditEntityType, string> = {
@@ -147,6 +155,8 @@ export const RECORD_LABEL: Record<AuditEntityType, string> = {
   audit_log: 'Audit log',
   deletion_request: 'Deletion request',
   ad_entity: 'Ad',
+  ads_rule: 'Advertising rule',
+  ads_profile: 'Amazon Ads profile',
 };
 
 const humanise = (key: string) =>

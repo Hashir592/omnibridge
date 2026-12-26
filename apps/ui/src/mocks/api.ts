@@ -3,7 +3,6 @@
  * contract does not have yet, so the typed client cannot reach them. Each function is replaced by
  * an `api.GET(...)` call from @omnibridge/contract/client once S3 builds the real route.
  */
-import type { AdsOverview } from './ads.ts';
 import type { SkuDetail, SkuPage, UnmappedPage } from './stock.ts';
 import type { OrderDetail } from './types.ts';
 
@@ -19,7 +18,6 @@ export const mockApi = {
   // T-0305 client preview (PROPOSED SHAPES).
   skus: (params: Params) => getJson<SkuPage | UnmappedPage>(`/api/mock/stock/skus?${qs(params)}`),
   sku: (id: string) => getJson<SkuDetail>(`/api/mock/stock/skus/${encodeURIComponent(id)}`),
-  ads: (params: Params) => getJson<AdsOverview>(`/api/mock/advertising?${qs(params)}`),
 
   // T-0306 client changes (PROPOSED SHAPES).
   removeFromGroup: (groupId: string, orderId: string, reason: string) =>

@@ -35,7 +35,7 @@ import {
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder } from 'kysely';
 import { AuditLog } from './audit.ts';
-import { pnlRows, SOLD, vatRows, type FigureScope } from './figure-rows.ts';
+import { holdsAds, pnlRows, SOLD, vatRows, type FigureScope } from './figure-rows.ts';
 import {
   FinanceRefused,
   one,
@@ -66,7 +66,8 @@ export interface FigureRow {
       | 'channel_fee'
       | 'channel_invoice'
       | 'transfer'
-      | 'label';
+      | 'label'
+      | 'ad_campaign';
     id: string;
   };
   reference: string | null;
@@ -158,6 +159,9 @@ export interface ProfitAndLoss extends DayRange {
   /** On the COGS basis (PL-2). */
   stockRechargesLeftOut: { income: bigint; expense: bigint };
   carrierInvoicesLeftOut: bigint;
+  /** ADR-116 (11): the reports have this spend already. */
+  adPayoutChargesLeftOut: bigint;
+  adInvoicesLeftOut: bigint;
   linesWithoutCogs: number;
 }
 
@@ -1078,7 +1082,11 @@ async function readPnl(
   figures: PnlNow[];
   leftOut: Pick<
     ProfitAndLoss,
-    'stockPurchasesLeftOut' | 'stockRechargesLeftOut' | 'carrierInvoicesLeftOut'
+    | 'stockPurchasesLeftOut'
+    | 'stockRechargesLeftOut'
+    | 'carrierInvoicesLeftOut'
+    | 'adPayoutChargesLeftOut'
+    | 'adInvoicesLeftOut'
   >;
 }> {
   const { rows } = await sql<{
@@ -1107,11 +1115,13 @@ async function readPnl(
   }));
   const sumOf = (line: PnlRowsLine) =>
     found.reduce((sum, f) => (f.line === line ? sum + f.amount : sum), 0n);
-  // One figure each, also at nothing. Ad spend comes with M19: not connected, never 0.
+  const ads = await holdsAds(trx, scope);
+  // One figure each, also at nothing.
   const single: PnlLine[] = [
     'transfer_income',
     basis === 'cogs' ? 'cogs' : 'stock_purchases',
     'channel_fees',
+    ...(ads ? (['ad_spend'] as const) : []),
     'labels',
     'payroll',
     'transfer_expense',
@@ -1120,7 +1130,18 @@ async function readPnl(
     ...found.flatMap(({ line, ...f }) =>
       line === otherBasis || isLeftOut(line) ? [] : [{ line, ...f }],
     ),
-    { line: 'ad_spend', channelAccountId: null, category: null, amount: null, name: '' },
+    // Not connected is not 0.
+    ...(ads
+      ? []
+      : [
+          {
+            line: 'ad_spend' as const,
+            channelAccountId: null,
+            category: null,
+            amount: null,
+            name: '',
+          },
+        ]),
     ...single
       .filter((line) => found.every((f) => f.line !== line))
       .map((line) => ({ line, channelAccountId: null, category: null, amount: 0n, name: '' })),
@@ -1134,6 +1155,8 @@ async function readPnl(
         expense: sumOf('stock_recharge_expense'),
       },
       carrierInvoicesLeftOut: sumOf('carrier_invoices'),
+      adPayoutChargesLeftOut: sumOf('ad_payout_charges'),
+      adInvoicesLeftOut: sumOf('ad_invoices'),
     },
   };
 }
@@ -1152,6 +1175,7 @@ function compared(now: readonly PnlNow[], then: readonly PnlNow[] | undefined): 
   const before = new Map((then ?? []).map((f) => [key(f), f]));
   const names = new Map([...before, ...now.map((f): [string, PnlNow] => [key(f), f])]);
   const current = new Map(now.map((f) => [key(f), f]));
+  const amountOf = (f: PnlNow | undefined) => (f === undefined ? 0n : f.amount);
   return [...names]
     .sort(
       ([ka, a], [kb, b]) =>
@@ -1163,8 +1187,8 @@ function compared(now: readonly PnlNow[], then: readonly PnlNow[] | undefined): 
       line: f.line,
       channelAccountId: f.channelAccountId,
       category: f.category,
-      amount: f.line === 'ad_spend' ? null : (current.get(k)?.amount ?? 0n),
-      before: then === undefined || f.line === 'ad_spend' ? null : (before.get(k)?.amount ?? 0n),
+      amount: amountOf(current.get(k)),
+      before: then === undefined ? null : amountOf(before.get(k)),
     }));
 }
 

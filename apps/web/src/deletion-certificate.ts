@@ -43,6 +43,24 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['ebay_rate_limits', 'eBay request limits'],
   ['notifications', 'Notifications about the account and its records'],
   ['oauth_states', 'Unfinished authorisations'],
+  ['ads_profiles', 'Amazon Ads profiles'],
+  ['ads_campaigns', 'Advertising campaigns'],
+  ['ads_ad_groups', 'Ad groups'],
+  ['ads_targets', 'Keywords and other targets'],
+  ['ads_campaign_days', 'Daily campaign figures'],
+  ['ads_target_days', 'Daily keyword and target figures'],
+  ['ads_term_days', 'Daily search term figures'],
+  ['ads_product_days', 'Daily advertised product figures'],
+  ['ads_coverage', 'Which advertising days are held'],
+  ['ads_reports', 'Advertising reports still to read'],
+  ['ads_changes', 'Advertising edits and their results'],
+  ['ads_campaign_drafts', 'New campaigns made in OmniBridge'],
+  ['ads_draft_parts', 'Products and keywords of those new campaigns'],
+  ['ads_rules', 'Advertising rules'],
+  ['ads_rule_campaigns', 'Campaigns those rules are for'],
+  ['ads_rule_runs', 'Runs of those rules'],
+  ['ads_rule_run_items', 'What each run looked at and changed'],
+  ['ads_rule_budgets', 'Usual budgets to put back'],
   ['credentials', 'Access tokens'],
 ];
 /** What the same store also holds for an eBay account (CS-1, CS-3). */
@@ -90,8 +108,12 @@ export function mainDbLines(d: MainDbDeletion, provider: string): string[] {
     ...(provider === 'amazon' ? ['  Seller ID: deleted'] : []),
     'Main-database backups age out within 14 days.',
     '',
-    'What stays, as the finance records the law requires. None of it holds buyer data:',
-    ...counts(d.kept, KEPT),
+    ...(provider === 'amazon_ads'
+      ? []
+      : [
+          'What stays, as the finance records the law requires. None of it holds buyer data:',
+          ...counts(d.kept, KEPT),
+        ]),
     "The archived account entry, the workspace's own stock log and audit log, and the records of",
     'this deletion also stay. Everything else of the account was deleted.',
   ];

@@ -19,6 +19,7 @@ import {
   cleanName,
   expenseAudit,
   FinanceRefused,
+  marksOf,
   insertExpense,
   keep,
   one,
@@ -82,6 +83,7 @@ export interface ExpenseInput {
   notes?: string | null;
   /** False when left out. */
   carrierInvoice?: boolean;
+  adInvoice?: boolean;
   status: ExpenseStatus;
   paidDate?: string | null;
 }
@@ -421,7 +423,7 @@ export class FinanceRepository {
           status: input.status,
           paidDate,
           notes: text(input.notes),
-          carrierInvoice: input.carrierInvoice ?? false,
+          ...marksOf(input),
         },
         this.#now(),
         input.reason === undefined ? {} : { reason: input.reason },
@@ -472,6 +474,7 @@ export class FinanceRepository {
       const invoiceDate = patch.invoiceDate ?? before.invoiceDate;
       if (invoiceDate !== before.invoiceDate) this.#checkKept(invoiceDate);
       const dueDate = keep(patch.dueDate, before.dueDate);
+      const marks = marksOf(patch, before);
       await sql`
         UPDATE app.expenses
            SET supplier_id = ${supplierId}::uuid, category_id = ${categoryId}::uuid,
@@ -487,7 +490,7 @@ export class FinanceRepository {
                invoice_number = ${keep(patch.invoiceNumber, before.invoiceNumber)},
                supplier_vat_number = ${keep(patch.supplierVatNumber, before.supplierVatNumber)},
                notes = ${keep(patch.notes, before.notes)},
-               carrier_invoice = ${patch.carrierInvoice ?? before.carrierInvoice},
+               carrier_invoice = ${marks.carrierInvoice}, ad_invoice = ${marks.adInvoice},
                status = ${status}, paid_date = ${paidDate}::date, updated_at = ${this.#now()}
          WHERE workspace_id = ${bound.workspaceId}::uuid AND id = ${id}::uuid`.execute(trx);
       if (invoiceDate !== before.invoiceDate) await keepFilesSixYears(trx, bound, id);
@@ -755,6 +758,7 @@ interface ExpenseDbRow {
   paid_date: string | null;
   notes: string | null;
   carrier_invoice: boolean;
+  ad_invoice: boolean;
   attachment_count: string;
   recurring_id: string | null;
   reminded: boolean;
@@ -766,7 +770,7 @@ const EXPENSE_COLUMNS = sql`e.id, e.company_id, e.supplier_id, s.name AS supplie
   c.name AS category, e.invoice_date::text AS invoice_date, e.due_date::text AS due_date, e.basis,
   e.net_pence, e.vat_pence, e.gross_pence, e.vat_rate_bp, e.vat_edited, e.invoice_number,
   e.supplier_vat_number, e.status, e.paid_date::text AS paid_date, e.notes, e.carrier_invoice,
-  e.recurring_id,
+  e.ad_invoice,  e.recurring_id,
   e.last_reminder_on IS NOT NULL AS reminded,
   e.created_at, e.updated_at,
   (SELECT count(*) FROM app.expense_attachments a
@@ -796,6 +800,7 @@ function toExpense(r: ExpenseDbRow, today: string): ExpenseRow {
     paidDate: r.paid_date,
     notes: r.notes,
     carrierInvoice: r.carrier_invoice,
+    adInvoice: r.ad_invoice,
     attachmentCount: Number(r.attachment_count),
     recurringId: r.recurring_id,
     overdue: r.status === 'unpaid' && r.due_date !== null && r.due_date < today,

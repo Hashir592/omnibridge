@@ -47,8 +47,8 @@ const money = (m: ProfitMoney) => ({
   refunds_pence: Number(m.refunds),
   output_vat_pence: Number(m.outputVat),
   channel_fees_pence: Number(m.channelFees),
-  // PRF-5: not connected until M19, which is not 0.
-  ad_spend_pence: null,
+  // PRF-5: without an Ads account it is not connected, which is not 0.
+  ad_spend_pence: m.adSpend === null ? null : Number(m.adSpend),
   cogs_pence: Number(m.cogs),
   label_cost_pence: Number(m.labelCost),
   contribution_profit_pence: Number(m.contributionProfit),
@@ -61,7 +61,7 @@ const row = (r: ProfitBreakdownRow) => ({
   id: r.id,
   name: r.name,
   title: r.title,
-  provider: r.provider as 'amazon' | 'ebay' | 'website' | null,
+  provider: r.provider as 'amazon' | 'amazon_ads' | 'ebay' | 'website' | null,
   company_id: r.companyId,
   channel_accounts: r.channelAccounts,
   units: r.units,
@@ -88,10 +88,15 @@ const cardLine = (l: CardLine) => ({
   inc_vat_pence: Number(l.incVat),
 });
 
-const CHANNEL: Record<string, string> = { amazon: 'Amazon', ebay: 'eBay', website: 'Website' };
+const CHANNEL: Record<string, string> = {
+  amazon: 'Amazon',
+  amazon_ads: 'Amazon Ads',
+  ebay: 'eBay',
+  website: 'Website',
+};
 const REST: Record<ProfitBreakdownBy, string> = {
   company: '',
-  channel_account: '',
+  channel_account: 'Not linked to an account',
   sku: 'Not linked to a SKU',
   cluster: 'Not in a cluster',
 };
@@ -107,7 +112,11 @@ function breakdownTable(
     company: [['name'], (r) => [r.name ?? '']],
     channel_account: [
       ['name', 'channel', 'company'],
-      (r) => [r.name ?? '', CHANNEL[r.provider ?? ''] ?? '', company(r.companyId)],
+      (r) => [
+        r.name ?? REST.channel_account,
+        CHANNEL[r.provider ?? ''] ?? '',
+        company(r.companyId),
+      ],
     ],
     sku: [
       ['name', 'title', 'units'],
@@ -137,7 +146,7 @@ function breakdownTable(
       pounds(r.figures.refunds),
       pounds(r.figures.outputVat),
       pounds(r.figures.channelFees),
-      'Not connected',
+      r.figures.adSpend === null ? 'Not connected' : pounds(r.figures.adSpend),
       pounds(r.figures.cogs),
       pounds(r.figures.labelCost),
       pounds(r.figures.contributionProfit),
@@ -208,7 +217,7 @@ export function profitHandlers(options?: ProfitOptions): Handlers<typeof profitR
             lines_without_cogs: s.signals.linesWithoutCogs,
             labels_without_cost: s.signals.labelsWithoutCost,
             lines_with_provisional_vat: s.signals.linesWithProvisionalVat,
-            ad_spend_provisional: false,
+            ad_spend_provisional: s.signals.adSpendProvisional,
           },
         },
       };
@@ -293,7 +302,10 @@ export function profitHandlers(options?: ProfitOptions): Handlers<typeof profitR
           cogs: p.cogs && cardLine(p.cogs),
           profit: cardLine(p.profit),
           margin_bp: p.marginBp,
-          ad_spend_estimate: null,
+          ad_spend_estimate: p.adSpendEstimate && {
+            amount_pence: Number(p.adSpendEstimate.amount),
+            profit_after_pence: Number(p.adSpendEstimate.profitAfter),
+          },
           signals: {
             fees_estimated: p.signals.feesEstimated,
             fees_missing: p.signals.feesMissing,

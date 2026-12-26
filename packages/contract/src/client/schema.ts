@@ -5097,7 +5097,8 @@ export interface components {
       | 'no_change'
       | 'changed_at_amazon'
       | 'refused_by_amazon'
-      | 'not_confirmed';
+      | 'not_confirmed'
+      | 'rule_stopped';
     /** @enum {string} */
     AdsEditProblemInput:
       | 'not_found'
@@ -5108,7 +5109,8 @@ export interface components {
       | 'no_change'
       | 'changed_at_amazon'
       | 'refused_by_amazon'
-      | 'not_confirmed';
+      | 'not_confirmed'
+      | 'rule_stopped';
     AdsEditsQueued: {
       /** Format: uuid */
       batch_id: string;
@@ -9976,7 +9978,12 @@ export interface components {
         | 'period_filed'
         | 'figures_changed'
         | 'account_codes_missing'
-        | 'not_set_up';
+        | 'not_set_up'
+        | 'already_connected'
+        | 'confirmation_required'
+        | 'edit_refused'
+        | 'ads_connected'
+        | 'dry_run_needed';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -10018,7 +10025,12 @@ export interface components {
         | 'period_filed'
         | 'figures_changed'
         | 'account_codes_missing'
-        | 'not_set_up';
+        | 'not_set_up'
+        | 'already_connected'
+        | 'confirmation_required'
+        | 'edit_refused'
+        | 'ads_connected'
+        | 'dry_run_needed';
       detail?: string;
       errors?: {
         /** @enum {string} */
@@ -14140,7 +14152,15 @@ export interface operations {
           | 'export.created'
           | 'audit_log.exported'
           | 'deletion.run'
-          | 'ads.changed';
+          | 'ads.changed'
+          | 'advertising.rule_created'
+          | 'advertising.rule_changed'
+          | 'advertising.rule_deleted'
+          | 'advertising.rule_switched'
+          | 'advertising.rules_ordered'
+          | 'advertising.profiles_changed'
+          | 'advertising.report_imported'
+          | 'advertising.settings_changed';
         /** @description next_cursor from the previous page */
         cursor?: string;
         entity_id?: string;
@@ -14178,7 +14198,9 @@ export interface operations {
           | 'export'
           | 'audit_log'
           | 'deletion_request'
-          | 'ad_entity';
+          | 'ad_entity'
+          | 'ads_rule'
+          | 'ads_profile';
         from?: string;
         /** @description Rows per page (default 50, max 200) */
         limit?: number;
@@ -14318,7 +14340,15 @@ export interface operations {
           | 'export.created'
           | 'audit_log.exported'
           | 'deletion.run'
-          | 'ads.changed';
+          | 'ads.changed'
+          | 'advertising.rule_created'
+          | 'advertising.rule_changed'
+          | 'advertising.rule_deleted'
+          | 'advertising.rule_switched'
+          | 'advertising.rules_ordered'
+          | 'advertising.profiles_changed'
+          | 'advertising.report_imported'
+          | 'advertising.settings_changed';
         entity_id?: string;
         entity_type?:
           | 'user'
@@ -14354,7 +14384,9 @@ export interface operations {
           | 'export'
           | 'audit_log'
           | 'deletion_request'
-          | 'ad_entity';
+          | 'ad_entity'
+          | 'ads_rule'
+          | 'ads_profile';
         from?: string;
         to?: string;
         user_id?: string;

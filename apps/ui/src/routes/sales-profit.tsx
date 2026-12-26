@@ -281,6 +281,9 @@ function Figures({ d, compareName }: { d: ProfitSummary; compareName: string }) 
       )}
     </>
   );
+  const adMark = signals.ad_spend_provisional && (
+    <SignalLabel signal="Provisional" title="Amazon still corrects the ad spend of the last days" />
+  );
   const against = (cur: number, prev: number) => (
     <Delta cur={cur} prev={prev} against={compareName} />
   );
@@ -311,7 +314,10 @@ function Figures({ d, compareName }: { d: ProfitSummary; compareName: string }) 
             sub={
               <>
                 {against(c.contribution_profit_pence, p.contribution_profit_pence)}
-                <span className="mt-1 flex flex-wrap gap-1">{mark}</span>
+                <span className="mt-1 flex flex-wrap gap-1">
+                  {mark}
+                  {signals.orders_without_fees === 0 && adMark}
+                </span>
               </>
             }
           />
@@ -348,7 +354,12 @@ function Figures({ d, compareName }: { d: ProfitSummary; compareName: string }) 
               },
               c.ad_spend_pence === null
                 ? { label: 'Less ad spend', note: 'Not connected', values: [null] }
-                : { label: 'Less ad spend', values: [-c.ad_spend_pence] },
+                : {
+                    label: 'Less ad spend',
+                    note: 'From Amazon’s advert reports, on the day of the click',
+                    values: [-c.ad_spend_pence],
+                    signal: adMark,
+                  },
               { label: 'Less COGS', note: 'From order-line snapshots', values: [-c.cogs_pence] },
               { label: 'Less label cost', values: [-c.label_cost_pence] },
               {
@@ -378,6 +389,8 @@ function NotFinal({ signals: s }: { signals: ProfitSummary['signals'] }) {
       `${counted(s.labels_without_cost, 'label has', 'labels have')} no price in the cost table, so the cost counts as £0.00.`,
     s.lines_with_provisional_vat > 0 &&
       `${counted(s.lines_with_provisional_vat, 'unmapped order line counts', 'unmapped order lines count')} at the default VAT rate until mapped.`,
+    s.ad_spend_provisional &&
+      'Amazon still corrects the ad spend of the last days, so it and the profit can still change.',
   ].filter((n) => n !== false);
   if (notes.length === 0) return null;
   return (

@@ -10,6 +10,12 @@ import { loadKeyring, Secret } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
   AccountCredentials,
+  AdsAccountRepository,
+  AdsChangeRepository,
+  AdsDraftRepository,
+  AdsReportSlot,
+  AdsRuleEngine,
+  AdsWarehouse,
   AmazonAccountRepository,
   AmazonHealthRepository,
   AmazonInboxRepository,
@@ -70,6 +76,7 @@ import { Mailer } from '@omnibridge/mail';
 import { EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { AmazonGovernor } from '@omnibridge/governor-amazon';
 import { EbayGovernor } from '@omnibridge/governor-ebay';
+import { createAdsAdapter } from '@omnibridge/provider-ads';
 import { amazonOrderStream, createAmazonAdapter } from '@omnibridge/provider-amazon';
 import { createEbayAdapter, ebayOrderStream } from '@omnibridge/provider-ebay';
 import { createEvriAdapter } from '@omnibridge/provider-evri';
@@ -142,6 +149,21 @@ import {
 } from './amazon-replies.ts';
 import { amazonReportHandler } from './amazon-reports.ts';
 import { amazonReviewHandler } from './amazon-reviews.ts';
+import {
+  adsProfilesHandler,
+  adsReportHandler,
+  adsReportsPerDay,
+  adsStructureHandler,
+  sendNextAdsReport,
+} from './ads.ts';
+import { adsEditOperations } from './ads-edits.ts';
+import {
+  adsRuleCareHandler,
+  adsRuleDryHandler,
+  adsRuleRunHandler,
+  sweepAdsRules,
+} from './ads-rules.ts';
+import { adsWatchHandler, sweepAdsWatch } from './ads-watch.ts';
 import { amazonWatchHandler, sweepAmazonWatch } from './amazon-watch.ts';
 import { sweepTokenWatch, tokenWatchHandler } from './connections.ts';
 import {
@@ -301,6 +323,18 @@ const amazonAdapter = async () =>
     clientSecret: await appSecret('amazon.lwa_client_secret'),
   });
 const amazonAccounts = new AmazonAccountRepository(handlerDb.db, { environment: providerMode });
+// T-1901: Amazon Ads. ADS-4: the reports a day Amazon allows the platform, for all sellers together.
+const adsAdapter = async () =>
+  createAdsAdapter({
+    http: providerHttp,
+    clientId: await appSecret('ads.client_id'),
+    clientSecret: await appSecret('ads.client_secret'),
+  });
+const adsAccounts = new AdsAccountRepository(handlerDb.db);
+const adsWarehouse = new AdsWarehouse(handlerDb.db);
+const adsSlot = new AdsReportSlot(handlerDb.db, {
+  perDay: adsReportsPerDay(process.env.ADS_REPORTS_PER_DAY),
+});
 const syncPorts = {
   governor: providerGovernor,
   tenancy: new Tenancy(handlerDb.db),
@@ -318,6 +352,11 @@ const syncPorts = {
 // Every automated provider write goes through one send path (T-0702, invariant 20).
 const outboundWrites = new OutboundWriteRepository(handlerDb.db);
 const outbound = new OutboundQueue({ queue, writes: outboundWrites });
+// T-1902, T-1903: the edits at Amazon Ads; a rule queues its own in its run's transaction.
+const adsChanges = new AdsChangeRepository(handlerDb.db, {
+  enqueue: (ctx, write) => outbound.enqueue(ctx, write),
+});
+const adsRules = new AdsRuleEngine(handlerDb.db, { changes: adsChanges });
 // The stock engine (T-0901): movements, targets and pushes through the outbound path above. CAT-6
 // back-fill reads the order lines stored while a listing was unmapped (M10).
 const stockEngine: StockEngine = new StockEngine(handlerDb.db, {
@@ -489,6 +528,14 @@ await registerHandlers(queue, {
         tenancy: syncPorts.tenancy,
         logger: log,
       }),
+      // T-1902 (AD-2): edits at Amazon Ads, and new campaigns.
+      ...adsEditOperations({
+        adapter: adsAdapter,
+        changes: adsChanges,
+        drafts: new AdsDraftRepository(handlerDb.db, { changes: adsChanges }),
+        inWorkspace: (workspaceId, fn) => syncPorts.tenancy.runWorkspace({ workspaceId }, fn),
+        gate: (ctx, channelAccountId) => outboundWrites.gate(ctx, channelAccountId),
+      }),
       ...outboundOperations({
         ebay: ebayAdapter,
         website: websiteAdapter,
@@ -511,6 +558,7 @@ await registerHandlers(queue, {
       await shipping.trackingSettled(ctx, writeId);
       await ebayReplySettled(ctx, writeId);
       await amazonSettled(ctx, writeId);
+      await adsChanges.writeFailed(ctx, writeId);
     },
     logger: log,
   }),
@@ -611,6 +659,40 @@ await registerHandlers(queue, {
     queue,
     logger: log,
   }),
+  // T-1901 (ADS-2 to ADS-4, AD-5): the profiles, the campaigns, the one report, and the 10 days.
+  'ads.profiles': adsProfilesHandler({
+    ports: syncPorts,
+    adapter: adsAdapter,
+    ads: adsAccounts,
+    logger: log,
+  }),
+  'ads.structure': adsStructureHandler({
+    ports: syncPorts,
+    adapter: adsAdapter,
+    ads: adsAccounts,
+    warehouse: adsWarehouse,
+    logger: log,
+  }),
+  'ads.report': adsReportHandler({
+    ports: syncPorts,
+    adapter: adsAdapter,
+    slot: adsSlot,
+    warehouse: adsWarehouse,
+    notifier,
+    logger: log,
+  }),
+  'ads.watch': adsWatchHandler({
+    ads: adsAccounts,
+    accounts: new ChannelAccountRepository(handlerDb.db),
+    audit: new AuditLog(handlerDb.db),
+    notifier,
+    queue,
+    logger: log,
+  }),
+  // T-1903 (AD-3): the runs of the advertising rules, their dry runs, and what they left open.
+  'ads.rule_run': adsRuleRunHandler({ rules: adsRules, notifier }),
+  'ads.rule_dry': adsRuleDryHandler({ rules: adsRules }),
+  'ads.rule_care': adsRuleCareHandler({ rules: adsRules, notifier }),
   'outbound.recover': outboundRecoverHandler({
     outbound,
     maintenance: (ctx) => connections.maintenance(ctx),
@@ -755,6 +837,16 @@ const closePlatformJobs = await startPlatformJobs({
   runEbayHourly: (directory) => sweepEbayHourly({ directory, queue }),
   // T-1801: the Amazon accounts' revocation and deletion clocks, hourly (AMZ-12, AMZ-13).
   watchAmazon: (directory) => sweepAmazonWatch({ directory, queue }),
+  watchAds: (directory) => sweepAdsWatch({ directory, queue }),
+  // T-1903 (AD-3): the rules that are due, every five minutes.
+  runAdsRules: (directory) =>
+    sweepAdsRules({
+      directory,
+      tenancy: new Tenancy(bookkeepingDb.db),
+      rules: new AdsRuleEngine(bookkeepingDb.db, { changes: adsChanges }),
+      queue,
+    }),
+  askNextAdsReport: () => sendNextAdsReport({ slot: adsSlot, queue }),
   // T-1801: the Amazon app's secret reminders and authorisations at 20 of 25, daily; and the
   // reminders of eBay's signing key (T-1704).
   watchAmazonApp: async () => {

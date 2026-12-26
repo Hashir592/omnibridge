@@ -12,6 +12,13 @@ import {
   RecurringRepository,
   AccessReviewRepository,
   AccountCredentials,
+  AdsAccountRepository,
+  AdsChangeRepository,
+  AdsDraftRepository,
+  AdsFigureRepository,
+  AdsImportRepository,
+  AdsRuleRepository,
+  AdsWarehouse,
   AmazonAccountRepository,
   AmazonHealthRepository,
   AmazonInboxRepository,
@@ -198,6 +205,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     website: '',
     /** B's Amazon account, authorised by its seller (M18). */
     amazon: '',
+    /** B's Amazon Ads account, with one picked profile and its campaign (T-1901). */
+    ads: '',
+    adsProfile: '',
+    adsCampaign: '',
     /** A conversation of that Amazon account, and a file in it (T-1803). */
     amazonConversation: '',
     amazonFile: '',
@@ -250,6 +261,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
   const channelMoney = () => new ChannelFinanceRepository(main.db);
   const figures = () => new FinanceFigureRepository(main.db);
   const profit = () => new ProfitRepository(main.db);
+  const adsEnqueue = () => Promise.reject(new Error('an Ads edit in the isolation walk'));
   const transfers = () =>
     new TransferRepository(main.db, { render: () => Promise.resolve(Buffer.from('%PDF-1.7')) });
 
@@ -272,6 +284,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           file: await new FileRepository(main.db).get(ctx, b.file),
           accounts: await new ChannelAccountRepository(main.db).list(ctx),
           amazon: await new AmazonAccountRepository(main.db).get(ctx, b.amazon, new Date()),
+          // T-1901: its Ads account, profiles, campaign, figures and settings.
+          ads: await new AdsAccountRepository(main.db).get(ctx, b.ads, new Date()),
+          adsCampaign: await new AdsFigureRepository(main.db).campaign(ctx, b.adsCampaign),
+          adsSettings: await new AdsFigureRepository(main.db).settings(ctx),
           // T-1802: its health reading, feedback and thresholds.
           amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
           amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
@@ -633,6 +649,75 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         at,
       );
       return id;
+    });
+    // M19: an Amazon Ads account of B, with a picked profile and figures of its own.
+    await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
+      const at = new Date();
+      b.ads = await new ChannelAccountRepository(main.db).create(ctx, {
+        companyId: b.company,
+        provider: 'amazon_ads',
+        displayName: `${MARKER} adverts`,
+      });
+      const ads = new AdsAccountRepository(main.db);
+      const account = { channelAccountId: b.ads, companyId: b.company };
+      await ads.authorise(ctx, account, at);
+      await ads.storeProfiles(
+        ctx,
+        account,
+        [
+          {
+            profileId: '87654321',
+            name: `${MARKER} profile`,
+            sellerId: null,
+            advertiserAccountId: null,
+            canEdit: true,
+          },
+        ],
+        at,
+      );
+      const { added } = await ads.setProfiles(
+        ctx,
+        { actor: { kind: 'system' } },
+        {
+          channelAccountId: b.ads,
+          profiles: [{ amazonProfileId: '87654321', amazonAccountId: b.amazon }],
+          deleteRemoved: false,
+        },
+        at,
+      );
+      b.adsProfile = added[0] ?? '';
+      await new AdsWarehouse(main.db).storeStructure(
+        ctx,
+        b.adsProfile,
+        {
+          campaigns: [
+            {
+              id: '4001',
+              name: `${MARKER} campaign`,
+              adProduct: 'sponsored_products',
+              targeting: 'manual',
+              state: 'enabled',
+              budget: { period: 'daily', pence: 1_000 },
+              startDate: null,
+              endDate: null,
+              bidStrategy: null,
+            },
+          ],
+          adGroups: [],
+          targets: [],
+        },
+        at,
+      );
+      const figures = new AdsFigureRepository(main.db);
+      const range = { from: TODAY, to: TODAY };
+      const { items } = await figures.campaigns(ctx, {
+        range,
+        before: range,
+        sort: 'spend',
+        order: 'desc',
+        page: { offset: 0, limit: 10 },
+      });
+      b.adsCampaign = items[0]?.id ?? '';
     });
     b.cluster = await tenancy.runWorkspace({ workspaceId: B }, async (ctx) => {
       const by = { actor: { kind: 'user' as const, userId: userB } };
@@ -1150,9 +1235,27 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           channelAccounts: new ChannelAccountRepository(main.db),
           firstCall: () => Promise.reject(new Error('an Amazon first call in the isolation walk')),
         },
+        // T-1901: the real Amazon Ads handlers; a read queued in the walk would be B's.
+        ads: {
+          accounts: new AdsAccountRepository(main.db),
+          channelAccounts: new ChannelAccountRepository(main.db),
+          readProfiles: () => Promise.reject(new Error('an Ads read in the isolation walk')),
+          readFigures: () => Promise.reject(new Error('an Ads read in the isolation walk')),
+        },
         logger,
       },
       modules: r.workspaces,
+      advertising: {
+        figures: new AdsFigureRepository(main.db),
+        changes: new AdsChangeRepository(main.db, { enqueue: adsEnqueue }),
+        drafts: new AdsDraftRepository(main.db, {
+          changes: new AdsChangeRepository(main.db),
+          enqueue: adsEnqueue,
+        }),
+        imports: new AdsImportRepository(main.db),
+        rules: new AdsRuleRepository(main.db, { changes: new AdsChangeRepository(main.db) }),
+        tryRule: () => Promise.reject(new Error('a dry run in the isolation walk')),
+      },
       // T-1802: the real health and feedback handlers.
       amazonHealth: {
         health: new AmazonHealthRepository(main.db),
@@ -1550,32 +1653,32 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         },
         amazonConnectCallback: { query: { state: MARKER, spapi_oauth_code: MARKER } },
         // M19 Amazon Ads: nothing of B's profiles, campaigns, edits, settings or rules is read or
-        // changed from A. The routes answer 404 until T-1901 to T-1903; each adds B's own rows here.
+        // changed from A. Rules answer 404 until T-1903.
         connectAmazonAds: { body: { company_id: b.company, display_name: 'Walker adverts' } },
         amazonAdsConnectCallback: { query: { state: MARKER, code: MARKER } },
-        getAmazonAdsConnection: { params: { accountId: b.account } },
-        refreshAmazonAdsProfiles: { params: { accountId: b.account } },
+        getAmazonAdsConnection: { params: { accountId: b.ads } },
+        refreshAmazonAdsProfiles: { params: { accountId: b.ads } },
         setAmazonAdsProfiles: {
-          params: { accountId: b.account },
+          params: { accountId: b.ads },
           body: { profiles: [{ amazon_profile_id: '87654321', amazon_account_id: b.amazon }] },
         },
         listAdsProfiles: { query: { company_id: b.company } },
         getAdsSummary: { query: { company_id: b.company } },
         listAdsCampaigns: { query: { company_id: b.company } },
-        getAdsCampaign: { params: { campaignId: b.account } },
+        getAdsCampaign: { params: { campaignId: b.adsCampaign } },
         listAdsAdGroups: { query: { company_id: b.company } },
         listAdsTargets: { query: { company_id: b.company } },
         listAdsNegatives: { query: { company_id: b.company } },
         listAdsSearchTerms: { query: { company_id: b.company } },
         listAdsProducts: { query: { company_id: b.company } },
-        previewAdsEdits: { body: { edits: [adsEdit(b.account)] } },
-        sendAdsEdits: { body: { edits: [adsEdit(b.account)], confirmed: true } },
+        previewAdsEdits: { body: { edits: [adsEdit(b.adsCampaign)] } },
+        sendAdsEdits: { body: { edits: [adsEdit(b.adsCampaign)], confirmed: true } },
         listAdsChanges: { query: { company_id: b.company } },
-        listAdsListings: { query: { profile_id: b.account } },
+        listAdsListings: { query: { profile_id: b.adsProfile } },
         createAdsCampaign: {
           body: {
             targeting: 'auto',
-            profile_id: b.account,
+            profile_id: b.adsProfile,
             name: 'Walker',
             daily_budget_pence: 100,
             start_date: '2027-01-01',
@@ -1589,6 +1692,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         resumeAdsCampaignDraft: { params: { draftId: b.account } },
         listAdsNegativeSuggestions: { query: { company_id: b.company } },
         getAdsSettings: {},
+        // A's own settings: nothing of B's in the body (the snapshot proves B's are untouched).
         putAdsSettings: {
           body: {
             negative_min_spend_pence: 1000,
@@ -1598,15 +1702,16 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             rule_max_changes: 100,
             expected_version: 0,
           },
+          searchText: true,
         },
         importAdsReport: {
           body: { company_id: b.company, report: 'campaigns', csv: 'Date', dry_run: true },
         },
         listAdsRules: { query: { company_id: b.company } },
-        createAdsRule: { body: { profile_id: b.account, ...adsRule } },
+        createAdsRule: { body: { profile_id: b.adsProfile, ...adsRule } },
         updateAdsRule: { params: { ruleId: b.account }, body: { ...adsRule, expected_version: 1 } },
         deleteAdsRule: { params: { ruleId: b.account } },
-        orderAdsRules: { body: { profile_id: b.account, rule_ids: [b.account] } },
+        orderAdsRules: { body: { profile_id: b.adsProfile, rule_ids: [b.account] } },
         switchAdsRule: { params: { ruleId: b.account }, body: { on: true, expected_version: 1 } },
         dryRunAdsRule: { params: { ruleId: b.account }, body: { expected_version: 1 } },
         listAdsRuleRuns: { query: { company_id: b.company } },
@@ -2087,6 +2192,9 @@ ${MARKER}-SKU,99`,
         financeB.payroll,
         '87654321',
         b.amazon,
+        b.ads,
+        b.adsProfile,
+        b.adsCampaign,
         b.amazonConversation,
         b.amazonFile,
         AMAZON_TOKEN_B,
@@ -2421,8 +2529,9 @@ ${MARKER}-SKU,99`,
       .items.find((w) => w.id === B);
     expect(row).toMatchObject({
       status: 'archived',
-      // B's eBay account, its website account (M11), its Evri account (M12) and its Amazon one (M18).
-      counts: { users: 1, channel_accounts: 4, orders_per_day: null },
+      // B's eBay account, its website account (M11), its Evri account (M12), its Amazon one
+      // (M18) and its Amazon Ads one (M19).
+      counts: { users: 1, channel_accounts: 5, orders_per_day: null },
     });
     const usage = await server.inject({
       method: 'GET',

@@ -15,7 +15,11 @@ const HOSTS: Readonly<Record<'sandbox' | 'live', Hosts>> = {
       lwa: 'api.amazon.com',
       documents: 'tortuga-prod-eu.s3-eu-west-1.amazonaws.com',
     },
-    amazon_ads: { api: 'advertising-api-test.amazon.com', lwa: 'api.amazon.co.uk' },
+    amazon_ads: {
+      api: 'advertising-api-test.amazon.com',
+      lwa: 'api.amazon.co.uk',
+      documents: 'offline-report-storage-eu-west-1-prod.s3.eu-west-1.amazonaws.com',
+    },
     ebay: { api: 'api.sandbox.ebay.com', apiz: 'apiz.sandbox.ebay.com' },
   },
   live: {
@@ -26,7 +30,14 @@ const HOSTS: Readonly<Record<'sandbox' | 'live', Hosts>> = {
       // verify-live list: a document anywhere else is refused, loudly, until its host is added here.
       documents: 'tortuga-prod-eu.s3-eu-west-1.amazonaws.com',
     },
-    amazon_ads: { api: 'advertising-api-eu.amazon.com', lwa: 'api.amazon.co.uk' },
+    amazon_ads: {
+      api: 'advertising-api-eu.amazon.com',
+      lwa: 'api.amazon.co.uk',
+      // Where finished reports are fetched from (ADS-4). Amazon's v1 documents do not name it: this
+      // is a guess from their v3 example, so it is on the verify-live list. A report anywhere else
+      // is refused, loudly, until its host is added here.
+      documents: 'offline-report-storage-eu-west-1-prod.s3.eu-west-1.amazonaws.com',
+    },
     // `apiz`: eBay's host for the Finances and Key Management APIs (EBAY-6).
     ebay: { api: 'api.ebay.com', apiz: 'apiz.ebay.com' },
     // EVRI-1: the Evri Business Accounts (myHermes) API.
@@ -142,16 +153,18 @@ export class ProviderHttp {
 /**
  * Where the seller's browser goes to grant access (a page, not an API call): live and sandbox
  * consent pages per OAuth provider. In mock mode the provider-mocks consent page, which answers at
- * once with a mock code. Amazon Ads (M19) has none yet.
+ * once with a mock code. Amazon Ads (ADS-2) has one page for UK sellers, for its test API too.
  */
 const CONSENT: Readonly<Record<'sandbox' | 'live', Readonly<Partial<Record<Provider, string>>>>> = {
   sandbox: {
     ebay: 'https://auth.sandbox.ebay.com/oauth2/authorize',
     amazon: 'https://sellercentral.amazon.co.uk/apps/authorize/consent',
+    amazon_ads: 'https://eu.account.amazon.com/ap/oa',
   },
   live: {
     ebay: 'https://auth.ebay.com/oauth2/authorize',
     amazon: 'https://sellercentral.amazon.co.uk/apps/authorize/consent',
+    amazon_ads: 'https://eu.account.amazon.com/ap/oa',
   },
 };
 

@@ -150,6 +150,7 @@ function toExpense(row: ImportRow, supplier: NamedRow, category: NamedRow): Expe
     notes: row.description,
     // The template has no column for it (IMP-2): mark the expense afterwards.
     carrierInvoice: false,
+    adInvoice: false,
   };
 }
 

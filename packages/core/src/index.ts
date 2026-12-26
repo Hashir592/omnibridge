@@ -1,4 +1,45 @@
 export {
+  ADS_DEFAULTS,
+  adsMetrics,
+  type AdsMetrics,
+  type AdsSettings,
+  type AdsSums,
+} from './ads.ts';
+export {
+  ADS_BULK_FROM,
+  ADS_LIMITS,
+  adsCoveredBy,
+  adsEditProblem,
+  adsKeywordKey,
+  adsMoreThanDouble,
+  adsPhraseAllowed,
+  adsTermAllowed,
+  isAdsAddition,
+  type AdsEdit,
+  type AdsEditKind,
+  type AdsEditPlace,
+  type AdsEditProblem,
+} from './ads-edits.ts';
+export {
+  adsBudgetDay,
+  adsRuleMatches,
+  adsRuleMove,
+  adsRuleNextRun,
+  adsRuleRange,
+  adsRuleWinner,
+  type AdsRuleAction,
+  type AdsRuleCaps,
+  type AdsRuleCondition,
+  type AdsRuleMetric,
+  type AdsRuleMove,
+  type AdsRuleSchedule,
+} from './ads-rules.ts';
+export { readAdsCsv, type AdsCsvReading, type AdsCsvReport, type AdsCsvRow } from './ads-csv.ts';
+export {
+  ADS_CONSENT_DAYS,
+  ADS_CONSENT_WARNING_DAYS,
+  adsConsentEndsAt,
+  adsConsentWarnAt,
   AMAZON_AUTH_LIMIT,
   AMAZON_AUTH_WARN_AT,
   AMAZON_DELETE_DAY,

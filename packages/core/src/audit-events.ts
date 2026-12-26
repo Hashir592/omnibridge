@@ -46,7 +46,25 @@ const FINANCE_FIELDS = [
   'paid_date',
   'notes',
   'carrier_invoice',
+  'ad_invoice',
   'attachment',
+] as const;
+
+/** An advertising rule (T-1903): `conditions` and `schedule` as short texts of their own codes. */
+const ADS_RULE_FIELDS = [
+  'profile_id',
+  'applies_to',
+  'campaign_ids',
+  'conditions',
+  'lookback_days',
+  'action',
+  'percent_bp',
+  'amount_pence',
+  'schedule',
+  'max_change_bp',
+  'min_bid_pence',
+  'max_bid_pence',
+  'version',
 ] as const;
 
 const TRANSFER_FIELDS = [
@@ -72,6 +90,7 @@ const RECURRING_FIELDS = [
   'supplier_vat_number',
   'notes',
   'carrier_invoice',
+  'ad_invoice',
   'frequency',
   'start_date',
   'end_date',
@@ -301,8 +320,35 @@ export const AUDIT_EVENTS = {
   ]),
   // Deletions run by the deletion service (invariant 8).
   'deletion.run': spec('deletion_request', ['kind', 'row_count']),
-  // Amazon Ads changes (M15).
-  'ads.changed': spec('ad_entity', ['kind', 'state', 'bid_pence', 'budget_pence']),
+  // T-1902 (AD-2): one edit, as it was asked for; its own row in app.ads_changes has the result.
+  'ads.changed': spec('ad_entity', [
+    'kind',
+    'campaign_id',
+    'state',
+    'match_type',
+    'bid_pence',
+    'budget_pence',
+    // T-1903: the rule that made it.
+    'rule_id',
+  ]),
+  // T-1903 (AD-3): the advertising rules. A name is a person's own words, so it is not kept here.
+  'advertising.rule_created': spec('ads_rule', ADS_RULE_FIELDS),
+  'advertising.rule_changed': spec('ads_rule', ADS_RULE_FIELDS),
+  'advertising.rule_deleted': spec('ads_rule', ADS_RULE_FIELDS),
+  'advertising.rule_switched': spec('ads_rule', ['on', 'version']),
+  'advertising.rules_ordered': spec('ads_profile', ['rule_ids']),
+  // T-1901 (ADS-2): Amazon's IDs of the profiles an Ads account is read for.
+  'advertising.profiles_changed': spec('channel_account', ['profile_ids']),
+  // T-1902 (ADS-5): a console report uploaded for a company; its days and rows, no figures.
+  'advertising.report_imported': spec('company', ['report', 'from', 'to', 'row_count']),
+  // T-1901 (AD-4, AD-5): the workspace's advertising settings.
+  'advertising.settings_changed': spec('workspace', [
+    'negative_min_spend_pence',
+    'negative_days',
+    'provisional_days',
+    'rule_wait_days',
+    'rule_max_changes',
+  ]),
 } as const satisfies Record<string, AuditEventSpec>;
 
 export type AuditAction = keyof typeof AUDIT_EVENTS;

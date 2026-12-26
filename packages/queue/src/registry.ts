@@ -413,6 +413,101 @@ export const amazonReportJob = defineJob({
   expireInSeconds: 600,
 });
 
+/** T-1901 (ADS-2): asks Amazon which UK Ads profiles a consent has. Queued by web. */
+export const adsProfilesJob = defineJob({
+  type: 'ads.profiles',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 4, delaySeconds: 30, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 300,
+});
+
+/**
+ * T-1901 (ADS-3, ADS-4): queues a profile's daily reports, then reads its campaigns, ad groups and
+ * targets. Queued when a profile is picked, and daily by ads.watch.
+ */
+const AdsStructurePayloadSchema = z.object({ profile_id: z.uuid() }).strict();
+export type AdsStructurePayload = z.infer<typeof AdsStructurePayloadSchema>;
+export const adsStructureJob = defineJob({
+  type: 'ads.structure',
+  payload: AdsStructurePayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 4, delaySeconds: 300, backoff: true, maxDelaySeconds: 3_600 },
+  expireInSeconds: 1_800,
+});
+
+/**
+ * T-1901 (ADS-4, ADR-116 10): the one report of the whole platform that runs. ads.queue gave it the
+ * place; the job asks Amazon for it, waits while it is built, stores it and gives the place back.
+ */
+const AdsReportPayloadSchema = z.object({ report_id: z.uuid() }).strict();
+export type AdsReportPayload = z.infer<typeof AdsReportPayloadSchema>;
+export const adsReportJob = defineJob({
+  type: 'ads.report',
+  payload: AdsReportPayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 3, delaySeconds: 60, backoff: true, maxDelaySeconds: 300 },
+  expireInSeconds: 600,
+});
+
+/** T-1901 (AD-5): one workspace's Ads accounts, hourly: the clock, the warnings, the daily reads. */
+export const adsWatchJob = defineJob({
+  type: 'ads.watch',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 300, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 600,
+});
+
+/**
+ * T-1903 (AD-3): one run of an advertising rule whose time has come, one dry run an admin asked for,
+ * and hourly what the rules left open. A run and its edits are one transaction (ADR-116 15).
+ */
+const AdsRulePayloadSchema = z.object({ rule_id: z.uuid() }).strict();
+export type AdsRulePayload = z.infer<typeof AdsRulePayloadSchema>;
+export const adsRuleRunJob = defineJob({
+  type: 'ads.rule_run',
+  payload: AdsRulePayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 4, delaySeconds: 60, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 600,
+});
+const AdsRuleDryPayloadSchema = z.object({ run_id: z.uuid() }).strict();
+export type AdsRuleDryPayload = z.infer<typeof AdsRuleDryPayloadSchema>;
+export const adsRuleDryJob = defineJob({
+  type: 'ads.rule_dry',
+  payload: AdsRuleDryPayloadSchema,
+  serialPerAccount: true,
+  retry: { limit: 2, delaySeconds: 10, backoff: true, maxDelaySeconds: 60 },
+  expireInSeconds: 600,
+});
+export const adsRuleCareJob = defineJob({
+  type: 'ads.rule_care',
+  payload: z.object({}).strict(),
+  retry: { limit: 3, delaySeconds: 60, backoff: true, maxDelaySeconds: 600 },
+  expireInSeconds: 600,
+});
+
+/** Every five minutes: the rules that are due, and once an hour their care. */
+export const adsRulesSweepJob = definePlatformJob({
+  type: 'ads.rules-sweep',
+  cron: '*/5 * * * *',
+  heavy: false,
+});
+
+/** Hourly: one ads.watch job per workspace. */
+export const adsWatchSweepJob = definePlatformJob({
+  type: 'ads.watch-sweep',
+  cron: '41 * * * *',
+  heavy: false,
+});
+
+/** Every minute: the next Ads report, when none runs and the day has one left (ADS-4). */
+export const adsQueueJob = definePlatformJob({
+  type: 'ads.queue',
+  cron: '* * * * *',
+  heavy: false,
+});
+
 /**
  * T-1502 (CS-1): one eBay account's new messages, every 15 minutes, queued by orders.sync_accounts.
  * A long first read waits a minute between parts and goes on where it was.
@@ -624,6 +719,13 @@ export const JOBS: readonly JobDefinition[] = [
   amazonKeepaliveJob,
   amazonReportJob,
   amazonReviewRequestsJob,
+  adsProfilesJob,
+  adsStructureJob,
+  adsReportJob,
+  adsWatchJob,
+  adsRuleRunJob,
+  adsRuleDryJob,
+  adsRuleCareJob,
   ebayMessagesJob,
   ebayMessagesKeepJob,
   amazonMessagesKeepJob,
@@ -811,6 +913,9 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   ebayTerminationWatchJob,
   financeDailySweepJob,
   amazonWatchSweepJob,
+  adsWatchSweepJob,
+  adsRulesSweepJob,
+  adsQueueJob,
   amazonAppWatchJob,
   amazonMailPollJob,
   ebaySigningKeyJob,
