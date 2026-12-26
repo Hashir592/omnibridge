@@ -149,7 +149,8 @@ export function workspaceEndAccountsHandler(deps: {
       await deps.queue.send(ebayAccountPurgeJob, {
         ctx,
         channelAccountId: id,
-        idempotencyKey: `ebay.account_purge:closure:${id}`,
+        // Keyed by the day, so one that failed for good is tried again tomorrow.
+        idempotencyKey: `ebay.account_purge:closure:${id}:${londonDate(at)}`,
         payload: {},
       });
     }

@@ -1,9 +1,9 @@
 -- Applies again to a restored db-main what was deleted from it after its backup (T-1804, T-1805;
 -- AMZ-13, EBAY-11, AD-5, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 (an
--- Amazon Ads account too) or by an eBay termination, and the feedback words of every buyer an eBay
--- deletion notice or an erasure request named (on Amazon an erasure request only, HLT-6). Runs as the
--- cluster superuser (restore tooling only; it reads every workspace) BEFORE any app starts on the
--- restored data. The caller fills one temporary table first:
+-- Amazon Ads account too), by an eBay termination or in a closed workspace, and the feedback words of
+-- every buyer an eBay deletion notice or an erasure request named (on Amazon an erasure request only,
+-- HLT-6). Runs as the cluster superuser (restore tooling only; it reads every workspace) BEFORE any
+-- app starts on the restored data. The caller fills one temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 

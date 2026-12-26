@@ -135,8 +135,8 @@ export class DeletionService {
         },
       ]);
     }
-    // T-1804, T-1805 (AMZ-13, EBAY-11), and a closed workspace's eBay account (DEL-1): the account's data in db-main went when this run was queued.
-    // The journal is where a restore of an older db-main learns it
+    // T-1804, T-1805 (AMZ-13, EBAY-11), and a closed workspace's eBay account (DEL-1): the account's
+    // data in db-main went when this run was queued. The journal is where a restore of an older db-main learns it
     // (infra/backup/apply-account-deletions.sql).
     if (
       (req.trigger === 'amazon_revocation' ||
