@@ -118,6 +118,23 @@ describe('load test: the host guard', () => {
     expect(script.indexOf('helper guard')).toBeLessThan(script.indexOf('touched=1\n'));
     expect(script.indexOf('helper stack')).toBeLessThan(script.indexOf('seed-workspace.sql'));
   });
+
+  it('[CAP-2] starts and removes only a stack of its own, with its own volumes and networks', () => {
+    const script = read('scripts/load-test.sh');
+    // Every compose command goes through one list, and that list names the project.
+    expect(script.match(/docker compose /g)).toHaveLength(1);
+    expect(script).toMatch(/compose=\(docker compose -p omnibridge-load /);
+    const own = read('tests/load/compose.load.yaml');
+    const networks = [
+      ...read('infra/compose/compose.yaml').matchAll(/^ {2}(\w+):\n {4}name: \1$/gm),
+      ...read('infra/compose/compose.dev.yaml').matchAll(/^ {2}(\w+):\n {4}name: \1$/gm),
+    ].map((m) => m[1] ?? '');
+    expect(networks).toContain('ob_mocks');
+    expect(networks).toContain('ob_db');
+    for (const name of networks) {
+      expect(own).toMatch(new RegExp(`^ {2}${name}:(?: \\{|\\n {4}) ?name: load_`, 'm'));
+    }
+  });
 });
 
 describe('load test: the sizes', () => {

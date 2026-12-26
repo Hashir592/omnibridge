@@ -7,6 +7,7 @@ declare module 'k6' {
 }
 
 declare module 'k6/http' {
+  type Callback = object;
   export interface Response {
     status: number;
     body: string | null;
@@ -18,8 +19,8 @@ declare module 'k6/http' {
     redirects?: number;
     responseType?: 'text' | 'none';
     timeout?: string;
+    responseCallback?: Callback;
   }
-  type Callback = object;
   const http: {
     get(url: string, params?: Params): Response;
     request(method: string, url: string, body: string | null, params?: Params): Response;

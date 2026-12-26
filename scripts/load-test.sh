@@ -5,10 +5,10 @@
 #
 # Usage: scripts/load-test.sh [--full] [--keep] [--server]
 #        scripts/load-test.sh --cleanup [--server]
-#   (none)     a small run that proves the scripts; starts the dev stack if it is not running
+#   (none)     a small run that proves the scripts, on a stack of its own (project omnibridge-load)
 #   --full     the design size: 100 workspaces, 1,000 accounts, 200,000 listings, 500 users
 #   --keep     leave the made-up data (the sessions always go); the next run removes it
-#   --server   the stack has no dev seed: the empty server, before any real data
+#   --server   the running stack of this machine: the empty server, before any real data
 #   --cleanup  only remove what earlier runs left
 # LOAD_<NAME> sets one number of tests/load/profile.ts, for example LOAD_SECONDS=300.
 set -euo pipefail
@@ -34,9 +34,15 @@ done
 
 # Only from inside: web answers on this network, which has no way out to the internet.
 target='http://web:8080'
-network='ob_mocks'
 work="$root/.verify/load" # git-ignored
-compose=(docker compose -f infra/compose/compose.yaml -f infra/compose/compose.dev.yaml)
+if ((server)); then
+  project=omnibridge network=ob_mocks
+else
+  project=omnibridge-load network=load_mocks
+fi
+# Only for the stack of its own: nothing here starts, stops or removes the server's.
+compose=(docker compose -p omnibridge-load -f infra/compose/compose.yaml
+  -f infra/compose/compose.dev.yaml -f tests/load/compose.load.yaml)
 began=$(date +%s)
 
 step() { printf '%4ss  %s\n' "$(($(date +%s) - began))" "$*"; }
@@ -48,7 +54,7 @@ helper() { node tests/load/cli.ts "$@"; }
 
 # The running container of one service of this project, or nothing.
 container() {
-  docker ps -q --filter label=com.docker.compose.project=omnibridge \
+  docker ps -q --filter "label=com.docker.compose.project=$project" \
     --filter "label=com.docker.compose.service=$1" | head -n 1
 }
 # One setting of a container, and never the whole list: other settings are nobody's business here.
@@ -80,6 +86,17 @@ wait_healthy() {
     (($(date +%s) < deadline)) || return 1
     sleep 2
   done
+}
+
+# Only what the test needs. One image at a time: all at once took more memory than Docker has on a
+# small machine, and it stopped answering.
+start_stack() {
+  bash scripts/dev-secrets.sh || return 1
+  local one
+  for one in provider-mocks pii-vault worker web; do
+    "${compose[@]}" build "$one" || return 1
+  done
+  "${compose[@]}" up -d --wait --wait-timeout 600 web worker provider-mocks
 }
 
 # Removes the rows and label files of the load test's own ids. The worker rests meanwhile, so no
@@ -118,8 +135,13 @@ finish() {
   fi
   if ((worker_stopped)); then docker start "$worker" >/dev/null || code=1; fi
   if ((started_stack)); then
-    step 'stopping the stack this run started'
-    "${compose[@]}" stop >/dev/null 2>&1 || code=1
+    if ((keep)); then
+      step 'stopping the stack of the load test'
+      "${compose[@]}" stop >/dev/null 2>&1 || code=1
+    else
+      step 'removing the stack of the load test'
+      "${compose[@]}" down -v >/dev/null 2>&1 || code=1
+    fi
   fi
   if ((code == 0)); then step 'load test: done'; else step 'load test: FAILED'; fi
   exit "$code"
@@ -136,15 +158,14 @@ trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-find_containers
-if [[ -z "$web" ]]; then
-  if [[ "$size" == full ]] || ((server || only_cleanup)); then die 'the stack is not running'; fi
-  step 'starting the dev stack (the first build takes a while)'
+if ((server)); then
+  find_containers
+else
   started_stack=1
-  {
-    bash scripts/dev-secrets.sh &&
-      "${compose[@]}" up -d --build --wait --wait-timeout 600
-  } >"$work/stack.log" 2>&1 || {
+  # All that is left of an earlier run is in its own volumes.
+  if ((only_cleanup)); then keep=0 && exit 0; fi
+  step 'starting a stack of its own (the first build takes a while)'
+  start_stack >"$work/stack.log" 2>&1 || {
     tail -n 30 "$work/stack.log" >&2
     die 'the stack did not start'
   }

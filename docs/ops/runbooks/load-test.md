@@ -24,7 +24,7 @@ Docker must be running.
 scripts/load-test.sh
 ```
 
-It starts the dev stack if needed (and stops it again), seeds 3 small workspaces, runs for 2 minutes, prints the result and removes its data. It proves that the scripts work. **Its times say nothing about the server.**
+It builds and starts a stack of its own (project `omnibridge-load`: own volumes, own networks, no port), seeds 3 small workspaces, runs for 2 minutes, prints the result and removes the data and the stack. Your dev stack and its data are not touched, but stop it first if memory is short. It proves that the scripts work. **Its times say nothing about the server.**
 
 ## Full run (the server)
 
@@ -42,7 +42,7 @@ Do this **before any real data is on the server**. The script refuses a stack th
 5. Copy `.verify/load/result.json` to the go-live evidence (PRD 13.5).
 6. Set the provider settings back, and check that no made-up data is left: `scripts/load-test.sh --cleanup --server`.
 
-Options: `--keep` leaves the data for a second look (sessions always go). `LOAD_<NAME>` sets one number of `tests/load/profile.ts`, for example `LOAD_SECONDS=1800`.
+Options: `--keep` leaves the data for a second look (sessions always go); without `--server` the stack is stopped, not removed. `LOAD_<NAME>` sets one number of `tests/load/profile.ts`, for example `LOAD_SECONDS=1800`.
 
 ## Reading the result
 

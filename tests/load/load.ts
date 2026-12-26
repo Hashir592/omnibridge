@@ -394,13 +394,20 @@ export function labels(data: SetupData): void {
     console.error(`labels: ${String(bought.length)} of ${String(data.labelOrders.length)} bought`);
     return;
   }
-  const printed = send(
-    admin,
-    'POST',
-    '/shipping/labels/print',
-    { shipment_ids: bought },
-    { responseType: 'none' },
-  );
+  const print = () =>
+    send(
+      admin,
+      'POST',
+      '/shipping/labels/print',
+      { shipment_ids: bought },
+      { responseType: 'none', responseCallback: http.expectedStatuses(200, 409) },
+    );
+  let printed = print();
+  // A label is bought a moment before its file is stored; until then the answer is 409.
+  while (printed.status === 409 && Date.now() - started < 150_000) {
+    sleep(1);
+    printed = print();
+  }
   if (printed.status !== 200) {
     console.error(`labels: printing answered ${String(printed.status)}`);
     return;
