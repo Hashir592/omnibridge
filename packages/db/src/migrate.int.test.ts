@@ -176,6 +176,7 @@ describe('db-main roles and migrations', () => {
       '0116_validate_ads_changes',
       '0117_ads_changes_by_rule',
       '0118_ads_profile_sellers',
+      '0119_ads_purge_indexes',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });
