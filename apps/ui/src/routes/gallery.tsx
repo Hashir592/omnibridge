@@ -209,7 +209,7 @@ export function GalleryPage() {
           <Card>
             <ErrorState
               title="Stock could not load"
-              body="The server did not answer. Try again; if it keeps failing, check Status."
+              body="The server did not answer. Try again in a few minutes."
               action={{ label: 'Try again', onClick: noop }}
             />
           </Card>
@@ -455,7 +455,7 @@ function StateDemo({
           error={
             <ErrorState
               title="Products could not load"
-              body="The server did not answer. Try again; if it keeps failing, check Status."
+              body="The server did not answer. Try again in a few minutes."
               action={{ label: 'Try again', onClick: noop }}
             />
           }

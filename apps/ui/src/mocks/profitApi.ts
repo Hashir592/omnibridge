@@ -15,7 +15,7 @@ import type {
   ProfitPoint,
   ProfitSummary,
 } from '../routes/sales-profit-api.ts';
-import { channelAccounts, orders } from './data.ts';
+import { newAccounts, orders } from './data.ts';
 import { orderDetail } from './detail.ts';
 import { uid } from './ids.ts';
 import { CLUSTERS, accountDay } from './profit.ts';
@@ -52,7 +52,7 @@ const refused = (admin = false) => {
 /** The user's accounts, of one company or of all they may see (TEN-5, invariant 4). */
 function accounts(companyId: string | null): ChannelAccount[] {
   const allowed = new Set(currentSession().companies.map((c) => c.id));
-  return channelAccounts.filter(
+  return currentSession().channelAccounts.filter(
     (a) =>
       allowed.has(a.companyId) && channelOn(a.channel) && (!companyId || a.companyId === companyId),
   );
@@ -153,7 +153,8 @@ const figures = (s: Sum): ProfitFigures => ({
 
 function dayOf(a: ChannelAccount, day: string): Sum {
   const ago = Math.round((Date.parse(todayLondon()) - Date.parse(day)) / DAY);
-  if (ago < 0) return none();
+  // A newly connected account can join a cluster before its first sale.
+  if (ago < 0 || newAccounts.some((fresh) => fresh.id === a.id)) return none();
   const f = accountDay(a.id, a.channel, ago);
   return {
     orders: f.orders,

@@ -177,7 +177,7 @@ function UsersList() {
           {q.isError ? (
             <ErrorState
               title="Users could not load"
-              body="The server did not answer. Try again; if it keeps failing, check Status."
+              body="The server did not answer. Try again in a few minutes."
               action={{ label: 'Try again', onClick: () => void q.refetch() }}
             />
           ) : !q.data ? (
@@ -846,6 +846,7 @@ export function AccessReviewsPage() {
 }
 
 function AccessReviews() {
+  const { session, company } = useAppState();
   const qc = useQueryClient();
   const toast = useToast();
   const reviews = useReviews();
@@ -947,8 +948,18 @@ function AccessReviews() {
                                 .map((t) => t.label)
                                 .join(', ') || 'None'}
                         </Td>
-                        <Td className="num whitespace-nowrap">
-                          {m.role === 'admin' ? 'All' : String(m.companyIds.length)}
+                        <Td className="min-w-40 max-w-60">
+                          <span className="num">
+                            {m.role === 'admin' ? 'All' : String(m.companyIds.length)}
+                          </span>
+                          <span className="block text-xs leading-4 wrap-anywhere text-ink-muted">
+                            {(m.role === 'admin'
+                              ? session?.companies.map((c) => c.tradingName)
+                              : m.companyIds.map((id) => company(id)?.tradingName)
+                            )
+                              ?.filter(Boolean)
+                              .join(', ')}
+                          </span>
                         </Td>
                       </Tr>
                     ))}

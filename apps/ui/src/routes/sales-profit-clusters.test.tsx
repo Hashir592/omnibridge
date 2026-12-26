@@ -172,8 +172,47 @@ describe('clusters of channel accounts', () => {
     expect(await screen.findByText(/is gone\. Close this/)).toBeTruthy();
     vi.stubGlobal('fetch', () => Promise.reject(new TypeError('offline')));
     click('Save change');
-    expect(await screen.findByText('The server did not answer. Try again.')).toBeTruthy();
+    expect(
+      await screen.findByText(/The server did not answer.*may have gone through/),
+    ).toBeTruthy();
     expect(nameField().value).toBe('Mine');
+    click('Cancel');
+    expect(await screen.findByText('The clusters could not load')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('[PRF-3] reads the list after a lost write, even if the server applied the change', async () => {
+    const c = await first();
+    await show();
+    const original = globalThis.fetch;
+    const reads = vi.fn();
+    vi.stubGlobal('fetch', async (request: Request) => {
+      const answer = await original(request);
+      if (request.method === 'GET') reads();
+      else if (request.method === 'PUT' || request.method === 'DELETE')
+        throw new TypeError('lost reply');
+      return answer;
+    });
+    click(`Change ${c.name}`);
+    typeName('Updated');
+    click('Save change');
+    expect(await screen.findByText(/may have gone through/)).toBeTruthy();
+    expect(await screen.findByText('Updated')).toBeTruthy();
+    expect(nameField().value).toBe('Updated');
+    expect(toast).not.toHaveBeenCalled();
+    expect(reads).toHaveBeenCalledTimes(1);
+    click('Cancel');
+    click('Delete Updated');
+    click('Delete cluster');
+    await waitFor(() => {
+      expect(reads).toHaveBeenCalledTimes(2);
+    });
+    expect(toast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tone: 'error',
+        description: expect.stringContaining('may have gone through') as string,
+      }),
+    );
   });
 
   it('[PRF-3] deleting asks first and says that the figures stay', async () => {

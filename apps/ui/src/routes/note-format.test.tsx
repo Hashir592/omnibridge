@@ -60,3 +60,68 @@ it('[TOOL-2] list buttons use whole lines, exclude the next unselected line and 
   expect(formatSelection('- abc', 3, 3, 'bold').body).toBe('- **abc**');
   expect(formatSelection('ab\ncd', 0, 5, 'bold').body).toBe('**ab**\n**cd**');
 });
+
+it('[TOOL-2] pressing the same format twice removes it without losing the selection', () => {
+  for (const format of ['bold', 'bullet', 'number'] as const) {
+    for (const text of ['Pack', 'Pack\nGlass', 'Pack\nGlass\n']) {
+      const first = formatSelection(text, 0, text.length, format);
+      expect(formatSelection(first.body, first.start, first.end, format)).toEqual({
+        body: text,
+        start: 0,
+        end: text.length,
+      });
+    }
+  }
+  expect(formatSelection('a **word** here', 4, 8, 'bold')).toEqual({
+    body: 'a word here',
+    start: 2,
+    end: 6,
+  });
+  expect(formatSelection('a **word** here', 2, 10, 'bold').body).toBe('a word here');
+  expect(formatSelection('- **word**', 5, 5, 'bold').body).toBe('- word');
+  expect(formatSelection('12. tea', 5, 5, 'number').body).toBe('tea');
+  expect(formatSelection('- tea', 2, 5, 'number').body).toBe('1. tea');
+});
+
+it('[TOOL-2] toggles the rendered spans, whether the cursor or a selection chooses the line', () => {
+  for (const [line, start, end, marked] of [
+    ['**a** and **b**', 0, 15, '**a and b**'],
+    ['**a** and **b**', 7, 7, '**a and b**'],
+    ['**a** b', 0, 7, '**a b**'],
+    ['- **a** b', 0, 9, '- **a b**'],
+    ['**a**\nb', 0, 7, '**a**\n**b**'],
+    ['abc', 1, 1, '**abc**'],
+  ] as const) {
+    const first = formatSelection(line, start, end, 'bold');
+    expect(first.body).toBe(marked);
+    expect(formatSelection(first.body, first.start, first.end, 'bold').body).toBe(
+      marked.replaceAll('**', ''),
+    );
+  }
+  expect(formatSelection('say **bold** now', 8, 8, 'bold')).toEqual({
+    body: 'say bold now',
+    start: 4,
+    end: 8,
+  });
+});
+
+it('[TOOL-2] a partial selection keeps surrounding bold intact and never creates empty or unbalanced pairs', () => {
+  expect(formatSelection('**abcd**', 3, 5, 'bold').body).toBe('**a**bc**d**');
+  expect(formatSelection('**one** two', 3, 11, 'bold').body).toBe('**one two**');
+  for (const input of [
+    '',
+    '- ',
+    'a*b',
+    'a**b',
+    'open **',
+    '**end',
+    'mix **a** and b',
+    'line\n\nnext',
+  ]) {
+    for (let i = 0; i <= input.length; i++) {
+      const changed = formatSelection(input, i, i, 'bold').body;
+      expect(changed).not.toContain('****');
+      expect(changed.split('**').length % 2).toBe(input.split('**').length % 2);
+    }
+  }
+});

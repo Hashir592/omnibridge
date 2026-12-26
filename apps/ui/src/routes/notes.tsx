@@ -119,7 +119,7 @@ function Notes() {
             {q.isError && (
               <ErrorState
                 title="Notes could not load"
-                body="Try again; if it keeps failing, check Status."
+                body="Try again in a few minutes."
                 action={{ label: 'Try again', onClick: () => void q.refetch() }}
               />
             )}

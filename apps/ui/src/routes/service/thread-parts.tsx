@@ -191,7 +191,7 @@ function Failed({ status, retry }: { status: number | undefined; retry: () => vo
       body={
         status === 503
           ? 'The store that holds buyer data is not answering. Nothing is lost: try again in a minute.'
-          : 'The server did not answer. Try again; if it keeps failing, check Status.'
+          : 'The server did not answer. Try again in a few minutes.'
       }
       action={{ label: 'Try again', onClick: retry }}
     />

@@ -169,6 +169,27 @@ function feeColumns(decide: ((typeId: string) => void) | null): Array<DataColumn
       ),
     },
     {
+      id: 'gross',
+      header: 'Gross',
+      width: 112,
+      align: 'right',
+      cell: (f) => <MoneyCell pence={f.gross_pence} strong />,
+    },
+    {
+      id: 'net',
+      header: 'Net',
+      width: 104,
+      align: 'right',
+      cell: (f) => <MoneyCell pence={f.net_pence} />,
+    },
+    {
+      id: 'vat',
+      header: 'VAT',
+      width: 96,
+      align: 'right',
+      cell: (f) => <MoneyCell pence={f.vat_pence} />,
+    },
+    {
       id: 'account',
       header: 'Channel account',
       width: 'minmax(190px,1fr)',
@@ -227,27 +248,6 @@ function feeColumns(decide: ((typeId: string) => void) | null): Array<DataColumn
             )}
           </>
         ),
-    },
-    {
-      id: 'net',
-      header: 'Net',
-      width: 104,
-      align: 'right',
-      cell: (f) => <MoneyCell pence={f.net_pence} />,
-    },
-    {
-      id: 'vat',
-      header: 'VAT',
-      width: 96,
-      align: 'right',
-      cell: (f) => <MoneyCell pence={f.vat_pence} />,
-    },
-    {
-      id: 'gross',
-      header: 'Gross',
-      width: 112,
-      align: 'right',
-      cell: (f) => <MoneyCell pence={f.gross_pence} strong />,
     },
   ];
 }

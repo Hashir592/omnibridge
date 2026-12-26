@@ -160,12 +160,12 @@ function Rules() {
               <li
                 key={r.key}
                 className={cn(
-                  'grid grid-cols-[32px_minmax(0,1fr)_auto] items-start gap-3 border-b border-divider px-5 py-3 last:border-0',
+                  'grid grid-cols-[24px_minmax(0,1fr)] sm:grid-cols-[32px_minmax(0,1fr)_auto] items-start gap-3 border-b border-divider px-5 py-3 last:border-0',
                   !r.enabled && 'text-ink-muted',
                 )}
               >
                 <span className="num pt-0.5 text-13 text-ink-muted">{i + 1}.</span>
-                <span className="min-w-0">
+                <span className="min-w-0 wrap-anywhere">
                   <span className="block text-13 font-medium">
                     {r.name}
                     {!r.enabled && <span className="font-normal text-ink-muted"> (off)</span>}
@@ -175,7 +175,7 @@ function Rules() {
                   </span>
                 </span>
                 {admin && (
-                  <span className="flex items-center gap-1">
+                  <span className="col-start-2 flex flex-wrap items-center gap-1 sm:col-start-auto">
                     <label className="mr-2 flex items-center gap-1.5 text-xs text-ink-muted">
                       <input
                         type="checkbox"

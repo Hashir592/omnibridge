@@ -65,6 +65,11 @@ export function ConnectionsPage() {
   );
 }
 
+function priority(c: Connection) {
+  if (c.status === 'needs_reauth' || c.status === 'error') return 0;
+  return c.status === 'paused' ? 1 : 2;
+}
+
 function Connections() {
   const { session, persona } = useAppState();
   const qc = useQueryClient();
@@ -209,7 +214,7 @@ function Connections() {
           <Card className="mt-5">
             <ErrorState
               title="Connections could not load"
-              body="The server did not answer. Try again; if it keeps failing, check Status."
+              body="The server did not answer. Try again in a few minutes."
               action={{ label: 'Try again', onClick: () => void list.refetch() }}
             />
           </Card>
@@ -223,7 +228,11 @@ function Connections() {
           </Card>
         ) : (
           GROUPS.map(([kind, title]) => {
-            const group = items.filter((c) => kindOf(c.provider) === kind);
+            const group = items
+              .filter((c) => kindOf(c.provider) === kind)
+              .sort(
+                (a, b) => priority(a) - priority(b) || a.display_name.localeCompare(b.display_name),
+              );
             return group.length === 0 ? null : (
               <section key={kind} className="mt-6" aria-label={title}>
                 <h2 className="mb-3 text-sm font-semibold">{title}</h2>

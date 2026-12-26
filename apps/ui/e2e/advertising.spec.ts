@@ -202,7 +202,12 @@ test('[ADS-5] a console report is checked first, and a wrong line is named', asy
 
 test('[ADS-2] picking Ads profiles asks before it deletes the figures of one', async ({ page }) => {
   await page.goto('/connections');
-  await page.getByRole('button', { name: 'Ads profiles' }).first().click();
+  await page
+    .getByRole('region', { name: 'Advertising' })
+    .locator('section')
+    .filter({ hasText: 'Amazon Ads · Northfield' })
+    .getByRole('button', { name: 'Ads profiles' })
+    .click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('checkbox').first()).toBeVisible();
   await shot(page, 'desktop-profiles');
@@ -284,7 +289,12 @@ test('[AD-4] a term over the limits of Amazon does not stop the others', async (
 
 test('[ADS-2] a profile made since is found, and what was ticked stays', async ({ page }) => {
   await page.goto('/connections');
-  await page.getByRole('button', { name: 'Ads profiles' }).first().click();
+  await page
+    .getByRole('region', { name: 'Advertising' })
+    .locator('section')
+    .filter({ hasText: 'Amazon Ads · Northfield' })
+    .getByRole('button', { name: 'Ads profiles' })
+    .click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('checkbox', { name: /Northfield outlet UK/ }).check();
   await dialog.getByRole('button', { name: 'Read profiles again' }).click();

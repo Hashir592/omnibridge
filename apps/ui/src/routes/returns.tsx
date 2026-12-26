@@ -10,12 +10,12 @@ import { TabGate } from '../components/TabGate.tsx';
 import { SignalLabel } from '../kit/Badge.tsx';
 import { DatePicker } from '../kit/DatePicker.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
-import { DateCell, EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
+import { EmptyCell, MoneyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
 import { Pager, pagerStatus } from '../kit/table/Pager.tsx';
 import { dayChips, FilterMenu, ListToolbar } from '../kit/table/Toolbar.tsx';
 import { formatUkDate } from '../lib/dates.ts';
-import { formatPence } from '../lib/format.ts';
+import { formatDateTime, formatPence } from '../lib/format.ts';
 import type { PageSize } from '../lib/paging.ts';
 import type { Channel } from '../app/types.ts';
 
@@ -57,7 +57,7 @@ const columns: Array<DataColumn<ReturnRow>> = [
   {
     id: 'order',
     header: 'Order',
-    width: 190,
+    width: 250,
     cell: (r) => (
       <>
         <Link
@@ -67,14 +67,16 @@ const columns: Array<DataColumn<ReturnRow>> = [
         >
           {r.order_ref}
         </Link>
-        <Sub>{r.kind === 'refund' ? 'Refund' : 'Amazon return'}</Sub>
+        <Sub className="num">
+          {r.kind === 'refund' ? 'Refund' : 'Amazon return'} · {formatDateTime(r.at)}
+        </Sub>
       </>
     ),
   },
   {
     id: 'channel',
     header: 'Channel',
-    width: 180,
+    width: 200,
     cell: (r) => (
       <span className="grid min-w-0 grid-cols-[18px_minmax(0,1fr)] items-center gap-x-2">
         <ChannelMark channel={r.provider as Channel} />
@@ -84,7 +86,33 @@ const columns: Array<DataColumn<ReturnRow>> = [
       </span>
     ),
   },
-  { id: 'at', header: 'Date', width: 104, cell: (r) => <DateCell iso={r.at} /> },
+  {
+    id: 'amount',
+    header: 'Refunded',
+    width: 116,
+    align: 'right',
+    // An Amazon return comes before its refund, or without one: nothing refunded yet is no £0.00.
+    cell: (r) =>
+      r.kind === 'amazon_return' && r.amount_pence === 0 ? (
+        <EmptyCell label="Nothing refunded with this return" />
+      ) : (
+        <MoneyCell pence={r.amount_pence} strong sub={`VAT ${formatPence(r.vat_pence)}`} />
+      ),
+  },
+  {
+    id: 'stock',
+    header: 'Back to stock',
+    width: 128,
+    // Amazon's own returns move no stock here, and goods it shipped go back to Amazon (INV-9).
+    cell: (r) =>
+      r.kind === 'refund' && !r.return_to_stock && !r.fba ? (
+        <span className="[&_button]:min-h-10">
+          <ReturnToStock orderId={r.order_id} refundId={r.id} orderRef={r.order_ref} />
+        </span>
+      ) : (
+        <span className="text-13">{r.return_to_stock ? 'Yes' : 'No'}</span>
+      ),
+  },
   {
     id: 'return',
     header: 'Return reason',
@@ -143,31 +171,6 @@ const columns: Array<DataColumn<ReturnRow>> = [
         <EmptyCell label="No SKU" />
       ) : (
         <span className="ref truncate text-13">{r.skus.join(', ')}</span>
-      ),
-  },
-  {
-    id: 'amount',
-    header: 'Refunded',
-    width: 116,
-    align: 'right',
-    // An Amazon return comes before its refund, or without one: nothing refunded yet is no £0.00.
-    cell: (r) =>
-      r.kind === 'amazon_return' && r.amount_pence === 0 ? (
-        <EmptyCell label="Nothing refunded with this return" />
-      ) : (
-        <MoneyCell pence={r.amount_pence} strong sub={`VAT ${formatPence(r.vat_pence)}`} />
-      ),
-  },
-  {
-    id: 'stock',
-    header: 'Back to stock',
-    width: 108,
-    // Amazon's own returns move no stock here, and goods it shipped go back to Amazon (INV-9).
-    cell: (r) =>
-      r.kind === 'refund' && !r.return_to_stock && !r.fba ? (
-        <ReturnToStock orderId={r.order_id} refundId={r.id} orderRef={r.order_ref} />
-      ) : (
-        <span className="text-13">{r.return_to_stock ? 'Yes' : 'No'}</span>
       ),
   },
 ];
@@ -275,7 +278,7 @@ function Returns() {
         error={
           <ErrorState
             title="Returns could not load"
-            body="The server did not answer. Try again; if it keeps failing, check Status."
+            body="The server did not answer. Try again in a few minutes."
             action={{ label: 'Try again', onClick: () => void query.refetch() }}
           />
         }

@@ -6,8 +6,9 @@ import { TabGate } from '../../components/TabGate.tsx';
 import { Button } from '../../kit/Button.tsx';
 import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
-import { DateCell, Sub } from '../../kit/table/cells.tsx';
+import { Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
+import { formatDateTime } from '../../lib/format.ts';
 import { ShippingNav, useShippingBasics } from './parts.tsx';
 
 /**
@@ -57,7 +58,7 @@ function Reconcile() {
     {
       id: 'parcel',
       header: 'Parcel',
-      width: 200,
+      width: 184,
       cell: (r) => (
         <>
           <span className="ref truncate text-13 leading-[18px] font-medium">
@@ -70,9 +71,9 @@ function Reconcile() {
     {
       id: 'why',
       header: 'Why it is here',
-      width: 'minmax(220px,1fr)',
+      width: 'minmax(214px,1fr)',
       cell: (r) => (
-        <span className="text-13 leading-[18px] whitespace-normal">
+        <span className="text-13 leading-4 whitespace-normal">
           {r.reason === 'voided'
             ? 'Voided here. Evri has no void, so check it with Evri.'
             : 'Evri may hold this parcel. Find it by its client UID in Evri’s My Shipments.'}
@@ -81,24 +82,35 @@ function Reconcile() {
     },
     {
       id: 'orders',
-      header: 'Orders',
-      width: 160,
-      cell: (r) => <span className="ref truncate text-13">{r.order_refs.join(', ') || '-'}</span>,
+      header: 'Orders / carrier',
+      width: 142,
+      cell: (r) => (
+        <>
+          <span className="ref truncate text-13" title={r.order_refs.join(', ')}>
+            {r.order_refs.join(', ') || '-'}
+          </span>
+          <Sub>{carrierName(r.carrier_account_id)}</Sub>
+        </>
+      ),
     },
     {
-      id: 'carrier',
-      header: 'Carrier account',
-      width: 160,
-      cell: (r) => <span className="truncate text-13">{carrierName(r.carrier_account_id)}</span>,
+      id: 'since',
+      header: 'Since',
+      width: 104,
+      cell: (r) => <span className="num text-13 leading-[18px]">{formatDateTime(r.since)}</span>,
     },
-    { id: 'since', header: 'Since', width: 120, cell: (r) => <DateCell iso={r.since} /> },
     {
       id: 'action',
       header: '',
-      width: 120,
+      width: 138,
       align: 'right',
       cell: (r) => (
-        <Button size="sm" disabled={busy === r.parcel_id} onClick={() => void done(r)}>
+        <Button
+          size="sm"
+          className="min-h-10"
+          disabled={busy === r.parcel_id}
+          onClick={() => void done(r)}
+        >
           Mark checked
         </Button>
       ),
