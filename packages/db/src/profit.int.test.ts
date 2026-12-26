@@ -4,6 +4,7 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import { Kysely, PostgresDialect } from 'kysely';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ChannelFinanceRepository } from './channel-finance.ts';
 import { FinanceFigureRepository } from './finance-figures.ts';
 import { FinanceRepository, type FinanceOptions } from './finance.ts';
 import { FinanceRefused } from './finance-shared.ts';
@@ -864,6 +865,31 @@ describe('Sales & Profit (T-2001)', () => {
       linesWithProvisionalVat: 1,
       adSpendProvisional: false,
     });
+  });
+
+  it('[PRF-5][FEE-1] an order whose fee moved to another order waits for its fees again', async () => {
+    const lines = [{ sku: mug, gross: 1_200, vat: 200, cogs: 100 }];
+    const [was, is] = [await sell({ lines }), await sell({ lines })];
+    const channels = new ChannelFinanceRepository(db);
+    const say = async (orderRef: string, amount = -120) => {
+      const part = { line: 'fee:X', kind: 'fee' as const, code: 'X', amount, vat: null };
+      const head = { transactionRef: 'T-1', orderRef, payoutRef: null, postedAt: NOW };
+      await channels.storeEntries(
+        ctx,
+        { channelAccountId: amazon, companyId: first, provider: 'amazon' },
+        [{ ...head, parts: amount === 0 ? [] : [part] }],
+        NOW,
+      );
+      const missing = [was, is].map(
+        async (o) => (await profit.order(ctx, o.id)).signals.feesMissing,
+      );
+      return [...(await Promise.all(missing)), (await summary()).signals.ordersWithoutFees];
+    };
+    expect(await say(was.ref)).toEqual([false, true, 1]);
+    expect(await say(was.ref, -240)).toEqual([false, true, 1]);
+    expect(await say(is.ref, -240)).toEqual([true, false, 1]);
+    // Taken away is an answer too: no fee.
+    expect(await say(is.ref, 0)).toEqual([true, false, 1]);
   });
 
   it('[PRF-6] the example of C4 on a real order', async () => {
