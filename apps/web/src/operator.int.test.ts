@@ -555,6 +555,272 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     ).toBe(404);
   });
 
+  // ---- T-2101: the console reads the platform audit ----
+
+  interface AuditPage {
+    items: {
+      id: string;
+      at: string;
+      result: string;
+      action: string;
+      user_id: string | null;
+      workspace: { id: string; name: string | null } | null;
+      details: Record<string, unknown>;
+    }[];
+    page: number;
+    limit: number;
+    total: number;
+    totalCapped: boolean;
+  }
+
+  async function readAudit(b: Page, query = ''): Promise<AuditPage> {
+    const res = await b.send('GET', `/platform/audit${query}`);
+    expect({ query, status: res.statusCode }).toEqual({ query, status: 200 });
+    return res.json<AuditPage>();
+  }
+
+  const userId = async (email: string) =>
+    (await rows<{ id: string }>('SELECT id FROM app.users WHERE email = $1', [email]))[0]?.id ?? '';
+
+  it('[PLAT-2][PLAT-1] a refused operator command is in the audit: its command and reason, and nobody’s name', async () => {
+    const op = await newOperator('audit.refused');
+    await rows('DELETE FROM app.platform_operator_refusals');
+    later(1000);
+    expect((await operator('remove', '--email', 'nobody@example.test')).code).toBe(1);
+    const refused = {
+      id: expect.any(String) as string,
+      at: clock.toISOString(),
+      result: 'refused',
+      action: 'operator.refused',
+      user_id: null,
+      workspace: null,
+      details: { command: 'remove', reason: 'not_operator' },
+    };
+    expect(await readAudit(op.b, '?result=refused')).toEqual({
+      items: [refused],
+      page: 1,
+      limit: 50,
+      total: 1,
+      totalCapped: false,
+    });
+    expect((await readAudit(op.b, '?action=operator.refused')).items).toEqual([refused]);
+    // Among everything else it is the newest.
+    const all = await readAudit(op.b);
+    expect(all.items[0]).toEqual(refused);
+    expect(all.items.some((e) => e.result === 'done')).toBe(true);
+    expect((await readAudit(op.b, '?result=done')).items.every((e) => e.result === 'done')).toBe(
+      true,
+    );
+
+    // It names nobody, so a filter on a person or a workspace leaves it out.
+    const id = await userId(op.email);
+    const mine = await readAudit(op.b, `?user_id=${id}`);
+    expect(mine.items.map((e) => e.action).sort()).toEqual([
+      'operator.added',
+      'platform.console_entered',
+    ]);
+    expect(mine.items.every((e) => e.user_id === id)).toBe(true);
+    for (const filter of [`user_id=${id}`, `workspace_id=${randomUUID()}`]) {
+      expect(await readAudit(op.b, `?result=refused&${filter}`)).toMatchObject({
+        items: [],
+        total: 0,
+      });
+    }
+  });
+
+  it('[PLAT-2] the audit is newest first, page by page, with its size up to the cap', async () => {
+    const op = await newOperator('audit.pages');
+    const id = await userId(op.email);
+    const add = (action: string, n: number) =>
+      rows(
+        `INSERT INTO app.platform_audit_events (occurred_at, user_id, action, params)
+         SELECT '2026-08-01T00:00:00Z'::timestamptz + n * interval '1 second', $1::uuid, $2::text,
+                jsonb_build_object('length', n)
+           FROM generate_series(1, $3::int) n`,
+        [id, action, n],
+      );
+    await add('test.paged', 45);
+    const newestFirst = Array.from({ length: 45 }, (_, i) => 45 - i);
+    for (const page of [1, 2, 3, 4]) {
+      const got = await readAudit(op.b, `?action=test.paged&limit=20&page=${String(page)}`);
+      expect(got.items.map((e) => e.details.length)).toEqual(
+        newestFirst.slice((page - 1) * 20, page * 20),
+      );
+      expect(got).toMatchObject({ page, limit: 20, total: 45, totalCapped: false });
+    }
+    await add('test.many', 10_001);
+    expect(await readAudit(op.b, '?action=test.many&limit=20')).toMatchObject({
+      total: 10_000,
+      totalCapped: true,
+    });
+  });
+
+  it('[PLAT-2][NFR-7] from and to are London days, both included, also when the clocks change', async () => {
+    const op = await newOperator('audit.days');
+    const id = await userId(op.email);
+    // Summer time starts on 29/03/2026 and ends on 25/10/2026.
+    const times = [
+      '2026-03-28T23:59:59.999Z',
+      '2026-03-29T00:00:00.000Z',
+      '2026-03-29T22:59:59.999Z',
+      '2026-03-29T23:00:00.000Z',
+      '2026-10-24T22:59:59.999Z',
+      '2026-10-24T23:00:00.000Z',
+      '2026-10-25T23:59:59.999Z',
+      '2026-10-26T00:00:00.000Z',
+    ];
+    for (const at of times) {
+      await rows(
+        `INSERT INTO app.platform_audit_events (occurred_at, user_id, action)
+         VALUES ($1::timestamptz, $2::uuid, 'test.day')`,
+        [at, id],
+      );
+    }
+    for (const [range, from, until] of [
+      ['to=2026-03-28', 0, 1],
+      ['from=2026-03-29&to=2026-03-29', 1, 3],
+      ['from=2026-03-30&to=2026-10-24', 3, 5],
+      ['from=2026-10-25&to=2026-10-25', 5, 7],
+      ['from=2026-10-26', 7, 8],
+      ['from=2026-10-26&to=2026-10-25', 0, 0],
+    ] as const) {
+      const got = await readAudit(op.b, `?action=test.day&${range}`);
+      expect({ range, at: got.items.map((e) => e.at), total: got.total }).toEqual({
+        range,
+        at: times.slice(from, until).reverse(),
+        total: until - from,
+      });
+    }
+    expect((await op.b.send('GET', '/platform/audit?from=2026-02-30')).statusCode).toBe(400);
+  });
+
+  it('[PLAT-2] the audit is filtered by workspace, person, action and result, and names the workspace', async () => {
+    const one = await newOperator('audit.one');
+    const two = await newOperator('audit.two');
+    const [idOne, idTwo] = [await userId(one.email), await userId(two.email)];
+    const ws = await invitedWorkspace(one.b);
+    const other = await invitedWorkspace(one.b);
+    const move = async (b: Page, workspaceId: string, to: 'suspend' | 'reactivate') => {
+      later(1000);
+      expect((await b.send('POST', `/platform/workspaces/${workspaceId}/${to}`)).statusCode).toBe(
+        202,
+      );
+    };
+    await move(one.b, ws.workspaceId, 'suspend');
+    await move(two.b, ws.workspaceId, 'reactivate');
+    await move(two.b, other.workspaceId, 'suspend');
+
+    const event = (user: string, workspaceId: string, action: string, from: string) =>
+      expect.objectContaining({
+        result: 'done',
+        action,
+        user_id: user,
+        workspace: { id: workspaceId, name: 'Example client' },
+        details: { from },
+      }) as object;
+    const suspended = event(idOne, ws.workspaceId, 'workspace.suspended', 'active');
+    const reactivated = event(idTwo, ws.workspaceId, 'workspace.reactivated', 'suspended');
+    const elsewhere = event(idTwo, other.workspaceId, 'workspace.suspended', 'active');
+    const about = `workspace_id=${ws.workspaceId}`;
+    for (const [query, expected] of [
+      [about, [reactivated, suspended]],
+      [`${about}&result=done`, [reactivated, suspended]],
+      [`${about}&user_id=${idOne}`, [suspended]],
+      [`${about}&action=workspace.reactivated`, [reactivated]],
+      [`user_id=${idTwo}&action=workspace.suspended`, [elsewhere]],
+    ] as const) {
+      const got = await readAudit(one.b, `?${query}`);
+      expect({ query, items: got.items }).toEqual({ query, items: expected });
+      expect(got.total).toBe(expected.length);
+    }
+    for (const bad of ['workspace_id=x', 'user_id=x', 'action=Not%20ours', 'result=maybe']) {
+      expect((await one.b.send('GET', `/platform/audit?${bad}`)).statusCode).toBe(400);
+    }
+  });
+
+  it('[PLAT-3] the audit’s details hold our own codes, numbers and IDs only, never an email or free text', async () => {
+    const op = await newOperator('audit.details');
+    const id = await userId(op.email);
+    const gone = randomUUID();
+    await rows(
+      `INSERT INTO app.platform_audit_events
+         (occurred_at, user_id, action, target_workspace_id, params, ip)
+       VALUES ($1, $2::uuid, 'test.details', $3::uuid, $4::jsonb, '203.0.113.9')`,
+      [
+        clock,
+        id,
+        gone,
+        JSON.stringify({
+          status: 'active',
+          length: 3,
+          enabled: true,
+          note: 'Call jo@example.test',
+          email: 'jo@example.test',
+          message: 'words somebody typed',
+          // A known key counts only with a plain value.
+          from: { email: 'jo@example.test' },
+          reason: ['jo@example.test'],
+          module: null,
+        }),
+      ],
+    );
+    const res = await op.b.send('GET', '/platform/audit?action=test.details');
+    expect(res.json<AuditPage>().items).toEqual([
+      {
+        id: expect.any(String) as string,
+        at: clock.toISOString(),
+        result: 'done',
+        action: 'test.details',
+        user_id: id,
+        // No such workspace any more: its ID stays.
+        workspace: { id: gone, name: null },
+        details: { status: 'active', length: 3, enabled: true },
+      },
+    ]);
+    for (const hidden of ['@', 'words somebody typed', '203.0.113.9']) {
+      expect(res.body).not.toContain(hidden);
+    }
+
+    // What the console and the command really wrote in this file.
+    const known = new Set(
+      ['status module enabled flag type job_id severity length name slot termination_id from ended']
+        .concat('request_id invite_id role by two_step_cleared sessions_ended command reason')
+        .flatMap((line) => line.split(' ')),
+    );
+    const newest = await readAudit(op.b, '?limit=100');
+    expect(newest.items.some((e) => e.details.by === 'operator_command')).toBe(true);
+    expect(
+      newest.items.flatMap((e) => Object.keys(e.details)).filter((k) => !known.has(k)),
+    ).toEqual([]);
+    expect(JSON.stringify(newest)).not.toContain('@');
+  });
+
+  it('[PLAT-2] reading the audit writes nothing', async () => {
+    const op = await newOperator('audit.reads');
+    const state = async () => {
+      const found: unknown[] = [];
+      for (const table of [
+        'platform_audit_events',
+        'platform_operator_refusals',
+        'audit_events',
+        'workspaces',
+        'users',
+      ]) {
+        found.push(
+          await rows(
+            `SELECT count(*) AS n, md5(string_agg(t::text, '|' ORDER BY t::text)) AS content
+               FROM app.${table} t`,
+          ),
+        );
+      }
+      return found;
+    };
+    const before = await state();
+    await readAudit(op.b);
+    await readAudit(op.b, '?result=refused&page=2');
+    expect(await state()).toEqual(before);
+  });
+
   it('[AD-5] the command that ends all Amazon Ads accounts runs only with its yes', async () => {
     for (const argv of [
       ['ads-delete-all'],

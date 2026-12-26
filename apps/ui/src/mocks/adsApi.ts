@@ -37,6 +37,7 @@ import { advertisingOn, currentSession } from './session.ts';
 import { skus } from './stock.ts';
 
 const WAIT_MS = 4_000;
+const TRY_MS = 1_200;
 const HISTORY_DAYS = 160;
 
 type Counts = Pick<
@@ -122,6 +123,8 @@ let drafts: Array<AdsCampaignDraft & { body: AdsNewCampaign; since: number; resu
   [];
 let rules: AdsRule[] = [];
 let runs: Array<{ run: AdsRuleRun; items: AdsRuleRunItem[] }> = [];
+/** Dry runs that are still being worked out, and from when on they are done. */
+let trying: Array<{ at: number; rule: AdsRule; done: (typeof runs)[number] }> = [];
 let settings: AdsSettings;
 let made = 0;
 /** Days uploaded per company, so the same file twice replaces itself (ADS-5). */
@@ -262,6 +265,7 @@ export function resetAdsMock(): void {
   };
   changes = [];
   drafts = [];
+  trying = [];
   runs = [];
   uploaded = new Map([['co_2', new Set(daysOf(addDays(todayLondon(), -45), yesterday()))]]);
   const hour = 3_600_000;
@@ -806,6 +810,12 @@ function settle(): void {
   }
   queued = queued.filter((q) => now - q.at < WAIT_MS);
   for (const d of drafts) if (d.state === 'making') moveDraft(d, now);
+  for (const t of trying.filter((x) => x.at <= now)) {
+    runs = runs.map((x) => (x.run.id === t.done.run.id ? t.done : x));
+    if (t.rule.version === t.done.run.rule_version)
+      t.rule.dry_run = { run_id: t.done.run.id, at: new Date(t.at).toISOString() };
+  }
+  trying = trying.filter((x) => x.at > now);
 }
 
 const DRAFT_STEPS = [
@@ -1099,7 +1109,17 @@ function importReport(b: AdsImport): AdsCsvReport {
   const at = (name: string) => cols.findIndex((c) => c.startsWith(name));
   const errors: AdsCsvReport['errors'] = [];
   for (const need of ['date', 'campaign', 'impressions', 'clicks', 'spend'])
-    if (at(need) < 0) errors.push({ line: 1, code: 'column_missing', column: need });
+    if (at(need) < 0)
+      errors.push({
+        line: 1,
+        code: need === 'date' ? 'not_daily' : 'column_missing',
+        column: need,
+      });
+  if (
+    errors.length === 0 &&
+    cols.some((c) => c.includes('search term')) !== (b.report === 'search_terms')
+  )
+    errors.push({ line: 1, code: 'other_report', column: null });
   const days: string[] = [];
   let sum = NONE;
   if (errors.length === 0)
@@ -1112,6 +1132,15 @@ function importReport(b: AdsImport): AdsCsvReport {
         : ['impressions', 'clicks', 'spend'].find((n) => !(num(n) >= 0));
       if (bad) {
         errors.push({ line: i + 2, code: 'invalid', column: bad });
+        return;
+      }
+      if (day > todayLondon()) {
+        errors.push({ line: i + 2, code: 'date_in_future', column: 'date' });
+        return;
+      }
+      if (at('currency') >= 0 && cell[at('currency')] !== 'GBP') {
+        const code = cell[at('currency')] ? 'not_gbp' : 'currency_missing';
+        errors.push({ line: i + 2, code, column: 'currency' });
         return;
       }
       days.push(day);
@@ -1490,6 +1519,22 @@ export const adsHandlers = [
     drafts.push(d);
     return HttpResponse.json(draftView(d), { status: 202 });
   }),
+  http.get('*/api/advertising/campaign-drafts', ({ request }) => {
+    const no = gate();
+    if (no) return no;
+    settle();
+    const p = params(request);
+    const ps = mine(p).map((x) => x.id);
+    return HttpResponse.json(
+      page(
+        drafts
+          .filter((d) => d.state !== 'done' && ps.includes(d.profile_id))
+          .sort((a, b) => b.created_at.localeCompare(a.created_at))
+          .map(draftView),
+        p,
+      ),
+    );
+  }),
   http.get('*/api/advertising/campaign-drafts/:id', ({ params: path }) => {
     const no = gate();
     if (no) return no;
@@ -1559,6 +1604,7 @@ export const adsHandlers = [
   http.get('*/api/advertising/rules', ({ request }) => {
     const no = gate();
     if (no) return no;
+    settle();
     const ps = mine(params(request)).map((p) => p.id);
     return HttpResponse.json({
       items: rules.filter((r) => ps.includes(r.profile_id)).sort((a, b) => a.position - b.position),
@@ -1640,25 +1686,30 @@ export const adsHandlers = [
     if (!r) return notFound();
     const b = (await request.json()) as { expected_version: number };
     if (b.expected_version !== r.version) return problem(409, 'version_conflict');
-    const x = runOf(r, true, new Date().toISOString());
-    // It is worked out while the screen waits; the first read finds it done.
-    runs.push(x);
-    r.dry_run = { run_id: x.run.id, at: x.run.started_at };
-    return HttpResponse.json(
-      {
-        ...x.run,
-        state: 'running',
-        finished_at: null,
-        changes: 0,
-        items_checked: 0,
-        items_matched: 0,
-      },
-      { status: 202 },
-    );
+    settle();
+    const already = trying.find((t) => t.rule === r && t.done.run.rule_version === r.version);
+    if (already)
+      return HttpResponse.json(runs.find((x) => x.run.id === already.done.run.id)?.run, {
+        status: 202,
+      });
+    const done = runOf(r, true, new Date().toISOString());
+    const run: AdsRuleRun = {
+      ...done.run,
+      state: 'running',
+      range: null,
+      finished_at: null,
+      changes: 0,
+      items_checked: 0,
+      items_matched: 0,
+    };
+    runs.push({ run, items: [] });
+    trying.push({ at: Date.now() + TRY_MS, rule: r, done });
+    return HttpResponse.json(run, { status: 202 });
   }),
   http.get('*/api/advertising/rule-runs', ({ request }) => {
     const no = gate();
     if (no) return no;
+    settle();
     const p = params(request);
     const ps = mine(p).map((x) => x.id);
     const dry = p.get('dry');
@@ -1680,6 +1731,7 @@ export const adsHandlers = [
   http.get('*/api/advertising/rule-runs/:id', ({ request, params: path }) => {
     const no = gate();
     if (no) return no;
+    settle();
     const x = runs.find((r) => r.run.id === path.id);
     return x
       ? HttpResponse.json({ run: x.run, items: page(x.items, params(request)) })

@@ -876,6 +876,21 @@ export const createAdsCampaign = defineRoute({
   ...adsTab,
 });
 
+/**
+ * AD-2: the new campaigns that are not finished, newest first: `making` and `stopped`, never `done`.
+ * The parts a stopped one has at Amazon stay there, paused, until somebody presses Resume or
+ * archives them at Amazon.
+ */
+export const listAdsCampaignDrafts = defineRoute({
+  id: 'listAdsCampaignDrafts',
+  method: 'GET',
+  path: '/advertising/campaign-drafts',
+  summary: 'New campaigns that are not finished',
+  query: pageQuery.extend({ company_id: range.company_id, profile_id: range.profile_id }),
+  responses: { 200: pagedOf(AdsCampaignDraftSchema) },
+  ...adsTab,
+});
+
 const DraftParams = z.object({ draftId: z.uuid() });
 
 export const getAdsCampaignDraft = defineRoute({
@@ -1319,6 +1334,7 @@ export const advertisingRoutes = [
   listAdsChanges,
   listAdsListings,
   createAdsCampaign,
+  listAdsCampaignDrafts,
   getAdsCampaignDraft,
   resumeAdsCampaignDraft,
   listAdsNegativeSuggestions,

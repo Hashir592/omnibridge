@@ -18,7 +18,7 @@ import { Field } from '../../kit/Field.tsx';
 import { Select } from '../../kit/Select.tsx';
 import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import { ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { formatUkDate } from '../../lib/dates.ts';
 import { formatDateTime, formatPence } from '../../lib/format.ts';
@@ -443,6 +443,7 @@ export function FigureRowsDialog({ figure, onClose }: { figure: OpenFigure; onCl
             </SimpleTable>
             <div className="px-5">
               <Pager
+                status={pagerStatus(q)}
                 page={page}
                 size={size}
                 total={d.total}

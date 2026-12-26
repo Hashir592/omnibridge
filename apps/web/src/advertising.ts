@@ -410,6 +410,7 @@ export function advertisingHandlers(
     listAdsChanges: notFound,
     listAdsListings: notFound,
     createAdsCampaign: notFound,
+    listAdsCampaignDrafts: notFound,
     getAdsCampaignDraft: notFound,
     resumeAdsCampaignDraft: notFound,
     listAdsNegativeSuggestions: notFound,
@@ -669,6 +670,15 @@ export function advertisingHandlers(
         )
         .catch(adsRefused);
       return { status: 202, body: draft(made) };
+    },
+    listAdsCampaignDrafts: async ({ tenant, query }) => {
+      const { items, total } = await drafts
+        .list(tenant, {
+          ...placed(query),
+          page: { offset: pageOffset(query), limit: query.limit },
+        })
+        .catch(adsRefused);
+      return { status: 200, body: await pageOf(items.map(draft), total, query) };
     },
     getAdsCampaignDraft: async ({ tenant, params }) => ({
       status: 200,

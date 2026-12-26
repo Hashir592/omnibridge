@@ -33,9 +33,16 @@ import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 
 export type EntryKind = 'sale' | 'refund' | 'fee' | 'reserve' | 'other';
 
-/** One row as a channel gives it (provider-kit's FinanceEntry). */
-export interface ChannelEntry {
+/** What a transaction is besides its rows. */
+export interface ChannelHead {
   transactionRef: string;
+  orderRef: string | null;
+  payoutRef: string | null;
+  postedAt: Date;
+}
+
+/** One row of a transaction as a channel gives it (provider-kit's FinancePart). */
+export interface ChannelPart {
   line: string;
   kind: EntryKind;
   code: string;
@@ -43,10 +50,15 @@ export interface ChannelEntry {
   amount: number;
   /** The VAT in it when the channel says so, with the same sign. */
   vat: number | null;
-  orderRef: string | null;
-  payoutRef: string | null;
-  postedAt: Date;
 }
+
+/** A transaction whole, as the channel has it now: a part that is not in it is gone. */
+export interface ChannelTransaction extends ChannelHead {
+  parts: readonly ChannelPart[];
+}
+
+/** A row with the transaction it is of. */
+export type ChannelEntry = ChannelHead & ChannelPart;
 
 export type PayoutState = 'open' | 'on_its_way' | 'paid' | 'failed';
 
@@ -249,47 +261,52 @@ export class ChannelFinanceRepository {
 
   /**
    * FEE-1: stores whole transactions, each once however often it is read. A transaction that comes
-   * back with other figures is corrected by new rows: one that undoes the old and one with the new.
-   * Only one run per account at a time (the job is serial per account).
+   * back with other figures, on another day in London or for another order, is corrected by new rows:
+   * one that undoes the old and one with the new. A part it does not have any more is undone, so one
+   * without any part takes back all it had. Only one run per account at a time (the job is serial
+   * per account).
    */
   storeEntries(
     ctx: TenantContext,
     account: FinanceAccount,
-    entries: readonly ChannelEntry[],
+    transactions: readonly ChannelTransaction[],
     now: Date,
   ): Promise<{ added: number }> {
-    if (entries.length === 0) return Promise.resolve({ added: 0 });
+    if (transactions.length === 0) return Promise.resolve({ added: 0 });
+    // The same transaction twice in one answer: the last copy counts, whole.
+    const each = new Map(transactions.map((t) => [t.transactionRef, t]));
     return withTenantTransaction(this.#db, ctx, async (trx) => {
-      const refs = [...new Set(entries.map((e) => e.transactionRef))];
-      const before = await liveEntries(trx, ctx, account.channelAccountId, refs);
+      const refs = [...each.keys()];
+      const id = account.channelAccountId;
+      // Before the rows are read: what an admin decides meanwhile changes them (FEE-2). A fee that
+      // is taken back needs its type too.
+      const codes = await storedFeeCodes(trx, ctx, id, refs);
+      for (const { parts } of each.values())
+        for (const p of parts) if (p.kind === 'fee') codes.add(p.code);
+      const types = await this.#feeTypes(trx, ctx, account.provider, [...codes].sort(), now);
+      const before = await liveEntries(trx, ctx, id, refs);
       const rows: NewEntry[] = [];
-      const byRef = new Map<string, ChannelEntry[]>();
-      // The same transaction twice in one answer: the last one counts.
-      const each = new Map(entries.map((e) => [JSON.stringify([e.transactionRef, e.line]), e]));
-      for (const e of each.values())
-        byRef.set(e.transactionRef, [...(byRef.get(e.transactionRef) ?? []), e]);
-      for (const [ref, given] of byRef) {
-        const stored = before.get(ref) ?? new Map<string, StoredEntry>();
-        for (const e of given) {
+      for (const { parts, ...head } of each.values()) {
+        const stored = before.get(head.transactionRef) ?? new Map<string, StoredEntry>();
+        for (const part of parts) {
+          const e = { ...head, ...part };
           const old = stored.get(e.line);
           stored.delete(e.line);
           if (old === undefined) {
             rows.push({ ...e, revision: 1 });
             continue;
           }
-          if (old.live && old.amount === e.amount && old.vat === e.vat) continue;
-          if (old.live) rows.push(undo(old, e));
+          if (old.live && isSame(old, e)) continue;
+          if (old.live) rows.push(undo(old, head));
           rows.push({ ...e, revision: old.revision + (old.live ? 2 : 1) });
         }
         // A part the channel no longer names.
-        for (const old of stored.values()) if (old.live) rows.push(undo(old, given[0]));
+        for (const old of stored.values()) if (old.live) rows.push(undo(old, head));
       }
-      // Of the rows, not of what came in: a fee that is taken back needs its type too.
-      const types = await this.#feeTypes(trx, ctx, account.provider, rows, now);
       for (let i = 0; i < rows.length; i += CHUNK) {
         await insertEntries(trx, ctx, account, rows.slice(i, i + CHUNK), types, now);
       }
-      await this.#linkPayouts(trx, ctx, account.channelAccountId, byRef);
+      await this.#linkPayouts(trx, ctx, id, [...each.values()]);
       return { added: rows.length };
     });
   }
@@ -299,12 +316,11 @@ export class ChannelFinanceRepository {
     trx: Trx,
     ctx: TenantContext,
     channelAccountId: string,
-    byRef: ReadonlyMap<string, readonly ChannelEntry[]>,
+    transactions: readonly ChannelTransaction[],
   ): Promise<void> {
-    const links = [...byRef].flatMap(([ref, rows]) => {
-      const payout = rows.find((r) => r.payoutRef !== null)?.payoutRef ?? null;
-      return payout === null ? [] : [{ ref, payout }];
-    });
+    const links = transactions.flatMap(({ transactionRef: ref, payoutRef: payout }) =>
+      payout === null ? [] : [{ ref, payout }],
+    );
     if (links.length === 0) return;
     await sql`
       UPDATE app.channel_entries e SET payout_ref = l.payout
@@ -315,15 +331,14 @@ export class ChannelFinanceRepository {
          AND e.transaction_ref = l.ref AND e.payout_ref IS DISTINCT FROM l.payout`.execute(trx);
   }
 
-  /** The fee types these rows need, new ones with OmniBridge's own suggestion or none (FEE-2). */
+  /** The fee types of these codes, new ones with OmniBridge's own suggestion or none (FEE-2). */
   async #feeTypes(
     trx: Trx,
     ctx: TenantContext,
     provider: FeeChannel,
-    entries: readonly ChannelEntry[],
+    codes: readonly string[],
     now: Date,
   ): Promise<Map<string, { id: string; rule: FeeRule | undefined }>> {
-    const codes = [...new Set(entries.filter((e) => e.kind === 'fee').map((e) => e.code))].sort();
     if (codes.length === 0) return new Map();
     const values = codes.map((code) => {
       const rule = defaultFeeRule(provider, code);
@@ -345,7 +360,7 @@ export class ChannelFinanceRepository {
     }>`
       SELECT id, code, treatment, amount_includes_vat FROM app.fee_types
        WHERE workspace_id = ${ctx.workspaceId}::uuid AND provider = ${provider}
-         AND code = ANY (${codes}::text[]) ORDER BY code FOR SHARE`.execute(trx);
+         AND code = ANY (${[...codes]}::text[]) ORDER BY code FOR SHARE`.execute(trx);
     return new Map(
       rows.map((r) => [
         r.code,
@@ -769,6 +784,28 @@ interface StoredEntry extends ChannelEntry {
   fee: FeeAmounts | undefined;
 }
 
+/** The codes of the fees stored for these transactions. */
+async function storedFeeCodes(
+  trx: Trx,
+  ctx: TenantContext,
+  channelAccountId: string,
+  refs: readonly string[],
+): Promise<Set<string>> {
+  const { rows } = await sql<{ code: string }>`
+    SELECT DISTINCT code FROM app.channel_entries
+     WHERE workspace_id = ${ctx.workspaceId}::uuid
+       AND channel_account_id = ${channelAccountId}::uuid
+       AND transaction_ref = ANY (${refs}::text[]) AND kind = 'fee'`.execute(trx);
+  return new Set(rows.map((r) => r.code));
+}
+
+/** Nothing to correct. The day is London's: another minute, or another way to write it, is none. */
+const isSame = (old: ChannelEntry, now: ChannelEntry): boolean =>
+  old.amount === now.amount &&
+  old.vat === now.vat &&
+  old.orderRef === now.orderRef &&
+  londonDate(old.postedAt) === londonDate(now.postedAt);
+
 /** The last row of each line: an odd revision is what counts, an even one undid it. */
 async function liveEntries(
   trx: Trx,
@@ -835,14 +872,14 @@ async function liveEntries(
   return out;
 }
 
-/** The row that takes `old` back, in the payout the transaction is in now. */
-function undo(old: StoredEntry, now: ChannelEntry | undefined): NewEntry {
+/** The row that takes `old` back on its own day, in the payout the transaction is in now. */
+function undo(old: StoredEntry, now: ChannelHead): NewEntry {
   return {
     ...old,
     revision: old.revision + 1,
     amount: -old.amount,
     vat: old.vat === null ? null : -old.vat,
-    payoutRef: now?.payoutRef ?? old.payoutRef,
+    payoutRef: now.payoutRef ?? old.payoutRef,
     ...(old.fee === undefined
       ? {}
       : {

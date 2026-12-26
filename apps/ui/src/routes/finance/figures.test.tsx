@@ -18,6 +18,7 @@ import { FeesPage } from './fees.tsx';
 import { PayoutsPage } from './payouts.tsx';
 import {
   changeText,
+  filingNews,
   isAsSent,
   leftOut,
   periodToShow,
@@ -340,6 +341,29 @@ describe('profit and loss', () => {
     expect(whereIncomeWent({ ...pnl, totals: { ...pnl.totals, net_profit_pence: -1 } })).toBeNull();
   });
 
+  it('[PRF-5] [PL-1] says how many order lines stand at a stand-in VAT rate, and nothing at none', async () => {
+    const { unmount } = show(ProfitAndLossPage);
+    const notes = await screen.findByRole('list', { name: 'What can still change' });
+    expect(notes.textContent).toContain(
+      '4 order lines have no VAT rate yet, so a stand-in rate counts.',
+    );
+    unmount();
+    const real = await mock<ProfitAndLoss>('/profit-and-loss?from=2026-11-01&to=2026-11-30');
+    const say = async (lines: number) => {
+      answer = (_, path) =>
+        path.endsWith('/profit-and-loss')
+          ? Response.json({ ...real, lines_without_cogs: 0, lines_with_provisional_vat: lines })
+          : undefined;
+      const view = show(ProfitAndLossPage);
+      await screen.findByRole('table', { name: 'Profit and loss' });
+      const text = screen.queryByRole('list', { name: 'What can still change' })?.textContent;
+      view.unmount();
+      return text;
+    };
+    expect(await say(1)).toMatch(/^1 order line has no VAT rate yet/);
+    expect(await say(0)).toBeUndefined();
+  });
+
   it('[PL-1] another company never shows the figures of the one before under its name', async () => {
     app.companyId = 'co_1';
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -426,6 +450,57 @@ describe('VAT', () => {
     const keys = sent.filter((s) => s.path.endsWith('/file')).map((s) => s.body.figures_key);
     expect(new Set(keys).size).toBe(2);
     expect(await screen.findByText('These are the figures as filed.')).toBeTruthy();
+  });
+
+  it('[VQ-3] when only a check changed, it says what is new and asks again', async () => {
+    app.companyId = 'co_1';
+    show(VatPage);
+    await click('Mark as filed');
+    const dialog = await screen.findByRole('dialog');
+    // A new undecided fee type came in meanwhile: no amount is another one.
+    const file = /\/vat\/companies\/co_1\/file$/;
+    let refused = false;
+    answer = (method, path) => {
+      if (method === 'POST' && file.test(path) && !refused) {
+        refused = true;
+        return refuse(409, 'figures_changed', 'Something changed since you looked.');
+      }
+      return undefined;
+    };
+    const before = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: Request, init?: RequestInit) => {
+      const res = await before(input, init);
+      if (!refused || !new URL(input.url).pathname.endsWith('/co_1/settlement')) return res;
+      const s = (await res.json()) as VatSettlement;
+      return Response.json({
+        ...s,
+        figures_key: 'f'.repeat(64),
+        checks: { ...s.checks, undecided_fee_types: s.checks.undecided_fee_types + 1 },
+      });
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'File and lock' }));
+    expect(await within(dialog).findByText(/Every amount is the same/)).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/The figures changed|was £/);
+    expect(dialog.textContent).toMatch(/Changed, was \d+: \d+ fee types are not decided/);
+    expect(toast).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'File and lock anyway' }));
+    await waitFor(() => {
+      expect(sent.filter((x) => file.test(x.path)).at(-1)?.body.figures_key).toBe('f'.repeat(64));
+    });
+  });
+
+  it('[VQ-3] tells a changed amount, a changed check and other things to check apart', () => {
+    const fig = (amount_pence: number) =>
+      [{ line: 'sales', rate_bp: 2_000, amount_pence }] as unknown as VatSettlement['figures'];
+    const seen = {
+      figures: fig(100),
+      accounts: [],
+      checks: { undecided_fee_types: 0, provisional_order_lines: 2, late_rows: 0 },
+    };
+    const checks = { ...seen.checks, undecided_fee_types: 1 };
+    expect(filingNews({ ...seen, checks }, seen)).toBe('checks');
+    expect(filingNews({ ...seen, checks, figures: fig(101) }, seen)).toBe('figures');
+    expect(filingNews({ ...seen }, seen)).toBe('others');
   });
 
   it('[VQ-3] unlocking needs a reason of 10 characters, and the history keeps it', async () => {

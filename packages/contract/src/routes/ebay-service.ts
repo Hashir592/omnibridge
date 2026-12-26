@@ -235,8 +235,8 @@ export const EbayFeedbackSchema = z
     rating: EbayFeedbackRatingSchema,
     comment: z.string().nullable(),
     /**
-     * The comment was deleted on an eBay deletion notice or an erasure request (ADR-109). It takes no
-     * reply. False with no comment: the buyer left only a rating, which can be answered.
+     * The comment was deleted on an eBay deletion notice, on an erasure request (ADR-109) or by an
+     * admin (`clearEbayFeedbackText`). It takes no reply. False with no comment: the buyer left only a rating, which can be answered.
      */
     comment_removed: z.boolean(),
     left_at: At,
@@ -322,6 +322,23 @@ export const replyEbayFeedback = defineRoute({
   ...serviceTab,
 });
 
+/**
+ * DEL-4: a buyer asks for their words to go and points at the feedback. The comment and our reply are
+ * deleted for good, and no later read brings them back; the rating stays. Admins only; audited
+ * without the words. It does not change eBay's own page. Safe to send again: it answers the feedback
+ * as it is.
+ */
+export const clearEbayFeedbackText = defineRoute({
+  id: 'clearEbayFeedbackText',
+  method: 'POST',
+  path: '/customer-service/ebay/feedback/:feedbackId/clear-text',
+  summary: 'Delete the text of one eBay feedback for good',
+  params: z.object({ feedbackId: z.uuid() }),
+  responses: { 200: EbayFeedbackSchema },
+  ...serviceTab,
+  adminOnly: true,
+});
+
 // ---- Health (HLT-2 to HLT-5) -------------------------------------------------------------------
 
 /** eBay's own seller levels. OmniBridge works out no score or band of its own (HLT-2). */
@@ -399,5 +416,6 @@ export const ebayServiceRoutes = [
   listEbayFeedback,
   getEbayFeedbackCounts,
   replyEbayFeedback,
+  clearEbayFeedbackText,
   getEbayHealth,
 ] as const;

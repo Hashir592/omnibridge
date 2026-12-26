@@ -39,6 +39,10 @@ export function authHandlers(auth: AuthService | undefined): Handlers<typeof aut
       acceptTerms: unavailable,
       signOut: unavailable,
       signOutEverywhere: unavailable,
+      getSignup: unavailable,
+      startSignup: unavailable,
+      getSignupLink: unavailable,
+      completeSignup: unavailable,
     };
   }
   return {
@@ -68,6 +72,23 @@ export function authHandlers(auth: AuthService | undefined): Handlers<typeof aut
     forgotPassword: ({ request, body }) => {
       auth.forgotPassword(body.email, request.ip);
       return Promise.resolve({ status: 202, body: null, headers: headers() });
+    },
+    getSignup: async () => {
+      await auth.signupOpen();
+      return { status: 204, body: null, headers: headers() };
+    },
+    startSignup: async ({ request, body }) => {
+      await auth.startSignup(body.email, request.ip);
+      return { status: 202, body: null, headers: headers() };
+    },
+    getSignupLink: async ({ params }) => ({
+      status: 200,
+      body: await auth.signupInfo(params.token),
+      headers: headers(),
+    }),
+    completeSignup: async ({ body, request }) => {
+      const { body: result, cookies } = await auth.completeSignup(body, request.ip);
+      return { status: 200, body: result, headers: headers(cookies) };
     },
     getPasswordReset: async ({ params }) => ({
       status: 200,

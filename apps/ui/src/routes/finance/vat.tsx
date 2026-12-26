@@ -41,6 +41,7 @@ import {
   type OpenFigure,
 } from './figures-parts.tsx';
 import {
+  filingNews,
   PERIOD_STATE,
   periodToShow,
   rangeProblem,
@@ -49,6 +50,7 @@ import {
   vatLineNote,
   vatLineText,
   vatSide,
+  type FilingNews,
   type VatSide,
 } from './figures-rules.ts';
 import {
@@ -478,13 +480,16 @@ function Settlement({
 
 const count = (n: number, one: string, many: string) => `${formatInt(n)} ${n === 1 ? one : many}`;
 
+type VatChecks = VatSettlement['checks'];
+type CheckLine = { key: keyof VatChecks; text: ReactNode };
+
 /** What to look at before filing. None of it stops the filing. */
-function checkLines(c: VatSettlement['checks']): Array<{ key: string; text: ReactNode }> {
+function checkLines(c: VatChecks): CheckLine[] {
   return [
     ...(c.undecided_fee_types > 0
       ? [
           {
-            key: 'types',
+            key: 'undecided_fee_types' as const,
             text: (
               <>
                 {count(c.undecided_fee_types, 'fee type is', 'fee types are')} not decided, so no
@@ -504,7 +509,7 @@ function checkLines(c: VatSettlement['checks']): Array<{ key: string; text: Reac
     ...(c.provisional_order_lines > 0
       ? [
           {
-            key: 'rates',
+            key: 'provisional_order_lines' as const,
             text: `${count(c.provisional_order_lines, 'order line has', 'order lines have')} no VAT rate yet, so a stand-in rate counts.`,
           },
         ]
@@ -512,25 +517,61 @@ function checkLines(c: VatSettlement['checks']): Array<{ key: string; text: Reac
     ...(c.late_rows > 0
       ? [
           {
-            key: 'late',
+            key: 'late_rows' as const,
             text: `${count(c.late_rows, 'row belongs', 'rows belong')} to an earlier period that was filed already, and ${c.late_rows === 1 ? 'counts' : 'count'} here.`,
           },
         ]
       : []),
   ];
 }
+const NO_MORE: Record<keyof VatChecks, string> = {
+  undecided_fee_types: 'No fee type waits for a decision any more.',
+  provisional_order_lines: 'No order line waits for its VAT rate any more.',
+  late_rows: 'No row of an earlier period counts here any more.',
+};
 
-function Checks({ checks, filed = false }: { checks: VatSettlement['checks']; filed?: boolean }) {
+/** `was`: the checks the admin saw before, so that what is new stands out. */
+function Checks({
+  checks,
+  was,
+  filed = false,
+}: {
+  checks: VatChecks;
+  was?: VatChecks | undefined;
+  filed?: boolean;
+}) {
   const lines = checkLines(checks);
-  if (lines.length === 0) return null;
+  const gone = (Object.keys(NO_MORE) as Array<keyof VatChecks>).filter(
+    (k) => was && was[k] > 0 && checks[k] === 0,
+  );
+  if (lines.length === 0 && gone.length === 0) return null;
   return (
     <div className="border-b border-divider px-5 py-3.5">
       <h3 className="text-13 font-medium">{filed ? 'Noted' : 'To check before you file'}</h3>
       <ul className="mt-2 flex flex-col gap-1.5">
-        {lines.map((l) => (
-          <li key={l.key} className="flex items-start gap-2 text-13">
-            <span aria-hidden className="mt-[7px] size-1.5 shrink-0 rounded-full bg-warning" />
-            <span>{l.text}</span>
+        {lines.map((l) => {
+          const changed = was !== undefined && was[l.key] !== checks[l.key];
+          return (
+            <li key={l.key} className="flex items-start gap-2 text-13">
+              <span aria-hidden className="mt-[7px] size-1.5 shrink-0 rounded-full bg-warning" />
+              <span>
+                {changed && (
+                  <span className="font-semibold">
+                    {was[l.key] === 0 ? 'New: ' : `Changed, was ${formatInt(was[l.key])}: `}
+                  </span>
+                )}
+                {l.text}
+              </span>
+            </li>
+          );
+        })}
+        {gone.map((k) => (
+          <li key={k} className="flex items-start gap-2 text-13">
+            <span aria-hidden className="mt-[7px] size-1.5 shrink-0 rounded-full bg-success" />
+            <span>
+              <span className="font-semibold">Changed, was {formatInt(was?.[k] ?? 0)}: </span>
+              {NO_MORE[k]}
+            </span>
           </li>
         ))}
       </ul>
@@ -626,7 +667,10 @@ function History({ history }: { history: VatSettlement['history'] }) {
   );
 }
 
-/** VQ-3: files the figures the admin sees here. If they changed meanwhile, it shows the new ones. */
+/**
+ * VQ-3: files what the admin sees here. If a figure or a check changed meanwhile, it shows what is new
+ * and asks again.
+ */
 function FileDialog({
   settlement: s,
   onClose,
@@ -640,6 +684,7 @@ function FileDialog({
   const [seen, setSeen] = useState(s);
   const changed = seen.figures_key !== s.figures_key;
   const [refused, setRefused] = useState(false);
+  const news = changed ? filingNews(s, seen) : null;
   const file = () =>
     f.submit(
       () => figuresApi.file(s.company_id, { from: s.from, to: s.to }, s.figures_key),
@@ -679,16 +724,22 @@ function FileDialog({
               void file();
             }}
           >
-            {changed ? 'File the new figures' : 'File and lock'}
+            {news === 'figures'
+              ? 'File the new figures'
+              : news
+                ? 'File and lock anyway'
+                : 'File and lock'}
           </Button>
         </>
       }
     >
       <div className="flex flex-col gap-4">
-        {(changed || refused) && (
-          <InlineError>The figures changed since you looked. Check the new ones first.</InlineError>
+        {(news ?? refused) && (
+          <InlineError>
+            {news ? NEWS[news] : 'Something changed since you looked. Reading it again…'}
+          </InlineError>
         )}
-        <dl className="num grid grid-cols-3 gap-4">
+        <dl className="num grid gap-x-4 gap-y-2.5 sm:grid-cols-3">
           {(
             [
               ['VAT owed', s.payable_pence, seen.payable_pence],
@@ -700,25 +751,37 @@ function FileDialog({
               ],
             ] as const
           ).map(([label, now, was]) => (
-            <div key={label}>
+            // On a phone a label and its amount share a line: three columns do not fit there.
+            <div
+              key={label}
+              className="flex flex-wrap items-baseline justify-between gap-x-4 sm:block"
+            >
               <dt className="text-xs text-ink-muted">{label}</dt>
-              <dd className="mt-1 text-lg font-semibold">{formatPence(now)}</dd>
+              <dd className="text-lg font-semibold sm:mt-1">{formatPence(now)}</dd>
               {changed && now !== was && (
-                <dd className="text-xs text-ink-muted">was {formatPence(was)}</dd>
+                <dd className="w-full text-right text-xs text-ink-muted sm:text-left">
+                  was {formatPence(was)}
+                </dd>
               )}
             </div>
           ))}
         </dl>
-        {checkLines(s.checks).length > 0 && (
-          <div className="-mx-5 border-t border-divider">
-            <Checks checks={s.checks} />
-          </div>
-        )}
+        <div className="-mx-5 -mb-2 border-t border-divider empty:hidden [&>div]:border-b-0">
+          <Checks checks={s.checks} was={changed ? seen.checks : undefined} />
+        </div>
         {f.refusal && <InlineError>{f.refusal}</InlineError>}
       </div>
     </Dialog>
   );
 }
+
+const NEWS: Record<FilingNews, string> = {
+  figures: 'The figures changed since you looked. Check the new ones first.',
+  checks:
+    'Every amount is the same, but what there is to check changed since you looked. Look at it below, then file or cancel.',
+  others:
+    'Every amount is the same, but other fee types or order lines are waiting to be checked than when you looked. Look at them first, then file or cancel.',
+};
 
 function UnlockDialog({
   settlement: s,

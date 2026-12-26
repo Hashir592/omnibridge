@@ -79,6 +79,15 @@
 
    It then clears the feedback again, and puts back the record of each erasure request, so that a later report brings no erased comment back. It prints how much feedback and how many accounts it covered, and it is safe to run twice.
 
+   **Words that an admin deleted by hand after the dump was taken are back** ("Feedback text deleted" in the audit log, DEL-4). The journal does not know them. If the old database can still be read, list them there before it goes:
+
+   ```sql
+   SELECT occurred_at, workspace_id, entity_id, after->>'provider' AS provider
+     FROM app.audit_events WHERE action = 'feedback.text_cleared' ORDER BY occurred_at;
+   ```
+
+   If it cannot, tell the admins of each workspace the time of the dump, so that they delete the words again.
+
    **If the dump is older than an eBay termination,** the console does not show the termination any more. After step 7, start it again there (Platform console, eBay termination). It covers every eBay account, the ones deleted again above included, and gives a new certificate.
 
 6. **Run the marker scan** (AT-9): `node scripts/lib/marker-scan.mjs <files>` over a plain dump of db-main and the logs. Any hit stops the restore: report it, do not start the apps.

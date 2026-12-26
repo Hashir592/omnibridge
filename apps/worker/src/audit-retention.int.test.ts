@@ -195,6 +195,7 @@ describe('audit retention job (AUD-3)', () => {
         'housekeeping.daily-sweep': () => Promise.resolve(),
         'pii.expiry-sweep': () => Promise.resolve(),
         'notify.platform-email-sweep': () => Promise.resolve(),
+        'auth.signup-mails': () => Promise.resolve(),
         'security.scan-sweep': () => Promise.resolve(),
         'platform.health-digest': () => Promise.resolve(),
         'outbound.recover-sweep': () => Promise.resolve(),
@@ -240,6 +241,8 @@ describe('audit retention job (AUD-3)', () => {
         expect.objectContaining({ name: 'forecast.daily-sweep', cron: '30 5 * * *' }),
         // T-1401: reminders that are due (TOOL-1), every minute.
         expect.objectContaining({ name: 'reminders.due-sweep', cron: '* * * * *' }),
+        // T-0205: the sign-up links (TEN-8), every minute.
+        expect.objectContaining({ name: 'auth.signup-mails', cron: '* * * * *' }),
         // T-1801: the Amazon accounts' hourly watch (AMZ-12, AT-11) and the app's daily limits
         // (AMZ-2, AMZ-10).
         expect.objectContaining({ name: 'amazon.watch-sweep', cron: '23 * * * *' }),

@@ -24,7 +24,7 @@ import {
   type AdsProfile,
 } from './api.ts';
 import { Failed, useAdsSearch } from './parts.tsx';
-import { BID_STRATEGY, MATCH, PROBLEM } from './rules.ts';
+import { BID_STRATEGY, DRAFT_PART, draftProblem, MATCH, resumeFailed } from './rules.ts';
 import {
   campaignBody,
   emptyCampaign,
@@ -498,14 +498,7 @@ function CheckStep({
   );
 }
 
-const PARTS: Array<[AdsCampaignDraft['step'], string]> = [
-  ['campaign', 'The campaign, paused'],
-  ['ad_group', 'The ad group'],
-  ['products', 'The products'],
-  ['keywords', 'The bids and keywords'],
-  ['negatives', 'The negatives'],
-  ['switch_on', 'Switched on'],
-];
+const PARTS = Object.entries(DRAFT_PART) as Array<[AdsCampaignDraft['step'], string]>;
 
 /** How far the new campaign is. It goes on at Amazon when this is closed. */
 function Progress({ id, onClose }: { id: string; onClose: () => void }) {
@@ -529,8 +522,13 @@ function Progress({ id, onClose }: { id: string; onClose: () => void }) {
     setFailure(null);
     const r = await adsApi.resumeDraft(id).catch(() => undefined);
     setBusy(false);
-    if (r?.ok) qc.setQueryData(['ads', 'draft', id], r.body);
-    else setFailure('It could not go on. Try again in a few minutes.');
+    if (r?.ok) {
+      qc.setQueryData(['ads', 'draft', id], r.body);
+      return;
+    }
+    setFailure(resumeFailed((r?.body as ApiProblem | undefined)?.code));
+    // Somebody else was first, or it is gone: show how it stands now.
+    if (r?.status === 404 || r?.status === 409) void q.refetch();
   };
   return (
     <Dialog
@@ -616,11 +614,7 @@ function Progress({ id, onClose }: { id: string; onClose: () => void }) {
           </ol>
           {d.problem && (
             <div className="mt-4">
-              <InlineError>
-                {d.problem === 'refused_by_amazon'
-                  ? 'Amazon refused this part. Look at the campaign in the Amazon Ads console if it stops here again.'
-                  : PROBLEM[d.problem]}
-              </InlineError>
+              <InlineError>{draftProblem(d.problem)}</InlineError>
             </div>
           )}
           {failure && (

@@ -1541,6 +1541,27 @@
         },
         "required": ["group_midnight_grace_hours"]
       },
+      "WorkspaceSetupInput": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": ["mfa", "companies", "channels", "carriers", "users"]
+                },
+                "state": { "type": "string", "enum": ["todo", "done", "skipped"] }
+              },
+              "required": ["step", "state"]
+            }
+          },
+          "finished": { "type": "boolean" }
+        },
+        "required": ["steps", "finished"]
+      },
       "FigureRowInput": {
         "type": "object",
         "properties": {
@@ -2125,7 +2146,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "lines_with_provisional_vat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
         },
         "required": [
           "company_ids",
@@ -2144,7 +2170,8 @@
           "carrier_invoices_left_out_pence",
           "ad_payout_charges_left_out_pence",
           "ad_invoices_left_out_pence",
-          "lines_without_cogs"
+          "lines_without_cogs",
+          "lines_with_provisional_vat"
         ]
       },
       "FinanceReportInput": {
@@ -5944,6 +5971,19 @@
         "properties": { "next": { "type": "string", "enum": ["workspace_picker", "app"] } },
         "required": ["next"]
       },
+      "SignupInfoInput": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string" },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "existingUser": { "type": "boolean" }
+        },
+        "required": ["email", "expiresAt", "existingUser"]
+      },
       "VatTypeInput": { "type": "string", "enum": ["standard", "reduced", "zero", "no_vat"] },
       "DimensionsInput": {
         "type": "object",
@@ -8627,6 +8667,56 @@
           "accounts_done",
           "records_deleted"
         ]
+      },
+      "PlatformAuditEventInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "result": { "type": "string", "enum": ["done", "refused"] },
+          "action": { "type": "string" },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": { "type": ["string", "null"] }
+                },
+                "required": ["id", "name"]
+              },
+              { "type": "null" }
+            ]
+          },
+          "details": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": { "type": ["string", "number", "boolean"] }
+          }
+        },
+        "required": ["id", "at", "result", "action", "user_id", "workspace", "details"]
       },
       "BuyerIdentifiersInput": {
         "type": "object",
@@ -12554,6 +12644,29 @@
         "required": ["group_midnight_grace_hours"],
         "additionalProperties": false
       },
+      "WorkspaceSetup": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "step": {
+                  "type": "string",
+                  "enum": ["mfa", "companies", "channels", "carriers", "users"]
+                },
+                "state": { "type": "string", "enum": ["todo", "done", "skipped"] }
+              },
+              "required": ["step", "state"],
+              "additionalProperties": false
+            }
+          },
+          "finished": { "type": "boolean" }
+        },
+        "required": ["steps", "finished"],
+        "additionalProperties": false
+      },
       "FigureRow": {
         "type": "object",
         "properties": {
@@ -13144,7 +13257,12 @@
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
           },
-          "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "lines_without_cogs": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "lines_with_provisional_vat": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
         },
         "required": [
           "company_ids",
@@ -13163,7 +13281,8 @@
           "carrier_invoices_left_out_pence",
           "ad_payout_charges_left_out_pence",
           "ad_invoices_left_out_pence",
-          "lines_without_cogs"
+          "lines_without_cogs",
+          "lines_with_provisional_vat"
         ],
         "additionalProperties": false
       },
@@ -17092,6 +17211,20 @@
         "required": ["next"],
         "additionalProperties": false
       },
+      "SignupInfo": {
+        "type": "object",
+        "properties": {
+          "email": { "type": "string" },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "existingUser": { "type": "boolean" }
+        },
+        "required": ["email", "expiresAt", "existingUser"],
+        "additionalProperties": false
+      },
       "VatType": { "type": "string", "enum": ["standard", "reduced", "zero", "no_vat"] },
       "Dimensions": {
         "type": "object",
@@ -19867,6 +20000,58 @@
         ],
         "additionalProperties": false
       },
+      "PlatformAuditEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "result": { "type": "string", "enum": ["done", "refused"] },
+          "action": { "type": "string" },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "workspace": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "name": { "type": ["string", "null"] }
+                },
+                "required": ["id", "name"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "details": {
+            "type": "object",
+            "propertyNames": { "type": "string" },
+            "additionalProperties": { "type": ["string", "number", "boolean"] }
+          }
+        },
+        "required": ["id", "at", "result", "action", "user_id", "workspace", "details"],
+        "additionalProperties": false
+      },
       "BuyerIdentifiers": {
         "type": "object",
         "properties": {
@@ -22478,6 +22663,69 @@
             }
           }
         }
+      },
+      "post": {
+        "operationId": "addCompany",
+        "summary": "Add a company to your own workspace",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "legal_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "trading_name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "company_number": {
+                    "anyOf": [{ "type": "string", "pattern": "^[A-Z0-9]{8}$" }, { "type": "null" }]
+                  },
+                  "vat_number": {
+                    "anyOf": [
+                      { "type": "string", "pattern": "^GB([0-9]{9}|[0-9]{12})$" },
+                      { "type": "null" }
+                    ]
+                  },
+                  "registered_address": { "$ref": "#/components/schemas/AddressInput" },
+                  "vat_period": {
+                    "type": "string",
+                    "enum": ["stagger_1", "stagger_2", "stagger_3", "monthly"]
+                  },
+                  "is_fulfilment_provider": { "type": "boolean" },
+                  "is_purchasing_company": { "type": "boolean" },
+                  "badge_colour": { "type": "string", "pattern": "^#[0-9A-F]{6}$" }
+                },
+                "required": ["legal_name", "trading_name", "registered_address"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "201": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Created" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
       }
     },
     "/companies/{companyId}": {
@@ -22632,6 +22880,94 @@
             "description": "Default Response",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSettings" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/setup": {
+      "get": {
+        "operationId": "getWorkspaceSetup",
+        "summary": "The first-run wizard: which steps are done or skipped",
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSetup" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/workspace/setup/steps/{step}": {
+      "put": {
+        "operationId": "putWorkspaceSetupStep",
+        "summary": "Skip a step of the first-run wizard, or take it up again",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "skipped": { "type": "boolean" } },
+                "required": ["skipped"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["mfa", "companies", "channels", "carriers", "users"]
+            },
+            "in": "path",
+            "name": "step",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "settings",
+          "adminOnly": true,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/WorkspaceSetup" } }
             }
           },
           "4XX": {
@@ -22863,9 +23199,13 @@
                 "health.thresholds_changed",
                 "website.settings_changed",
                 "website.keys_reissued",
+                "feedback.text_cleared",
                 "workspace.status_changed",
                 "workspace.module_changed",
                 "workspace.settings_changed",
+                "workspace.signed_up",
+                "workspace.setup_step_changed",
+                "company.added",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -22951,6 +23291,7 @@
                 "outbound_write",
                 "ebay_conversation",
                 "amazon_conversation",
+                "feedback",
                 "company",
                 "master_sku",
                 "stock_take",
@@ -23102,9 +23443,13 @@
                 "health.thresholds_changed",
                 "website.settings_changed",
                 "website.keys_reissued",
+                "feedback.text_cleared",
                 "workspace.status_changed",
                 "workspace.module_changed",
                 "workspace.settings_changed",
+                "workspace.signed_up",
+                "workspace.setup_step_changed",
+                "company.added",
                 "company.edited",
                 "kill_switch.changed",
                 "stock.adjusted",
@@ -23190,6 +23535,7 @@
                 "outbound_write",
                 "ebay_conversation",
                 "amazon_conversation",
+                "feedback",
                 "company",
                 "master_sku",
                 "stock_take",
@@ -23978,6 +24324,159 @@
         },
         "responses": {
           "204": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup": {
+      "get": {
+        "operationId": "getSignup",
+        "summary": "Whether open sign-up is on",
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "204": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "startSignup",
+        "summary": "Email a sign-up link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "email": { "type": "string", "minLength": 3, "maxLength": 254 } },
+                "required": ["email"]
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "202": { "description": "Default Response" },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup/{token}": {
+      "get": {
+        "operationId": "getSignupLink",
+        "summary": "A sign-up link",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 16, "maxLength": 128 },
+            "in": "path",
+            "name": "token",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SignupInfo" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/auth/signup/complete": {
+      "post": {
+        "operationId": "completeSignup",
+        "summary": "Make a workspace from a sign-up link",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": { "type": "string", "minLength": 16, "maxLength": 128 },
+                  "workspaceName": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+                  "password": { "type": "string", "minLength": 1, "maxLength": 1024 }
+                },
+                "required": ["token", "workspaceName", "password"]
+              }
+            }
+          }
+        },
+        "x-permissions": {
+          "auth": "public",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SignInResult" } }
+            }
+          },
           "4XX": {
             "description": "Client error (RFC 9457 problem)",
             "content": {
@@ -26601,6 +27100,130 @@
             "content": {
               "application/octet-stream": {
                 "schema": { "type": "string", "format": "binary", "description": "File bytes" }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/platform/audit": {
+      "get": {
+        "operationId": "listPlatformAudit",
+        "summary": "The platform audit, newest first",
+        "parameters": [
+          {
+            "schema": { "default": 1, "type": "integer", "minimum": 1, "maximum": 500 },
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "Page number, from 1 to 500"
+          },
+          {
+            "schema": { "default": 50, "type": "number" },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Rows per page: 20, 50, 100 (default 50)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "from",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            },
+            "in": "query",
+            "name": "to",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "workspace_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "user_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"
+            },
+            "in": "query",
+            "name": "action",
+            "required": false
+          },
+          {
+            "schema": { "type": "string", "enum": ["done", "refused"] },
+            "in": "query",
+            "name": "result",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "platform",
+          "tab": "none",
+          "adminOnly": false,
+          "companyScoped": false
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/PlatformAuditEvent" }
+                    },
+                    "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "totalCapped": { "type": "boolean" }
+                  },
+                  "required": ["items", "page", "limit", "total", "totalCapped"],
+                  "additionalProperties": false
+                }
               }
             }
           },
@@ -37987,6 +38610,95 @@
         }
       }
     },
+    "/advertising/campaign-drafts": {
+      "get": {
+        "operationId": "listAdsCampaignDrafts",
+        "summary": "New campaigns that are not finished",
+        "parameters": [
+          {
+            "schema": { "default": 1, "type": "integer", "minimum": 1, "maximum": 500 },
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "description": "Page number, from 1 to 500"
+          },
+          {
+            "schema": { "default": 50, "type": "number" },
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "description": "Rows per page: 20, 50, 100 (default 50)"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "company_id",
+            "required": false
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "query",
+            "name": "profile_id",
+            "required": false
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "advertising",
+          "adminOnly": false,
+          "companyScoped": true,
+          "module": "advertising"
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/AdsCampaignDraft" }
+                    },
+                    "page": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+                    "limit": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "total": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+                    "totalCapped": { "type": "boolean" }
+                  },
+                  "required": ["items", "page", "limit", "total", "totalCapped"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
     "/advertising/campaign-drafts/{draftId}": {
       "get": {
         "operationId": "getAdsCampaignDraft",
@@ -40249,6 +40961,50 @@
         }
       }
     },
+    "/customer-service/amazon/feedback/{feedbackId}/clear-text": {
+      "post": {
+        "operationId": "clearAmazonFeedbackText",
+        "summary": "Delete the text of one Amazon feedback for good",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "feedbackId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "customer-service",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/AmazonFeedback" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
     "/customer-service/amazon/review-requests": {
       "get": {
         "operationId": "getReviewRequests",
@@ -40904,6 +41660,50 @@
         },
         "responses": {
           "202": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/EbayFeedback" } }
+            }
+          },
+          "4XX": {
+            "description": "Client error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          },
+          "5XX": {
+            "description": "Server error (RFC 9457 problem)",
+            "content": {
+              "application/problem+json": { "schema": { "$ref": "#/components/schemas/Problem" } }
+            }
+          }
+        }
+      }
+    },
+    "/customer-service/ebay/feedback/{feedbackId}/clear-text": {
+      "post": {
+        "operationId": "clearEbayFeedbackText",
+        "summary": "Delete the text of one eBay feedback for good",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            },
+            "in": "path",
+            "name": "feedbackId",
+            "required": true
+          }
+        ],
+        "x-permissions": {
+          "auth": "session",
+          "tab": "customer-service",
+          "adminOnly": true,
+          "companyScoped": true
+        },
+        "responses": {
+          "200": {
             "description": "Default Response",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/EbayFeedback" } }

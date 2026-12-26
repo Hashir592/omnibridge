@@ -11,8 +11,8 @@ import { Select } from '../../kit/Select.tsx';
 import { EmptyState } from '../../kit/states.tsx';
 import { MoneyCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
-import { ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
+import { dayChips, ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { formatUkDate } from '../../lib/dates.ts';
 import { formatDateTime, formatPence } from '../../lib/format.ts';
 import type { PageSize } from '../../lib/paging.ts';
@@ -261,6 +261,20 @@ function TransferList() {
   return (
     <>
       <ListToolbar
+        phoneChips={[
+          ...(search.type
+            ? [
+                {
+                  key: 'type',
+                  label: TRANSFER_TYPE[search.type],
+                  onRemove: () => {
+                    set({ type: undefined });
+                  },
+                },
+              ]
+            : []),
+          ...dayChips(search, set),
+        ]}
         views={
           <ViewTabs
             label="Transfer views"
@@ -337,6 +351,7 @@ function TransferList() {
         error={<LoadFailed what="Transfers" retry={() => void q.refetch()} />}
       />
       <Pager
+        status={pagerStatus(q)}
         page={page}
         size={size}
         total={q.data?.total ?? 0}

@@ -208,11 +208,11 @@ function periodsOf(companyId: string): VatPeriod[] {
   return out;
 }
 
-/** Stands for the figures: another figure, another key. */
-function keyOf(figures: VatFigure[]): string {
+/** As the server's: another figure or another check, another key. */
+function keyOf(figures: VatFigure[], checks: VatSettlement['checks']): string {
   let h = 0x811c9dc5;
   let out = '';
-  const text = JSON.stringify(figures);
+  const text = JSON.stringify([figures, checks]);
   while (out.length < 64) {
     for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0;
     out += h.toString(16).padStart(8, '0');
@@ -237,13 +237,18 @@ function settlement(companyId: string, from: string, to: string): VatSettlement 
       )
       .map((f) => f.fee_type.id),
   ).size;
+  const checks = {
+    undecided_fee_types: undecided,
+    provisional_order_lines: period?.state === 'open' && companyId === 'co_1' ? 4 : 0,
+    late_rows: rows.filter((r) => r.counted_on !== null).length,
+  };
   return {
     company_id: companyId,
     from,
     to,
     ...all,
     period,
-    figures_key: keyOf(all.figures),
+    figures_key: keyOf(all.figures, checks),
     from_filing: period?.state === 'filed',
     accounts: accounts
       .filter((a) => a.companyId === companyId && rows.some((r) => r.channel_account_id === a.id))
@@ -255,11 +260,7 @@ function settlement(companyId: string, from: string, to: string): VatSettlement 
           false,
         ),
       })),
-    checks: {
-      undecided_fee_types: undecided,
-      provisional_order_lines: period?.state === 'open' && companyId === 'co_1' ? 4 : 0,
-      late_rows: rows.filter((r) => r.counted_on !== null).length,
-    },
+    checks,
     history: filings.get(filingKey(companyId, from)) ?? [],
   };
 }
@@ -962,6 +963,7 @@ export const financeFigureHandlers = [
       ad_payout_charges_left_out_pence: 0,
       ad_invoices_left_out_pence: 0,
       lines_without_cogs: cogs && rows.length > 0 && ids.includes('co_1') ? 3 : 0,
+      lines_with_provisional_vat: rows.length > 0 && ids.includes('co_1') ? 4 : 0,
     });
   }),
   http.get('*/api/finance/profit-and-loss/rows', ({ request }) => {

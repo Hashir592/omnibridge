@@ -1,0 +1,16 @@
+# The load test's own stack (T-2101): project omnibridge-load, on top of compose.yaml and
+# compose.dev.yaml. Its own volumes and networks, so it never meets the dev stack or its data.
+# scripts/load-test.sh starts only web, worker, provider-mocks and what they need: no host port.
+networks:
+  ob_edge:
+    name: load_edge
+    ipam: !override
+      config:
+        - subnet: 10.205.0.0/24
+          gateway: 10.205.0.1
+  ob_app: { name: load_app }
+  ob_db: { name: load_db }
+  ob_pii: { name: load_pii }
+  ob_vault: { name: load_vault }
+  ob_mocks: { name: load_mocks }
+  scan_ob: { name: load_scan }

@@ -12,7 +12,7 @@ import { EmptyState, ErrorState } from '../kit/states.tsx';
 import { useToast } from '../kit/Toast.tsx';
 import { EmptyCell, Sub } from '../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../kit/table/DataTable.tsx';
-import { Pager } from '../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../kit/table/Pager.tsx';
 import { ColumnPicker, ListToolbar, SearchBox, ViewTabs } from '../kit/table/Toolbar.tsx';
 import { cn } from '../lib/cn.ts';
 import { formatInt, londonDayKey } from '../lib/format.ts';
@@ -326,6 +326,7 @@ function Forecasting() {
         }
       />
       <Pager
+        status={pagerStatus(q)}
         page={page}
         size={size}
         total={q.data?.total ?? 0}

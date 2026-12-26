@@ -14,7 +14,7 @@ import { EmptyState, ErrorState } from '../../kit/states.tsx';
 import { useToast } from '../../kit/Toast.tsx';
 import { DateCell, Sub } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
 import {
   FilterChips,
   ListToolbar,
@@ -329,6 +329,7 @@ function Listings() {
       />
 
       <ListToolbar
+        filterCount={chips.length}
         views={
           <ViewTabs
             label="Listing views"
@@ -410,6 +411,7 @@ function Listings() {
       />
 
       <Pager
+        status={pagerStatus(query)}
         page={page}
         size={size}
         total={total}

@@ -808,6 +808,16 @@ export const notifyPlatformEmailSweepJob = definePlatformJob({
   heavy: false,
 });
 
+/**
+ * Open sign-up (TEN-8): every minute, mails a link to each email that asked for one, and lets go of
+ * requests past their 24 hours. Light, and a run with nothing to send is one query.
+ */
+export const authSignupMailsJob = definePlatformJob({
+  type: 'auth.signup-mails',
+  cron: '* * * * *',
+  heavy: false,
+});
+
 /** SEC-12: one security.scan job per workspace every five minutes (T-0503). */
 export const securityScanSweepJob = definePlatformJob({
   type: 'security.scan-sweep',
@@ -900,6 +910,7 @@ export const PLATFORM_JOBS: readonly PlatformJobDefinition[] = [
   housekeepingSweepJob,
   piiExpirySweepJob,
   notifyPlatformEmailSweepJob,
+  authSignupMailsJob,
   securityScanSweepJob,
   platformDigestJob,
   outboundRecoverSweepJob,

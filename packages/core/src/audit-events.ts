@@ -176,13 +176,26 @@ export const AUDIT_EVENTS = {
   // The website connector (T-1101, WEB-1): never a key, only that one changed.
   'website.settings_changed': spec('channel_account', ['base_url', 'outbound_key_changed']),
   'website.keys_reissued': spec('channel_account', ['keys_issued_at']),
+  // T-2101 (DEL-4): the words of one feedback, cleared by hand. Never the words.
+  'feedback.text_cleared': spec('feedback', ['provider']),
   // The platform console (PLAT-2, T-0504): a platform admin changed the workspace.
   'workspace.status_changed': spec('workspace', ['status']),
   'workspace.module_changed': spec('workspace', ['module', 'enabled']),
   // An admin's workspace settings (T-0902, ORD-9).
   'workspace.settings_changed': spec('workspace', ['group_midnight_grace_hours']),
-  // Settings, Edit company (TEN-2, T-1804). `registered_office` is the company's own address, line
+  // T-0205: a workspace that its first admin made at open sign-up (TEN-8), and the wizard (TEN-9).
+  'workspace.signed_up': spec('workspace', []),
+  'workspace.setup_step_changed': spec('workspace', ['step', 'skipped']),
+  // An admin adds a company (TEN-9, T-0205), or edits one (TEN-2, T-1804). `registered_office` is the company's own address, line
   // by line; never a buyer's.
+  'company.added': spec('company', [
+    'legal_name',
+    'trading_name',
+    'company_number',
+    'vat_number',
+    'registered_office',
+    'badge_colour',
+  ]),
   'company.edited': spec('company', [
     'legal_name',
     'trading_name',

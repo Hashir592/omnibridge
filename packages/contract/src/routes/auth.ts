@@ -361,6 +361,85 @@ export const signOutEverywhere = defineRoute({
   ...outsideTabs,
 });
 
+// ---- Open sign-up (T-0205: TEN-8) -----------------------------------------------------------------
+
+/*
+ * Only while the platform flag `public_signup` is on. While it is off every route here answers 404
+ * and nothing is made: the page then shows "Request access".
+ */
+const SignupToken = z.string().min(16).max(128);
+
+/** Whether open sign-up is on: 204, or 404. */
+export const getSignup = defineRoute({
+  id: 'getSignup',
+  method: 'GET',
+  path: '/auth/signup',
+  summary: 'Whether open sign-up is on',
+  responses: { 204: NoBody },
+  auth: 'public',
+  ...outsideTabs,
+});
+
+/**
+ * Asks for a sign-up link by email. Always 202 while sign-up is on: account or not, limited or not.
+ * 422 for something that is not an email address.
+ */
+export const startSignup = defineRoute({
+  id: 'startSignup',
+  method: 'POST',
+  path: '/auth/signup',
+  summary: 'Email a sign-up link',
+  body: z.object({ email: Email }),
+  responses: { 202: NoBody },
+  auth: 'public',
+  ...outsideTabs,
+});
+
+export const SignupInfoSchema = z
+  .object({
+    /** The verified email: only the holder of its link gets it. */
+    email: z.string(),
+    expiresAt: z.iso.datetime(),
+    /** True when the email has an OmniBridge sign-in: they confirm with its password. */
+    existingUser: z.boolean(),
+  })
+  .meta({ id: 'SignupInfo' });
+
+/** What a sign-up link is for; 404 when unknown, used or run out (24 hours). */
+export const getSignupLink = defineRoute({
+  id: 'getSignupLink',
+  method: 'GET',
+  path: '/auth/signup/:token',
+  summary: 'A sign-up link',
+  params: z.object({ token: SignupToken }),
+  responses: { 200: SignupInfoSchema },
+  auth: 'public',
+  ...outsideTabs,
+});
+
+/**
+ * Makes the workspace and its first admin, once per link. A new person sets their name and first
+ * password (USR-3 rules); someone who has a sign-in confirms with their password. The session starts
+ * at MFA (USR-4), then come the terms (WWW-7), so nobody is in the workspace before both. 404 as
+ * above, 401 for a wrong password, 429 with Retry-After when limited or locked.
+ */
+export const completeSignup = defineRoute({
+  id: 'completeSignup',
+  method: 'POST',
+  path: '/auth/signup/complete',
+  summary: 'Make a workspace from a sign-up link',
+  body: z.object({
+    token: SignupToken,
+    workspaceName: z.string().trim().min(1).max(200),
+    /** Required for a new person (422 without it); ignored for an existing sign-in. */
+    name: z.string().trim().min(1).max(200).optional(),
+    password: Password,
+  }),
+  responses: { 200: SignInResultSchema },
+  auth: 'public',
+  ...outsideTabs,
+});
+
 export const authRoutes = [
   getCsrf,
   signIn,
@@ -380,4 +459,8 @@ export const authRoutes = [
   changePassword,
   signOut,
   signOutEverywhere,
+  getSignup,
+  startSignup,
+  getSignupLink,
+  completeSignup,
 ] as const;

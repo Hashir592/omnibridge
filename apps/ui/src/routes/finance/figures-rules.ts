@@ -22,6 +22,7 @@ import type {
   VatFigure,
   VatLine,
   VatPeriod,
+  VatSettlement,
   XeroLine,
 } from './figures-api.ts';
 import { penceToPounds } from '../catalogue/rules.ts';
@@ -477,4 +478,19 @@ export function whereIncomeWent(
       ? [{ label: 'Net profit', pence: d.totals.net_profit_pence, profit: true as const }]
       : []),
   ];
+}
+
+// ---- Filing (VQ-3) -----------------------------------------------------------------------------
+
+export type FilingNews = 'figures' | 'checks' | 'others';
+type Filed = Pick<VatSettlement, 'figures' | 'accounts' | 'checks'>;
+/**
+ * What is new in a settlement that is not the one the admin saw: an amount, a number of the checks,
+ * or only which fee types and order lines those count.
+ */
+export function filingNews(now: Filed, seen: Filed): FilingNews {
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  if (!same(now.figures, seen.figures) || !same(now.accounts, seen.accounts)) return 'figures';
+  const keys = Object.keys(now.checks) as Array<keyof Filed['checks']>;
+  return keys.some((k) => now.checks[k] !== seen.checks[k]) ? 'checks' : 'others';
 }

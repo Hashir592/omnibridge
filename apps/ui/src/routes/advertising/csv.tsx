@@ -15,7 +15,7 @@ import { formatInt, formatPence } from '../../lib/format.ts';
 import { InlineError } from '../catalogue/parts.tsx';
 import { counted } from '../sales-profit-rules.ts';
 import { adsApi, type AdsCsvReport, type AdsImport } from './api.ts';
-import { csvErrorText } from './rules.ts';
+import { csvErrorLines } from './rules.ts';
 
 const REPORT: Record<AdsImport['report'], string> = {
   campaigns: 'Campaigns',
@@ -182,13 +182,13 @@ function Seen({ d }: { d: AdsCsvReport }) {
     return (
       <div>
         <InlineError>
-          Nothing can be saved yet: a file goes in whole or not at all. Correct these and choose the
-          file again.
+          Nothing can be saved yet: a file goes in whole or not at all.
+          {d.errors[0]?.code !== 'other_report' && ' Correct this and choose the file again.'}
         </InlineError>
         <ul className="num mt-2 max-h-48 divide-y divide-divider overflow-y-auto border-y border-divider">
-          {d.errors.map((e, i) => (
-            <li key={`${String(e.line)}-${String(i)}`} className="py-1.5">
-              {csvErrorText(e)}
+          {csvErrorLines(d.errors).map((text, i) => (
+            <li key={`${String(i)}-${text}`} className="py-1.5">
+              {text}
             </li>
           ))}
         </ul>

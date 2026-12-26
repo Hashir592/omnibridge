@@ -105,6 +105,30 @@ export interface ConsoleAudit {
   ip?: string | null;
 }
 
+/** T-2101 (PLAT-2): one thing done on the platform, or an operator command that was refused. */
+export interface ConsoleAuditEvent {
+  id: string;
+  occurredAt: Date;
+  result: 'done' | 'refused';
+  action: string;
+  /** Null for a refused command: it names nobody. */
+  userId: string | null;
+  workspaceId: string | null;
+  /** Null without a workspace, or when it is gone. */
+  workspaceName: string | null;
+  details: Record<string, string | number | boolean>;
+}
+
+/** `from` is included, `to` is not. */
+export interface ConsoleAuditFilter {
+  from?: Date | undefined;
+  to?: Date | undefined;
+  workspaceId?: string | undefined;
+  userId?: string | undefined;
+  action?: string | undefined;
+  result?: ConsoleAuditEvent['result'] | undefined;
+}
+
 const num = (v: string | number | null): number => Number(v ?? 0);
 
 /** Web's side: the console routes, as ob_app (through its ob_auth group). */
@@ -238,6 +262,46 @@ export class PlatformConsole {
                                ${event.workspaceId ?? null}::uuid,
                                ${JSON.stringify(event.params ?? {})}::jsonb,
                                ${event.ip ?? null}::inet, ${now})`.execute(db);
+  }
+
+  /** T-2101 (PLAT-2, PLAT-3): one page of the platform audit, newest first. */
+  async auditEvents(
+    userId: string,
+    filter: ConsoleAuditFilter,
+    page: { offset: number; limit: number },
+  ): Promise<ConsoleAuditEvent[]> {
+    const { rows } = await sql<{
+      id: string;
+      occurred_at: Date;
+      result: ConsoleAuditEvent['result'];
+      action: string;
+      user_id: string | null;
+      workspace_id: string | null;
+      workspace_name: string | null;
+      details: ConsoleAuditEvent['details'];
+    }>`SELECT * FROM ${auditEventsCall(userId, filter, page)}`.execute(this.#db);
+    return rows.map((r) => ({
+      id: r.id,
+      occurredAt: r.occurred_at,
+      result: r.result,
+      action: r.action,
+      userId: r.user_id,
+      workspaceId: r.workspace_id,
+      workspaceName: r.workspace_name,
+      details: r.details,
+    }));
+  }
+
+  /** How many events the filter finds, counted no further than `upTo`. */
+  async countAuditEvents(
+    userId: string,
+    filter: ConsoleAuditFilter,
+    upTo: number,
+  ): Promise<number> {
+    const { rows } = await sql<{ n: string }>`
+      SELECT count(*) AS n
+        FROM ${auditEventsCall(userId, filter, { offset: 0, limit: upTo })}`.execute(this.#db);
+    return num(rows[0]?.n ?? 0);
   }
 
   /** On the pool, or inside the open transaction `within` is bound to. */
@@ -460,6 +524,15 @@ export class PlatformConsole {
     return rows;
   }
 }
+
+const auditEventsCall = (
+  userId: string,
+  f: ConsoleAuditFilter,
+  page: { offset: number; limit: number },
+) => sql`app.console_audit_events(
+  ${userId}::uuid, ${f.from ?? null}::timestamptz, ${f.to ?? null}::timestamptz,
+  ${f.workspaceId ?? null}::uuid, ${f.userId ?? null}::uuid, ${f.action ?? null}::text,
+  ${f.result ?? null}::text, ${page.limit}::bigint, ${page.offset}::bigint)`;
 
 /** The worker's side (ob_worker): retention, the daily digest and workspace closure. */
 export class PlatformHousekeeping {

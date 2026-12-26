@@ -1127,6 +1127,351 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     await server.close();
   });
 
+  // ---- Open sign-up (T-0205: TEN-8) ----
+
+  const FIRST_PASSWORD = 'lantern orchard copper 17';
+  const signupEmail = () => `new-${randomUUID().slice(0, 8)}@example.test`;
+  const signupFlag = (on: boolean) =>
+    asRoot(
+      `INSERT INTO app.platform_settings (key, value, updated_at, updated_by)
+         SELECT 'public_signup', $1::jsonb, $2, u.id FROM app.users u LIMIT 1
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      [JSON.stringify(on), clock],
+    );
+  /** The emails that wait for the worker's mail. */
+  const signupsWaiting = async (email: string) =>
+    (
+      await asRootRows<{ mail_due: boolean }>('SELECT mail_due FROM app.signups WHERE email = $1', [
+        email,
+      ])
+    ).length;
+  const countOf = async (table: 'users' | 'workspaces' | 'signups' | 'signup_attempts') =>
+    Number(
+      (await asRootRows<{ n: string }>(`SELECT count(*) AS n FROM app.${table}`, []))[0]?.n ?? -1,
+    );
+  /** What the worker does for an email that waits: stores the link's hash and mails the link. */
+  async function signupLink(email: string): Promise<string> {
+    const raw = randomBytes(32).toString('base64url');
+    const [row] = await asRootRows<{ ok: boolean }>('SELECT app.signup_link($1, $2, $3) AS ok', [
+      email,
+      createHash('sha256').update(raw).digest(),
+      clock,
+    ]);
+    expect(row?.ok).toBe(true);
+    return raw;
+  }
+  /** Asks for a link and gives the one the worker would mail. */
+  async function askedAndMailed(auth: AuthService, b: Browser, email: string): Promise<string> {
+    expect((await b.send('POST', '/api/auth/signup', { email })).statusCode).toBe(202);
+    await auth.idle();
+    return signupLink(email.toLowerCase());
+  }
+  /** One address per test, so that no test uses up another one's hour. */
+  const signupBrowser = (server: Server, last: number) =>
+    new Browser(server, `203.0.113.${String(last)}`).start();
+
+  it('[TEN-8] with the flag off nobody signs up: every route answers 404 and nothing is stored', async () => {
+    const auth = service();
+    const server = app(auth);
+    const b = await signupBrowser(server, 1);
+    const email = signupEmail();
+    await makeUser();
+    // A link from before the flag was turned off is worth nothing either.
+    await signupFlag(true);
+    const raw = await askedAndMailed(auth, b, email);
+    await signupFlag(false);
+    const before = await Promise.all(
+      (['users', 'workspaces', 'signups', 'signup_attempts'] as const).map(countOf),
+    );
+    const answers = [
+      await b.send('GET', '/api/auth/signup'),
+      await b.send('POST', '/api/auth/signup', { email: signupEmail() }),
+      await b.send('GET', `/api/auth/signup/${raw}`),
+      await b.send('POST', '/api/auth/signup/complete', {
+        token: raw,
+        workspaceName: 'Not made',
+        name: 'Nia New',
+        password: FIRST_PASSWORD,
+      }),
+    ];
+    await auth.idle();
+    expect(answers.map((r) => r.statusCode)).toEqual([404, 404, 404, 404]);
+    expect(
+      await Promise.all(
+        (['users', 'workspaces', 'signups', 'signup_attempts'] as const).map(countOf),
+      ),
+    ).toEqual(before);
+    await server.close();
+  });
+
+  it('[TEN-8][USR-4][WWW-7] a new person: verified email, then the workspace, then MFA and the terms', async () => {
+    await signupFlag(true);
+    const auth = service();
+    const server = app(auth);
+    const b = await signupBrowser(server, 2);
+    expect((await b.send('GET', '/api/auth/signup')).statusCode).toBe(204);
+    const email = signupEmail();
+    const made = [await countOf('users'), await countOf('workspaces')];
+    // Typed with capitals: it is the same address.
+    const raw = await askedAndMailed(auth, b, email.toUpperCase());
+    // Before the link is used there is an email and nothing else.
+    expect([await countOf('users'), await countOf('workspaces')]).toEqual(made);
+    const info = await b.send('GET', `/api/auth/signup/${raw}`);
+    expect(info.statusCode).toBe(200);
+    expect(info.json()).toEqual({
+      email,
+      expiresAt: new Date(clock.getTime() + DAY).toISOString(),
+      existingUser: false,
+    });
+
+    const input = { token: raw, workspaceName: 'Signed up', name: 'Nia New' };
+    const weak = await b.send('POST', '/api/auth/signup/complete', { ...input, password: 'short' });
+    expect(weak.statusCode).toBe(422);
+    const nameless = await b.send('POST', '/api/auth/signup/complete', {
+      token: raw,
+      workspaceName: 'Signed up',
+      password: FIRST_PASSWORD,
+    });
+    expect(nameless.statusCode).toBe(422);
+    expect([await countOf('users'), await countOf('workspaces')]).toEqual(made);
+
+    const done = await b.send('POST', '/api/auth/signup/complete', {
+      ...input,
+      password: FIRST_PASSWORD,
+    });
+    expect(done.statusCode).toBe(200);
+    expect(done.json()).toEqual({ next: 'mfa_setup' });
+    const [row] = await asRootRows<{ workspace_id: string; name: string }>(
+      `SELECT w.id AS workspace_id, w.name
+         FROM app.memberships m JOIN app.users u ON u.id = m.user_id
+         JOIN app.workspaces w ON w.id = m.workspace_id
+        WHERE u.email = $1 AND m.role = 'admin'`,
+      [email],
+    );
+    expect(row?.name).toBe('Signed up');
+    const audit = await asRootRows<{ action: string }>(
+      'SELECT action FROM app.audit_events WHERE workspace_id = $1 ORDER BY action',
+      [row?.workspace_id],
+    );
+    expect(audit.map((a) => a.action)).toEqual(['user.joined', 'workspace.signed_up']);
+
+    // Nobody is in the workspace before MFA, and then not before the terms.
+    expect((await b.send('GET', '/api/companies')).statusCode).toBe(401);
+    const enrol = await b.send('POST', '/api/auth/mfa/enrolment');
+    expect(enrol.statusCode).toBe(200);
+    const secret = Buffer.from(
+      base32Decode(enrol.json<{ secret: string }>().secret.replaceAll(' ', '')),
+    );
+    later(30_000);
+    const mfa = await b.send('POST', '/api/auth/mfa/enrolment/confirm', { code: code(secret) });
+    expect(mfa.statusCode).toBe(200);
+    expect((await b.send('GET', '/api/companies')).statusCode).toBe(401);
+    const terms = await b.send('POST', '/api/auth/terms', { version: TERMS });
+    expect(terms.json()).toEqual({ next: 'app' });
+    expect((await b.send('GET', '/api/companies')).json()).toEqual({ items: [] });
+    expect((await b.send('GET', '/api/workspace/setup')).json()).toMatchObject({
+      finished: false,
+    });
+    // The link was for once.
+    expect((await b.send('GET', `/api/auth/signup/${raw}`)).statusCode).toBe(404);
+    const again = await b.send('POST', '/api/auth/signup/complete', {
+      ...input,
+      password: FIRST_PASSWORD,
+    });
+    expect(again.statusCode).toBe(404);
+    expect(await countOf('workspaces')).toBe((made[1] ?? 0) + 1);
+    await server.close();
+  });
+
+  it('[TEN-8][USR-5] someone with a sign-in confirms with its password, under the sign-in lock', async () => {
+    await signupFlag(true);
+    const auth = service();
+    const server = app(auth);
+    const user = await makeUser();
+    const b = await signupBrowser(server, 3);
+    const raw = await askedAndMailed(auth, b, user.email);
+    expect((await b.send('GET', `/api/auth/signup/${raw}`)).json()).toMatchObject({
+      existingUser: true,
+    });
+    const workspaces = await countOf('workspaces');
+    const input = { token: raw, workspaceName: 'A second one' };
+    const wrong = await b.send('POST', '/api/auth/signup/complete', {
+      ...input,
+      name: 'Somebody Else',
+      password: 'not the password at all',
+    });
+    expect(wrong.statusCode).toBe(401);
+    expect(await countOf('workspaces')).toBe(workspaces);
+    const done = await b.send('POST', '/api/auth/signup/complete', {
+      ...input,
+      password: PASSWORD,
+    });
+    expect(done.json()).toEqual({ next: 'mfa_code' });
+    expect(await countOf('workspaces')).toBe(workspaces + 1);
+    // Their name and password stay as they were, and the second factor is still asked for.
+    expect(
+      await asRoot('SELECT 1 FROM app.users WHERE id = $1 AND name = $2', [user.id, user.name]),
+    ).toBe(1);
+    expect((await b.send('GET', '/api/auth/workspaces')).statusCode).toBe(401);
+    later(30_000);
+    const mfa = await b.send('POST', '/api/auth/mfa/verify', { code: code(user.secret) });
+    expect(mfa.json()).toEqual({ next: 'workspace_picker' });
+
+    // Ten wrong passwords lock the email here as at sign-in: the link does not get around it.
+    const locked = await makeUser();
+    const other = await signupBrowser(server, 4);
+    const link = await askedAndMailed(auth, other, locked.email);
+    for (let i = 0; i < 10; i++) {
+      await store.recordFailure(auth.emailKey(locked.email), `198.51.100.${String(i + 1)}`, clock, {
+        userId: locked.id,
+        failure: 'password',
+      });
+    }
+    const refused = await other.send('POST', '/api/auth/signup/complete', {
+      token: link,
+      workspaceName: 'Locked out',
+      password: PASSWORD,
+    });
+    expect(refused.statusCode).toBe(429);
+    expect(await countOf('workspaces')).toBe(workspaces + 1);
+    await server.close();
+  });
+
+  it('[TEN-8] a link runs out after 24 hours, and a newer one ends the one before', async () => {
+    await signupFlag(true);
+    const auth = service();
+    const server = app(auth);
+    const b = await signupBrowser(server, 5);
+    const email = signupEmail();
+    const first = await askedAndMailed(auth, b, email);
+    const second = await askedAndMailed(auth, b, email);
+    expect((await b.send('GET', `/api/auth/signup/${first}`)).statusCode).toBe(404);
+    expect((await b.send('GET', `/api/auth/signup/${second}`)).statusCode).toBe(200);
+    const workspaces = await countOf('workspaces');
+    later(DAY);
+    expect((await b.send('GET', `/api/auth/signup/${second}`)).statusCode).toBe(404);
+    const late = await b.send('POST', '/api/auth/signup/complete', {
+      token: second,
+      workspaceName: 'Too late',
+      name: 'Nia New',
+      password: FIRST_PASSWORD,
+    });
+    expect(late.statusCode).toBe(404);
+    expect(await countOf('workspaces')).toBe(workspaces);
+    await server.close();
+  });
+
+  it('[TEN-8] two uses of one link at the same moment make one workspace', async () => {
+    await signupFlag(true);
+    const auth = service();
+    const server = app(auth);
+    const b = await signupBrowser(server, 6);
+    const raw = await askedAndMailed(auth, b, signupEmail());
+    const workspaces = await countOf('workspaces');
+    const both = await Promise.all(
+      ['One', 'Two'].map((workspaceName) =>
+        b.send('POST', '/api/auth/signup/complete', {
+          token: raw,
+          workspaceName,
+          name: 'Nia New',
+          password: FIRST_PASSWORD,
+        }),
+      ),
+    );
+    expect(both.map((r) => r.statusCode).sort()).toEqual([200, 404]);
+    expect(await countOf('workspaces')).toBe(workspaces + 1);
+    await server.close();
+  });
+
+  it('[TEN-8][USR-7] the answer never says whether an email has an account, nor that a cap was hit', async () => {
+    await signupFlag(true);
+    const auth = service();
+    const server = app(auth);
+    const user = await makeUser();
+    const unknown = signupEmail();
+    const b = await signupBrowser(server, 7);
+    const known = await b.send('POST', '/api/auth/signup', { email: user.email });
+    const fresh = await b.send('POST', '/api/auth/signup', { email: unknown });
+    expect([known.statusCode, known.body]).toEqual([202, fresh.body]);
+    expect(fresh.statusCode).toBe(202);
+    await auth.idle();
+    expect([await signupsWaiting(user.email), await signupsWaiting(unknown)]).toEqual([1, 1]);
+    expect((await b.send('POST', '/api/auth/signup', { email: 'no address' })).statusCode).toBe(
+      422,
+    );
+
+    // Three an hour for one email, whatever the address: the fourth is counted, not stored.
+    const email = signupEmail();
+    const asked = () =>
+      asRootRows<{ requested_at: Date }>('SELECT requested_at FROM app.signups WHERE email = $1', [
+        email,
+      ]);
+    for (let i = 0; i < 3; i++) {
+      const from = await signupBrowser(server, 20 + i);
+      expect((await from.send('POST', '/api/auth/signup', { email })).statusCode).toBe(202);
+      await auth.idle();
+    }
+    const [third] = await asked();
+    later(60_000);
+    const fourth = await (
+      await signupBrowser(server, 24)
+    ).send('POST', '/api/auth/signup', { email });
+    expect(fourth.statusCode).toBe(202);
+    await auth.idle();
+    expect(await asked()).toEqual([third]);
+
+    // Ten an hour from one address.
+    const flood = await signupBrowser(server, 25);
+    const many = Array.from({ length: 11 }, signupEmail);
+    for (const e of many) {
+      expect((await flood.send('POST', '/api/auth/signup', { email: e })).statusCode).toBe(202);
+      await auth.idle();
+    }
+    expect(await signupsWaiting(many[9] ?? '')).toBe(1);
+    expect(await signupsWaiting(many[10] ?? '')).toBe(0);
+    await server.close();
+  });
+
+  it('[TEN-8] guessing links from one address stops at 30 an hour', async () => {
+    await signupFlag(true);
+    const server = app();
+    const b = await signupBrowser(server, 8);
+    const guess = () =>
+      b.send('POST', '/api/auth/signup/complete', {
+        token: randomBytes(32).toString('base64url'),
+        workspaceName: 'Guessed',
+        name: 'Nia New',
+        password: FIRST_PASSWORD,
+      });
+    for (let i = 0; i < 30; i++) expect((await guess()).statusCode).toBe(404);
+    const stopped = await guess();
+    expect(stopped.statusCode).toBe(429);
+    expect(Number(stopped.headers['retry-after'])).toBeGreaterThan(0);
+    await server.close();
+  });
+
+  it('[TEN-8][PLAT-1] a platform operator makes no workspace of their own by signing up', async () => {
+    await signupFlag(true);
+    const auth = service();
+    const server = app(auth);
+    const operator = await makeUser();
+    expect(
+      await asRoot('UPDATE app.users SET platform_admin = true WHERE id = $1', [operator.id]),
+    ).toBe(1);
+    const b = await signupBrowser(server, 9);
+    const raw = await askedAndMailed(auth, b, operator.email);
+    const workspaces = await countOf('workspaces');
+    const res = await b.send('POST', '/api/auth/signup/complete', {
+      token: raw,
+      workspaceName: 'For the operator',
+      password: PASSWORD,
+    });
+    expect(res.statusCode).toBe(403);
+    expect(await countOf('workspaces')).toBe(workspaces);
+    await signupFlag(false);
+    await server.close();
+  });
+
   it('[USR-5] a flood of sign-ins runs at most 4 hashes at once and keeps web under its memory limit', async () => {
     const gate = new HashGate(4, 16);
     const server = app(service(gate));
@@ -1495,6 +1840,42 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     const { b: c } = await operatorSignedIn(closed);
     expect((await c.send('POST', '/api/auth/platform')).statusCode).toBe(403);
     await closed.close();
+  });
+
+  it('[PLAT-2][PLAT-1] the platform audit answers only where every console route does', async () => {
+    const server = app();
+    const anon = await new Browser(server).start();
+    const member = await makeUser();
+    const { b: admin } = await signedIn(server, member);
+    const { b: notEntered } = await operatorSignedIn(server);
+    const { b: inside } = await operatorSignedIn(server);
+    expect((await inside.send('POST', '/api/auth/platform')).statusCode).toBe(204);
+    const outside = sameSessionFrom(inside, server, '198.51.100.7');
+    for (const [who, b, status] of [
+      ['nobody signed in', anon, 401],
+      ['a workspace admin', admin, 403],
+      ['an operator not in the console', notEntered, 403],
+      ['an operator outside the allowlist', outside, 403],
+      ['an operator in the console', inside, 200],
+    ] as const) {
+      const res = await b.send('GET', '/api/platform/audit');
+      const neighbour = await b.send('GET', '/api/platform/workspaces');
+      expect({ who, audit: res.statusCode, neighbour: neighbour.statusCode }).toEqual({
+        who,
+        audit: status,
+        neighbour: status,
+      });
+      expect(Object.hasOwn(res.json<object>(), 'items')).toBe(status === 200);
+    }
+    // The database checks again: a caller who is no platform admin reads nothing.
+    const reads = new PlatformConsole(main.db);
+    await expect(reads.auditEvents(member.id, {}, { offset: 0, limit: 20 })).rejects.toThrow(
+      /platform admin with MFA required/,
+    );
+    await expect(reads.countAuditEvents(member.id, {}, 10)).rejects.toThrow(
+      /platform admin with MFA required/,
+    );
+    await server.close();
   });
 
   it('[PLAT-1] a spoofed X-Forwarded-For from outside the list gets 403; a trusted edge is believed', async () => {

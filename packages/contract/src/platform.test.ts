@@ -114,6 +114,17 @@ const CONSOLE_FIELDS = new Set([
   'accounts_total',
   'accounts_done',
   'records_deleted',
+  // T-2101: the platform audit (PLAT-2). `details` holds only the keys that migration 0122 names:
+  // our own codes, numbers and IDs, which operator.int.test.ts proves against the database.
+  'page',
+  'total',
+  'totalCapped',
+  'at',
+  'result',
+  'action',
+  'user_id',
+  'workspace',
+  'details',
 ]);
 
 /** Every property name anywhere in a JSON Schema. */

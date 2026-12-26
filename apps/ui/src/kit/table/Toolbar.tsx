@@ -1,6 +1,15 @@
 import { Menu } from '@base-ui/react/menu';
 import { Check, ChevronDown, Columns3, OctagonAlert, Search, X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import {
+  Children,
+  isValidElement,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { formatUkDate } from '../../lib/dates.ts';
 import { cn } from '../../lib/cn.ts';
 import { formatCount, formatInt } from '../../lib/format.ts';
 import type { DataColumn } from './DataTable.tsx';
@@ -18,25 +27,99 @@ const menuItem =
 export function ListToolbar({
   views,
   bulk,
+  collapsible = true,
+  filterCount = 0,
+  phoneChips = [],
   children,
 }: {
   views?: ReactNode;
   bulk?: ReactNode;
+  collapsible?: boolean;
+  /** Existing removable chips under the toolbar, plus filters that need chips only when collapsed. */
+  filterCount?: number;
+  phoneChips?: Chip[];
   children?: ReactNode;
 }) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const controls = Children.toArray(children);
+  const index = controls.findIndex((c) => isValidElement(c) && c.type === SearchBox);
+  const primary = index === -1 ? null : controls.splice(index, 1)[0];
+  const count = filterCount + phoneChips.length;
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 py-2">
-      {views && <div className="max-w-full min-w-0 shrink-0">{views}</div>}
-      {children && (
-        <div className="relative max-w-full min-w-0 grow">
-          <div className={cn('flex min-h-9 flex-wrap items-center gap-2', !!bulk && 'invisible')}>
-            {children}
+    <>
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 py-2">
+        {views && <div className="max-w-full min-w-0 shrink-0">{views}</div>}
+        {children && (
+          <div className="relative max-w-full min-w-0 grow max-sm:basis-full">
+            <div
+              className={cn(
+                'flex min-h-9 flex-wrap items-center gap-2',
+                !!bulk && 'invisible max-sm:hidden',
+              )}
+            >
+              {primary}
+              {!collapsible
+                ? controls
+                : controls.length > 0 && (
+                    <>
+                      <button
+                        aria-controls={id}
+                        aria-expanded={expanded}
+                        onClick={() => {
+                          setExpanded(!expanded);
+                        }}
+                        className="flex h-9 items-center gap-1.5 rounded-ctl border border-border bg-card px-3 text-13 font-medium shadow-card sm:hidden"
+                      >
+                        Filters <span className="num">{count}</span>
+                        <ChevronDown
+                          className={cn('size-4', expanded && 'rotate-180')}
+                          aria-hidden
+                        />
+                      </button>
+                      <div
+                        id={id}
+                        className={cn(
+                          'basis-full flex-wrap items-center gap-2 sm:contents max-sm:max-h-[35dvh] max-sm:overflow-y-auto',
+                          expanded ? 'flex' : 'hidden',
+                        )}
+                      >
+                        {controls}
+                      </div>
+                    </>
+                  )}
+            </div>
+            {bulk && <div className="flex items-start sm:absolute sm:inset-0">{bulk}</div>}
           </div>
-          {bulk && <div className="absolute inset-0 flex items-start">{bulk}</div>}
+        )}
+      </div>
+      {phoneChips.length > 0 && (
+        <div className="shrink-0 sm:hidden">
+          <FilterChips chips={phoneChips} />
         </div>
       )}
-    </div>
+    </>
   );
+}
+
+export function dayChips(
+  days: { from?: string | undefined; to?: string | undefined },
+  change: (patch: { from?: string | undefined; to?: string | undefined }) => void,
+): Chip[] {
+  return (['from', 'to'] as const).flatMap((key) => {
+    const day = days[key];
+    return day
+      ? [
+          {
+            key,
+            label: (key === 'from' ? 'From ' : 'To ') + formatUkDate(day),
+            onRemove: () => {
+              change({ [key]: undefined });
+            },
+          },
+        ]
+      : [];
+  });
 }
 
 export interface ViewTab<V extends string> {
@@ -60,8 +143,31 @@ export function ViewTabs<V extends string>({
   value: V;
   onChange: (v: V) => void;
 }) {
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el) return;
+    const reveal = () => {
+      const selected = el.querySelector('[aria-selected="true"]');
+      if (!selected || el.scrollWidth <= el.clientWidth) return;
+      const tab = selected.getBoundingClientRect();
+      const view = el.getBoundingClientRect();
+      if (tab.left < view.left) el.scrollLeft += Math.floor(tab.left - view.left);
+      else if (tab.right > view.right) el.scrollLeft += Math.ceil(tab.right - view.right);
+    };
+    reveal();
+    // Counts and web fonts can move the tab after the link has opened.
+    if (typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(reveal);
+    sizes.observe(el);
+    for (const tab of el.children) sizes.observe(tab);
+    return () => {
+      sizes.disconnect();
+    };
+  }, [value, tabs]);
   return (
     <div
+      ref={strip}
       role="tablist"
       aria-label={label}
       className="flex gap-1 overflow-x-auto overflow-y-hidden p-px"
@@ -272,28 +378,30 @@ export interface Chip {
 }
 
 /** Active filters as removable chips, with Clear all. */
-export function FilterChips({ chips, onClearAll }: { chips: Chip[]; onClearAll: () => void }) {
+export function FilterChips({ chips, onClearAll }: { chips: Chip[]; onClearAll?: () => void }) {
   if (chips.length === 0) return null;
   return (
     <div className="-mt-0.5 mb-2 flex flex-wrap items-center gap-1.5">
       {chips.map((c) => (
         <span
           key={c.key}
-          className="inline-flex h-6 items-center gap-1 rounded-full bg-selected pr-1 pl-2.5 text-xs font-medium text-ink"
+          className="inline-flex h-6 items-center gap-1 rounded-full bg-selected max-sm:h-auto max-sm:max-w-full max-sm:wrap-anywhere pr-1 pl-2.5 text-xs font-medium text-ink"
         >
           {c.label}
           <button
             aria-label={`Remove ${c.label}`}
             onClick={c.onRemove}
-            className="grid size-4 place-items-center rounded-full hover:bg-ink/10"
+            className="grid size-4 shrink-0 place-items-center rounded-full hover:bg-ink/10"
           >
             <X className="size-3" aria-hidden />
           </button>
         </span>
       ))}
-      <button onClick={onClearAll} className="ml-1 text-xs text-brand-600 hover:underline">
-        Clear all
-      </button>
+      {onClearAll && (
+        <button onClick={onClearAll} className="ml-1 text-xs text-brand-600 hover:underline">
+          Clear all
+        </button>
+      )}
     </div>
   );
 }
@@ -319,7 +427,7 @@ export function BulkBar({
     <div
       role="region"
       aria-label="Bulk actions"
-      className="flex h-9 flex-1 items-center gap-3 rounded-ctl bg-side pr-1.5 pl-3.5 text-white shadow-pop"
+      className="flex h-9 flex-1 items-center gap-3 rounded-ctl bg-side max-sm:h-auto max-sm:flex-wrap max-sm:gap-1.5 max-sm:py-1 pr-1.5 pl-3.5 text-white shadow-pop"
     >
       <span className="num text-13 font-medium text-white">{formatInt(count)} selected</span>
       {pageRows > count && (
@@ -331,7 +439,7 @@ export function BulkBar({
         </button>
       )}
       {note && <span className="hidden text-xs text-side-muted md:inline">{note}</span>}
-      <div className="ml-auto flex items-center gap-1.5">
+      <div className="ml-auto flex items-center gap-1.5 max-sm:flex-wrap">
         {children}
         <button
           onClick={onClear}

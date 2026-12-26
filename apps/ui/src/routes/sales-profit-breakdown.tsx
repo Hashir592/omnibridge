@@ -5,7 +5,7 @@ import { ChannelMark, CompanySwatch } from '../components/badges.tsx';
 import { SimpleTable, Stack, Td, Tr } from '../components/Card.tsx';
 import { SignalLabel } from '../kit/Badge.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
-import { Pager } from '../kit/table/Pager.tsx';
+import { Pager, pagerStatus } from '../kit/table/Pager.tsx';
 import { cn } from '../lib/cn.ts';
 import { formatInt, formatPence } from '../lib/format.ts';
 import { PAGE_SIZES, pageBefore, type PageSize } from '../lib/paging.ts';
@@ -100,6 +100,7 @@ export function ProfitBreakdown({
       {total > PAGE_SIZES[0] && (
         <div className="border-t border-divider px-5 pb-3">
           <Pager
+            status={pagerStatus(list)}
             page={page}
             size={size}
             total={total}

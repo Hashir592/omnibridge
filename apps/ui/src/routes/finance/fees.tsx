@@ -12,8 +12,8 @@ import { Field, Input } from '../../kit/Field.tsx';
 import { EmptyState } from '../../kit/states.tsx';
 import { EmptyCell, MoneyCell, NumberCell, Sub, TwoLine } from '../../kit/table/cells.tsx';
 import { DataTable, type DataColumn } from '../../kit/table/DataTable.tsx';
-import { Pager } from '../../kit/table/Pager.tsx';
-import { FilterChips, ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
+import { Pager, pagerStatus } from '../../kit/table/Pager.tsx';
+import { FilterChips, dayChips, ListToolbar, ViewTabs } from '../../kit/table/Toolbar.tsx';
 import { CHANNEL } from '../../components/badges.tsx';
 import { formatUkDate, monthLabel } from '../../lib/dates.ts';
 import { formatPence } from '../../lib/format.ts';
@@ -321,7 +321,7 @@ function Fees({ views, onDecide }: { views: ReactNode; onDecide: (t: FeeType) =>
   const totals = q.data?.totals;
   return (
     <>
-      <ListToolbar views={views}>
+      <ListToolbar filterCount={chips.length} phoneChips={dayChips(search, set)} views={views}>
         <AccountFilter
           value={search.account}
           onChange={(id) => {
@@ -364,6 +364,7 @@ function Fees({ views, onDecide }: { views: ReactNode; onDecide: (t: FeeType) =>
         error={<LoadFailed what="Fees" retry={() => void q.refetch()} />}
       />
       <Pager
+        status={pagerStatus(q)}
         page={page}
         size={size}
         total={q.data?.total ?? 0}
@@ -488,7 +489,7 @@ function Types({ views, onDecide }: { views: ReactNode; onDecide: (t: FeeType) =
   ];
   return (
     <>
-      <ListToolbar views={views}>
+      <ListToolbar views={views} collapsible={false}>
         <span className="text-13 text-ink-muted">
           {admin
             ? 'Say how each kind of fee is counted for VAT. Undecided ones come first.'
@@ -684,7 +685,22 @@ function Invoices({ views }: { views: ReactNode }) {
   ];
   return (
     <>
-      <ListToolbar views={views}>
+      <ListToolbar
+        views={views}
+        phoneChips={
+          accountId
+            ? [
+                {
+                  key: 'account',
+                  label: account(accountId)?.name ?? 'One account',
+                  onRemove: () => {
+                    set({ account: undefined });
+                  },
+                },
+              ]
+            : []
+        }
+      >
         <AccountFilter
           value={search.account}
           onChange={(id) => {
@@ -713,6 +729,7 @@ function Invoices({ views }: { views: ReactNode }) {
         error={<LoadFailed what="Channel invoices" retry={() => void q.refetch()} />}
       />
       <Pager
+        status={pagerStatus(q)}
         page={page}
         size={size}
         total={q.data?.total ?? 0}

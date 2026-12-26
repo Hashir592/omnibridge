@@ -107,4 +107,51 @@ describe('schema rules: definer scope (F-M05e-02) and money columns (FIN-1)', ()
     );
     expect(floats).toEqual([]);
   });
+
+  /*
+   * F-M19-T1903-02, F-M19-milestone-02: when a row goes, PostgreSQL looks for rows that point to it,
+   * once for each row. Without an index that is a search of the whole table each time, and day 10 of a
+   * big Ads account never ends. An ID says it all, so `profile_id` may be left out on both sides, and
+   * a leading `day` is skipped quickly (few days). A profile or an account is one row, so its own keys
+   * are not looked at.
+   */
+  it('[AD-5][DEL-3] every key between Amazon Ads tables has an index to find the rows that point there', async () => {
+    const { rows: keys } = await owner.query<{ key: string; table: string; columns: string[] }>(
+      `SELECT c.conname AS key, c.conrelid::regclass::text AS table,
+              array_agg(a.attname::text ORDER BY a.attnum) AS columns
+         FROM pg_constraint c
+         JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+        WHERE c.contype = 'f' AND c.confrelid::regclass::text LIKE 'app.ads_%'
+          AND c.confrelid::regclass::text NOT IN ('app.ads_profiles', 'app.ads_accounts')
+        GROUP BY c.oid`,
+    );
+    const { rows: indexes } = await owner.query<{
+      table: string;
+      columns: string[];
+      filter: string | null;
+    }>(
+      `SELECT i.indrelid::regclass::text AS table,
+              pg_get_expr(i.indpred, i.indrelid) AS filter,
+              array_agg(coalesce(a.attname::text, '(expression)') ORDER BY k.n) AS columns
+         FROM pg_index i
+        CROSS JOIN LATERAL unnest(i.indkey::int2[]) WITH ORDINALITY AS k (attnum, n)
+         LEFT JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = k.attnum
+        WHERE i.indisvalid
+        GROUP BY i.indexrelid, i.indrelid, i.indpred`,
+    );
+    expect(keys.length).toBeGreaterThan(15);
+    const needed = (columns: readonly string[]) => columns.filter((c) => c !== 'profile_id');
+    const missing = keys.filter(({ table, columns }) => {
+      const wanted = needed(columns);
+      return !indexes.some((i) => {
+        const first = needed(i.columns)
+          .filter((c) => c !== 'day')
+          .slice(0, wanted.length);
+        // Rows without the key's own ID may be left out; nothing else may.
+        const whole = i.filter === null || wanted.some((c) => i.filter === `(${c} IS NOT NULL)`);
+        return i.table === table && whole && wanted.every((c) => first.includes(c));
+      });
+    });
+    expect(missing.map((k) => k.key).sort()).toEqual([]);
+  });
 });

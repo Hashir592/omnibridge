@@ -7,6 +7,7 @@ import { NAV } from '../app/nav.ts';
 import type { AuditAction, AuditEntityType, AuditEvent, AuditFilter } from '../auth/api.ts';
 import { addDays, formatUkDate, londonDayStart } from '../lib/dates.ts';
 import { formatDateTime, formatPence } from '../lib/format.ts';
+import { auditedCondition } from './advertising/rules.ts';
 import { formatRate } from './catalogue/rules.ts';
 
 export interface AuditSearch {
@@ -42,9 +43,13 @@ export const ACTION_LABEL: Record<AuditAction, string> = {
   'tracking.resent': 'Tracking sent again',
   'website.settings_changed': 'Website settings changed',
   'website.keys_reissued': 'Website keys reissued',
+  'feedback.text_cleared': 'Feedback text deleted',
   'workspace.status_changed': 'Workspace status changed',
   'workspace.module_changed': 'Workspace module changed',
   'workspace.settings_changed': 'Workspace settings changed',
+  'workspace.signed_up': 'Workspace made by sign-up',
+  'workspace.setup_step_changed': 'Set-up step skipped or taken up',
+  'company.added': 'Company added',
   'company.edited': 'Company edited',
   'health.thresholds_changed': 'Amazon health thresholds changed',
   'review_requests.changed': 'Amazon review requests changed',
@@ -131,6 +136,7 @@ export const RECORD_LABEL: Record<AuditEntityType, string> = {
   outbound_write: 'Channel update',
   ebay_conversation: 'eBay conversation',
   amazon_conversation: 'Amazon conversation',
+  feedback: 'Feedback',
   master_sku: 'SKU',
   stock_take: 'Stock-take',
   stock_buffer: 'Safety buffer',
@@ -215,6 +221,7 @@ function one(field: string, v: string | number | boolean, names: AuditNames): st
   if (field === 'tabs') return TAB_LABEL.get(v) ?? humanise(v);
   if (field === 'action') return actionLabel(v);
   if (field === 'entity_type') return recordLabel(v);
+  if (field === 'conditions') return auditedCondition(v);
   if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return formatUkDate(v);
   if (/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(v)) return formatDateTime(v);
   return v;

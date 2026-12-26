@@ -79,6 +79,7 @@ import {
   stubAuth,
   walkIsolation,
   walkPlatform,
+  wholeTransactions,
   type RoleCluster,
 } from '@omnibridge/testkit';
 import pg from 'pg';
@@ -205,6 +206,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
     website: '',
     /** B's Amazon account, authorised by its seller (M18). */
     amazon: '',
+    /** A feedback of that Amazon account (T-1802). */
+    amazonFeedback: '',
     /** B's Amazon Ads account, with one picked profile and its campaign (T-1901). */
     ads: '',
     adsProfile: '',
@@ -291,6 +294,12 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           // T-1802: its health reading, feedback and thresholds.
           amazonHealth: await new AmazonHealthRepository(main.db).cards(ctx, {}, TODAY),
           amazonThresholds: await new AmazonHealthRepository(main.db).thresholds(ctx),
+          amazonFeedback: await new AmazonHealthRepository(main.db).listFeedback(
+            ctx,
+            { channelAccountId: b.amazon },
+            { offset: 0, limit: 100 },
+            1000,
+          ),
           reviewRequests: await new AmazonReviewRepository(main.db).accounts(ctx, {}, new Date(0)),
           // T-1803: its Amazon conversation, and its message address with the token in it.
           amazonThread: await new AmazonInboxRepository(main.db).thread(
@@ -339,6 +348,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           buffers: await stockEngine().buffers(ctx),
           // M10: B's orders (notes, status), returns and group, and its hours for groups.
           graceHours: await new WorkspaceRepository(main.db).groupGraceHours(ctx),
+          // T-0205: its first-run wizard, with what was skipped.
+          setup: await new WorkspaceRepository(main.db).setup(ctx, new Date()),
           orders: await new OrderReads(main.db).list(ctx, {}, { offset: 0, limit: 100 }, 1000),
           order: await new OrderReads(main.db).detail(ctx, ordersB.first),
           group: await new OrderReads(main.db).group(ctx, ordersB.group),
@@ -636,12 +647,13 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         },
         { day: TODAY, now: at, parserVersion: 1 },
       );
-      await health.storeFeedback(
+      const { rated } = await health.storeFeedback(
         ctx,
         account,
         [{ leftOn: TODAY, stars: 1, comment: MARKER, orderId: `${MARKER}-A1` }],
         { day: TODAY, now: at },
       );
+      b.amazonFeedback = rated[0]?.id ?? '';
       await new AmazonReviewRepository(main.db).put(
         ctx,
         account,
@@ -1049,11 +1061,11 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
       await channelMoney().storeEntries(
         ctx,
         account,
-        [
+        wholeTransactions([
           {
             transactionRef: `${MARKER}-T1`,
             line: 'fee:Commission',
-            kind: 'fee',
+            kind: 'fee' as const,
             code: 'Commission',
             amount: -300,
             vat: null,
@@ -1061,7 +1073,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             payoutRef: `${MARKER}-P1`,
             postedAt: at,
           },
-        ],
+        ]),
         at,
       );
       const payout = { payoutRef: `${MARKER}-P1`, state: 'paid' as const, net: -300, opening: 0 };
@@ -1463,9 +1475,22 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // T-1804 (TEN-2): B's company is neither read with its address nor edited from A.
         getCompany: { params: { companyId: b.company } },
         updateCompany: { params: { companyId: b.company }, body: companyEdit },
+        // T-0205 (TEN-9): goes into A's own workspace.
+        addCompany: {
+          body: { legal_name: 'Walker Ltd', trading_name: 'Walker', registered_address: address },
+          searchText: true,
+        },
         getWorkspaceSettings: {},
         // A's own settings: nothing of B's in the body (the snapshot proves B's are untouched).
         putWorkspaceSettings: { body: { group_midnight_grace_hours: 1 }, searchText: true },
+        // T-0205 (TEN-9): A's own wizard, and a step is a word of the contract, no id of B's.
+        getWorkspaceSetup: {},
+        putWorkspaceSetupStep: {
+          params: { step: 'users' },
+          body: { skipped: true },
+          fixedParams: true,
+          searchText: true,
+        },
         createWorkspace: { body: { name: `${MARKER} new` } },
         createCompany: {
           params: { workspaceId: B },
@@ -1514,6 +1539,18 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         acceptInvite: {
           body: {
             token: `${MARKER}-not-a-real-token`,
+            name: MARKER,
+            password: 'a long enough password 1',
+          },
+        },
+        // Open sign-up (T-0205, TEN-8): public, and B's admin's email tells nothing.
+        getSignup: {},
+        startSignup: { body: { email: `${userB}@example.test` } },
+        getSignupLink: { params: { token: `${MARKER}-not-a-real-token` } },
+        completeSignup: {
+          body: {
+            token: `${MARKER}-not-a-real-token`,
+            workspaceName: MARKER,
             name: MARKER,
             password: 'a long enough password 1',
           },
@@ -1585,6 +1622,8 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         getEbayTerminationCertificate: {},
         // M18 (AMZ-2, AMZ-10): counts and dates of the platform's own Amazon app.
         getAmazonApp: {},
+        // T-2101 (PLAT-3): the platform audit, aimed at what was done to B.
+        listPlatformAudit: { query: { workspace_id: B } },
         // Connections (M07): B's account cannot be read, paused or authorised from A.
         listConnections: {},
         getConnection: { params: { accountId: b.account } },
@@ -1605,6 +1644,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         // The workspace's own form: it names nothing of B's.
         updateAmazonThresholds: { body: amazonThresholds, searchText: true },
         listAmazonFeedback: { query: { channel_account_id: b.amazon } },
+        clearAmazonFeedbackText: { params: { feedbackId: b.amazonFeedback } },
         getReviewRequests: { query: { company_id: b.company } },
         updateReviewRequests: {
           params: { accountId: b.amazon },
@@ -1627,6 +1667,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
         listEbayFeedback: { query: { channel_account_id: b.account } },
         getEbayFeedbackCounts: { query: { company_id: b.company } },
         replyEbayFeedback: { params: { feedbackId: b.feedback }, body: { text: 'From the walk' } },
+        clearEbayFeedbackText: { params: { feedbackId: b.feedback } },
         getEbayHealth: { query: { company_id: b.company } },
         // T-1803: B's Amazon conversations, files and message address do not exist for A.
         listAmazonConversations: { query: { channel_account_id: b.amazon } },
@@ -1688,6 +1729,7 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
             switch_on: false,
           },
         },
+        listAdsCampaignDrafts: { query: { company_id: b.company } },
         getAdsCampaignDraft: { params: { draftId: b.account } },
         resumeAdsCampaignDraft: { params: { draftId: b.account } },
         listAdsNegativeSuggestions: { query: { company_id: b.company } },
@@ -2248,7 +2290,11 @@ ${MARKER}-SKU,99`,
     });
     expect(own.statusCode).toBe(200);
     const list = await server.inject({ method: 'GET', url: '/api/companies', headers: sessionA });
-    expect(list.json()).toEqual({ items: [expect.objectContaining({ id: a.company })] });
+    // T-0205: the walk above added a company of A's own. Anything else in the list is a leak.
+    const companies = list.json<{ items: { id: string; legal_name: string }[] }>().items;
+    expect(companies.filter((c) => c.legal_name !== 'Walker Ltd').map((c) => c.id)).toEqual([
+      a.company,
+    ]);
     // T-0801: A's own Master SKU answers 200, and A's catalogue list holds only it.
     const sku = await server.inject({
       method: 'GET',
@@ -2478,6 +2524,8 @@ ${MARKER}-SKU,99`,
         getEbayTerminationCertificate: {},
         // M18 (AMZ-2, AMZ-10): counts and dates of the platform's own Amazon app.
         getAmazonApp: {},
+        // T-2101 (PLAT-3): every row there is, B's among them.
+        listPlatformAudit: {},
         suspendWorkspace: { params: { workspaceId: B } },
         reactivateWorkspace: { params: { workspaceId: B } },
         archiveWorkspace: { params: { workspaceId: B } },

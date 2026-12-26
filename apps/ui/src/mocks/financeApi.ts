@@ -265,10 +265,11 @@ export function resetFinanceMock(): void {
     created_at: ago(400 * DAY),
     updated_at: ago(40 * DAY),
   }));
+  // Keep the three established payroll examples and add an older month to the list.
   payroll = employees
     .filter((e) => e.active)
     .flatMap((e, i) =>
-      [1, 2, 3].map((back): PayrollRecord => {
+      [1, 2, 3, 12].map((back): PayrollRecord => {
         const month = addMonths(`${today.slice(0, 7)}-01`, -back).slice(0, 7);
         return {
           id: uid(`finance_pay_${String(i)}_${String(back)}`),
@@ -284,6 +285,23 @@ export function resetFinanceMock(): void {
         };
       }),
     );
+  // Recent starters are visible in Employees before their first pay run.
+  for (let i = 1; i <= 8; i++) {
+    const n = String(i);
+    employees.push({
+      id: uid('finance_starter_' + n),
+      company_id: 'co_2',
+      name: 'PIIMARK-Starter ' + n,
+      reference: 'S-00' + n,
+      role: 'Packer',
+      work_mode: 'onsite',
+      start_date: today,
+      end_date: null,
+      active: true,
+      created_at: ago(DAY),
+      updated_at: ago(DAY),
+    });
+  }
 }
 resetFinanceMock();
 

@@ -15,12 +15,14 @@ export {
   penceFromAmount,
 } from './money.ts';
 export {
-  financeEntries,
-  type FinanceEntry,
+  financeTransaction,
+  type FinanceHead,
   type FinanceKind,
   type FinancePage,
+  type FinancePart,
   type FinancePayout,
   type FinancePayoutState,
+  type FinanceTransaction,
 } from './finance.ts';
 export type {
   AccessToken,

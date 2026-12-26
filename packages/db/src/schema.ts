@@ -103,6 +103,8 @@ export interface WorkspacesTable {
   /** PLAT-2 (0033): written only by app.console_workspace_status. */
   status: ColumnType<'active' | 'suspended' | 'archived', never, never>;
   status_changed_at: ColumnType<Date | null, never, never>;
+  /** TEN-9 (0120): the steps of the first-run wizard an admin skipped. */
+  setup_skipped: Generated<string[]>;
   created_at: Generated<Date>;
 }
 

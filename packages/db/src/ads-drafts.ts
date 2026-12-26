@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { adsKeywordKey, type AdsEditProblem, type TenantContext } from '@omnibridge/core';
-import { sql, type Kysely } from 'kysely';
+import { sql, type Kysely, type RawBuilder } from 'kysely';
 import {
   AdsEditRefused,
   editorColumns,
@@ -10,7 +10,7 @@ import {
   type AdsEnqueue,
 } from './ads-changes.ts';
 import type { AdsMatchType } from './ads-figures.ts';
-import { one, startsWith, type PageSlice, type Trx } from './finance-shared.ts';
+import { one, requireCompany, startsWith, type PageSlice, type Trx } from './finance-shared.ts';
 import type { MainDb } from './schema.ts';
 import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 
@@ -228,6 +228,23 @@ export class AdsDraftRepository {
         bid_pence: input.defaultBidPence,
       });
       return readDraft(trx, own, id);
+    });
+  }
+
+  /** The new campaigns that are not finished, newest first (T-1904): being made, or stopped. */
+  list(
+    ctx: TenantContext,
+    asked: { companyId?: string; profileId?: string; page: PageSlice },
+  ): Promise<{ items: AdsDraft[]; total: number }> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      await requireCompany(trx, ctx, asked.companyId);
+      const open = sql`d.workspace_id = ${ctx.workspaceId}::uuid AND h.done_at IS NULL
+        AND (${asked.companyId ?? null}::uuid IS NULL OR d.company_id = ${asked.companyId ?? null}::uuid)
+        AND (${asked.profileId ?? null}::uuid IS NULL OR d.profile_id = ${asked.profileId ?? null}::uuid)`;
+      const { rows } = await selectDrafts(open, asked.page).execute(trx);
+      const { rows: count } = await sql<{ n: string }>`
+        SELECT count(*)::text AS n FROM ${DRAFTS} WHERE ${open}`.execute(trx);
+      return { items: rows.map(draftOf), total: Number(one(count).n) };
     });
   }
 
@@ -499,29 +516,43 @@ const STEP_OF: Readonly<Record<AdsPartKind, AdsDraftStep>> = {
   negative: 'negatives',
 };
 
-async function readDraft(trx: Trx, ctx: TenantContext, id: string): Promise<AdsDraft> {
-  const { rows } = await sql<{
-    id: string;
-    profile_id: string;
-    name: string;
-    targeting: 'auto' | 'manual';
-    switched_on: boolean;
-    campaign_id: string | null;
-    problem: AdsEditProblem | null;
-    done: boolean;
-    created_at: Date;
-    open: AdsPartKind[];
-  }>`
+interface DraftRow {
+  id: string;
+  profile_id: string;
+  name: string;
+  targeting: 'auto' | 'manual';
+  switched_on: boolean;
+  campaign_id: string | null;
+  problem: AdsEditProblem | null;
+  done: boolean;
+  created_at: Date;
+  open: AdsPartKind[];
+}
+
+/** A draft (`d`) and the edit that holds its result (`h`). */
+const DRAFTS = sql`app.ads_campaign_drafts d
+  JOIN app.ads_changes h ON h.workspace_id = d.workspace_id AND h.id = d.id`;
+
+const selectDrafts = (where: RawBuilder<unknown>, page: PageSlice) => sql<DraftRow>`
     SELECT d.id, d.profile_id, d.name, d.targeting, d.switched_on, h.campaign_id, h.problem,
            h.done_at IS NOT NULL AS done, h.created_at,
            ARRAY(SELECT DISTINCT p.kind FROM app.ads_draft_parts p
                   WHERE p.workspace_id = d.workspace_id AND p.draft_id = d.id
                     AND p.amazon_id IS NULL) AS open
-      FROM app.ads_campaign_drafts d
-      JOIN app.ads_changes h ON h.workspace_id = d.workspace_id AND h.id = d.id
-     WHERE d.workspace_id = ${ctx.workspaceId}::uuid AND d.id = ${id}::uuid`.execute(trx);
+      FROM ${DRAFTS} WHERE ${where}
+     ORDER BY h.created_at DESC, d.id LIMIT ${page.limit} OFFSET ${page.offset}`;
+
+async function readDraft(trx: Trx, ctx: TenantContext, id: string): Promise<AdsDraft> {
+  const { rows } = await selectDrafts(
+    sql`d.workspace_id = ${ctx.workspaceId}::uuid AND d.id = ${id}::uuid`,
+    { offset: 0, limit: 1 },
+  ).execute(trx);
   const [d] = rows;
   if (d === undefined) throw new AdsEditRefused('not_found');
+  return draftOf(d);
+}
+
+function draftOf(d: DraftRow): AdsDraft {
   const part = DRAFT_STEPS.find((k) => d.open.includes(k));
   return {
     id: d.id,

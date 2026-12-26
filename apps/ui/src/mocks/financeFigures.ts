@@ -422,6 +422,18 @@ function seedTransfers(): void {
   const lastQuarter = quarterOf(-1);
   const today = todayLondon();
   transfers = [
+    ...Array.from({ length: 6 }, (_, i) => {
+      const days = 400 + i * 30;
+      return make(
+        String(100 + i),
+        {
+          transfer_date: addDays(today, -days),
+          description: 'Storage for ' + addDays(today, -days).slice(0, 7),
+          lines: [line('Storage', 12_000, 'internal')],
+        },
+        [step('created', 1, days)],
+      );
+    }),
     make(
       '7',
       {

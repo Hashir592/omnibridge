@@ -6,6 +6,7 @@
 coverage
 playwright-report
 test-results
+tests/load
 infra/compose/.secrets
 infra/compose/.local
 docs

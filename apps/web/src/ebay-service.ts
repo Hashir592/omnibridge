@@ -42,7 +42,10 @@ export interface EbayServiceOptions {
     | 'templates'
     | 'putTemplates'
   >;
-  feedback: Pick<EbayFeedbackRepository, 'list' | 'counts' | 'startReply' | 'setReplyWrite'>;
+  feedback: Pick<
+    EbayFeedbackRepository,
+    'list' | 'counts' | 'startReply' | 'setReplyWrite' | 'clearText'
+  >;
   standards: Pick<EbayStandardsRepository, 'cards'>;
   /** The web token: masks, one conversation's text, and the text of a reply (DP-5). */
   vault: Pick<VaultClient, 'mask' | 'readFull' | 'readConversation' | 'ingest'>;
@@ -147,6 +150,7 @@ export function ebayServiceHandlers(
       listEbayFeedback: notFound,
       getEbayFeedbackCounts: notFound,
       replyEbayFeedback: notFound,
+      clearEbayFeedbackText: notFound,
       getEbayHealth: notFound,
     };
   }
@@ -450,6 +454,22 @@ export function ebayServiceHandlers(
       });
       const masked = await masks(tenant, [row]);
       return { status: 202, body: feedbackBody(row, masked.get(row.buyerRef ?? '')) };
+    },
+
+    clearEbayFeedbackText: async ({ tenant, session, params, request }) => {
+      const done = await o.feedback.clearText(tenant, params.feedbackId, now());
+      if (done === undefined) return notFound();
+      if (done.cleared) {
+        await o.audit.record(tenant, {
+          action: 'feedback.text_cleared',
+          actor: { kind: 'user', userId: session.userId },
+          entityId: params.feedbackId,
+          after: { provider: 'ebay' },
+          ip: request.ip,
+        });
+      }
+      const masked = await masks(tenant, [done.row]);
+      return { status: 200, body: feedbackBody(done.row, masked.get(done.row.buyerRef ?? '')) };
     },
 
     getEbayHealth: async ({ tenant, query }) => {

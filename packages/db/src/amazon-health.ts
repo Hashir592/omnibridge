@@ -545,6 +545,31 @@ export class AmazonHealthRepository {
       return { items: rows.map(feedbackRow), total: Number(n[0]?.n ?? 0) };
     });
   }
+
+  /**
+   * DEL-4: deletes the comment of one feedback for good; the stars stay, and no later report brings it
+   * back. Undefined: it is not there. `cleared` is false when there were no words.
+   */
+  async clearFeedbackText(
+    ctx: TenantContext,
+    feedbackId: string,
+    at: Date,
+  ): Promise<{ cleared: boolean; row: AmazonFeedbackRow } | undefined> {
+    return withTenantTransaction(this.#db, ctx, async (trx) => {
+      const cleared = await sql`
+        UPDATE app.amazon_feedback SET comment = NULL, text_removed_at = ${at}
+         WHERE workspace_id = ${ctx.workspaceId}::uuid AND id = ${feedbackId}::uuid
+           AND comment IS NOT NULL`.execute(trx);
+      const { rows } = await sql<FeedbackSqlRow>`
+        SELECT ${FEEDBACK_COLUMNS} FROM app.amazon_feedback f
+         WHERE f.workspace_id = ${ctx.workspaceId}::uuid
+           AND f.id = ${feedbackId}::uuid`.execute(trx);
+      const row = rows[0];
+      return row === undefined
+        ? undefined
+        : { cleared: Number(cleared.numAffectedRows ?? 0) > 0, row: feedbackRow(row) };
+    });
+  }
 }
 
 /**
