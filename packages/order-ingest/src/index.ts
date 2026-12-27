@@ -378,6 +378,13 @@ export function orderIngestPorts(
         companyId: input.companyId,
       });
     },
+    rejoined: (ctx, input) => {
+      notices.logger.info(
+        { event: 'orders.account_rejoined', workspaceId: ctx.workspaceId, ...input },
+        'a seller came back after a deletion: the new account took over the kept records',
+      );
+      return Promise.resolve();
+    },
     trackingEnded: async (ctx, input) => {
       await notices.notifier.resolve(ctx, 'tracking.unconfirmed', {
         kind: 'order',

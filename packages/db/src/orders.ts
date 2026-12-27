@@ -14,6 +14,7 @@ import {
   type TenantContext,
 } from '@omnibridge/core';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import { deletedTwins, rejoinDeletedAccounts } from './account-rejoin.ts';
 import type { CatalogueRepository } from './catalogue.ts';
 import type { AmountsDiffer } from './order-reads.ts';
 import type { MainDb } from './schema.ts';
@@ -140,6 +141,11 @@ export interface OrderIngestPorts {
   cancelledAfterDispatch?(
     ctx: TenantContext,
     input: { orderId: string; companyId: string },
+  ): Promise<void>;
+  /** T-2106: this account took over the kept records of the seller's deleted one (`from`). */
+  rejoined?(
+    ctx: TenantContext,
+    input: { channelAccountId: string; from: string; moved: Record<string, number> },
   ): Promise<void>;
 }
 
@@ -454,8 +460,12 @@ export class OrderIngest implements UnmappedDemand {
           LEFT JOIN app.pii_tombstones t
             ON t.workspace_id = o.workspace_id AND t.pii_ref = o.pii_ref
          WHERE o.workspace_id = ${ctx.workspaceId}::uuid
-           AND o.channel_account_id = ${channelAccountId}::uuid
-           AND o.external_order_id = ANY (${sql.val(externalIds)}::text[])`.execute(trx);
+           -- T-2106: also the kept orders of the same seller's deleted account, which this one takes
+           -- over at the next step: a buyer that was deleted with them is not stored again.
+           AND o.channel_account_id = ANY (${channelAccountId}::uuid || ARRAY(
+                 SELECT t.id FROM (${deletedTwins(ctx, channelAccountId)}) t))
+           AND o.external_order_id = ANY (${sql.val(externalIds)}::text[])
+         ORDER BY o.channel_account_id = ${channelAccountId}::uuid`.execute(trx);
       const { rows: ws } = await sql<{ days: string }>`
         SELECT pii_retention_days AS days FROM app.workspaces
          WHERE id = ${ctx.workspaceId}::uuid`.execute(trx);
@@ -513,6 +523,13 @@ export class OrderIngest implements UnmappedDemand {
         SELECT default_vat_rate_bp AS rate FROM app.workspaces
          WHERE id = ${ctx.workspaceId}::uuid`.execute(trx);
       const defaultRate = Number(ws[0]?.rate ?? 2000);
+      const rejoined = await rejoinDeletedAccounts(
+        trx,
+        ctx,
+        channelAccountId,
+        orders.map((o) => o.externalId),
+      );
+      for (const r of rejoined) await this.#ports.rejoined?.(ctx, { channelAccountId, ...r });
       const { rows: known } = await sql<OrderRow & { external_order_id: string }>`
         SELECT external_order_id, ${ORDER_COLUMNS} FROM app.orders
          WHERE workspace_id = ${ctx.workspaceId}::uuid
@@ -1352,9 +1369,21 @@ export class OrderIngest implements UnmappedDemand {
 
   /**
    * CAT-6: gives a listing the lines stored before discovery had seen it, matched as ingest matches
-   * them: the same channel account and external SKU.
+   * them: the same channel account and external SKU. Also those an order brought from the seller's
+   * deleted account (T-2106), which still name the ended listing there.
    */
   async #link(trx: Transaction<MainDb>, ctx: TenantContext, listingId: string): Promise<void> {
+    await sql`
+      UPDATE app.order_lines l SET listing_id = li.id
+        FROM app.listings li, app.listings was, app.account_deletions d, app.orders o
+       WHERE li.workspace_id = ${ctx.workspaceId}::uuid AND li.id = ${listingId}::uuid
+         AND d.workspace_id = li.workspace_id AND was.workspace_id = li.workspace_id
+         AND was.channel_account_id = d.channel_account_id
+         AND was.channel_account_id <> li.channel_account_id
+         AND was.external_sku = li.external_sku
+         AND l.workspace_id = li.workspace_id AND l.listing_id = was.id
+         AND o.workspace_id = l.workspace_id AND o.id = l.order_id
+         AND o.channel_account_id = li.channel_account_id`.execute(trx);
     const { rows } = await sql<{ order_id: string; fba: boolean }>`
       UPDATE app.order_lines l
          SET listing_id = li.id,

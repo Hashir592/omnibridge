@@ -189,6 +189,7 @@ describe('db-main roles and migrations', () => {
       '0129_delivery_service',
       '0130_validate_delivery_service',
       '0131_console_audit_company',
+      '0132_returning_seller',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });
