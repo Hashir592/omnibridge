@@ -13,6 +13,7 @@ import {
 import type { ReactNode } from 'react';
 import { startItem } from '../app/nav.ts';
 import { useAppState } from '../app/session.tsx';
+import { setupQuery } from '../auth/onboarding.ts';
 import { Card, PageHeader } from '../components/Card.tsx';
 import { LoadingRows } from '../components/LoadingRows.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
@@ -84,6 +85,7 @@ function Dashboard() {
     queryFn: () => homeApi.home(chosen),
     enabled: !!session,
   });
+  const setup = useQuery({ ...setupQuery, enabled: session?.user.isAdmin === true });
   const { data } = q;
   const scope =
     chosen === undefined
@@ -100,6 +102,16 @@ function Dashboard() {
             `${weekday.format(new Date(data.today))} ${formatUkDate(data.today)}, ${scope ?? ''}. Updated ${formatTime(data.as_of)}`
           }
         />
+        {session?.user.isAdmin && setup.data?.finished === false && (
+          <p className="mt-2 text-13">
+            <Link
+              to="/setup"
+              className="inline-flex items-center gap-1 font-medium text-brand-600 hover:underline"
+            >
+              Finish setting up <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
+          </p>
+        )}
         {data ? (
           <Tiles home={data} />
         ) : q.isError ? (

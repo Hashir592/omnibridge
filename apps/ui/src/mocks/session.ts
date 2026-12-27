@@ -104,7 +104,24 @@ export function consoleSessionInfo(name: string, email: string, id: string): Ses
   };
 }
 
+// A new workspace in the demo has its own empty company list, separate from the seeded one.
+export let signupWorkspace:
+  { name: string; companies: Session['companies']; skipped: Set<string> } | undefined;
+
+export function setSignupWorkspace(name?: string): void {
+  signupWorkspace = name ? { name, companies: [], skipped: new Set() } : undefined;
+}
+
 export function currentSession(): Session {
+  if (signupWorkspace) {
+    return {
+      user: { name: 'New User', initials: 'NU', isAdmin: true, email: 'new.user@example.test' },
+      workspace: signupWorkspace.name,
+      tabs: ALL_TABS,
+      companies: signupWorkspace.companies,
+      channelAccounts: [],
+    };
+  }
   if (getPersona() === 'starter') {
     return {
       user: {

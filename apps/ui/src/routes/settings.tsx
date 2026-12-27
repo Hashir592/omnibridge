@@ -14,6 +14,7 @@ import { Button, buttonClass } from '../kit/Button.tsx';
 import { ErrorState } from '../kit/states.tsx';
 import { Tabs } from '../kit/Tabs.tsx';
 import { VAT_PERIOD } from '../lib/companyForm.ts';
+import { AddCompany } from './settings/add-company.tsx';
 import { EditCompany } from './settings/company.tsx';
 import { Grouping } from './settings/grouping.tsx';
 
@@ -92,7 +93,14 @@ function WorkspaceSection() {
 function Workspace() {
   const { session } = useAppState();
   return (
-    <Card title="Workspace">
+    <Card
+      title="Workspace"
+      aside={
+        <Link to="/setup" className="font-medium text-brand-600 hover:underline">
+          Set-up steps
+        </Link>
+      }
+    >
       <dl className="px-5 py-1.5">
         <DetailRow label="Name">{session?.workspace}</DetailRow>
         <DetailRow label="Time zone">Europe/London</DetailRow>
@@ -127,6 +135,7 @@ function roles(c: CompanyRecord): string {
 /** TEN-2: the workspace's companies as GET /companies gives them, each with its edit form. */
 function Companies({ onEdit }: { onEdit: (companyId: string) => void }) {
   const { session, persona } = useAppState();
+  const [adding, setAdding] = useState(false);
   const list = useQuery({
     queryKey: ['companies', persona],
     queryFn: companiesApi.list,
@@ -134,7 +143,27 @@ function Companies({ onEdit }: { onEdit: (companyId: string) => void }) {
     staleTime: 5 * 60_000,
   });
   return (
-    <Card title="Companies">
+    <Card
+      title="Companies"
+      aside={
+        <Button
+          variant="primary"
+          size="sm"
+          onClick={() => {
+            setAdding(true);
+          }}
+        >
+          Add company
+        </Button>
+      }
+    >
+      {adding && (
+        <AddCompany
+          onClose={() => {
+            setAdding(false);
+          }}
+        />
+      )}
       {list.isError ? (
         <ErrorState
           title="Companies could not load"
@@ -143,6 +172,10 @@ function Companies({ onEdit }: { onEdit: (companyId: string) => void }) {
         />
       ) : !list.data ? (
         <LoadingRows rows={3} />
+      ) : list.data.length === 0 ? (
+        <p className="px-5 py-6 text-13 text-ink-muted">
+          Add your first company to connect a sales channel or carrier.
+        </p>
       ) : (
         <SimpleTable
           label="Companies"
@@ -189,9 +222,11 @@ function Companies({ onEdit }: { onEdit: (companyId: string) => void }) {
           ))}
         </SimpleTable>
       )}
-      <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
-        A channel account cannot move to another company once it has orders. Archive it instead.
-      </p>
+      {!!list.data?.length && (
+        <p className="border-t border-divider px-5 py-3 text-xs text-ink-muted">
+          A channel account cannot move to another company once it has orders. Archive it instead.
+        </p>
+      )}
     </Card>
   );
 }

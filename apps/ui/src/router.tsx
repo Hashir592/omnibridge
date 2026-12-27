@@ -798,7 +798,14 @@ const password = () => import('./routes/auth/password.tsx');
 const inviteFile = () => import('./routes/auth/invite.tsx');
 const authRoute = <P extends string>(path: P, component: ReturnType<typeof lazyRouteComponent>) =>
   createRoute({ getParentRoute: () => root, path, component, staticData: { bare: true } });
+const signupFile = () => import('./routes/auth/signup.tsx');
 const auth = [
+  authRoute('/signup', lazyRouteComponent(signupFile, 'SignupPage')),
+  authRoute('/signup/$token', lazyRouteComponent(signupFile, 'SignupLinkPage')),
+  authRoute(
+    '/setup',
+    lazyRouteComponent(() => import('./routes/setup.tsx'), 'SetupPage'),
+  ),
   authRoute('/sign-in', signIn),
   authRoute('/sign-in/code', lazyRouteComponent(mfa, 'CodePage')),
   authRoute('/sign-in/recovery', lazyRouteComponent(mfa, 'RecoveryPage')),
