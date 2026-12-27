@@ -529,6 +529,70 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
     expect(await listed({ groupId })).toEqual([]);
   });
 
+  it('[ORD-9][SHP-9] an order keeps the delivery service its buyer paid for, and a group says when two known ones differ', async () => {
+    const w = await world();
+    const a = order(0, { deliveryService: { code: 'STANDARD', level: 'standard' } });
+    const b = order(1, { deliveryService: { code: 'SOMETHING_NEW', level: null } });
+    const c = order(2);
+    const orders = [a, b, c];
+    await ingest.apply(w.ctx, w.account, orders);
+    await reads.applyGroups(
+      w.ctx,
+      w.account,
+      new Map(orders.map((o) => [piiSubject(w.account, o.externalId), 'buyer'])),
+    );
+    const [group] = await groupIds(w);
+    const groupId = group ?? '';
+    const shipping = new ShippingRepository(db, { now: () => now });
+    const page = { offset: 0, limit: 50 };
+    /** Each order's service, the same in the list, on the desk and on its own page. */
+    const services = async () => {
+      const listed = (await reads.list(w.ctx, {}, page, 100)).items;
+      const desk = (await shipping.desk(w.ctx, {}, page)).rows;
+      return Promise.all(
+        orders.map(async (o) => {
+          const row = listed.find((r) => r.orderRef === o.externalId);
+          const of = row?.deliveryService;
+          expect(desk.find((r) => r.orderRef === o.externalId)?.deliveryService).toEqual(of);
+          expect((await reads.detail(w.ctx, row?.id ?? ''))?.deliveryService).toEqual(of);
+          return of;
+        }),
+      );
+    };
+    const warned = async () => {
+      const view = await reads.group(w.ctx, groupId);
+      const listed = (await reads.list(w.ctx, {}, page, 100)).items;
+      const desk = (await shipping.desk(w.ctx, {}, page)).rows;
+      for (const r of [...listed, ...desk]) expect(r.group?.warnings).toEqual(view?.warnings);
+      return view?.warnings.includes('different_service');
+    };
+    expect(await services()).toEqual([a.deliveryService, b.deliveryService, null]);
+    // One is known, one is not, and one has none: nothing to tell apart.
+    expect(await warned()).toBe(false);
+
+    // The channel changes its mind, or says it later: the newest word it gives stands.
+    const again = (o: IncomingOrder, hour: number, over: Partial<IncomingOrder>) =>
+      ingest.apply(w.ctx, w.account, [
+        { ...o, updatedAt: new Date(Date.UTC(2026, 10, 20, hour)), ...over },
+      ]);
+    await again(c, 11, { deliveryService: { code: 'FREE_STANDARD', level: 'standard' } });
+    expect(await warned()).toBe(false);
+    await again(b, 11, { deliveryService: { code: 'NEXT_DAY', level: 'next_day' } });
+    expect(await warned()).toBe(true);
+    // An older update, and a newer one that does not say, change nothing.
+    await again(b, 10, { deliveryService: { code: 'STANDARD', level: 'standard' } });
+    await again(b, 12, { deliveryService: null });
+    await again(a, 12, {});
+    // A new code without a level takes the old level with it.
+    await again(c, 13, { deliveryService: { code: 'UNHEARD_OF', level: null } });
+    expect(await services()).toEqual([
+      { code: 'STANDARD', level: 'standard' },
+      { code: 'NEXT_DAY', level: 'next_day' },
+      { code: 'UNHEARD_OF', level: null },
+    ]);
+    expect(await warned()).toBe(true);
+  });
+
   describe('an order that comes after its buyer’s label (C3.4)', () => {
     const shipping = () => new ShippingRepository(db, { now: () => now });
     /** What the recompute job does, with every order of `w` one buyer's. */

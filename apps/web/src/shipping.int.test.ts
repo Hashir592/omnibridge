@@ -536,6 +536,7 @@ describe('shipping routes (T-1201)', () => {
     const row = desk
       .json<{ items: { order_id: string; suggestion: unknown; buyer: unknown }[] }>()
       .items.find((r) => r.order_id === o);
+    expect(row).toMatchObject({ delivery_service: null });
     expect(row?.suggestion).toEqual({
       carrier_account_id: evri,
       service_code: 'next_day',
@@ -552,10 +553,16 @@ describe('shipping routes (T-1201)', () => {
     ]);
     expect(lines?.[0]?.id).toMatch(/^[0-9a-f-]{36}$/);
     // ADR-096 (3): a count per ship-by pill, the same whichever pill is chosen.
-    await root.query(`UPDATE app.orders SET ship_by = now() - interval '1 hour' WHERE id = $1`, [
-      o,
-    ]);
-    type Counted = { total: number; counts: Record<string, { total: number; capped: boolean }> };
+    await root.query(
+      `UPDATE app.orders SET ship_by = now() - interval '1 hour',
+              delivery_service = 'NEXT_DAY', delivery_level = 'next_day' WHERE id = $1`,
+      [o],
+    );
+    type Counted = {
+      total: number;
+      counts: Record<string, { total: number; capped: boolean }>;
+      items: { order_id: string; delivery_service: unknown }[];
+    };
     const all = (
       await server.inject({ method: 'GET', url: '/api/shipping/desk', headers: asAdmin })
     ).json<Counted>();
@@ -568,6 +575,11 @@ describe('shipping routes (T-1201)', () => {
     ).json<Counted>();
     expect(all.counts.all).toEqual({ total: all.total, capped: false });
     expect(overdue.counts).toEqual(all.counts);
+    // SHP-9: the service its buyer paid for, as the channel names it and as we read it.
+    expect(overdue.items.find((r) => r.order_id === o)?.delivery_service).toEqual({
+      code: 'NEXT_DAY',
+      level: 'next_day',
+    });
     expect(overdue.total).toBe(all.counts.overdue?.total);
     expect(all.counts.overdue?.total).toBeGreaterThanOrEqual(1);
   });

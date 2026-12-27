@@ -128,6 +128,44 @@ describe('parcels and Ship together', () => {
     expect(d.choice).toEqual({ carrierId: EVRI, serviceCode: 'next_day' });
     expect(d.neededRank).toBe(2);
   });
+
+  it('[SHP-9][ORD-9] Ship together starts with a service as fast as the fastest one a buyer paid for', () => {
+    const paid = (level: DeskRow['delivery_service'], n = 1) =>
+      row({ order_id: `0c0a1e9d-0000-4000-8000-00000000020${String(n)}`, delivery_service: level });
+    const starts = (
+      members: DeskRow[],
+      services: CarrierAccount['services'] | undefined = carriers[0]?.services,
+    ) =>
+      shipTogetherDefaults(
+        members,
+        carriers.map((c) => (c.id === EVRI ? { ...c, services: services ?? [] } : c)),
+        150,
+      ).choice?.serviceCode;
+    const standard = paid({ code: 'STANDARD', level: 'standard' }, 1);
+    const nextDay = paid({ code: 'NEXT_DAY', level: 'next_day' }, 2);
+    expect(starts([standard, nextDay])).toBe('next_day');
+    expect(starts([standard, standard])).toBe('standard');
+    // Quicker than standard is met by the slowest service that is quick enough.
+    expect(starts([standard, paid({ code: 'EXPEDITED', level: 'expedited' }, 3)])).toBe('next_day');
+    // No carrier here does the same day: the fastest there is.
+    expect(starts([standard, paid({ code: 'SAME_DAY', level: 'same_day' }, 4)])).toBe('next_day');
+    // Nothing is guessed from a code we do not know, an order without one, or a booked day.
+    const unknown = paid({ code: 'SOMETHING_NEW', level: null }, 5);
+    const booked = paid({ code: 'SCHEDULED', level: 'scheduled' }, 6);
+    expect(starts([unknown, paid(null, 7), booked])).toBe('standard');
+    // A rule that asks for more than the buyers paid for still counts.
+    const ruled = row({
+      suggestion: {
+        carrier_account_id: EVRI,
+        service_code: 'signature',
+        rule_id: '0c0a1e9d-0000-4000-8000-0000000000f3',
+        rule_name: 'Signed for',
+      },
+    });
+    expect(starts([ruled, standard])).toBe('signature');
+    // Nothing to choose from is nothing chosen.
+    expect(starts([nextDay], [])).toBeUndefined();
+  });
 });
 
 describe('plain words', () => {

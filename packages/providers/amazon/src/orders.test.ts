@@ -99,6 +99,41 @@ describe('Amazon orders v2026-01-01 (T-1801)', () => {
     expect(JSON.stringify({ ...o, buyer: null })).not.toContain('PIIMARK');
   });
 
+  it('[ORD-9][SHP-9] the delivery service the buyer paid for: Amazon’s own code, and our level when it is known', () => {
+    const service = (fulfillmentServiceLevel?: unknown) =>
+      one({
+        fulfillment: { ...ship('UNSHIPPED', 'MERCHANT').fulfillment, fulfillmentServiceLevel },
+      }).deliveryService;
+    expect(
+      [
+        'FREE_ECONOMY',
+        'STANDARD',
+        'EXPEDITED',
+        'NEXT_DAY',
+        'SAME_DAY',
+        'SCHEDULED',
+        // Faster than standard, but which of ours is not ours to say.
+        'SECOND_DAY',
+        'PRIORITY',
+        'SOMETHING_NEW',
+      ].map((code) => service(code)),
+    ).toEqual([
+      { code: 'FREE_ECONOMY', level: 'economy' },
+      { code: 'STANDARD', level: 'standard' },
+      { code: 'EXPEDITED', level: 'expedited' },
+      { code: 'NEXT_DAY', level: 'next_day' },
+      { code: 'SAME_DAY', level: 'same_day' },
+      { code: 'SCHEDULED', level: 'scheduled' },
+      { code: 'SECOND_DAY', level: null },
+      { code: 'PRIORITY', level: null },
+      { code: 'SOMETHING_NEW', level: null },
+    ]);
+    // No service, or one that is no code: the order is kept without it.
+    expect([undefined, null, '', '  ', 7, 'X'.repeat(101)].map(service)).toEqual(
+      Array.from({ length: 6 }, () => null),
+    );
+  });
+
   it('[CS-5] the delivery window Amazon promised, when it gives one', () => {
     const [from, to] = ['2026-12-19T00:00:00Z', '2026-12-21T23:59:59Z'];
     const window = (deliverByWindow: object) =>

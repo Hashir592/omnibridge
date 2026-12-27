@@ -55,6 +55,8 @@ describe('connecting Amazon Ads (T-1901)', () => {
   /** What was queued: the kind and the account or profile. */
   const queued: [string, string][] = [];
   let exchanges = 0;
+  /** What happens while Amazon answers. */
+  let onExchange = () => Promise.resolve();
 
   interface Shop {
     workspaceId: string;
@@ -115,8 +117,9 @@ describe('connecting Amazon Ads (T-1901)', () => {
         oauth: {
           flows: {
             consent: (...args) => flows.consent(...args),
-            exchange: (...args) => {
+            exchange: async (...args) => {
               exchanges += 1;
+              await onExchange();
               return flows.exchange(...args);
             },
           },
@@ -240,6 +243,7 @@ describe('connecting Amazon Ads (T-1901)', () => {
   beforeEach(async () => {
     clock = T0;
     queued.length = 0;
+    onExchange = () => Promise.resolve();
     await root.query('UPDATE app.ads_profiles SET picked = false, amazon_account_id = NULL');
     [a, b] = [await shop('Alder'), await shop('Birch')];
   });
@@ -314,6 +318,41 @@ describe('connecting Amazon Ads (T-1901)', () => {
     clock = new Date(T0.getTime() + 11 * 60_000);
     await refused(lateBack, late.cookie, 'state_invalid');
     expect(await accountsOf(a)).toEqual([]);
+  });
+
+  it('[AD-5][PLAT-2] the return from Amazon is turned away while the Advertising module is off: nothing is exchanged or stored', async () => {
+    const module = (on: boolean) =>
+      root.query(`SELECT app.workspace_set_module($1, 'advertising', $2)`, [a.workspaceId, on]);
+    const id = await connected(a);
+    const tokens = async () =>
+      (
+        await root.query<Record<string, unknown>>(
+          'SELECT * FROM app.credentials WHERE workspace_id = $1',
+          [a.workspaceId],
+        )
+      ).rows;
+    const before = await tokens();
+    // A new account, and a renewal: both were started while it was on.
+    for (const start of [() => connect(a), () => send(a, 'POST', `/connections/${id}/authorise`)]) {
+      const s = started(await start());
+      const back = await agree(s.consent);
+      await module(false);
+      const made = exchanges;
+      expect(at(await arrive(back, s.cookie))).toBe('error=module_off');
+      expect(exchanges).toBe(made);
+      await module(true);
+      // The state is used up, whatever happened.
+      expect(at(await arrive(back, s.cookie))).toBe('error=state_invalid');
+    }
+    // Switched off while Amazon answered: the exchange is made, and nothing of it is kept.
+    const s = started(await connect(a));
+    const back = await agree(s.consent);
+    onExchange = async () => {
+      await module(false);
+    };
+    expect(at(await arrive(back, s.cookie))).toBe('error=module_off');
+    expect(await accountsOf(a)).toEqual([id]);
+    expect(await tokens()).toEqual(before);
   });
 
   it('[ADS-2][PERM-4][TEN-1] only an admin connects, only under a company they see; one demoted on the way stores nothing', async () => {

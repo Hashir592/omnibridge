@@ -668,6 +668,46 @@ describe('Sales & Profit (T-2001)', () => {
     expect(await refunds()).toEqual([12_000n + 2_000n, 6_000n + 3_000n]);
   });
 
+  it('[PRF-3] a refund that names nothing goes by what each line still has, once another of the order names one', async () => {
+    const a = { sku: mug, gross: 12_000, vat: 2_000 };
+    const b = { sku: bowl, gross: 6_000, vat: 1_000 };
+    const refunds = async (range = NOV) => {
+      const rows = await breakdown('sku', ctx, range);
+      return [mug, bowl].map((id) => row(rows, id)?.figures.refunds ?? 0n);
+    };
+    const named = (line: string | undefined, amount: number) => ({
+      gross: amount,
+      vat: Math.round(amount / 6),
+      lines: [{ line: line ?? '', amount, quantity: 1 }],
+    });
+    // A goes back in full, then the rest of the order: that is B, not two thirds A.
+    const o = await sell({ lines: [a, b] });
+    await refund(o, named(o.lines[0], 12_000));
+    await refund(o, { gross: 6_000, vat: 1_000, on: '2026-11-14' });
+    expect(await refunds()).toEqual([12_000n, 6_000n]);
+    expect(row(await breakdown('sku'), bowl)?.figures).toMatchObject({
+      outputVat: 0n,
+      contributionProfit: 0n,
+    });
+
+    // The same when the one that names a line was in another month, before it or after it.
+    const early = await sell({ lines: [a, b], on: '2026-10-02' });
+    await refund(early, { ...named(early.lines[0], 12_000), on: '2026-10-20' });
+    await refund(early, { gross: 6_000, vat: 1_000, on: '2026-11-15' });
+    expect(await refunds(OCT)).toEqual([12_000n, 0n]);
+    expect(await refunds()).toEqual([12_000n, 12_000n]);
+
+    // An order whose refunds all name nothing goes by net sales, as before.
+    const plain = await sell({ lines: [a, b], on: '2026-10-02' });
+    await refund(plain, { gross: 9_000, vat: 1_500, on: '2026-10-21' });
+    await refund(plain, { gross: 3_000, vat: 500, on: '2026-10-22' });
+    expect(await refunds(OCT)).toEqual([12_000n + 8_000n, 4_000n]);
+
+    // More than the order was: nobody has anything left, and it still adds up.
+    await refund(early, { gross: 300, vat: 50, on: '2026-11-16' });
+    expect((await refunds()).reduce((x, y) => x + y, 0n)).toBe(24_300n);
+  });
+
   it('[PRF-2][PRF-3][PRF-6] a refund of the last penny of VAT is not lost', async () => {
     const o = await sell({ lines: [{ sku: mug, gross: 1_200, vat: 200, cogs: 100 }] });
     await fee(amazon, o.ref, 0);
