@@ -14,6 +14,7 @@ import {
   seedFinance,
   seedLaunch,
   seedLaunchModules,
+  seedSetupSkipped,
 } from '@omnibridge/db/seed';
 import {
   DEV_ONLY_DEMO_CHILD,
@@ -48,6 +49,7 @@ const owner = createMainDb(
 try {
   const launch = await seedLaunch(main.db);
   await seedLaunchModules(main.db);
+  await seedSetupSkipped(owner.db);
   const keyring = loadKeyring('secrets');
   // PLAT-2: API usage for the console, until M07 feeds it.
   await seedConsoleRows(main.db);
