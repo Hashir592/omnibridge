@@ -96,7 +96,7 @@ The rules below are the contract: a builder who finds a case that is not covered
 - **Order detail:** a "Same buyer" panel lists the other orders in the group, with links.
 - **Warnings shown on the group** (they never block it):
   - different ship-by dates: "Ship by the earliest: 23/10/2026"
-  - different delivery services (for example one Next Day order)
+  - different delivery services (for example one Next Day order), as the channel named them; none when a channel names no service (ADR-122)
   - one order has the Address shortened flag
   - one order has an Unmapped item
 - **Actions:**

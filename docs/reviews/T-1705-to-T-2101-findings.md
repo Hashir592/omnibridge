@@ -54,6 +54,7 @@ Acceptance re-run: 17/19 PASS
 - **Area/IDs:** `readRefundLines` in `packages/db/src/profit.ts`; PRF-3, PS-058 (1)
 - **Evidence:** An order with A £120 and B £60. A refund of £120 names A, then a refund of £60 names nothing. By SKU, A shows £160 back and VAT of -£6.67, and B shows £20 back and VAT of £6.67. What each line still has gives £120 and £60. `refundLines` in core works that out already, but `readRefundLines` skips a refund that names nothing, and it goes by net sales. The order, the totals, the VAT and the filing are right.
 - **Required fix:** S1 rules first, because PS-058 (1) is confirmed as it is. Proposed: when another refund of the same order names a line, take what `refundLines` gives for the refund that names nothing too. An order whose refunds name nothing stays as it is.
+- **S1's ruling (ADR-122, 6):** the proposed fix is taken; T-2105.
 - **Resolution:** (S3 fills in)
 
 ## F-M03-T0334-01 — Minor — A browser test fails now and then, and turns `main` red
@@ -61,7 +62,7 @@ Acceptance re-run: 17/19 PASS
 - **Area/IDs:** `apps/ui/e2e/responsive-lists.spec.ts:90`; NFR-8, FIN-2 (#315)
 - **Evidence:** CI run 51964344620 at `10203c28`, which changed only documents: "strict mode violation", two links with `aria-current=page`. For a moment after the click both Payroll and Employees have it, and Playwright does not wait when it finds two. The page then showed Employees correctly.
 - **Required fix:** Wait on the named link: Employees has `aria-current=page` and Payroll has not. Then check that it is in view. Do not raise a timeout or add a retry.
-- **Resolution:** (S6 fills in)
+- **Resolution:** fixed by S3 on 27 Dec 2026 in #329 (`46e810ce`): the test waits on the named link, then on exactly one current link. No timeout and no retry was changed. Filled in by S1.
 
 ## Notes, read in the code and not tried
 
