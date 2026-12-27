@@ -20,6 +20,7 @@ import {
   sectionLinkClass,
   SectionLinks,
 } from '../../components/Card.tsx';
+import { CompanyRequired } from '../../components/CompanyRequired.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
 import { Autocomplete } from '../../kit/Autocomplete.tsx';
 import { Button } from '../../kit/Button.tsx';
@@ -94,12 +95,14 @@ export function FinancePageShell({
 }) {
   return (
     <TabGate tab="finance">
-      <div className="h-full overflow-y-auto">
-        <div className="px-4 pt-2 pb-12 lg:px-6">
-          <PageHeader title="Finance" nav={<FinanceNav />} actions={actions} />
-          <div className="mt-3 flex max-w-[1360px] flex-col gap-4">{children}</div>
+      <CompanyRequired title="Finance">
+        <div className="h-full overflow-y-auto">
+          <div className="px-4 pt-2 pb-12 lg:px-6">
+            <PageHeader title="Finance" nav={<FinanceNav />} actions={actions} />
+            <div className="mt-3 flex max-w-[1360px] flex-col gap-4">{children}</div>
+          </div>
         </div>
-      </div>
+      </CompanyRequired>
     </TabGate>
   );
 }
@@ -108,10 +111,12 @@ export function FinancePageShell({
 export function FinanceShell({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   return (
     <TabGate tab="finance">
-      <div className="flex h-full flex-col px-4 py-2 lg:px-6">
-        <PageHeader title="Finance" nav={<FinanceNav />} actions={actions} />
-        {children}
-      </div>
+      <CompanyRequired title="Finance">
+        <div className="flex h-full flex-col px-4 py-2 lg:px-6">
+          <PageHeader title="Finance" nav={<FinanceNav />} actions={actions} />
+          {children}
+        </div>
+      </CompanyRequired>
     </TabGate>
   );
 }

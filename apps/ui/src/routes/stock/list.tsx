@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
 import { stockApi, type StockRow } from '../../auth/api.ts';
 import { PageHeader } from '../../components/Card.tsx';
+import { CompanyRequired } from '../../components/CompanyRequired.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
 import { Badge } from '../../kit/Badge.tsx';
 import { Button } from '../../kit/Button.tsx';
@@ -141,10 +142,33 @@ export const stockColumns: Array<DataColumn<StockRow>> = [
   },
 ];
 
+const emptyStock = {
+  all: {
+    title: 'No stock yet',
+    body: 'Add a Master SKU to track its available and reserved stock here.',
+  },
+  oversold: {
+    title: 'Nothing is oversold',
+    body: 'A SKU shows here when orders reserve more than you have on hand.',
+  },
+  sync: { title: 'No failed syncs', body: 'SKUs with failed stock updates will appear here.' },
+  ebay_stale: {
+    title: 'No old eBay data',
+    body: 'SKUs waiting for fresh eBay stock figures will appear here.',
+  },
+  manual: {
+    title: 'No manual allocations',
+    body: 'SKUs with quantities set by hand will appear here.',
+  },
+  bundles: { title: 'No bundles yet', body: 'Create a bundle in Master SKUs to track it here.' },
+};
+
 export function StockPage() {
   return (
     <TabGate tab="stock-catalogue">
-      <StockList />
+      <CompanyRequired title="Stock &amp; Catalogue">
+        <StockList />
+      </CompanyRequired>
     </TabGate>
   );
 }
@@ -263,11 +287,8 @@ function StockList() {
         scrollKey={JSON.stringify([view, page, size, search.q])}
         status={status}
         empty={
-          view === 'oversold' && !search.q ? (
-            <EmptyState
-              title="Nothing is oversold"
-              body="A SKU shows here when orders reserve more than you have on hand."
-            />
+          !search.q ? (
+            <EmptyState {...emptyStock[view]} />
           ) : (
             <EmptyState
               title="No SKUs match"

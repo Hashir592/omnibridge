@@ -294,11 +294,18 @@ function Movements() {
         scrollKey={JSON.stringify([filter, page, size])}
         status={status}
         empty={
-          <EmptyState
-            title="No movements match"
-            body="Widen the dates or clear a filter. Every order, stock-in, adjustment and stock-take shows here."
-            action={{ label: 'Clear filters', onClick: clearAll }}
-          />
+          !chips.length && !search.kind && !search.source ? (
+            <EmptyState
+              title="No stock movements yet"
+              body="Orders, stock received, adjustments and stock-takes will appear here."
+            />
+          ) : (
+            <EmptyState
+              title="No movements match"
+              body="Widen the dates or clear a filter. Every order, stock-in, adjustment and stock-take shows here."
+              action={{ label: 'Clear filters', onClick: clearAll }}
+            />
+          )
         }
         error={
           <ErrorState

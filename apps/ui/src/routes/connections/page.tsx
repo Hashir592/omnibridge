@@ -18,6 +18,7 @@ import { connectionsApi, type ApiProblem, type Connection } from '../../auth/api
 import { Card, PageHeader } from '../../components/Card.tsx';
 import { useCertificateDownload } from '../../components/deletionCertificate.ts';
 import { MaintenanceLine } from '../../components/PausedLine.tsx';
+import { CompanyRequired } from '../../components/CompanyRequired.tsx';
 import { TabGate } from '../../components/TabGate.tsx';
 import { Button } from '../../kit/Button.tsx';
 import { Sheet } from '../../kit/Dialog.tsx';
@@ -61,7 +62,9 @@ const GROUPS: Array<[Kind, string]> = [
 export function ConnectionsPage() {
   return (
     <TabGate tab="admin">
-      <Connections />
+      <CompanyRequired title="Connections">
+        <Connections />
+      </CompanyRequired>
     </TabGate>
   );
 }

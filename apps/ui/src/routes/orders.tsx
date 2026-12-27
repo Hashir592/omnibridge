@@ -32,6 +32,7 @@ import {
   type RowGroup,
 } from '../components/sameBuyer.tsx';
 import { PageHeader } from '../components/Card.tsx';
+import { CompanyRequired } from '../components/CompanyRequired.tsx';
 import { TabGate } from '../components/TabGate.tsx';
 import { DatePicker } from '../kit/DatePicker.tsx';
 import { EmptyState, ErrorState } from '../kit/states.tsx';
@@ -245,10 +246,29 @@ const VIEWS: Array<{ id: NonNullable<OrdersSearch['view']>; label: string }> = [
   { id: 'attention', label: 'Needs attention' },
 ];
 
+const emptyOrders = {
+  all: {
+    title: 'No orders yet',
+    body: 'Orders from your connected sales channels will appear here.',
+  },
+  awaiting: {
+    title: 'No orders awaiting dispatch',
+    body: 'Orders ready to pack and send will appear here.',
+  },
+  today: { title: 'No orders due today', body: 'Orders that need to ship today will appear here.' },
+  overdue: {
+    title: 'No overdue orders',
+    body: 'Orders still awaiting dispatch after their ship-by date will appear here.',
+  },
+  attention: { title: 'No orders need attention', body: 'Orders with a warning will appear here.' },
+};
+
 export function OrdersPage() {
   return (
     <TabGate tab="orders">
-      <Orders />
+      <CompanyRequired title="Orders">
+        <Orders />
+      </CompanyRequired>
     </TabGate>
   );
 }
@@ -585,15 +605,19 @@ function Orders() {
         scrollKey={scrollKey}
         status={query.isError ? 'error' : query.isPending ? 'loading' : 'ready'}
         empty={
-          <EmptyState
-            title={buyer ? 'No orders for this buyer' : 'No orders match these filters'}
-            body={
-              buyer
-                ? 'Buyer search finds only orders whose customer details are still held.'
-                : 'Remove a filter or switch to Combined to see more orders.'
-            }
-            action={{ label: 'Clear filters', onClick: clearAll }}
-          />
+          !chips.length && !search.from && !search.to ? (
+            <EmptyState {...emptyOrders[view]} />
+          ) : (
+            <EmptyState
+              title={buyer ? 'No orders for this buyer' : 'No orders match these filters'}
+              body={
+                buyer
+                  ? 'Buyer search finds only orders whose customer details are still held.'
+                  : 'Remove a filter or switch to Combined to see more orders.'
+              }
+              action={{ label: 'Clear filters', onClick: clearAll }}
+            />
+          )
         }
         error={
           <ErrorState
