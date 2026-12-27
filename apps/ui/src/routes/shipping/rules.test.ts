@@ -26,9 +26,9 @@ const carriers: CarrierAccount[] = [
     company_id: '0c0a1e9d-0000-4000-8000-0000000000c1',
     status: 'active',
     services: [
-      { code: 'standard', name: 'Evri Standard', rank: 0 },
-      { code: 'signature', name: 'Evri Signature', rank: 1 },
-      { code: 'next_day', name: 'Evri Next Day', rank: 2 },
+      { code: 'standard', name: 'Evri Standard', rank: 0, level: 'standard' },
+      { code: 'signature', name: 'Evri Signature', rank: 1, level: 'standard' },
+      { code: 'next_day', name: 'Evri Next Day', rank: 2, level: 'next_day' },
     ],
   },
   {
@@ -37,7 +37,7 @@ const carriers: CarrierAccount[] = [
     display_name: 'DPD · demo',
     company_id: '0c0a1e9d-0000-4000-8000-0000000000c2',
     status: 'needs_reauth',
-    services: [{ code: 'next_day', name: 'DPD Next Day', rank: 2 }],
+    services: [{ code: 'next_day', name: 'DPD Next Day', rank: 2, level: 'next_day' }],
   },
 ];
 
@@ -56,6 +56,7 @@ function row(over: Partial<DeskRow> = {}): DeskRow {
     buyer: { name: 'J. S***', postcode: 'G2' },
     group: null,
     same_buyer_dispatched: null,
+    delivery_service: null,
     default_weight_g: 490,
     suggestion: {
       carrier_account_id: EVRI,

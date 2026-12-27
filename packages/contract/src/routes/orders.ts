@@ -1,3 +1,4 @@
+import { DELIVERY_LEVELS } from '@omnibridge/core';
 import { z } from 'zod';
 import { FileDownloadSchema } from '../download.ts';
 import { pagedOf, pageQuery } from '../pages.ts';
@@ -77,7 +78,10 @@ export const MaskedBuyerSchema = z
   .object({ name: z.string().nullable(), postcode: z.string().nullable() })
   .meta({ id: 'MaskedBuyer' });
 
-/** C3.3 warnings of a same-buyer group; they never block it. */
+/**
+ * C3.3 warnings of a same-buyer group; they never block it. `different_service`: two members have
+ * a known delivery level and the levels differ (ADR-122).
+ */
 export const OrderGroupWarningSchema = z
   .enum(['different_ship_by', 'different_service', 'address_shortened', 'unmapped'])
   .meta({ id: 'OrderGroupWarning' });
@@ -106,6 +110,19 @@ export const EarlierOrderSchema = z
   .object({ id: z.uuid(), order_ref: z.string() })
   .meta({ id: 'EarlierOrder' });
 
+/** ORD-9, SHP-9: how fast a buyer paid to have an order, in our own words for every channel. */
+export const DeliveryLevelSchema = z.enum(DELIVERY_LEVELS).meta({ id: 'DeliveryLevel' });
+
+/** The delivery service the buyer paid for, as the channel names it (ADR-122). */
+export const DeliveryServiceSchema = z
+  .object({
+    /** The channel's own code, for example Amazon's `NEXT_DAY` or eBay's `UK_OtherCourier24`. */
+    code: z.string().min(1).max(100),
+    /** Null for a code we do not know: it is shown as it is and never guessed. */
+    level: DeliveryLevelSchema.nullable(),
+  })
+  .meta({ id: 'DeliveryService' });
+
 export const OrderRowSchema = z
   .object({
     id: z.uuid(),
@@ -126,6 +143,8 @@ export const OrderRowSchema = z
     item_count: z.number().int().min(0),
     total_gross_pence: Pence,
     ship_by: At.nullable(),
+    /** What the buyer paid for; null when the channel names no service. */
+    delivery_service: DeliveryServiceSchema.nullable(),
     /** The live label's carrier and service, for example "Evri · Next day"; null without one. */
     shipping_status: z.string().nullable(),
     /** TRK-3: the least advanced of the order's tracking pushes; null before any label. */
