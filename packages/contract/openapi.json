@@ -6084,6 +6084,11 @@
         "properties": { "next": { "type": "string", "enum": ["workspace_picker", "app"] } },
         "required": ["next"]
       },
+      "SignupStateInput": {
+        "type": "object",
+        "properties": { "open": { "type": "boolean" } },
+        "required": ["open"]
+      },
       "SignupInfoInput": {
         "type": "object",
         "properties": {
@@ -17486,6 +17491,12 @@
         "required": ["next"],
         "additionalProperties": false
       },
+      "SignupState": {
+        "type": "object",
+        "properties": { "open": { "type": "boolean" } },
+        "required": ["open"],
+        "additionalProperties": false
+      },
       "SignupInfo": {
         "type": "object",
         "properties": {
@@ -24672,7 +24683,12 @@
           "companyScoped": false
         },
         "responses": {
-          "204": { "description": "Default Response" },
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SignupState" } }
+            }
+          },
           "4XX": {
             "description": "Client error (RFC 9457 problem)",
             "content": {

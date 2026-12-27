@@ -11287,6 +11287,12 @@ export interface components {
       /** Format: date-time */
       expiresAt: string;
     };
+    SignupState: {
+      open: boolean;
+    };
+    SignupStateInput: {
+      open: boolean;
+    };
     SkuListing: {
       /** Format: uuid */
       channel_account_id: string;
@@ -15545,11 +15551,13 @@ export interface operations {
         };
       };
       /** @description Default Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['SignupState'];
+        };
       };
     };
   };

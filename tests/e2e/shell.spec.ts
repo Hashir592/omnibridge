@@ -35,10 +35,6 @@ const CHILD_MENU = ADMIN_MENU.filter(([label]) =>
   ['Home', 'Orders', 'Stock & Catalogue', 'Finance'].includes(label),
 );
 
-/** The one 404 that is an answer: the contract's "open sign-up is off" (getSignup: 204, or 404). */
-const isSignupOff = (method: string, status: number, url: string) =>
-  method === 'GET' && status === 404 && new URL(url).pathname === '/api/auth/signup';
-
 /** What went wrong on the page: a failed or mock request, a console error, an uncaught error. */
 function watch(page: Page): { problems: string[]; arm: () => void; settled: () => Promise<void> } {
   const problems: string[] = [];
@@ -57,7 +53,6 @@ function watch(page: Page): { problems: string[]; arm: () => void; settled: () =
     if (r.url().includes('/api/mock')) note(`mock call: ${r.url()}`);
   });
   page.on('response', (r) => {
-    if (isSignupOff(r.request().method(), r.status(), r.url())) return;
     if (r.status() >= 400) note(`${String(r.status())}: ${r.request().method()} ${r.url()}`);
   });
   page.on('requestfinished', done);
@@ -66,9 +61,6 @@ function watch(page: Page): { problems: string[]; arm: () => void; settled: () =
     note(`failed: ${r.url()} ${r.failure()?.errorText ?? ''}`);
   });
   page.on('console', (m) => {
-    // Chromium also writes a console line for it, which names the request only by its address.
-    const { url } = m.location();
-    if (/status of 404/.test(m.text()) && url !== '' && isSignupOff('GET', 404, url)) return;
     if (m.type() === 'error') note(`console: ${m.text()}`);
   });
   page.on('pageerror', (e) => {
