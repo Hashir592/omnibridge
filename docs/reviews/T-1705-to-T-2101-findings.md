@@ -55,7 +55,7 @@ Acceptance re-run: 17/19 PASS
 - **Evidence:** An order with A £120 and B £60. A refund of £120 names A, then a refund of £60 names nothing. By SKU, A shows £160 back and VAT of -£6.67, and B shows £20 back and VAT of £6.67. What each line still has gives £120 and £60. `refundLines` in core works that out already, but `readRefundLines` skips a refund that names nothing, and it goes by net sales. The order, the totals, the VAT and the filing are right.
 - **Required fix:** S1 rules first, because PS-058 (1) is confirmed as it is. Proposed: when another refund of the same order names a line, take what `refundLines` gives for the refund that names nothing too. An order whose refunds name nothing stays as it is.
 - **S1's ruling (ADR-122, 6):** the proposed fix is taken; T-2105.
-- **Resolution:** (S3 fills in)
+- **Resolution:** fixed by S3 on 27 Dec 2026 in #342 (T-2105): when another refund of the order names a line, `readRefundLines` takes what `refundLines` gives for the refund that names nothing too. In your example A shows £120 back and B £60. An order whose refunds name nothing stays as it was. Tests first, `packages/db/src/profit.int.test.ts`.
 
 ## F-M03-T0334-01 — Minor — A browser test fails now and then, and turns `main` red
 
