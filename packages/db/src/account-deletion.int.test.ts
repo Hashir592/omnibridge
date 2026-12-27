@@ -1232,6 +1232,43 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
     });
   });
 
+  it.each(['expiry', 'ebay_account_deletion', 'erasure'])(
+    '[DEL-2][SHP-9] a restored db-main loses "Same buyer as" again with either buyer record: %s (F-M21-T2104-02)',
+    async (trigger) => {
+      const [first, second, other] = [
+        await usedAccount('ebay'),
+        await usedAccount('ebay'),
+        await usedAccount('ebay'),
+      ];
+      const link = async (w: World) =>
+        (
+          await root.query<{ pii_ref: string; earlier: string | null }>(
+            `SELECT pii_ref, same_buyer_order_id AS earlier FROM app.orders
+              WHERE channel_account_id = $1 ORDER BY (id = $2) DESC`,
+            [w.account, w.order],
+          )
+        ).rows;
+      const line = async (w: World, n: number) =>
+        JSON.stringify({
+          at: DAY10.toISOString(),
+          workspace_id: w.ws,
+          run_id: randomUUID(),
+          trigger,
+          pii_ref: (await link(w))[n]?.pii_ref,
+          channel_account_id: w.account,
+        });
+      for (const w of [first, second, other]) expect((await link(w))[1]?.earlier).toBe(w.order);
+      // The record of the order that is named, and of the one that names it.
+      const lines = [await line(first, 0), await line(second, 1)];
+      for (let i = 0; i < 2; i += 1) {
+        await replay(lines);
+        expect((await link(first))[1]?.earlier).toBeNull();
+        expect((await link(second))[1]?.earlier).toBeNull();
+        expect((await link(other))[1]?.earlier).toBe(other.order);
+      }
+    },
+  );
+
   it('[DEL-2][DEL-4][CS-3] a restored db-main loses again the feedback words that an admin cleared by hand, only those', async () => {
     const both = [await usedAccount('ebay'), await usedAccount('amazon')] as const;
     const others = [await usedAccount('ebay'), await usedAccount('amazon')] as const;

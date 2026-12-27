@@ -11,7 +11,7 @@ import { OrderGroupRefused, OrderReads } from './order-reads.ts';
 import { OrderIngest, piiSubject, type IncomingOrder } from './orders.ts';
 import type { MainDb } from './schema.ts';
 import { ShippingRepository } from './shipping.ts';
-import { withTenantTransaction } from './tenant.ts';
+import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 import { WorkspaceRepository } from './workspaces.ts';
 
 const p = (n: number) => pence(BigInt(n));
@@ -671,6 +671,49 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
       await setStatus(w, 'dispatched', [first.externalId]);
       await recompute(w);
       expect(await named(w, late.externalId)).toBeNull();
+    });
+
+    it('[SHP-9][CAP-7] one very old order that still waits makes a recompute read only the days around it (F-M21-T2104-01)', async () => {
+      const w = await world();
+      const day = (d: number, hour = 9) => new Date(Date.UTC(2026, 8, 21 + d, hour));
+      const [old, near, late] = [
+        order(0, { placedAt: day(0) }),
+        order(1, { placedAt: day(0, 11) }),
+        order(2, { placedAt: day(60) }),
+      ] as const;
+      await ingest.apply(w.ctx, w.account, [old, near, late]);
+      await setStatus(w, 'dispatched', [near.externalId]);
+      // 60 days with 50 labelled orders each, by other buyers.
+      await root.query(
+        `INSERT INTO app.orders
+           (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
+            pii_subject, pii_ref, status, raw_status, placed_at, source_updated_at, tax_point_date,
+            goods_pence, gross_pence, stock_moves, created_at, updated_at)
+         SELECT o.workspace_id, gen_random_uuid(), o.company_id, o.provider, o.origin,
+                o.channel_account_id, 'FILL-' || n, o.channel_account_id || ':FILL-' || n,
+                gen_random_uuid(), 'dispatched', o.raw_status,
+                o.placed_at + n * interval '1728 seconds', o.source_updated_at, o.tax_point_date,
+                1200, 1200, false, o.created_at, o.updated_at
+           FROM app.orders o, generate_series(1, 3000) n
+          WHERE o.workspace_id = $1 AND o.external_order_id = $2`,
+        [w.ctx.workspaceId, old.externalId],
+      );
+      await root.query('ANALYZE app.orders');
+      const { found, read } = await withBoundTenant(db, w.ctx, async (trx, ctx) => {
+        const rows = await reads.labelledNearby(ctx, w.account);
+        const { rows: stats } = await sql<{ read: string }>`
+          SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS read
+            FROM pg_stat_xact_user_tables WHERE relid = 'app.orders'::regclass`.execute(trx);
+        return { found: rows, read: Number(stats[0]?.read) };
+      });
+      // 25 hours to each side of the two, and nothing of the days between.
+      const hours = found.map((r) => r.piiSubject);
+      expect(hours).toContain(piiSubject(w.account, near.externalId));
+      expect(found).toHaveLength(1 + 52 + 53);
+      expect(new Set(hours).size).toBe(found.length);
+      expect(read).toBeLessThan(600);
+      await recompute(w, [late.externalId]);
+      expect(await named(w, old.externalId)).toBe(near.externalId);
     });
 
     it('[SHP-9][DEL-1][DEL-4] the link goes with either buyer record, and is IDs only', async () => {

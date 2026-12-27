@@ -163,6 +163,9 @@ describe('parcels and Ship together', () => {
       },
     });
     expect(starts([ruled, standard])).toBe('signature');
+    // Nothing is fast enough, and nothing faster than what the rule asks for: the rule's stays.
+    const slow = carriers[0]?.services.filter((s) => s.code !== 'next_day');
+    expect(starts([ruled, nextDay], slow)).toBe('signature');
     // Nothing to choose from is nothing chosen.
     expect(starts([nextDay], [])).toBeUndefined();
   });
