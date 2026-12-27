@@ -264,6 +264,18 @@ export const amazonHealthHandlers = [
     thresholds = body;
     return HttpResponse.json(body);
   }),
+  http.post('*/api/customer-service/amazon/feedback/:id/clear-text', ({ params }) => {
+    const accounts = accountsFor('customer-service', null);
+    if (!accounts || !currentSession().user.isAdmin) return problem(403, 'forbidden');
+    const rows = allFeedback();
+    const i = rows.findIndex(
+      (f) => f.id === params.id && accounts.some((a) => a.id === f.channel_account_id),
+    );
+    const row = rows[i];
+    if (!row) return problem(404, 'not_found');
+    rows[i] = { ...row, comment: null, comment_removed: true };
+    return HttpResponse.json(rows[i]);
+  }),
   http.get('*/api/customer-service/amazon/feedback', ({ request }) => {
     const p = query(request);
     const accounts = accountsFor('customer-service', p.get('company_id'));

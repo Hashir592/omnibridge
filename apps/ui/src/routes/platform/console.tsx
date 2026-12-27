@@ -12,6 +12,8 @@ import { Skeleton } from '../../kit/Skeleton.tsx';
 import { Tabs } from '../../kit/Tabs.tsx';
 import { ErrorState } from '../../kit/states.tsx';
 import { AuthFrame, Notice } from '../auth/layout.tsx';
+import { AuditSection } from './audit.tsx';
+import type { AuditSearch } from './audit-rules.ts';
 import { HealthSection, JobsSection } from './operations.tsx';
 import { IncidentSection, FlagsSection, MaintenanceSection } from './settings.tsx';
 import { AmazonAppSection } from './amazon.tsx';
@@ -22,7 +24,7 @@ import type { Section } from './rules.ts';
 import { CredentialsSection, LiveUsageSection, UsageSection } from './usage.tsx';
 import { WorkspacesSection } from './workspaces.tsx';
 
-export interface PlatformSearch {
+export interface PlatformSearch extends AuditSearch {
   section?: Section;
   /** The workspace being set up (T-0326): `new`, or its id. */
   setup?: string;
@@ -170,13 +172,14 @@ function Console({ info }: { info: SessionInfo }) {
           title="Platform console"
           sub="Counts, statuses and dates only. No seller's orders, customers, money or messages."
         />
-        <div className="mt-4">
+        <div className="mt-4 [&_[role=tablist]]:overflow-x-auto [&_[role=tab]]:shrink-0 [&_[role=tab]]:focus-visible:-outline-offset-2">
           <Tabs<Section>
             label="Console sections"
             value={section}
             onChange={go}
             items={[
               { value: 'workspaces', label: 'Workspaces', content: workspaces },
+              { value: 'audit', label: 'Audit', content: <AuditSection search={search} /> },
               { value: 'jobs', label: 'Jobs', content: <JobsSection /> },
               {
                 value: 'usage',

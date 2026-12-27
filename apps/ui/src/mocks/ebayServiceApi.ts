@@ -503,6 +503,25 @@ export const ebayServiceHandlers = [
     templates = ((await request.json()) as { templates: ReplyTemplate[] }).templates;
     return HttpResponse.json({ templates });
   }),
+  http.post('*/api/customer-service/ebay/feedback/:id/clear-text', ({ params }) => {
+    const accounts = accountsFor('customer-service', null);
+    if (!accounts || !currentSession().user.isAdmin) return problem(403, 'forbidden');
+    const rows = allFeedback();
+    const i = rows.findIndex(
+      (f) => f.id === params.id && accounts.some((a) => a.id === f.channel_account_id),
+    );
+    const row = rows[i];
+    if (!row) return problem(404, 'not_found');
+    rows[i] = {
+      ...row,
+      comment: null,
+      comment_removed: true,
+      reply: null,
+      can_reply: false,
+      buyer_masked: null,
+    };
+    return HttpResponse.json(rows[i]);
+  }),
   http.get('*/api/customer-service/ebay/feedback', ({ request }) => {
     const p = query(request);
     const accounts = accountsFor('customer-service', p.get('company_id'));

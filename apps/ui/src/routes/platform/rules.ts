@@ -7,6 +7,7 @@ import type { StatusMove, WorkspaceStatus } from '../../auth/api.ts';
 export const SECTIONS = [
   'workspaces',
   'jobs',
+  'audit',
   'usage',
   'credentials',
   'health',

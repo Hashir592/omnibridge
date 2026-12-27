@@ -40,6 +40,7 @@ import {
   replyRefusal,
   textError,
 } from './ebay-rules.ts';
+import { ClearText } from './clear-text.tsx';
 import { ServiceShell } from './parts.tsx';
 
 export interface EbayFeedbackSearch {
@@ -509,6 +510,7 @@ export function FeedbackDetail({
       <p className="mt-3 mb-4 text-sm [overflow-wrap:anywhere] whitespace-pre-line">
         {f.comment ?? <span className="text-ink-muted">{noComment(f)}</span>}
       </p>
+      <ClearText feedback={f} onChanged={onChanged} />
       {f.comment === null && (
         <p className="-mt-2 mb-4 text-13 text-ink-muted">
           {f.comment_removed
@@ -539,7 +541,7 @@ export function FeedbackDetail({
         <DetailRow label="Account">{account}</DetailRow>
       </dl>
       {f.reply && <YourReply reply={f.reply} />}
-      {f.can_reply && <ReplyForm f={f} onChanged={onChanged} />}
+      {!f.comment_removed && f.can_reply && <ReplyForm f={f} onChanged={onChanged} />}
     </>
   );
 }

@@ -260,3 +260,72 @@ test('[ADS-1] the Amazon Ads module has a switch of its own and leaves the other
   await expect(ads).toBeChecked({ checked: !adsWas });
   await expect(site).toBeChecked({ checked: siteWas });
 });
+
+for (const width of [375, 1440]) {
+  test(`[PLAT-2] [PLAT-3] [NFR-8] audit entries, refusal and keyboard details at ${String(width)}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openConsole(page, 'audit');
+    const table = page.getByRole('table', { name: 'Platform audit' });
+    const refused = table.getByRole('row').nth(1);
+    await expect(refused).toContainText('Refused');
+    await expect(refused.locator('svg')).toBeVisible();
+    await expect(table).not.toContainText('operator.refused');
+    await expect(table).not.toContainText('workspace.suspended');
+    await expectNoSeriousA11yIssues(page);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    );
+    await refused.getByRole('button').press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Already an operator');
+    await expect(dialog).not.toContainText('already_operator');
+    await page.keyboard.press('Escape');
+    await table.getByRole('row').nth(2).getByRole('button').press('Enter');
+    const before = dialog.getByRole('heading', { name: 'Before' });
+    const after = dialog.getByRole('heading', { name: 'After' });
+    await expect(before).toBeVisible();
+    await expect(dialog).toContainText('Active');
+    await expect(dialog).toContainText('Not recorded');
+    const a = await before.boundingBox();
+    const b = await after.boundingBox();
+    expect(a && b && (width < 640 ? b.y > a.y : b.x > a.x)).toBe(true);
+    await expectNoSeriousA11yIssues(page);
+  });
+}
+
+test('[PLAT-2] [PLAT-3] audit pages and filters survive a direct link and exclude unnamed refusals', async ({
+  page,
+}) => {
+  await openConsole(page, 'audit');
+  await page.getByRole('button', { name: 'Page 2' }).click();
+  await expect(page).toHaveURL(/page=2/);
+  await page.getByRole('combobox', { name: 'Result' }).click();
+  await page.getByRole('option', { name: 'Refused' }).click();
+  await expect(page).toHaveURL(/result=refused/);
+  await expect(page).not.toHaveURL(/page=2/);
+  const table = page.getByRole('table', { name: 'Platform audit' });
+  await expect(table).not.toContainText('Done');
+  await page.getByRole('button', { name: 'Clear filters' }).first().click();
+  await table.getByRole('row').nth(2).getByRole('button').click();
+  await page.getByRole('button', { name: 'Filter by this person' }).click();
+  await expect(page).toHaveURL(/user_id=/);
+  await expect(page.getByText(/Refused commands are left out/)).toBeVisible();
+  await expect(table).not.toContainText('Refused');
+  await table.getByRole('row').nth(1).getByRole('button').click();
+  await page.getByRole('button', { name: 'Filter by this workspace' }).click();
+  await expect(page).toHaveURL(/workspace_id=/);
+  await page.getByRole('combobox', { name: 'Action' }).click();
+  await page.getByRole('option', { name: 'Suspended a workspace' }).click();
+  await expect(page).toHaveURL(/action=workspace.suspended/);
+  await page.getByRole('textbox', { name: 'From', exact: true }).fill('20/11/2026');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/from=2026-11-20/);
+  const link = page.url();
+  await page.reload();
+  await page.getByRole('button', { name: 'Open the console' }).click();
+  await expect(page).toHaveURL(link);
+  await expect(table).toContainText('Suspended a workspace');
+  await expect(table).not.toContainText('Refused');
+});

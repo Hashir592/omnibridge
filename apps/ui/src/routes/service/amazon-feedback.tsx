@@ -17,6 +17,7 @@ import type { PageSize } from '../../lib/paging.ts';
 import { useFirstPageWhenEmpty } from '../finance/parts.tsx';
 import { OrderRef, RatingMark, SELLER_CENTRAL } from '../health/feedback.tsx';
 import { noComment } from '../health/rules.ts';
+import { ClearText } from './clear-text.tsx';
 import { ServiceShell } from './parts.tsx';
 
 export interface AmazonFeedbackSearch {
@@ -243,9 +244,10 @@ function FeedbackList() {
               <Stars value={open.stars} size="lg" />
               <RatingMark stars={open.stars} />
             </div>
-            <p className="mt-3 mb-4 text-sm break-words whitespace-pre-line">
+            <p className="mt-3 mb-4 text-sm [overflow-wrap:anywhere] whitespace-pre-line">
               {open.comment ?? <span className="text-ink-muted">{noComment(open)}</span>}
             </p>
+            <ClearText key={open.id} feedback={open} onChanged={setOpen} />
             <dl className="border-t border-divider">
               <DetailRow label="Left on">
                 <span className="num">{formatUkDate(open.left_on)}</span>
