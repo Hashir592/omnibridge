@@ -378,6 +378,12 @@ export function buildWebApp({
     return directory;
   }
 
+  /** The platform audit (AUD-1), at the console's own time. */
+  function needConsole() {
+    if (platform === undefined) throw new ApiError({ status: 503, code: 'service_unavailable' });
+    return { console: platform.console, at: platform.now?.() ?? new Date() };
+  }
+
   function needAudit(): NonNullable<WebAppOptions['audit']> {
     if (audit === undefined) throw new ApiError({ status: 503, code: 'service_unavailable' });
     return audit;
@@ -416,7 +422,13 @@ export function buildWebApp({
     ...homeHandlers(home),
     ...advertisingHandlers(advertising),
     ...adsConnectHandlers(
-      connections?.ads === undefined ? undefined : { ...connections, ads: connections.ads },
+      connections?.ads === undefined
+        ? undefined
+        : {
+            ...connections,
+            ads: connections.ads,
+            moduleOn: (ctx) => modules?.moduleOn(ctx, 'advertising') ?? Promise.resolve(false),
+          },
     ),
     getHealth: async () => {
       const [dbMain, dbPii] = await Promise.all([check(checks.dbMain), check(checks.dbPii)]);
@@ -583,25 +595,33 @@ export function buildWebApp({
       if (setup === undefined) throw new ApiError({ status: 404, code: 'not_found' });
       return { status: 200, body: setupView(setup) };
     },
-    createWorkspace: async ({ body, platform }) => {
+    createWorkspace: async ({ body, platform, request }) => {
       const { workspaces } = needDirectory();
+      const { console, at } = needConsole();
       const id = randomUUID();
       // The new workspace's own tenant transaction: RLS lets it insert this id and no other.
-      await needTenancy().run({ workspaceId: id, companyIds: [] }, (ctx) =>
-        workspaces.create(ctx, {
+      await needTenancy().run({ workspaceId: id, companyIds: [] }, async (ctx) => {
+        await workspaces.create(ctx, {
           name: body.name,
           maxChannelAccounts: body.max_channel_accounts ?? null,
           maxUsers: body.max_users ?? null,
-        }),
-      );
+        });
+        await console.audit(
+          platform.userId,
+          { action: 'workspace.created', workspaceId: id, ip: request.ip },
+          at,
+          ctx,
+        );
+      });
       logger.info(
         { event: 'workspace.created', workspaceId: id, userId: platform.userId },
         'workspace created',
       );
       return { status: 201, body: { id } };
     },
-    createCompany: async ({ params, body, platform }) => {
+    createCompany: async ({ params, body, platform, request }) => {
       const { workspaces, companies } = needDirectory();
+      const { console, at } = needConsole();
       const id = await needTenancy().runWorkspace(
         { workspaceId: params.workspaceId },
         async (ctx) => {
@@ -616,7 +636,19 @@ export function buildWebApp({
               detail: 'The workspace is archived',
             });
           }
-          return companies.create(ctx, newCompany(body));
+          const companyId = await companies.create(ctx, newCompany(body));
+          await console.audit(
+            platform.userId,
+            {
+              action: 'company.created',
+              workspaceId: params.workspaceId,
+              params: { company_id: companyId },
+              ip: request.ip,
+            },
+            at,
+            ctx,
+          );
+          return companyId;
         },
       );
       if (id === undefined) throw new ApiError({ status: 404, code: 'not_found' });

@@ -762,14 +762,20 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
         workspace: { id: workspaceId, name: 'Example client' },
         details: { from },
       }) as object;
+    const made = expect.objectContaining({
+      action: 'workspace.created',
+      user_id: idOne,
+      workspace: { id: ws.workspaceId, name: 'Example client' },
+      details: {},
+    }) as object;
     const suspended = event(idOne, ws.workspaceId, 'workspace.suspended', 'active');
     const reactivated = event(idTwo, ws.workspaceId, 'workspace.reactivated', 'suspended');
     const elsewhere = event(idTwo, other.workspaceId, 'workspace.suspended', 'active');
     const about = `workspace_id=${ws.workspaceId}`;
     for (const [query, expected] of [
-      [about, [reactivated, suspended]],
-      [`${about}&result=done`, [reactivated, suspended]],
-      [`${about}&user_id=${idOne}`, [suspended]],
+      [about, [reactivated, suspended, made]],
+      [`${about}&result=done`, [reactivated, suspended, made]],
+      [`${about}&user_id=${idOne}`, [suspended, made]],
       [`${about}&action=workspace.reactivated`, [reactivated]],
       [`user_id=${idTwo}&action=workspace.suspended`, [elsewhere]],
     ] as const) {

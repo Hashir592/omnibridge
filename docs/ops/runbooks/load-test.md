@@ -33,14 +33,22 @@ Do this **before any real data is on the server**. The script refuses a stack th
 1. The stack must run in mock mode: `PROVIDER_MODE=mock` and `PROVIDER_MOCKS_URL` on web and worker, and `provider-mocks` on the internal `ob_mocks` network, as in `compose.dev.yaml`. The production file has none of this, so add it for the test and take it out afterwards.
 2. Check the disk: have at least 20 GB free. This is an estimate; look at it again after the seed.
 3. The server is shared. Pick a quiet hour and tell the others.
-4. Run it. The seed takes much longer than the 10 minutes of load.
+4. **Keep mail off for the whole run.** The made-up users have addresses at `load-test.example`, and important notices are emailed by default. Until the clean-up of step 7 is done, start the worker with `SMTP_HOST=mailpit`, the setting's default: the server has no such mailbox, so no mail leaves it. What waits to be sent goes with the clean-up.
+5. Run it. The seed takes much longer than the 10 minutes of load.
 
    ```bash
    scripts/load-test.sh --full --server
    ```
 
-5. Copy `.verify/load/result.json` to the go-live evidence (PRD 13.5).
-6. Set the provider settings back, and check that no made-up data is left: `scripts/load-test.sh --cleanup --server`.
+6. Copy `.verify/load/result.json` to the go-live evidence (PRD 13.5).
+7. **Clean up, before the first client is made,** also after a run with `--keep` or one that stopped half way:
+
+   ```bash
+   scripts/load-test.sh --cleanup --server
+   ```
+
+   Once there is a real workspace the clean-up refuses to run, and the test's admin sessions stay valid for up to 12 hours.
+8. Set the provider and mail settings back.
 
 Options: `--keep` leaves the data for a second look (sessions always go); without `--server` the stack is stopped, not removed. `LOAD_<NAME>` sets one number of `tests/load/profile.ts`, for example `LOAD_SECONDS=1800`.
 

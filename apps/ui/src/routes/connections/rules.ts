@@ -49,6 +49,7 @@ type OAuthReturnError =
   | 'already_connected'
   | 'account_mismatch'
   | 'account_limit'
+  | 'module_off'
   | 'start_in_app';
 
 const OAUTH_ERROR: Record<OAuthReturnError, string> = {
@@ -64,6 +65,7 @@ const OAUTH_ERROR: Record<OAuthReturnError, string> = {
   // TEN-10.
   account_limit:
     'Your workspace has all the channel accounts its plan allows. Remove an account or change the plan to free one.',
+  module_off: 'Amazon Ads was switched off for your workspace, so nothing was saved.',
   start_in_app: 'Connecting starts here. Press Connect Amazon on this page.',
 };
 
