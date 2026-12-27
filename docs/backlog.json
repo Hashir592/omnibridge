@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "updated": "2026-12-26",
+  "updated": "2026-12-27",
   "owner": "S1",
   "notes": "Tasks for M01 and M02 only. Later modules are detailed two at a time. Risk is light, normal or high (ADR-043): it sets the local checks and code review. Risk 'high' also means the session waits for Hashir's 'go' before implementing. Up to 3 light or normal tasks of one module may run as one batch PR. M01 closed 20 Oct 2026. Checkpoints: M01 halfway after T-0103, M01 end after T-0106; M02 halfway after T-0203, M02 end after T-0206 (T-0207 runs before T-0206). Every test title cites the PRD IDs it proves, e.g. '[TEN-1]'. prd_ids lists only IDs owned by the task's module (MODULES.md); supports lists IDs owned elsewhere that the task contributes to. The coverage check counts prd_ids only. M03 (S2) tasks T-0301..T-0303 run in parallel; S2 uses design iteration mode (ADR-037). M03 checkpoints: halfway skipped; M03 end (T-0301..T-0304) is reviewed by S4 in the same session as the M02 halfway. From 12 Nov 2026 (ADR-054): build order and releases are in MODULES.md; T-0205 deferred to Release 3; halfway checkpoints only for M02, M04, M10, M12, M17, M18; CI is the only full gate. Brand logo (15 Nov 2026): the app shell, sign-in screen and email templates switch to the logo in the next S2 task that touches them (no separate session for it).",
   "tasks": [
@@ -670,6 +670,41 @@
       ],
       "risk": "high",
       "status": "review"
+    },
+    {
+      "id": "T-0206",
+      "module": "M02",
+      "session": "S3",
+      "title": "Before open sign-up is switched on (ADR-122)",
+      "goal": "A stranger who signs up cannot use up what all clients share.",
+      "prd_ids": [],
+      "supports": [
+        "TEN-8",
+        "USR-1",
+        "AMZ-7",
+        "SEC-2"
+      ],
+      "scope": [
+        "After go-live, and before the flag public_signup is switched on for the first time: ADR-122 (3)",
+        "An operator approves a workspace that signed itself up; before that no channel and no carrier can be connected",
+        "A cap on invites; plain subjects before the approval",
+        "S5's hardening note 1 on the platform's 100 sign-up mails a day",
+        "A request limit per address at the edge for /api/auth (from M22)"
+      ],
+      "out_of_scope": [
+        "Switching the flag on"
+      ],
+      "depends_on": [
+        "T-0205",
+        "T-2202"
+      ],
+      "acceptance": [
+        "Each point of ADR-122 (3) has a test that is red without it",
+        "S5 clears it before the flag is switched on",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
     },
     {
       "id": "T-0206",
@@ -3091,7 +3126,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0322",
@@ -3197,7 +3232,8 @@
         "CRITICAL (ADR-077): Hashir's go, S4 on its PR alone, S5 check. S1 writes the step-by-step plan when the servers are ordered (docs/ops/external-checklist.md part B)",
         "Every item in the M22 entry of docs/plan/MODULES.md, with the devops person: host set-up, edge and TLS, deploy pipeline with GitHub approval, backups to B2, observability, restore drill, S5's edge checks, the verify-live lists",
         "The first release tag, cut on the day the servers are ready, at the newest commit S4 has named (approved so far: 05138ef); it holds T-1808 and T-1704 before eBay goes live (ADR-116)",
-        "First operator with T-2203's command and runbook, before the client's workspace is made in the console (ADR-107)"
+        "First operator with T-2203's command and runbook, before the client's workspace is made in the console (ADR-107)",
+        "The load run on the empty server with mail off, so that no critical notice goes to a made-up address (S4); its last step, load-test.sh --cleanup --server, is ticked before the first client is made (S5)"
       ],
       "out_of_scope": [
         "Real customer data (after DP-9)"
@@ -3297,7 +3333,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-2103",
@@ -3378,6 +3414,73 @@
       "status": "done"
     },
     {
+      "id": "T-2105",
+      "module": "M21",
+      "session": "S3",
+      "title": "The delivery service of an order, suspended workspaces, and small points (ADR-122)",
+      "goal": "The last server points before the servers arrive are closed.",
+      "prd_ids": [],
+      "supports": [
+        "ORD-9",
+        "SHP-9",
+        "PLAT-2",
+        "AD-3",
+        "PRF-3",
+        "AD-5",
+        "AUD-1",
+        "REC-1"
+      ],
+      "scope": [
+        "docs/handoffs/20261227-1100-S1-to-S3.md, part A: the contract PR first, then points 1 to 7"
+      ],
+      "out_of_scope": [
+        "Screens (T-0340)",
+        "T-0206"
+      ],
+      "depends_on": [
+        "T-2104"
+      ],
+      "acceptance": [
+        "Each point has a test that is red without it and cites its IDs; a runbook point has its text",
+        "An order without a delivery service from its channel raises no warning and shows none",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
+      "id": "T-2106",
+      "module": "M21",
+      "session": "S3",
+      "title": "A seller who leaves and comes back is counted once (ADR-122)",
+      "goal": "Orders, VAT, fees and payouts that were kept are never stored and counted a second time.",
+      "prd_ids": [],
+      "supports": [
+        "AMZ-13",
+        "EBAY-11",
+        "VAT-1",
+        "FEE-1",
+        "PRF-1"
+      ],
+      "scope": [
+        "docs/handoffs/20261227-1100-S1-to-S3.md, part B: try it first, then fix it in a pull request of its own"
+      ],
+      "out_of_scope": [
+        "Keeping a seller ID or anything else that a deletion must remove"
+      ],
+      "depends_on": [
+        "T-2104"
+      ],
+      "acceptance": [
+        "A test deletes an account, connects the seller again and reads the same 90 days: every figure is the same as without the break, to the penny, for Amazon and for eBay",
+        "A filed VAT period does not move",
+        "Two sellers without a shared number are never joined",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
+    },
+    {
       "id": "T-2102",
       "module": "M21",
       "session": "S3",
@@ -3414,7 +3517,9 @@
       "depends_on": [
         "T-2101",
         "T-2103",
-        "T-2202"
+        "T-2202",
+        "T-2105",
+        "T-2106"
       ],
       "acceptance": [
         "Every line of PRD 13.5 ticked with its evidence",
@@ -4194,7 +4299,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-0337",
@@ -4226,7 +4331,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T-0338",
@@ -4257,7 +4362,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T-0339",
@@ -4290,7 +4395,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "todo"
+      "status": "done"
     },
     {
       "id": "T-0340",
@@ -4310,14 +4415,47 @@
         "NFR-8"
       ],
       "scope": [
-        "docs/handoffs/20261226-2006-S1-to-S2.md"
+        "docs/handoffs/20261227-1104-S1-to-S2.md"
       ],
       "out_of_scope": [
         "Server logic"
       ],
       "depends_on": [
         "T-2104",
-        "T-0337"
+        "T-0337",
+        "T-0338",
+        "T-0341"
+      ],
+      "acceptance": [
+        "Every point of the handoff has a test that cites its ID",
+        "axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "todo"
+    },
+    {
+      "id": "T-0341",
+      "module": "M03",
+      "session": "S6",
+      "title": "A workspace without a company, and a failed set-up read (ADR-122)",
+      "goal": "A new client's empty screens say what to do next.",
+      "prd_ids": [],
+      "supports": [
+        "TEN-2",
+        "TEN-9",
+        "NFR-8"
+      ],
+      "scope": [
+        "docs/handoffs/20261227-1103-S1-to-S6.md"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-0337",
+        "T-0338",
+        "T-0339"
       ],
       "acceptance": [
         "Every point of the handoff has a test that cites its ID",
@@ -4561,7 +4699,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "critical",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1904",
@@ -4594,7 +4732,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "normal",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-1401",

@@ -123,7 +123,7 @@ The hierarchy is Platform → Workspace → Company → Channel account. Inside 
 ### 2.2 Onboarding and sign-up
 
 - **TEN-7** v1 onboarding is **invite-only**. A platform admin creates a workspace and invites its first admin by email. The invite link expires in 72 hours **\[Claude default\]**.
-- **TEN-8** Open self sign-up MUST be built (sign-up page, email verification, workspace creation wizard) but sit behind a platform feature flag `public_signup`, **off** at launch.
+- **TEN-8** Open self sign-up MUST be built (sign-up page, email verification, workspace creation wizard) but sit behind a platform feature flag `public_signup`, **off** at launch. Before it is switched on for the first time: an operator approves each workspace that signed itself up, and the limits of ADR-122 (3) are in place.
 - **TEN-9** First-run wizard for a new workspace admin: set up MFA → create companies → connect channels → connect carriers → invite users. Each step can be skipped and resumed.
 - **TEN-10** Billing is not built. The schema MUST include a `plan` field on the workspace (value `free_internal` at launch) and a place for limits (`max_channel_accounts`, `max_users`), enforced only if set.
 
