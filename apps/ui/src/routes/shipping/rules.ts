@@ -137,7 +137,9 @@ export function shipTogetherDefaults(
     const near = (a: Offer, b: Offer) =>
       other(a) - other(b) || Number(a.failing) - Number(b.failing) || a.rank - b.rank;
     const enough = offers.filter((o) => o.speed >= needed).sort(near);
-    best = enough[0] ?? [...offers].sort((a, b) => b.speed - a.speed || near(a, b))[0] ?? best;
+    const [fastest] = [...offers].sort((a, b) => b.speed - a.speed || near(a, b));
+    // Nothing is fast enough: the fastest, but never in place of one as fast that a rule asked for.
+    best = enough[0] ?? (fastest && fastest.speed > best.speed ? fastest : best);
   }
   return {
     grams,

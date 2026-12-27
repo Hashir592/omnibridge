@@ -1151,20 +1151,26 @@ export class OrderReads {
       pii_subject: string;
       placed_at: Date;
     }>`
-      WITH waiting AS MATERIALIZED (
-        SELECT w.placed_at FROM app.orders w
+      WITH near AS MATERIALIZED (
+        -- The time around the waiting orders, as spans that never overlap: one very old order adds
+        -- its own days, and not all those since (F-M21-T2104-01).
+        SELECT unnest(range_agg(tstzrange(w.placed_at - interval '25 hours',
+                                          w.placed_at + interval '25 hours', '[]'))) AS span
+          FROM app.orders w
          WHERE w.workspace_id = ${ctx.workspaceId}::uuid
            AND w.channel_account_id = ${channelAccountId}::uuid
            AND w.status = 'awaiting_dispatch' AND NOT w.fba AND NOT w.cancel_requested)
-      SELECT o.id, o.pii_ref, o.pii_subject, o.placed_at FROM app.orders o
-       WHERE o.workspace_id = ${ctx.workspaceId}::uuid
-         AND o.channel_account_id = ${channelAccountId}::uuid
-         AND o.status IN ${LABELLED} AND NOT o.fba AND ${buyerHeld('o')}
-         AND o.placed_at >= (SELECT min(w.placed_at) FROM waiting w) - interval '25 hours'
-         AND EXISTS (SELECT 1 FROM waiting w
-                      WHERE w.placed_at BETWEEN o.placed_at - interval '25 hours'
-                                            AND o.placed_at + interval '25 hours')
-       ORDER BY o.placed_at, o.id`.execute(trx);
+      SELECT x.id, x.pii_ref, x.pii_subject, x.placed_at
+        FROM near n
+        -- OFFSET 0 keeps it one read of the index for each span.
+       CROSS JOIN LATERAL (
+         SELECT o.id, o.pii_ref, o.pii_subject, o.placed_at FROM app.orders o
+          WHERE o.workspace_id = ${ctx.workspaceId}::uuid
+            AND o.channel_account_id = ${channelAccountId}::uuid
+            AND o.placed_at BETWEEN lower(n.span) AND upper(n.span)
+            AND o.status IN ${LABELLED} AND NOT o.fba AND ${buyerHeld('o')}
+         OFFSET 0) x
+       ORDER BY x.placed_at, x.id`.execute(trx);
     return rows;
   }
 

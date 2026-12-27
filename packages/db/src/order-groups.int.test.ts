@@ -712,7 +712,8 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
       expect(found).toHaveLength(1 + 52 + 53);
       expect(new Set(hours).size).toBe(found.length);
       expect(read).toBeLessThan(600);
-      await recompute(w, [late.externalId]);
+      const others = Array.from({ length: 3000 }, (_, i) => `FILL-${String(i + 1)}`);
+      await recompute(w, [late.externalId, ...others]);
       expect(await named(w, old.externalId)).toBe(near.externalId);
     });
 
