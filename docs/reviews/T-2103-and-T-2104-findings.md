@@ -66,7 +66,7 @@ A temporary test on a real database and the real pg-boss: 300 jobs of five kinds
 - **Area/IDs:** `apps/ui/src/auth/onboarding.ts:14`, `getSignup` in `packages/contract/src/routes/auth.ts`; USR-4, PERM-1 (outside T-2103 and T-2104)
 - **Evidence:** CI runs 52094545445 (`0350e6dc`) and 52095772216 (`4c052d03`), the same two tests in `tests/e2e/shell.spec.ts` (lines 123 and 197), also on their retry: `404: GET /api/auth/signup`. Sign-up is off, so the server answers 404, as the contract says. The page asks on every visit, and the browser logs an error each time. The tests are right to refuse that. It is not a chance failure: every pull request with the full gate will be red too. #336 did not show it, because a change to the UI alone skips the browser tests on the real stack.
 - **Required fix:** `GET /auth/signup` answers 200 with whether sign-up is open, and the page and its mock read that. The other sign-up routes stay 404 while it is off. Do not loosen the two tests.
-- **Resolution:** (filled in by the session that S1 names)
+- **Resolution:** fixed by S3 in the contract PR of T-2105 (#340), as S4 asked. `GET /auth/signup` always answers 200 with `{ open }`; the page (`apps/ui/src/auth/onboarding.ts`) and its mock read that. The other sign-up routes still answer 404 while it is off. `tests/e2e/shell.spec.ts` is as it was. Tests: `auth.int.test.ts` (both answers), `apps/ui/src/auth/onboarding.test.tsx`.
 
 ## Note, read in the code and not tried
 

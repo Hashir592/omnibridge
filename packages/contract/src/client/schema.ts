@@ -6797,11 +6797,13 @@ export interface components {
     CarrierInput: 'evri' | 'dpd';
     CarrierService: {
       code: string;
+      level: components['schemas']['DeliveryLevel'];
       name: string;
       rank: number;
     };
     CarrierServiceInput: {
       code: string;
+      level: components['schemas']['DeliveryLevelInput'];
       name: string;
       rank: number;
     };
@@ -7227,6 +7229,19 @@ export interface components {
       type: string;
       workspace_id: string | null;
     };
+    /** @enum {string} */
+    DeliveryLevel: 'economy' | 'standard' | 'expedited' | 'next_day' | 'same_day' | 'scheduled';
+    /** @enum {string} */
+    DeliveryLevelInput:
+      'economy' | 'standard' | 'expedited' | 'next_day' | 'same_day' | 'scheduled';
+    DeliveryService: {
+      code: string;
+      level: components['schemas']['DeliveryLevel'] | null;
+    };
+    DeliveryServiceInput: {
+      code: string;
+      level: components['schemas']['DeliveryLevelInput'] | null;
+    };
     DeskCounts: {
       all: components['schemas']['CappedCount'];
       overdue: components['schemas']['CappedCount'];
@@ -7260,6 +7275,7 @@ export interface components {
       /** Format: uuid */
       company_id: string;
       default_weight_g: number;
+      delivery_service: components['schemas']['DeliveryService'] | null;
       flags: components['schemas']['OrderFlag'][];
       group: components['schemas']['OrderGroupRef'] | null;
       item_count: number;
@@ -7283,6 +7299,7 @@ export interface components {
       /** Format: uuid */
       company_id: string;
       default_weight_g: number;
+      delivery_service: components['schemas']['DeliveryServiceInput'] | null;
       flags: components['schemas']['OrderFlagInput'][];
       group: components['schemas']['OrderGroupRefInput'] | null;
       item_count: number;
@@ -9450,6 +9467,7 @@ export interface components {
       customer_deleted_at: string | null;
       customer_state: components['schemas']['CustomerState'];
       delivered_at: string | null;
+      delivery_service: components['schemas']['DeliveryService'] | null;
       dispatch_estimated: boolean;
       dispatched_at: string | null;
       first_sku: string | null;
@@ -9505,6 +9523,7 @@ export interface components {
       customer_deleted_at: string | null;
       customer_state: components['schemas']['CustomerStateInput'];
       delivered_at: string | null;
+      delivery_service: components['schemas']['DeliveryServiceInput'] | null;
       dispatch_estimated: boolean;
       dispatched_at: string | null;
       first_sku: string | null;
@@ -9742,6 +9761,7 @@ export interface components {
       /** Format: uuid */
       company_id: string;
       customer_state: components['schemas']['CustomerState'];
+      delivery_service: components['schemas']['DeliveryService'] | null;
       first_sku: string | null;
       flags: components['schemas']['OrderFlag'][];
       group: components['schemas']['OrderGroupRef'] | null;
@@ -9769,6 +9789,7 @@ export interface components {
       /** Format: uuid */
       company_id: string;
       customer_state: components['schemas']['CustomerStateInput'];
+      delivery_service: components['schemas']['DeliveryServiceInput'] | null;
       first_sku: string | null;
       flags: components['schemas']['OrderFlagInput'][];
       group: components['schemas']['OrderGroupRefInput'] | null;
@@ -11265,6 +11286,12 @@ export interface components {
       existingUser: boolean;
       /** Format: date-time */
       expiresAt: string;
+    };
+    SignupState: {
+      open: boolean;
+    };
+    SignupStateInput: {
+      open: boolean;
     };
     SkuListing: {
       /** Format: uuid */
@@ -15524,11 +15551,13 @@ export interface operations {
         };
       };
       /** @description Default Response */
-      204: {
+      200: {
         headers: {
           [name: string]: unknown;
         };
-        content?: never;
+        content: {
+          'application/json': components['schemas']['SignupState'];
+        };
       };
     };
   };

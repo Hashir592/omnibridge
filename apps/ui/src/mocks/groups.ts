@@ -6,7 +6,7 @@
  * 20 per group. The real match runs inside pii-vault; here the scenario buyers stand in for it.
  */
 import { formatDate } from '../lib/format.ts';
-import type { OrderGroup as ContractGroup } from '../auth/api.ts';
+import type { OrderGroup as ContractGroup, OrderRow as ContractRow } from '../auth/api.ts';
 import { SCENARIO_BUYERS, type ScenarioBuyer } from './scenarios.ts';
 import type { OrderRow } from './types.ts';
 
@@ -76,6 +76,16 @@ function warningsFor(members: OrderRow[]): string[] {
   return out;
 }
 
+/** The channel's own code and our level of it (ADR-122); a website order names no service. */
+export function deliveryService(o: OrderRow): ContractRow['delivery_service'] {
+  if (o.channel === 'website') return null;
+  const code =
+    o.channel === 'amazon'
+      ? { standard: 'STANDARD', next_day: 'NEXT_DAY' }[o.delivery]
+      : { standard: 'UK_RoyalMailFirstClassStandard', next_day: 'UK_OtherCourier24' }[o.delivery];
+  return { code, level: o.delivery };
+}
+
 /** What the server says of a whole group, on its rows and in its panel (C3.3). */
 export function groupNotes(
   g: OrderGroup,
@@ -84,7 +94,8 @@ export function groupNotes(
   const members = scope.filter((o) => g.memberIds.includes(o.id));
   const warnings: ContractGroup['warnings'] = [];
   if (new Set(members.map((m) => dayNumber(m.shipBy))).size > 1) warnings.push('different_ship_by');
-  if (new Set(members.map((m) => m.delivery)).size > 1) warnings.push('different_service');
+  const levels = members.map((m) => deliveryService(m)?.level).filter((l) => !!l);
+  if (new Set(levels).size > 1) warnings.push('different_service');
   if (members.some((m) => m.flags.includes('address_shortened')))
     warnings.push('address_shortened');
   if (members.some((m) => m.flags.includes('unmapped'))) warnings.push('unmapped');

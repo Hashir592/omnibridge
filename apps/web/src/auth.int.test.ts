@@ -1171,7 +1171,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
   const signupBrowser = (server: Server, last: number) =>
     new Browser(server, `203.0.113.${String(last)}`).start();
 
-  it('[TEN-8] with the flag off nobody signs up: every route answers 404 and nothing is stored', async () => {
+  it('[TEN-8] with the flag off nobody signs up: the first route says so, every other answers 404 and nothing is stored', async () => {
     const auth = service();
     const server = app(auth);
     const b = await signupBrowser(server, 1);
@@ -1184,8 +1184,10 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     const before = await Promise.all(
       (['users', 'workspaces', 'signups', 'signup_attempts'] as const).map(countOf),
     );
+    // The sign-in page asks on every visit, so "off" is an answer and no error (F-M03-T0337-01).
+    const state = await b.send('GET', '/api/auth/signup');
+    expect([state.statusCode, state.json()]).toEqual([200, { open: false }]);
     const answers = [
-      await b.send('GET', '/api/auth/signup'),
       await b.send('POST', '/api/auth/signup', { email: signupEmail() }),
       await b.send('GET', `/api/auth/signup/${raw}`),
       await b.send('POST', '/api/auth/signup/complete', {
@@ -1196,7 +1198,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
       }),
     ];
     await auth.idle();
-    expect(answers.map((r) => r.statusCode)).toEqual([404, 404, 404, 404]);
+    expect(answers.map((r) => r.statusCode)).toEqual([404, 404, 404]);
     expect(
       await Promise.all(
         (['users', 'workspaces', 'signups', 'signup_attempts'] as const).map(countOf),
@@ -1210,7 +1212,7 @@ describe('passwords, MFA, lockout and sessions (USR-2 to USR-7, SEC-1, AT-3)', (
     const auth = service();
     const server = app(auth);
     const b = await signupBrowser(server, 2);
-    expect((await b.send('GET', '/api/auth/signup')).statusCode).toBe(204);
+    expect((await b.send('GET', '/api/auth/signup')).json()).toEqual({ open: true });
     const email = signupEmail();
     const made = [await countOf('users'), await countOf('workspaces')];
     // Typed with capitals: it is the same address.

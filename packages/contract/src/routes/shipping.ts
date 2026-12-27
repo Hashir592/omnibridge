@@ -5,9 +5,11 @@ import { defineRoute } from '../route.ts';
 import { ConnectionSchema, ProviderSchema } from './connections.ts';
 import {
   CappedCountSchema,
+  DeliveryLevelSchema,
+  DeliveryServiceSchema,
+  EarlierOrderSchema,
   MaskedBuyerSchema,
   OrderFlagSchema,
-  EarlierOrderSchema,
   OrderGroupRefSchema,
 } from './orders.ts';
 
@@ -69,10 +71,16 @@ export const LabelFormatSchema = z
 
 /**
  * A carrier service. `rank` orders services from basic to best: Ship together uses the highest
- * any member needs (SHP-9).
+ * any member needs (SHP-9). `level` is the fastest delivery the service promises: an order's
+ * `delivery_service.level` is met by a service of the same level or a faster one.
  */
 export const CarrierServiceSchema = z
-  .object({ code: z.string(), name: z.string(), rank: z.number().int().min(0) })
+  .object({
+    code: z.string(),
+    name: z.string(),
+    rank: z.number().int().min(0),
+    level: DeliveryLevelSchema,
+  })
   .meta({ id: 'CarrierService' });
 
 export const CarrierAccountSchema = z
@@ -176,6 +184,8 @@ export const DeskRowSchema = z
     company_id: z.uuid(),
     placed_at: At,
     ship_by: At.nullable(),
+    /** What the buyer paid for, as on the Orders list; null when the channel names no service. */
+    delivery_service: DeliveryServiceSchema.nullable(),
     item_count: z.number().int().min(0),
     total_gross_pence: Pence,
     flags: z.array(OrderFlagSchema),

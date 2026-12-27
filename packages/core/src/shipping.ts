@@ -19,11 +19,26 @@ export function labelCostShares(cost: bigint, members: number): Pence[] {
   );
 }
 
-/** A carrier service; `rank` orders services from basic to best (SHP-9: the highest needed). */
+/** ORD-9, SHP-9: how fast a buyer paid to have an order, in our own words for every channel. */
+export const DELIVERY_LEVELS = [
+  'economy',
+  'standard',
+  'expedited',
+  'next_day',
+  'same_day',
+  'scheduled',
+] as const;
+export type DeliveryLevel = (typeof DELIVERY_LEVELS)[number];
+
+/**
+ * A carrier service; `rank` orders services from basic to best (SHP-9: the highest needed), and
+ * `level` is the fastest delivery it promises.
+ */
 export interface CarrierServiceInfo {
   readonly code: string;
   readonly name: string;
   readonly rank: number;
+  readonly level: DeliveryLevel;
 }
 
 /**
@@ -32,9 +47,9 @@ export interface CarrierServiceInfo {
  */
 export const CARRIER_SERVICES: Readonly<Record<'evri' | 'dpd', readonly CarrierServiceInfo[]>> = {
   evri: [
-    { code: 'standard', name: 'Evri Standard', rank: 0 },
-    { code: 'signature', name: 'Evri Signature', rank: 1 },
-    { code: 'next_day', name: 'Evri Next Day', rank: 2 },
+    { code: 'standard', name: 'Evri Standard', rank: 0, level: 'standard' },
+    { code: 'signature', name: 'Evri Signature', rank: 1, level: 'standard' },
+    { code: 'next_day', name: 'Evri Next Day', rank: 2, level: 'next_day' },
   ],
   dpd: [],
 };

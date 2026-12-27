@@ -27,6 +27,7 @@ function row(id: string, group: OrderRow['group'] = null): OrderRow {
     buyer: { name: 'J. S***', postcode: 'G2' },
     group,
     same_buyer_dispatched: null,
+    delivery_service: null,
   };
 }
 
