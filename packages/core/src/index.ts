@@ -166,6 +166,7 @@ export {
   SHIP_TOGETHER_MAX,
   type CarrierServiceInfo,
   type DeliveryLevel,
+  type DeliveryService,
   type ShippingChannel,
   type ShippingRuleConditions,
   type ShippingRuleFacts,

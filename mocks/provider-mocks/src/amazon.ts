@@ -157,6 +157,7 @@ function searchOrder(o: MockOrder, fba: boolean) {
     fulfillment: {
       fulfillmentStatus: fba ? 'SHIPPED' : 'UNSHIPPED',
       fulfilledBy: fba ? 'AMAZON' : 'MERCHANT',
+      fulfillmentServiceLevel: 'STANDARD',
       shipByWindow: { latestDateTime: '2026-11-22T23:59:59.000Z' },
     },
     orderItems: [

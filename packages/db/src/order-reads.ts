@@ -4,6 +4,8 @@ import {
   ordersLink,
   pence,
   sameBuyerGroups,
+  type DeliveryLevel,
+  type DeliveryService,
   type OrderStatus,
   type OrderVat,
   type SaleVatType,
@@ -12,6 +14,7 @@ import {
 import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
 import {
   buyerHeld,
+  deliveryServiceOfRow,
   GROUP_FACTS,
   groupFactsOf,
   groupWarnings,
@@ -90,6 +93,8 @@ export interface OrderListRow {
   itemCount: number;
   grossPence: bigint;
   shipBy: Date | null;
+  /** ORD-9: the delivery service the buyer paid for; null when the channel did not say. */
+  deliveryService: DeliveryService | null;
   flags: OrderFlag[];
   customer: 'present' | 'deleted' | 'none';
   customerDeletedAt: Date | null;
@@ -329,6 +334,8 @@ interface ListSqlRow extends GroupFactsRow {
   items: string | null;
   gross_pence: string;
   ship_by: Date | null;
+  delivery_service: string | null;
+  delivery_level: DeliveryLevel | null;
   oversold: boolean;
   unmapped: boolean;
   address_shortened: boolean;
@@ -372,6 +379,7 @@ function listRow(r: ListSqlRow): OrderListRow {
     itemCount: Number(r.items ?? 0),
     grossPence: big(r.gross_pence),
     shipBy: r.ship_by,
+    deliveryService: deliveryServiceOfRow(r),
     flags,
     customer: r.customer_present ? 'present' : r.customer_deleted_at !== null ? 'deleted' : 'none',
     customerDeletedAt: r.customer_present ? null : r.customer_deleted_at,
@@ -444,6 +452,7 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
   return sql`
     SELECT o.id, o.provider, o.channel_account_id, a.display_name AS account_name, o.company_id,
            o.external_order_id, o.placed_at, o.status, o.raw_status, o.gross_pence, o.ship_by,
+           o.delivery_service, o.delivery_level,
            o.oversold, o.unmapped, o.address_shortened, o.fba, o.pii_ref,
            o.address_changed_after_label, ${trackingNotConfirmed(sql`o`)} AS tracking_not_confirmed,
            ls.provider AS ship_carrier, ls.service_code AS ship_service, tr.rank AS tracking_rank,

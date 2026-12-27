@@ -186,6 +186,9 @@ describe('db-main roles and migrations', () => {
       '0126_same_buyer_dispatched',
       '0127_validate_same_buyer',
       '0128_same_buyer_index',
+      '0129_delivery_service',
+      '0130_validate_delivery_service',
+      '0131_console_audit_company',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

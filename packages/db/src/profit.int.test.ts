@@ -639,10 +639,11 @@ describe('Sales & Profit (T-2001)', () => {
       ],
       back: '2026-11-20',
     });
-    await refund(o, { gross: 101, vat: 17 }); // it names no line: by net sales
+    // It names no line: by what each still has, 6.00 and 12.00 (ADR-122 6).
+    await refund(o, { gross: 101, vat: 17 });
     const rows = await breakdown('sku');
-    expect(row(rows, mug)?.figures).toMatchObject({ refunds: 651n, outputVat: 91n, cogs: 300n });
-    expect(row(rows, bowl)?.figures).toMatchObject({ refunds: 50n, outputVat: 192n, cogs: 500n });
+    expect(row(rows, mug)?.figures).toMatchObject({ refunds: 634n, outputVat: 94n, cogs: 300n });
+    expect(row(rows, bowl)?.figures).toMatchObject({ refunds: 67n, outputVat: 189n, cogs: 500n });
   });
 
   it('[PRF-3] a refund that names only some of its lines gives them that, and the others the rest', async () => {
@@ -697,6 +698,18 @@ describe('Sales & Profit (T-2001)', () => {
     expect(await refunds(OCT)).toEqual([12_000n, 0n]);
     expect(await refunds()).toEqual([12_000n, 12_000n]);
 
+    // Two at the same moment: the one that names a line counts first, whichever was stored first.
+    const [was, times] = [await refunds(), 6];
+    for (let i = 0; i < times; i += 1) {
+      const same = await sell({ lines: [a, b] });
+      await refund(same, { gross: 6_000, vat: 1_000 });
+      await refund(same, named(same.lines[0], 12_000));
+    }
+    expect(await refunds()).toEqual([
+      (was[0] ?? 0n) + BigInt(times) * 12_000n,
+      (was[1] ?? 0n) + BigInt(times) * 6_000n,
+    ]);
+
     // An order whose refunds all name nothing goes by net sales, as before.
     const plain = await sell({ lines: [a, b], on: '2026-10-02' });
     await refund(plain, { gross: 9_000, vat: 1_500, on: '2026-10-21' });
@@ -705,7 +718,7 @@ describe('Sales & Profit (T-2001)', () => {
 
     // More than the order was: nobody has anything left, and it still adds up.
     await refund(early, { gross: 300, vat: 50, on: '2026-11-16' });
-    expect((await refunds()).reduce((x, y) => x + y, 0n)).toBe(24_300n);
+    expect((await refunds()).reduce((x, y) => x + y, 0n)).toBe(24_300n + BigInt(times) * 18_000n);
   });
 
   it('[PRF-2][PRF-3][PRF-6] a refund of the last penny of VAT is not lost', async () => {

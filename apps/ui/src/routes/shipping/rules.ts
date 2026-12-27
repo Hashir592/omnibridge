@@ -1,5 +1,6 @@
 import type {
   CarrierAccount,
+  DeliveryLevel,
   DeskRow,
   LabelBatchItem,
   LabelFormat,
@@ -88,29 +89,62 @@ export function splitParcels(totalGrams: number, count: number): Array<{ weight_
   }));
 }
 
+/** How fast each delivery level is. A booked day (`scheduled`) is no speed, so it asks for nothing. */
+const SPEED: Partial<Record<DeliveryLevel, number>> = {
+  economy: 0,
+  standard: 1,
+  expedited: 2,
+  next_day: 3,
+  same_day: 4,
+};
+const speedOf = (level: DeliveryLevel | null | undefined) =>
+  (level ? SPEED[level] : undefined) ?? -1;
+
 /**
  * SHP-9 / C3.4: one parcel for the ticked members. The weight is the members' item weights plus
- * one packaging allowance; the service is the highest rank any member's suggestion asks for, on
- * the carrier that offers it. The user can change both.
+ * one packaging allowance. The service is the highest rank any member's suggestion asks for; when
+ * that is slower than the fastest delivery a buyer paid for, the most basic one that is fast enough,
+ * of the same carrier first. `tooSlow`: no carrier account here is, so it is the fastest there is.
+ * The user can change both.
  */
 export function shipTogetherDefaults(
   members: readonly DeskRow[],
   carriers: readonly CarrierAccount[],
   packagingAllowanceG: number,
-): { grams: number; choice: Choice | null; neededRank: number | null } {
+): { grams: number; choice: Choice | null; neededRank: number | null; tooSlow: boolean } {
   const grams =
     members.reduce((sum, m) => sum + Math.max(0, m.default_weight_g - packagingAllowanceG), 0) +
     packagingAllowanceG;
-  let best: { choice: Choice; rank: number } | null = null;
+  const offers = carriers.filter(usable).flatMap((c) =>
+    c.services.map((s) => ({
+      choice: { carrierId: c.id, serviceCode: s.code },
+      rank: s.rank,
+      speed: speedOf(s.level),
+      failing: c.status !== 'active',
+    })),
+  );
+  type Offer = (typeof offers)[number];
+  let best: Offer | undefined;
   for (const m of members) {
     const c = startingChoice(m, carriers);
-    if (!c) continue;
-    const rank =
-      carriers.find((x) => x.id === c.carrierId)?.services.find((s) => s.code === c.serviceCode)
-        ?.rank ?? 0;
-    if (!best || rank > best.rank) best = { choice: c, rank };
+    const offer = c ? offers.find((o) => choiceKey(o.choice) === choiceKey(c)) : undefined;
+    if (offer && (!best || offer.rank > best.rank)) best = offer;
   }
-  return { grams, choice: best?.choice ?? null, neededRank: best?.rank ?? null };
+  const needed = Math.max(-1, ...members.map((m) => speedOf(m.delivery_service?.level)));
+  if (best && best.speed < needed) {
+    const { carrierId } = best.choice;
+    const other = (o: Offer) => Number(o.choice.carrierId !== carrierId);
+    const near = (a: Offer, b: Offer) =>
+      other(a) - other(b) || Number(a.failing) - Number(b.failing) || a.rank - b.rank;
+    const enough = offers.filter((o) => o.speed >= needed).sort(near);
+    best = enough[0] ?? [...offers].sort((a, b) => b.speed - a.speed || near(a, b))[0] ?? best;
+  }
+  return {
+    grams,
+    choice: best?.choice ?? null,
+    neededRank: best?.rank ?? null,
+    tooSlow: best !== undefined && best.speed < needed,
+  };
 }
 
 /** A label refusal in plain words (a stable code from the server). */

@@ -287,6 +287,7 @@ export function toIncoming(o: ChannelOrder): IncomingOrder {
     placedAt: o.placedAt,
     paidAt: o.paidAt,
     shipBy: o.shipBy,
+    deliveryService: o.deliveryService ?? null,
     ...(o.deliverWindow === undefined ? {} : { deliverWindow: o.deliverWindow }),
     dispatchedAt: o.dispatchedAt,
     deliveredAt: o.deliveredAt,

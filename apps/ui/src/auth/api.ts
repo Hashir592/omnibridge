@@ -1372,6 +1372,7 @@ export const ordersApi = {
 export type CarrierAccount = components['schemas']['CarrierAccount'];
 export type CarrierService = components['schemas']['CarrierService'];
 export type DeskRow = components['schemas']['DeskRow'];
+export type DeliveryLevel = NonNullable<CarrierAccount['services'][number]['level']>;
 export type DeskCounts = components['schemas']['DeskCounts'];
 export type LabelOrderRequest = components['schemas']['LabelOrderRequest'];
 export type LabelBatch = components['schemas']['LabelBatch'];

@@ -4,11 +4,13 @@
  * Every answer goes through a versioned parser (INT-5). Buyer fields leave this file only in an
  * order's `buyer` block, which the M10 ingest hands to pii-vault and never stores in db-main.
  */
+import type { DeliveryLevel } from '@omnibridge/core';
 import { Secret } from '@omnibridge/crypto';
 import {
   AuthFailed,
   cleanId,
   defineParser,
+  deliveryServiceOf,
   freeText,
   parseEach,
   ProviderParserError,
@@ -215,6 +217,7 @@ const EbayOrderV1 = defineParser(
         z.object({
           shippingStep: z
             .object({
+              shippingServiceCode: z.unknown().optional(),
               shipTo: z
                 .object({
                   fullName: Text,
@@ -253,6 +256,31 @@ const EbayOrderV1 = defineParser(
 );
 
 type EbayOrder = ReturnType<typeof EbayOrderV1.parse>;
+
+/**
+ * ORD-9: eBay's UK service codes (its ShippingServiceCodeType list) in our words, by the days each one
+ * takes. A code that does not name a speed (`UK_OtherCourier`, a collection, a service from abroad)
+ * has none, and nor does one that is not on the list.
+ */
+const SERVICE_LEVELS: ReadonlyMap<string, DeliveryLevel> = new Map([
+  ['UK_RoyalMailSpecialDeliveryNextDay', 'next_day'],
+  ['UK_RoyalMailSpecialDelivery9am', 'next_day'],
+  ['UK_Parcelforce24', 'next_day'],
+  ['UK_OtherCourier24', 'next_day'],
+  // eBay's code for Royal Mail Tracked 24, which takes one to two days: no next-day promise.
+  ['UK_RoyalMailNextDay', 'standard'],
+  ['UK_RoyalMailFirstClassStandard', 'standard'],
+  ['UK_RoyalMailFirstClassRecorded', 'standard'],
+  ['UK_Parcelforce48', 'standard'],
+  ['UK_OtherCourier48', 'standard'],
+  // Royal Mail Tracked 48.
+  ['UK_RoyalMailTracked', 'economy'],
+  ['UK_RoyalMailSecondClassStandard', 'economy'],
+  ['UK_RoyalMailSecondClassRecorded', 'economy'],
+  ['UK_myHermesDoorToDoorService', 'economy'],
+  ['UK_OtherCourier3Days', 'economy'],
+  ['UK_OtherCourier5Days', 'economy'],
+]);
 
 /** eBay payment statuses that mean the buyer's payment was captured. */
 const PAID_STATUSES: readonly string[] = ['PAID', 'PARTIALLY_REFUNDED', 'FULLY_REFUNDED'];
@@ -356,6 +384,10 @@ function ebayOrder(o: EbayOrder): ChannelOrder {
           ? new Date(o.creationDate)
           : null,
     shipBy: shipBy === undefined ? null : new Date(shipBy),
+    deliveryService: deliveryServiceOf(
+      o.fulfillmentStartInstructions?.[0]?.shippingStep?.shippingServiceCode,
+      SERVICE_LEVELS,
+    ),
     // getOrders has no dispatch time, and the last edit is not one: ingest works out a stand-in
     // (effectiveDispatch). M12 records its own dispatch time for labels it makes.
     dispatchedAt: null,

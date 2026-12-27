@@ -1,4 +1,4 @@
-import type { Provider } from '@omnibridge/core';
+import type { DeliveryLevel, DeliveryService, Provider } from '@omnibridge/core';
 import { z } from 'zod';
 import type { SetAside, SetAsideReason } from './adapters.ts';
 import { ProviderParserError } from './errors.ts';
@@ -62,6 +62,19 @@ export const cleanId = (max: number) =>
     .string()
     .transform((s) => s.replaceAll('\u0000', ''))
     .pipe(z.string().min(1).max(max));
+
+/**
+ * ORD-9: a channel's delivery service code and our level for it. A code that is not in `levels` keeps
+ * its name and has no level: it is never guessed. What is no short plain code is no service, and never
+ * a reason to set the order aside.
+ */
+export function deliveryServiceOf(
+  value: unknown,
+  levels: ReadonlyMap<string, DeliveryLevel>,
+): DeliveryService | null {
+  const code = typeof value === 'string' ? value.trim() : '';
+  return /^[ -~]{1,100}$/.test(code) ? { code, level: levels.get(code) ?? null } : null;
+}
 
 /**
  * Parses each item of a page on its own (F-M10-end-14, -17, S5-20261124-07): one that fails is set

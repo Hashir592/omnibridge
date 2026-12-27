@@ -102,8 +102,8 @@ export async function startPlatformJobs({
   watchShipping: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one connections.token_watch job per workspace (EBAY-5), daily. */
   watchTokens: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
-  /** T-1601: one finance.daily and one finance.retention job per workspace, daily. */
-  runFinance: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
+  /** T-1601: finance.retention per workspace, and finance.daily for each that is not closed, daily. */
+  runFinance: (directory: Pick<WorkspaceDirectory, 'listIds' | 'listOpenIds'>) => Promise<number>;
   /** T-1401: one reminders.due job per workspace with something due (TOOL-1), every minute. */
   tellReminders: (directory: { listIds(): Promise<string[]> }) => Promise<number>;
   /** T-1501: one ebay.hourly job per workspace (EBAY-8), hourly. */
