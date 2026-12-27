@@ -417,6 +417,19 @@ describe('a seller account that was deleted and connected again (T-2106)', () =>
     return { id, seller: token.reveal() };
   };
 
+  /** eBay ends every account that is there: archived at once, the data goes later. */
+  const terminate = async (account: Account) => {
+    await root.query('UPDATE app.channel_accounts SET archived_at = $2 WHERE id = $1', [
+      account.id,
+      LEFT,
+    ]);
+    await root.query(
+      `INSERT INTO app.ebay_terminations (id, started_at, started_by, deadline_at)
+       VALUES ($1, $2, $1, $2::timestamptz + interval '10 days') ON CONFLICT (once) DO NOTHING`,
+      [randomUUID(), LEFT],
+    );
+  };
+
   /** The account is disconnected and its data deleted, as the watch and the termination do it. */
   const leave = async (w: World, account: Account) => {
     clock = LEFT;
@@ -430,11 +443,7 @@ describe('a seller account that was deleted and connected again (T-2106)', () =>
       await amazon.purge(w.ctx, account.id, DAY10);
       return;
     }
-    await root.query(
-      `INSERT INTO app.ebay_terminations (id, started_at, started_by, deadline_at)
-       VALUES ($1, $2, $1, $2::timestamptz + interval '10 days') ON CONFLICT (once) DO NOTHING`,
-      [randomUUID(), LEFT],
-    );
+    await terminate(account);
     await accounts.purgeEbay(w.ctx, account.id, DAY10);
   };
 
@@ -816,6 +825,131 @@ describe('a seller account that was deleted and connected again (T-2106)', () =>
     await amazon.purge(next.ctx, leaving.id, DAY10);
     await readOrders(next, back, BACK);
     expect((await held(leaving)).orders).toBe(0);
+  }, 120_000);
+
+  it('[EBAY-11][TEN-1] an eBay account that a termination covers is waited for until its data is gone', async () => {
+    const w = await world('ebay');
+    const old = await connect(w, CONNECTED);
+    await sync(w, old, CONNECTED);
+    await terminate(old);
+    const back = await connect(w, BACK);
+    await expect(readOrders(w, back, BACK)).rejects.toThrow('still being deleted');
+    expect((await held(back)).orders).toBe(0);
+    await accounts.purgeEbay(w.ctx, old.id, DAY10);
+    await readOrders(w, back, BACK);
+    expect((await held(old)).orders).toBe(0);
+  }, 120_000);
+
+  it('[VAT-1][VQ-3] an invoice total of a filed month stays, also when both accounts have one', async () => {
+    const w = await world('amazon');
+    const old = await connect(w, CONNECTED);
+    await sync(w, old, CONNECTED);
+    const total = (account: Account, vat: bigint) =>
+      finance.setInvoiceVat(w.ctx, w.by, {
+        channelAccountId: account.id,
+        month: '2026-09',
+        vat: pence(vat),
+      });
+    await total(old, 900n);
+    await leave(w, old);
+    const back = await connect(w, BACK);
+    await readMoney(w, back, BACK);
+    await total(back, 800n);
+    await file(w);
+    const filed = (await figures.settlement(w.ctx, w.company, Q3)).figures;
+    await readOrders(w, back, BACK);
+    expect((await held(old)).orders).toBe(0);
+    await figures.unlock(w.ctx, w.by, w.company, Q3, 'To count it again');
+    expect((await figures.settlement(w.ctx, w.company, Q3)).figures).toEqual(filed);
+  }, 120_000);
+
+  it('[CAT-6][PRF-1][INV-3] the lines of a moved order follow the listings of the new account', async () => {
+    const w = await world('amazon');
+    const old = await connect(w, CONNECTED);
+    const list = async (account: Account, sku: string, when: Date) => {
+      await catalogue.upsertDiscovered(
+        w.ctx,
+        account.id,
+        w.provider,
+        [
+          {
+            externalSku: sku,
+            externalId: `${sku}-id`,
+            title: null,
+            fulfilment: null,
+            inventoryApi: null,
+            quantity: null,
+          },
+        ],
+        when,
+      );
+      const { rows } = await root.query<{ id: string }>(
+        'SELECT id FROM app.listings WHERE channel_account_id = $1 AND external_sku = $2',
+        [account.id, sku],
+      );
+      return rows[0]?.id ?? '';
+    };
+    const map = async (listing: string, skuId: string, when: Date) => {
+      await catalogue.mapListing(w.ctx, listing, skuId, 'manual', null, when);
+      return ingest.fillSnapshots(w.ctx, listing);
+    };
+    const { rows: skus } = await root.query<{ id: string }>(
+      'SELECT id FROM app.master_skus WHERE workspace_id = $1',
+      [w.ctx.workspaceId],
+    );
+    const mug = skus[0]?.id ?? '';
+    const sold = order(w.ref('LINES'), '2026-10-15', {
+      lines: ['BOTH', 'LATER', 'UNMAPPED', 'UNMAPPED-LATER'].map((sku) => ({
+        lineId: sku,
+        sku,
+        quantity: 1,
+        title: 'Mug',
+        linePrice: pence(1_200n),
+      })),
+    });
+    const read = (account: Account) =>
+      tenancy.runWorkspace({ workspaceId: w.ctx.workspaceId }, (c) =>
+        ingest.apply(c, account.id, [sold]),
+      );
+    const lines = async () => {
+      const { rows } = await root.query<{ sku: string; account: string | null; cost: string }>(
+        `SELECT l.external_sku AS sku, li.channel_account_id AS account, l.cogs_pence::text AS cost
+           FROM app.order_lines l LEFT JOIN app.listings li ON li.id = l.listing_id
+          WHERE l.workspace_id = $1 ORDER BY l.line_no`,
+        [w.ctx.workspaceId],
+      );
+      return Object.fromEntries(rows.map((r) => [r.sku, [r.account, r.cost]]));
+    };
+    await list(old, 'UNMAPPED', CONNECTED);
+    await list(old, 'UNMAPPED-LATER', CONNECTED);
+    for (const sku of ['BOTH', 'LATER']) {
+      const listing = await list(old, sku, CONNECTED);
+      await map(listing, mug, CONNECTED);
+    }
+    await read(old);
+    await leave(w, old);
+
+    const back = await connect(w, BACK);
+    const both = await list(back, 'BOTH', BACK);
+    await map(both, mug, BACK);
+    const unmapped = await list(back, 'UNMAPPED', BACK);
+    await read(back);
+    expect(await lines()).toMatchObject({
+      BOTH: [back.id, '400'],
+      UNMAPPED: [back.id, null],
+      'UNMAPPED-LATER': [null, null],
+    });
+    // Mapped after the return, as a seller who never left would do it.
+    expect(await map(unmapped, mug, BACK)).toEqual({ filled: 1 });
+    expect(await map(await list(back, 'UNMAPPED-LATER', BACK), mug, BACK)).toEqual({ filled: 1 });
+    // One that had its cost and was found again only now: a refund's goods can go back to it.
+    await map(await list(back, 'LATER', BACK), mug, BACK);
+    expect(await lines()).toEqual({
+      BOTH: [back.id, '400'],
+      LATER: [back.id, '400'],
+      UNMAPPED: [back.id, '400'],
+      'UNMAPPED-LATER': [back.id, '400'],
+    });
   }, 120_000);
 
   it('[AD-6][PRF-2] an Ads profile of the old account counts the moved payouts as its own', async () => {
