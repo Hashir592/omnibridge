@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Award, CircleCheck, Hourglass, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useAppState } from '../../app/session.tsx';
@@ -24,14 +24,15 @@ import { metricValue } from './rules.ts';
 
 /** HLT-2: one card per eBay account. Nothing of Amazon is on this page (HLT-3, AT-22). */
 export function EbayHealthPage() {
+  const { accounts } = useSearch({ from: '/account-health/ebay' });
   return (
-    <HealthShell>
-      <Cards />
+    <HealthShell filtered={accounts ? '/account-health/ebay' : undefined}>
+      <Cards ids={accounts} />
     </HealthShell>
   );
 }
 
-function Cards() {
+function Cards({ ids }: { ids: string | undefined }) {
   const { session, persona, companyId } = useAppState();
   const navigate = useNavigate();
   const q = useQuery({
@@ -45,6 +46,14 @@ function Cards() {
     return (
       <Card>
         <LoadingRows rows={5} />
+      </Card>
+    );
+  const selected = ids ? new Set(ids.split(',')) : null;
+  const visible = selected ? q.data.filter((h) => selected.has(h.channel_account_id)) : q.data;
+  if (selected && visible.length === 0)
+    return (
+      <Card>
+        <p className="px-5 py-8 text-13 text-ink-muted">No accounts match this filter.</p>
       </Card>
     );
   if (q.data.length === 0)
@@ -67,7 +76,7 @@ function Cards() {
     );
   return (
     <div className="flex flex-col gap-5">
-      {q.data.map((h) => (
+      {visible.map((h) => (
         <EbayCard key={h.channel_account_id} h={h} />
       ))}
     </div>

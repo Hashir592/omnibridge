@@ -53,6 +53,7 @@ test('[USR-1] [PERM-6] invite a child user with ticks, by keyboard alone', async
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Invite a user' });
   await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('One person, one sign-in. Never a shared mailbox.');
   await expectNoSeriousA11yIssues(page);
   // The email field has focus; tick Orders with the keyboard.
   await page.keyboard.type('casey.new@example.com');

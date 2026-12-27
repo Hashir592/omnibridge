@@ -269,7 +269,7 @@ function UsersList() {
                       {lastSeen(u.lastSignInAt)}
                     </Td>
                     <Td>
-                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="relative flex flex-wrap items-center gap-x-3 gap-y-1">
                         <UserState u={u} />
                         {invited && (
                           <Button
@@ -526,7 +526,7 @@ function InviteDialog({
       onOpenChange={onOpenChange}
       size="lg"
       title="Invite a user"
-      description="The invite link works once and expires after 72 hours. Give a child user the tabs and companies they need now; you can change them after they join."
+      description="One person, one sign-in. Never a shared mailbox. The invite link works once and expires after 72 hours. Give a child user the tabs and companies they need now; you can change them after they join."
       footer={
         <>
           <Button
@@ -857,9 +857,15 @@ function AccessReviews() {
   const done = (reviews.data ?? [])
     .filter((r) => r.completedAt !== null)
     .sort((a, b) => b.dueAt.localeCompare(a.dueAt));
+  const ready = usersQ.isSuccess && !usersQ.isFetching;
+  const retryUsers = async () => {
+    await qc.cancelQueries({ queryKey: ['users'] });
+    await usersQ.refetch();
+  };
   const members = (usersQ.data ?? []).filter((u) => u.state === 'active');
 
   const complete = async (id: string) => {
+    if (!ready || busy) return;
     setBusy(true);
     setError(undefined);
     const r = await usersApi.completeReview(id);
@@ -902,7 +908,11 @@ function AccessReviews() {
               className="mt-5"
               aside={
                 due && (
-                  <Button variant="primary" disabled={busy} onClick={() => void complete(due.id)}>
+                  <Button
+                    variant="primary"
+                    disabled={busy || !ready}
+                    onClick={() => void complete(due.id)}
+                  >
                     Mark review complete
                   </Button>
                 )
@@ -915,55 +925,63 @@ function AccessReviews() {
                       <InlineError>{error}</InlineError>
                     </div>
                   )}
-                  <SimpleTable
-                    label="Current access"
-                    head={[
-                      { label: 'Name' },
-                      { label: 'Role' },
-                      { label: 'Tabs' },
-                      { label: 'Companies' },
-                    ]}
-                  >
-                    {members.map((m) => (
-                      <Tr key={m.id}>
-                        <Td>
-                          <Stack
-                            value={
-                              <Link
-                                to="/users/$userId"
-                                params={{ userId: m.id }}
-                                className="font-medium text-ink hover:text-brand-600 hover:underline"
-                              >
-                                {m.name}
-                              </Link>
-                            }
-                            sub={m.email}
-                          />
-                        </Td>
-                        <Td>{m.role === 'admin' ? 'Admin' : 'Child'}</Td>
-                        <Td className="max-w-[320px] text-13">
-                          {m.role === 'admin'
-                            ? 'All tabs'
-                            : USER_TABS.filter((t) => m.tabs.includes(t.key))
-                                .map((t) => t.label)
+                  {!ready ? (
+                    <div className="flex flex-wrap items-center gap-3 px-5 py-4 text-13">
+                      {usersQ.isError && !usersQ.isFetching ? (
+                        <InlineError>People could not load</InlineError>
+                      ) : (
+                        <span role="status">Loading people…</span>
+                      )}
+                      <Button onClick={() => void retryUsers()}>Try again</Button>
+                    </div>
+                  ) : (
+                    <SimpleTable
+                      label="Current access"
+                      head={[
+                        { label: 'Name' },
+                        { label: 'Role' },
+                        { label: 'Tabs' },
+                        { label: 'Companies' },
+                      ]}
+                    >
+                      {members.map((m) => (
+                        <Tr key={m.id}>
+                          <Td>
+                            <Stack
+                              value={
+                                <Link
+                                  to="/users/$userId"
+                                  params={{ userId: m.id }}
+                                  className="font-medium text-ink hover:text-brand-600 hover:underline"
+                                >
+                                  {m.name}
+                                </Link>
+                              }
+                              sub={m.email}
+                            />
+                          </Td>
+                          <Td>{m.role === 'admin' ? 'Admin' : 'Child'}</Td>
+                          <Td className="max-w-[320px] text-13">
+                            {m.role === 'admin'
+                              ? 'All tabs'
+                              : USER_TABS.filter((t) => m.tabs.includes(t.key))
+                                  .map((t) => t.label)
+                                  .join(', ') || 'None'}
+                          </Td>
+                          <Td className="min-w-40 max-w-60">
+                            <span className="block wrap-anywhere">
+                              {(m.role === 'admin'
+                                ? session?.companies.map((c) => c.tradingName)
+                                : m.companyIds.map((id) => company(id)?.tradingName)
+                              )
+                                ?.filter(Boolean)
                                 .join(', ') || 'None'}
-                        </Td>
-                        <Td className="min-w-40 max-w-60">
-                          <span className="num">
-                            {m.role === 'admin' ? 'All' : String(m.companyIds.length)}
-                          </span>
-                          <span className="block text-xs leading-4 wrap-anywhere text-ink-muted">
-                            {(m.role === 'admin'
-                              ? session?.companies.map((c) => c.tradingName)
-                              : m.companyIds.map((id) => company(id)?.tradingName)
-                            )
-                              ?.filter(Boolean)
-                              .join(', ')}
-                          </span>
-                        </Td>
-                      </Tr>
-                    ))}
-                  </SimpleTable>
+                            </span>
+                          </Td>
+                        </Tr>
+                      ))}
+                    </SimpleTable>
+                  )}
                 </>
               ) : (
                 <EmptyState

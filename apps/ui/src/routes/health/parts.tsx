@@ -50,7 +50,15 @@ export function AccountTitle({ id }: { id: string }) {
   );
 }
 
-export function HealthShell({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+export function HealthShell({
+  actions,
+  children,
+  filtered,
+}: {
+  actions?: ReactNode;
+  children: ReactNode;
+  filtered?: '/account-health' | '/account-health/ebay' | undefined;
+}) {
   const link = {
     className: sectionLinkClass,
     activeOptions: { exact: true },
@@ -74,7 +82,21 @@ export function HealthShell({ actions, children }: { actions?: ReactNode; childr
             }
             actions={actions}
           />
-          <div className="mt-3">{children}</div>
+          {filtered && (
+            <div className="mt-2 flex items-center gap-3 text-13">
+              <span>Amber or red accounts</span>
+              <Link
+                to={filtered}
+                search={{}}
+                className="inline-flex min-h-10 items-center text-brand-600 hover:underline"
+              >
+                Clear filter
+              </Link>
+            </div>
+          )}
+          <div className="mt-3 [&_header]:flex-wrap [&_header>*]:min-w-0 [&_header_.truncate]:whitespace-normal">
+            {children}
+          </div>
         </div>
       </div>
     </TabGate>

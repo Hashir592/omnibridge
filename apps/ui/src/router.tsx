@@ -497,9 +497,15 @@ const financePayroll = createRoute({
   component: lazyRouteComponent(() => import('./routes/finance/payroll.tsx'), 'PayrollPage'),
 });
 // T-0327 on the T-1802 routes, T-0328 on the T-1502 ones: a page for each channel (HLT-3).
+// Home links carry account IDs only. The destinations intersect them with their own data.
+function alertAccounts(s: Record<string, unknown>): { accounts?: string } {
+  const ids = str(s.accounts);
+  return ids && /^[a-zA-Z0-9_-]+(?:,[a-zA-Z0-9_-]+)*$/.test(ids) ? { accounts: ids } : {};
+}
 const accountHealth = createRoute({
   getParentRoute: () => root,
   path: '/account-health',
+  validateSearch: alertAccounts,
   component: lazyRouteComponent(
     () => import('./routes/health/amazon-health.tsx'),
     'AmazonHealthPage',
@@ -508,6 +514,7 @@ const accountHealth = createRoute({
 const ebayHealth = createRoute({
   getParentRoute: () => root,
   path: '/account-health/ebay',
+  validateSearch: alertAccounts,
   component: lazyRouteComponent(() => import('./routes/health/ebay-health.tsx'), 'EbayHealthPage'),
 });
 // The tab opens the eBay inbox. `c` is the open conversation: an ID, never buyer text.
@@ -614,7 +621,7 @@ const connections = createRoute({
   path: '/connections',
   // The OAuth return (T-0701): ?connected=<accountId> or ?error=<code>.
   validateSearch: (s: Record<string, unknown>): ConnectionsSearch => {
-    const out: ConnectionsSearch = {};
+    const out: ConnectionsSearch = alertAccounts(s);
     for (const k of ['connected', 'error'] as const) {
       const v = str(s[k]);
       if (v) out[k] = v.slice(0, 200);

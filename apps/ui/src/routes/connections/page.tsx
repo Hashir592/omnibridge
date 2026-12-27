@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
   FileText,
   Globe,
@@ -47,6 +47,7 @@ import {
 } from './rules.ts';
 
 export interface ConnectionsSearch {
+  accounts?: string;
   connected?: string;
   error?: string;
 }
@@ -71,7 +72,8 @@ function priority(c: Connection) {
 }
 
 function Connections() {
-  const { session, persona } = useAppState();
+  const { session, persona, companyId } = useAppState();
+  const { accounts } = useSearch({ from: '/connections' });
   const qc = useQueryClient();
   const toast = useToast();
   const companyName = useCompanyNames();
@@ -153,7 +155,13 @@ function Connections() {
   });
 
   const adsOn = session?.modules.advertising === true;
-  const items = (list.data?.items ?? []).filter((c) => adsOn || c.provider !== 'amazon_ads');
+  const selected = accounts ? new Set(accounts.split(',')) : null;
+  const items = (list.data?.items ?? []).filter(
+    (c) =>
+      (adsOn || c.provider !== 'amazon_ads') &&
+      (companyId === 'all' || c.company_id === companyId) &&
+      (!selected || (selected.has(c.id) && c.status === 'needs_reauth')),
+  );
 
   return (
     // `relative` keeps the hidden labels inside: without it they stretch the window past its edge.
@@ -205,6 +213,23 @@ function Connections() {
           title="Connections"
           sub={list.data && summary(items.map((c) => c.status))}
         />
+        {companyId !== 'all' && (
+          <p className="mt-2 text-13 text-ink-muted">
+            Other companies’ accounts are hidden. Choose Combined to see them all.
+          </p>
+        )}
+        {selected && (
+          <div className="mt-2 flex items-center gap-3 text-13">
+            <span>Needs signing in again</span>
+            <Link
+              to="/connections"
+              search={{}}
+              className="inline-flex min-h-10 items-center text-brand-600 hover:underline"
+            >
+              Clear filter
+            </Link>
+          </div>
+        )}
         {list.data && (
           <div className="mt-3">
             <MaintenanceLine state={list.data.maintenance} />
@@ -223,7 +248,11 @@ function Connections() {
         ) : items.length === 0 ? (
           <Card className="mt-5">
             <p className="px-5 py-8 text-13 text-ink-muted">
-              No accounts are connected for your companies yet.
+              {selected
+                ? 'No accounts match this filter.'
+                : companyId === 'all'
+                  ? 'No accounts are connected for your companies yet.'
+                  : 'No accounts connected for this company yet.'}
             </p>
           </Card>
         ) : (
@@ -236,7 +265,7 @@ function Connections() {
             return group.length === 0 ? null : (
               <section key={kind} className="mt-6" aria-label={title}>
                 <h2 className="mb-3 text-sm font-semibold">{title}</h2>
-                <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3">
+                <div className="grid gap-5 lg:grid-cols-2 2xl:grid-cols-3 [&_header]:flex-wrap [&_header>h2]:min-w-0">
                   {group.map((c) => {
                     return (
                       <AccountCard
