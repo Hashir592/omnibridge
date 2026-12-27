@@ -189,4 +189,18 @@ export async function seedAmazonAccounts(
   );
 }
 
+/**
+ * DEV ONLY (T-2105, TEN-9): the demo workspace has no channel or carrier sign-in, so its admin would
+ * land on the set-up page after every sign-in. Both steps are put off, as an admin does it there.
+ * `db` is the owner's login: ob_ops may not change a workspace's steps.
+ */
+export async function seedSetupSkipped(db: Kysely<MainDb>): Promise<void> {
+  const workspaces = new WorkspaceRepository(db);
+  await new Tenancy(db).runWorkspace({ workspaceId: LAUNCH_WORKSPACE_ID }, async (ctx) => {
+    for (const step of ['channels', 'carriers'] as const) {
+      await workspaces.setSetupStep(ctx, step, true);
+    }
+  });
+}
+
 export { seedFinance } from './finance.ts';
