@@ -190,11 +190,11 @@ describe('Home', () => {
       to: decodeURIComponent(within(li).getByRole('link').getAttribute('href') ?? ''),
     }));
     expect(rows.map((r) => r.to)).toEqual([
-      '/connections',
+      '/connections?accounts=a-1',
       '/orders?flag=oversold',
       '/orders?flag=tracking_not_confirmed',
-      '/account-health',
-      '/account-health/ebay',
+      '/account-health?accounts=a-2,a-3',
+      '/account-health/ebay?accounts=a-4',
       '/forecasting?view=now',
       '/stock?view=ebay_stale',
     ]);

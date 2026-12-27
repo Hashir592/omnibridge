@@ -33,14 +33,56 @@ import {
   allocatedOf,
   allocationBody,
   formRows,
-  previewTarget,
+  allocationChanges,
+  rowPreview,
+  pushOutcome,
+  type PushOutcome,
   pushText,
   syncLabel,
   wholeUnits,
   type AllocRow,
 } from './rules.ts';
 
-type Results = { title: string; pushes: AllocationPush[] };
+type TrackedPush = { listing_id: string; before: StockListing | undefined; outcome: PushOutcome };
+type Results = { title: string; pushes: TrackedPush[] };
+
+function Changes({
+  rows,
+  available,
+  auto = false,
+}: {
+  rows: AllocRow[];
+  available: number;
+  auto?: boolean;
+}) {
+  const changes = allocationChanges(rows, available, auto);
+  if (!changes.length)
+    return <span className="mt-2 block">No listing quantities will change.</span>;
+  return (
+    <span
+      role="list"
+      aria-label="Listing quantities, old to new"
+      tabIndex={0}
+      className="mt-2 block max-h-[min(36dvh,18rem)] overflow-y-auto divide-y divide-divider text-ink"
+    >
+      {changes.map(({ listing, old, next }) => (
+        <span
+          role="listitem"
+          key={listing.id}
+          className="flex flex-wrap items-center justify-between gap-x-3 py-2"
+        >
+          <span className="min-w-0 wrap-anywhere">
+            {accountLabel(listing)}{' '}
+            <span className="ref block text-xs text-ink-muted">{listing.external_sku}</span>
+          </span>
+          <span className="num ml-auto">
+            {old === null ? 'Unknown' : formatInt(old)} → {formatInt(next)}
+          </span>
+        </span>
+      ))}
+    </span>
+  );
+}
 
 export function StockByChannel({ d }: { d: StockDetail }) {
   const { session, persona } = useAppState();
@@ -59,17 +101,52 @@ export function StockByChannel({ d }: { d: StockDetail }) {
 
   // C7.3: the product switch may cover the bundle listings too; their rows come from each
   // bundle's own stock page.
+  const waitingForBundle =
+    results?.pushes.some(
+      (p) => p.outcome === 'pending' && !d.listings.some((l) => l.id === p.listing_id),
+    ) ?? false;
+  // The response can also include unchanged bundles outside the selected rows.
+  const needsNames = results?.pushes.some((p) => !p.before) ?? false;
   const bundleDetails = useQueries({
     queries: d.bundles.map((b) => ({
       queryKey: ['stock-detail', b.id, persona],
       queryFn: () => stockApi.get(b.id),
-      enabled: !!session && editing && withBundles,
+      enabled:
+        !!session &&
+        ((editing && withBundles) || confirm === 'auto' || waitingForBundle || needsNames),
+      refetchInterval: waitingForBundle ? 2000 : false,
     })),
   });
   const bundleListings = bundleDetails.flatMap((q, i) => {
     const b = d.bundles[i];
     return q.data && b ? [{ sku: b.sku, pack: b.pack_size, listings: q.data.listings }] : [];
   });
+
+  const allListings = [...d.listings, ...bundleListings.flatMap((b) => b.listings)];
+  const bundleReads = bundleDetails.map((q) => q.dataUpdatedAt).join();
+  useEffect(() => {
+    if (!results?.pushes.some((p) => p.outcome === 'pending')) return;
+    const latest = new Map(allListings.map((l) => [l.id, l]));
+    const pushes = results.pushes.map((p) => {
+      if (p.outcome !== 'pending') return p;
+      const outcome = pushOutcome('queued', p.before?.last_push ?? null, latest.get(p.listing_id));
+      return outcome === 'pending' ? p : { ...p, outcome };
+    });
+    if (pushes.some((p, i) => p !== results.pushes[i])) {
+      setResults({ ...results, pushes });
+      return;
+    }
+    // Detail already polls pending writes. Keep reading if the last push is still the old one.
+    if (
+      !d.listings.some((l) => l.last_push?.result === 'pending') &&
+      pushes.some((p) => p.outcome === 'pending' && d.listings.some((l) => l.id === p.listing_id))
+    ) {
+      const timer = setInterval(() => void qc.invalidateQueries({ queryKey: key }), 2000);
+      return () => {
+        clearInterval(timer);
+      };
+    }
+  }, [results, d, bundleReads]);
 
   // A fresh read (after a conflict, or a push settling) keeps what the user typed, but takes the
   // new sold counts and buffers for the preview.
@@ -81,7 +158,7 @@ export function StockByChannel({ d }: { d: StockDetail }) {
     setRows(
       (prev) => prev?.map((r) => ({ ...r, listing: fresh.get(r.listing.id) ?? r.listing })) ?? null,
     );
-  }, [d, bundleDetails.map((q) => q.dataUpdatedAt).join()]);
+  }, [d, bundleReads]);
 
   useEffect(() => {
     if (!rows) return;
@@ -113,7 +190,19 @@ export function StockByChannel({ d }: { d: StockDetail }) {
     void qc.invalidateQueries({ queryKey: ['stock'] });
     void qc.invalidateQueries({ queryKey: ['movements'] });
     for (const b of d.bundles) void qc.invalidateQueries({ queryKey: ['stock-detail', b.id] });
-    setResults({ title, pushes: r.pushes });
+    const previous = new Map(allListings.map((l) => [l.id, l]));
+    const saved = new Map(r.stock.listings.map((l) => [l.id, l]));
+    setResults({
+      title,
+      pushes: r.pushes.map((p) => {
+        const before = previous.get(p.listing_id);
+        return {
+          listing_id: p.listing_id,
+          before,
+          outcome: pushOutcome(p.result, before?.last_push ?? null, saved.get(p.listing_id)),
+        };
+      }),
+    });
   };
 
   const save = async () => {
@@ -168,8 +257,6 @@ export function StockByChannel({ d }: { d: StockDetail }) {
   };
 
   const accountName = accountLabel;
-  const allListings = [...d.listings, ...bundleListings.flatMap((b) => b.listings)];
-
   if (d.listings.length === 0)
     return (
       <Card title="Stock by channel">
@@ -186,7 +273,10 @@ export function StockByChannel({ d }: { d: StockDetail }) {
     (rows ? rows.some((r) => r.mode === 'manual') : d.sync_mode !== 'auto');
   const invalid = rows?.some((r) => r.mode === 'manual' && wholeUnits(r.qty) === null) ?? false;
   // The bundle rows must be in the form before a save can name them.
-  const loadingBundles = withBundles && bundleDetails.some((q) => q.isPending);
+  const bundlesReady = bundleDetails.every((q) => q.isSuccess);
+  const bundleError = bundleDetails.some((q) => q.isError);
+  const autoRows =
+    confirm === 'auto' ? formRows(d.listings, autoBundles ? bundleListings : [], false) : [];
 
   return (
     <Card
@@ -255,30 +345,35 @@ export function StockByChannel({ d }: { d: StockDetail }) {
           <p className="text-13 font-medium">{results.title}</p>
           <ul aria-label="Push results" className="mt-2 flex flex-col gap-1.5">
             {results.pushes.map((p) => {
-              const l = allListings.find((x) => x.id === p.listing_id);
+              const l = p.before ?? allListings.find((item) => item.id === p.listing_id);
               return (
                 <li
                   key={p.listing_id}
                   className="flex flex-wrap items-center justify-between gap-x-3 text-13"
                 >
-                  <span>
+                  <span className="min-w-0 wrap-anywhere">
                     {l ? accountName(l) : 'Listing'}{' '}
                     {l && <span className="ref text-ink-muted">{l.external_sku}</span>}
                   </span>
                   <StatusLabel
                     tone={
-                      p.result === 'held' ? 'warning' : p.result === 'queued' ? 'info' : 'neutral'
+                      p.outcome === 'failed'
+                        ? 'danger'
+                        : p.outcome === 'sent'
+                          ? 'success'
+                          : p.outcome === 'revision' || p.outcome === 'held'
+                            ? 'warning'
+                            : p.outcome === 'pending'
+                              ? 'info'
+                              : 'neutral'
                     }
                   >
-                    {pushText(p.result)}
+                    {pushText(p.outcome)}
                   </StatusLabel>
                 </li>
               );
             })}
           </ul>
-          <p className="mt-2 text-xs text-ink-muted">
-            The final result (sent, held or failed) shows under Last push below.
-          </p>
         </div>
       )}
 
@@ -323,12 +418,15 @@ export function StockByChannel({ d }: { d: StockDetail }) {
               {d.bundles.length === 1 ? 'bundle' : `${String(d.bundles.length)} bundles`}
             </label>
           )}
+          {editing && withBundles && bundleError && (
+            <InlineError>Bundle listings could not load. Clear Include and try again.</InlineError>
+          )}
           {editing && (
             <span className="ml-auto flex gap-2">
               <Button onClick={stopEditing}>Cancel</Button>
               <Button
                 variant="primary"
-                disabled={invalid || busy || loadingBundles}
+                disabled={invalid || busy || (withBundles && !bundlesReady)}
                 onClick={() => {
                   setConfirm('save');
                 }}
@@ -351,7 +449,12 @@ export function StockByChannel({ d }: { d: StockDetail }) {
           if (!o) setConfirm(null);
         }}
         title="Save the allocation?"
-        description={`Each listing then shows its live target, and only listings whose number changes are updated. Every change goes to the audit log and the change log. Allocated ${formatInt(allocated)}, available ${formatInt(d.available)}.`}
+        description={
+          <>
+            <span>{`Each listing then shows its live target, and only listings whose number changes are updated. Every change goes to the audit log and the change log. Allocated ${formatInt(allocated)}, available ${formatInt(d.available)}.`}</span>
+            {rows && <Changes rows={rows} available={d.available} />}
+          </>
+        }
         confirmLabel="Save allocation"
         onConfirm={() => {
           setConfirm(null);
@@ -374,15 +477,21 @@ export function StockByChannel({ d }: { d: StockDetail }) {
               <label className="flex items-center gap-2 text-ink">
                 <input
                   type="checkbox"
+                  disabled={!bundlesReady}
                   checked={autoBundles}
                   onChange={(e) => {
                     setAutoBundles(e.target.checked);
                   }}
                   className="size-4 accent-brand-600"
                 />
-                Its bundles&rsquo; listings too
+                {bundleError
+                  ? 'Bundle listings could not load'
+                  : !bundlesReady
+                    ? 'Loading bundle listings…'
+                    : 'Its bundles’ listings too'}
               </label>
             )}
+            <Changes rows={autoRows} available={d.available} auto />
           </span>
         }
         confirmLabel="Switch to Auto"
@@ -397,7 +506,14 @@ export function StockByChannel({ d }: { d: StockDetail }) {
           if (!o) setConfirm(null);
         }}
         title="Put this listing back on Auto?"
-        description="Its manual number is cleared and it is sent available − buffer straight away."
+        description={
+          <>
+            Its manual number is cleared and it is sent available − buffer straight away.
+            {confirm && typeof confirm === 'object' && (
+              <Changes rows={formRows([confirm.listing], [], false)} available={d.available} auto />
+            )}
+          </>
+        }
         confirmLabel="Back to Auto"
         onConfirm={() => {
           const l = typeof confirm === 'object' && confirm !== null ? confirm.listing : null;
@@ -590,16 +706,8 @@ function EditTable({
         const l = r.listing;
         const n = wholeUnits(r.qty);
         const bad = r.mode === 'manual' && n === null;
-        // A number unchanged keeps its sold count; a new number starts counting again.
-        const sold = l.mode === 'manual' && l.manual && n === l.manual.qty ? l.manual.sold : 0;
-        const p = previewTarget({
-          available,
-          buffer: l.buffer,
-          pack: r.pack,
-          mode: r.mode,
-          qty: n ?? 0,
-          sold,
-        });
+        const p = rowPreview(r, available);
+        const sold = p.sold;
         const name = accountName(l);
         return (
           <Tr key={l.id}>

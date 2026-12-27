@@ -155,16 +155,14 @@ test('[NFR-8][INT-4] connections put attention before paused and sort other acco
   await clean(page);
 });
 
-test('[NFR-8][USR-9] the access review names both companies under their count', async ({
-  page,
-}) => {
+test('[NFR-8][USR-9] the access review names both companies without a count', async ({ page }) => {
   await open(page, '/users/access-reviews', 375);
   const row = page
     .getByRole('table', { name: 'Current access' })
     .getByRole('row')
     .filter({ hasText: 'Pat Packer' });
   const companies = row.getByRole('cell').last();
-  await expect(companies).toContainText(/2.*Northfield Trading.*Harbour Goods/);
+  await expect(companies).toHaveText('Northfield Trading, Harbour Goods');
   expect(await companies.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await clean(page);
 });

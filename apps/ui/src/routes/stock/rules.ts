@@ -135,11 +135,65 @@ export function syncLabel(mode: StockDetail['sync_mode']): string {
   return { auto: 'Auto', manual: 'Manual', mixed: 'Mixed' }[mode];
 }
 
-export function pushText(r: AllocationPush['result']): string {
+// A new quantity resets sales since allocation. Keep the preview and the confirmation identical.
+export function rowPreview(row: AllocRow, available: number) {
+  const { listing: l } = row;
+  const qty = wholeUnits(row.qty);
+  const sold = l.mode === 'manual' && l.manual && qty === l.manual.qty ? l.manual.sold : 0;
   return {
-    queued: 'New quantity on its way',
+    sold,
+    ...previewTarget({
+      available,
+      buffer: l.buffer,
+      pack: row.pack,
+      mode: row.mode,
+      qty: qty ?? 0,
+      sold,
+    }),
+  };
+}
+
+/** SAFE-1: Back to Auto sends even unchanged quantities. Save only sends changes. */
+export function allocationChanges(rows: AllocRow[], available: number, auto: boolean) {
+  return rows.flatMap((row) => {
+    const { listing } = row;
+    // A pending target can already differ from the quantity last sent (INV-10).
+    const old = listing.target ?? listing.last_sent_qty ?? listing.channel_qty;
+    const next = rowPreview(auto ? { ...row, mode: 'auto' } : row, available).target;
+    return !auto && old === next ? [] : [{ listing, old, next }];
+  });
+}
+
+type LastPush = StockListing['last_push'];
+export type PushOutcome = NonNullable<LastPush>['result'] | 'unchanged' | 'revision';
+
+/** A queue entry can reuse a pending write. An earlier completed write cannot settle this one. */
+export function pushOutcome(
+  result: AllocationPush['result'],
+  before: LastPush,
+  listing: StockListing | undefined,
+): PushOutcome {
+  if (result === 'unchanged') return result;
+  if (result === 'held') return result;
+  const push = listing?.last_push;
+  const fresh =
+    push &&
+    (!before ||
+      Date.parse(push.at) > Date.parse(before.at) ||
+      (push.at === before.at && before.result === 'pending'));
+  if (fresh && (push.result === 'sent' || push.result === 'failed')) return push.result;
+  if (listing?.revision_hold) return 'revision';
+  return fresh ? push.result : 'pending';
+}
+
+export function pushText(r: PushOutcome): string {
+  return {
+    pending: 'Waiting: New quantity on its way',
     unchanged: 'No change needed',
     held: 'Held: sends when the account resumes',
+    revision: 'Held: eBay’s daily change limit reached',
+    sent: 'Sent',
+    failed: 'Failed: the channel did not confirm the new quantity',
   }[r];
 }
 

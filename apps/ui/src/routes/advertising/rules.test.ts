@@ -254,3 +254,14 @@ describe('the rules', () => {
     expect(stillRunning({ ...run, state: 'done' }, Date.parse('2026-12-26T09:00:05Z'))).toBe(false);
   });
 });
+
+it('[ADS-5] six CSV problems explain the repair and identify the affected row or column', () => {
+  const text = (code: string, column: string | null = null) =>
+    csvErrorText({ code, column, line: 7 });
+  expect(text('csv_invalid')).toMatch(/CSV.*download/i);
+  expect(text('rows_missing')).toMatch(/no data rows.*date range/i);
+  expect(text('column_repeated', 'spend')).toMatch(/spend.*more than once.*remove/i);
+  expect(text('row_broken')).toMatch(/Line 7.*columns.*check/i);
+  expect(text('required', 'name')).toMatch(/Line 7.*name.*empty.*enter/i);
+  expect(text('too_long', 'campaign')).toMatch(/Line 7.*campaign.*too long.*shorten/i);
+});

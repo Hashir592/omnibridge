@@ -138,6 +138,7 @@ export function MovementsTable({
   const { session } = useAppState();
   return (
     <SimpleTable
+      keyboardScroll={!showSku}
       label={label}
       head={[
         { label: 'When' },

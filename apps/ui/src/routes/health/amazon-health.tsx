@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { useNavigate, useSearch } from '@tanstack/react-router';
 import { Hourglass, Settings2, TriangleAlert } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { useAppState } from '../../app/session.tsx';
@@ -27,10 +27,12 @@ import { ThresholdsDialog } from './thresholds.tsx';
 
 /** HLT-1, HLT-6: one card per Amazon account. Nothing of eBay is on this page (HLT-3, AT-22). */
 export function AmazonHealthPage() {
+  const { accounts } = useSearch({ from: '/account-health' });
   const { session } = useAppState();
   const [editing, setEditing] = useState(false);
   return (
     <HealthShell
+      filtered={accounts ? '/account-health' : undefined}
       {...(session?.user.isAdmin
         ? {
             actions: (
@@ -46,7 +48,7 @@ export function AmazonHealthPage() {
           }
         : {})}
     >
-      <Cards />
+      <Cards ids={accounts} />
       {editing && (
         <ThresholdsDialog
           onClose={() => {
@@ -63,7 +65,7 @@ const needsAttention = (h: AmazonHealthCard) =>
   (h.account_status !== null && h.account_status !== 'normal') ||
   (h.rating !== null && h.rating !== 'good');
 
-function Cards() {
+function Cards({ ids }: { ids: string | undefined }) {
   const { session, persona, companyId } = useAppState();
   const navigate = useNavigate();
   const q = useQuery({
@@ -76,6 +78,14 @@ function Cards() {
     return (
       <Card>
         <LoadingRows rows={6} />
+      </Card>
+    );
+  const selected = ids ? new Set(ids.split(',')) : null;
+  const visible = selected ? q.data.filter((h) => selected.has(h.channel_account_id)) : q.data;
+  if (selected && visible.length === 0)
+    return (
+      <Card>
+        <p className="px-5 py-8 text-13 text-ink-muted">No accounts match this filter.</p>
       </Card>
     );
   if (q.data.length === 0)
@@ -102,7 +112,7 @@ function Cards() {
       </Card>
     );
   const names = new Map(session?.channelAccounts.map((a) => [a.id, a.name]));
-  const ordered = [...q.data].sort(
+  const ordered = [...visible].sort(
     (a, b) =>
       Number(needsAttention(b)) - Number(needsAttention(a)) ||
       (names.get(a.channel_account_id) ?? '').localeCompare(names.get(b.channel_account_id) ?? ''),
@@ -194,6 +204,7 @@ function Figures({ h }: { h: AmazonHealthCard }) {
         <SignalLabel signal="Native" title="Straight from Amazon's report" />
       </div>
       <SimpleTable
+        keyboardScroll
         label="Amazon metrics"
         head={[
           { label: 'Metric' },

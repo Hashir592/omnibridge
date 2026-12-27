@@ -513,6 +513,18 @@ export function csvErrorText(e: CsvError, more = 0): string {
       ? `Line ${formatInt(e.line)} and ${formatInt(more)} more:`
       : `Line ${formatInt(e.line)}:`;
   switch (e.code) {
+    case 'csv_invalid':
+      return 'The CSV is damaged or has invalid characters. Download a fresh CSV from the Ads console.';
+    case 'rows_missing':
+      return 'The report contains no data rows. Choose a date range with activity and download it again.';
+    case 'column_repeated':
+      return `The column${col} appears more than once. Remove the duplicate column and check the file again.`;
+    case 'row_broken':
+      return `${line} the number of columns differs from the header. Check for missing cells or extra commas.`;
+    case 'required':
+      return `${line} the required cell${col ? ` in${col}` : ''} is empty. Enter the missing value and check the file again.`;
+    case 'too_long':
+      return `${line} the text${col ? ` in${col}` : ''} is too long. Shorten it and check the file again.`;
     case 'column_missing':
       return `The column${col} is missing.`;
     case 'other_report':

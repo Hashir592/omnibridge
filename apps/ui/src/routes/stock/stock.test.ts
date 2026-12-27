@@ -9,6 +9,8 @@ import {
   filterOf,
   formRows,
   previewTarget,
+  allocationChanges,
+  pushOutcome,
   pushesText,
   signed,
   sourceText,
@@ -181,4 +183,46 @@ describe('list and change log', () => {
     );
     expect(signed(-3)).toBe('−3');
   });
+});
+
+it('[SAFE-1][INV-10] shows old and new targets, including capped bundles, and omits unchanged saves', () => {
+  const same = row({ qty: '40' });
+  const pending = row({
+    qty: '38',
+    listing: listing({ last_push: { result: 'pending', at: '2026-12-24T14:00:00Z' } }),
+  });
+  expect(allocationChanges([pending], 105, false)).toEqual([
+    { listing: pending.listing, old: 40, next: 38 },
+  ]);
+  const bundle = row({ qty: '200', pack: 4, listing: listing({ buffer: 5 }) });
+  expect(allocationChanges([same, bundle], 105, false)).toEqual([
+    { listing: bundle.listing, old: 40, next: 25 },
+  ]);
+  expect(allocationChanges([same], 40, true)).toEqual([
+    { listing: same.listing, old: 40, next: 40 },
+  ]);
+});
+
+it('[INV-10] a queued write ignores an old outcome, follows a reused pending write and explains holds and failures', () => {
+  const at = '2026-12-24T14:00:00Z';
+  const later = '2026-12-24T14:01:00Z';
+  const old = { at, result: 'sent' } as const;
+  const current = (result: 'sent' | 'held' | 'failed' | 'pending') =>
+    listing({ last_push: { at: later, result } });
+  expect(pushOutcome('queued', old, listing({ last_push: old }))).toBe('pending');
+  expect(pushOutcome('queued', old, listing({ last_push: { at, result: 'failed' } }))).toBe(
+    'pending',
+  );
+  expect(pushOutcome('queued', old, current('pending'))).toBe('pending');
+  expect(pushOutcome('queued', old, current('sent'))).toBe('sent');
+  expect(pushOutcome('queued', { at, result: 'pending' }, listing({ last_push: old }))).toBe(
+    'sent',
+  );
+  expect(pushOutcome('queued', old, current('failed'))).toBe('failed');
+  expect(pushOutcome('queued', old, current('held'))).toBe('held');
+  expect(
+    pushOutcome('queued', old, listing({ revision_hold: { until: later, revisions_today: 240 } })),
+  ).toBe('revision');
+  expect(pushOutcome('unchanged', old, current('failed'))).toBe('unchanged');
+  expect(pushOutcome('held', old, listing({ last_push: old }))).toBe('held');
 });

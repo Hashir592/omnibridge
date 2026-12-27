@@ -88,7 +88,11 @@ export function alertText(a: HomeAlert) {
     title: `${formatCount(a.count)} ${a.count.total === 1 ? t.one : t.many}`,
     detail: names ? `${names}. ${t.detail}` : t.detail,
     action: t.action,
-    target: t.target,
+    target:
+      a.channel_accounts.length > 0 &&
+      (a.kind === 'authorisation_lost' || a.kind === 'amazon_health' || a.kind === 'ebay_health')
+        ? { ...t.target, search: { accounts: a.channel_accounts.map((c) => c.id).join(',') } }
+        : t.target,
   };
 }
 
