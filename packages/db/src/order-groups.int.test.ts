@@ -700,17 +700,23 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
       );
       await root.query('ANALYZE app.orders');
       const { found, read } = await withBoundTenant(db, w.ctx, async (trx, ctx) => {
+        // The difference: PostgreSQL also counts what this connection read just before.
+        const ordersRead = async () => {
+          const { rows } = await sql<{ n: string }>`
+            SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS n
+              FROM pg_stat_xact_user_tables WHERE relid = 'app.orders'::regclass`.execute(trx);
+          return Number(rows[0]?.n);
+        };
+        const before = await ordersRead();
         const rows = await reads.labelledNearby(ctx, w.account);
-        const { rows: stats } = await sql<{ read: string }>`
-          SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS read
-            FROM pg_stat_xact_user_tables WHERE relid = 'app.orders'::regclass`.execute(trx);
-        return { found: rows, read: Number(stats[0]?.read) };
+        return { found: rows, read: (await ordersRead()) - before };
       });
       // 25 hours to each side of the two, and nothing of the days between.
       const hours = found.map((r) => r.piiSubject);
       expect(hours).toContain(piiSubject(w.account, near.externalId));
       expect(found).toHaveLength(1 + 52 + 53);
       expect(new Set(hours).size).toBe(found.length);
+      expect(read).toBeGreaterThanOrEqual(found.length);
       expect(read).toBeLessThan(600);
       const others = Array.from({ length: 3000 }, (_, i) => `FILL-${String(i + 1)}`);
       await recompute(w, [late.externalId, ...others]);
