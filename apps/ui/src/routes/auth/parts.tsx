@@ -133,7 +133,7 @@ export function useEnterApp() {
         .query({ queryKey: ['auth-session', getPersona()], queryFn: readSession })
         .catch(() => undefined);
       const info = result?.ok ? (result.body as SessionInfo) : undefined;
-      if (!info?.next && info?.workspace?.role === 'admin') {
+      if (!info?.next && info?.workspace?.role === 'admin' && info.companies.length === 0) {
         const setup = await qc.query(setupQuery).catch(() => undefined);
         if (setup?.finished === false) {
           await navigate({ to: '/setup' });

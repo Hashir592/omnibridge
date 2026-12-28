@@ -9,6 +9,7 @@ import {
   isSuggested,
   itemText,
   parsePrefixes,
+  serviceNote,
   serviceOptions,
   shipTogetherDefaults,
   splitParcels,
@@ -248,5 +249,80 @@ describe('carrier setup', () => {
     expect(parsePounds('£3')).toBe(300);
     expect(parsePounds('2.5')).toBe(250);
     expect(parsePounds('2.899')).toBeNull();
+  });
+});
+
+describe('paid delivery on single and shared labels', () => {
+  const suggestion = row().suggestion;
+  if (!suggestion) throw new Error('A shipping rule is required for these examples.');
+  const paid = (level: NonNullable<DeskRow['delivery_service']>['level']) =>
+    row({ delivery_service: { code: 'TEST', level } });
+  it('[SHP-3][ORD-9] one order uses the simplest fast enough service from the same carrier first', () => {
+    const offers = carriers.map((c) => ({
+      ...c,
+      status: 'active' as const,
+      services:
+        c.id === EVRI
+          ? [
+              ...c.services,
+              { code: 'express', name: 'Express', rank: 1, level: 'expedited' as const },
+            ]
+          : c.services,
+    }));
+    expect(startingChoice(paid('expedited'), offers)).toEqual({
+      carrierId: EVRI,
+      serviceCode: 'express',
+    });
+    expect(startingChoice(paid('next_day'), offers)).toEqual({
+      carrierId: EVRI,
+      serviceCode: 'next_day',
+    });
+    const other = offers.map((c) =>
+      c.id === EVRI ? { ...c, services: c.services.filter((s) => s.level !== 'next_day') } : c,
+    );
+    expect(startingChoice(paid('next_day'), other)).toEqual({
+      carrierId: DPD,
+      serviceCode: 'next_day',
+    });
+  });
+  it('[SHP-3][SHP-9] two standard orders keep an economy rule, as do ordinary single labels', () => {
+    const cheap = carriers.map((c) => ({
+      ...c,
+      services: [
+        { code: 'budget', name: 'Budget', level: 'economy' as const, rank: 0 },
+        ...c.services,
+      ],
+    }));
+    const ordinary = (level: NonNullable<DeskRow['delivery_service']>['level']) =>
+      row({ ...paid(level), suggestion: { ...suggestion, service_code: 'budget' } });
+    const a = ordinary('standard');
+    const b = { ...ordinary('standard'), order_id: '0c0a1e9d-0000-4000-8000-000000000102' };
+    expect(shipTogetherDefaults([a, b], cheap, 100).choice?.serviceCode).toBe('budget');
+    for (const level of ['economy', 'standard', 'scheduled', null] as const) {
+      expect(startingChoice(ordinary(level), cheap)?.serviceCode).toBe('budget');
+      expect(shipTogetherDefaults([ordinary(level), b], cheap, 100).choice?.serviceCode).toBe(
+        'budget',
+      );
+    }
+  });
+  it('[SHP-3] a fallback for an unavailable rule is not a manual override', () => {
+    const order = row({
+      suggestion: { ...suggestion, carrier_account_id: DPD, service_code: 'next_day' },
+    });
+    expect(
+      serviceNote(order, carriers, choiceKey({ carrierId: EVRI, serviceCode: 'standard' })),
+    ).toBe('The service in your rule is unavailable.');
+  });
+  it('[SHP-3] if same day is unavailable use the fastest offered but keep an equally fast rule', () => {
+    expect(startingChoice(paid('same_day'), carriers)?.serviceCode).toBe('next_day');
+    const slow = carriers.map((c) => ({
+      ...c,
+      services: c.services.filter((s) => s.level === 'standard'),
+    }));
+    const signed = row({
+      ...paid('same_day'),
+      suggestion: { ...suggestion, service_code: 'signature' },
+    });
+    expect(startingChoice(signed, slow)?.serviceCode).toBe('signature');
   });
 });

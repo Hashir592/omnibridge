@@ -36,6 +36,14 @@ async function workspace(page: Page, mode: 'new' | 'child' | 'empty-member' | 'f
         }
       }
       const r = await original(req);
+      // A normal mock sign-in selects a seeded workspace. Keep the failed-read case company-free.
+      if (mode === 'failed' && path === '/api/auth/session' && r.ok) {
+        return Response.json({
+          ...((await r.json()) as object),
+          companies: [],
+          channel_accounts: [],
+        });
+      }
       if ((mode === 'child' || mode === 'empty-member') && path === '/api/auth/session' && r.ok) {
         const info = (await r.json()) as { workspace: { role: string } | null };
         if (info.workspace) info.workspace.role = 'member';
@@ -281,12 +289,17 @@ for (const [path, restored] of pages) {
   }
   if (path !== '/connections') {
     test(
-      '[TEN-2] a member with no company on ' + path + ' gets guidance without admin actions',
+      '[TEN-2][PERM-3] a member with no company on ' +
+        path +
+        ' gets guidance without admin actions',
       async ({ page }) => {
         await workspace(page, 'empty-member');
         await page.goto(path);
         const main = page.getByRole('main');
         await expect(main).toContainText('An admin needs to add a company');
+        await expect(main).toContainText('or give you access to one');
+        await expect(main).not.toContainText('No companies yet');
+        await checkPage(page);
         await expect(main.getByRole('button')).toHaveCount(0);
         await expect(main.getByRole('link')).toHaveCount(0);
       },
@@ -348,3 +361,38 @@ for (const [path, title] of [
     },
   );
 }
+
+test('[TEN-9] an admin with a company lands on Home and can resume unfinished setup', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    const get = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const req = new Request(input, init);
+      const r = await get(req);
+      if (r.ok && new URL(req.url).pathname === '/api/workspace/setup') {
+        const setup = (await r.json()) as {
+          finished: boolean;
+          steps: { step: string; state: string }[];
+        };
+        setup.finished = false;
+        for (const step of setup.steps) if (step.step === 'users') step.state = 'todo';
+        return Response.json(setup);
+      }
+      return r;
+    };
+  });
+  await page.goto('/sign-in');
+  await page.getByLabel('Email').fill('sam.admin@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('synthetic demo only');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  await page.keyboard.type('123456');
+  await page
+    .getByRole('button', { name: /Demo workspace/ })
+    .first()
+    .press('Enter');
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Finish setting up' }).press('Enter');
+  await expect(page.getByRole('heading', { name: 'Set up your workspace' })).toBeVisible();
+});

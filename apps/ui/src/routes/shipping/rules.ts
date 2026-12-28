@@ -54,7 +54,7 @@ export function serviceOptions(carriers: readonly CarrierAccount[]) {
  * SHP-3: the rule's suggestion when its account can ship now; otherwise the first active
  * account's first service. Null when no carrier account can ship at all.
  */
-export function startingChoice(row: DeskRow, carriers: readonly CarrierAccount[]): Choice | null {
+function ruleChoice(row: DeskRow, carriers: readonly CarrierAccount[]): Choice | null {
   const s = row.suggestion;
   if (s) {
     const c = carriers.find((x) => x.id === s.carrier_account_id);
@@ -100,21 +100,30 @@ const SPEED: Partial<Record<DeliveryLevel, number>> = {
 const speedOf = (level: DeliveryLevel | null | undefined) =>
   (level ? SPEED[level] : undefined) ?? -1;
 
-/**
- * SHP-9 / C3.4: one parcel for the ticked members. The weight is the members' item weights plus
- * one packaging allowance. The service is the highest rank any member's suggestion asks for; when
- * that is slower than the fastest delivery a buyer paid for, the most basic one that is fast enough,
- * of the same carrier first. `tooSlow`: no carrier account here is, so it is the fastest there is.
- * The user can change both.
- */
+/** SHP-9: one packaging allowance for the whole parcel. */
 export function shipTogetherDefaults(
   members: readonly DeskRow[],
   carriers: readonly CarrierAccount[],
   packagingAllowanceG: number,
-): { grams: number; choice: Choice | null; neededRank: number | null; tooSlow: boolean } {
+) {
   const grams =
     members.reduce((sum, m) => sum + Math.max(0, m.default_weight_g - packagingAllowanceG), 0) +
     packagingAllowanceG;
+  return { grams, ...serviceDefaults(members, carriers) };
+}
+
+export function startingChoice(row: DeskRow, carriers: readonly CarrierAccount[]): Choice | null {
+  return paidSpeed(row) < 0 ? ruleChoice(row, carriers) : serviceDefaults([row], carriers).choice;
+}
+
+/** Only a paid speed above standard can lift the client's rule (ADR-123). */
+function paidSpeed(row: DeskRow) {
+  const speed = speedOf(row.delivery_service?.level);
+  return speed > speedOf('standard') ? speed : -1;
+}
+
+/** Start with the highest-ranked rule, then prefer a sufficient service on that account. */
+function serviceDefaults(members: readonly DeskRow[], carriers: readonly CarrierAccount[]) {
   const offers = carriers.filter(usable).flatMap((c) =>
     c.services.map((s) => ({
       choice: { carrierId: c.id, serviceCode: s.code },
@@ -126,11 +135,11 @@ export function shipTogetherDefaults(
   type Offer = (typeof offers)[number];
   let best: Offer | undefined;
   for (const m of members) {
-    const c = startingChoice(m, carriers);
+    const c = ruleChoice(m, carriers);
     const offer = c ? offers.find((o) => choiceKey(o.choice) === choiceKey(c)) : undefined;
     if (offer && (!best || offer.rank > best.rank)) best = offer;
   }
-  const needed = Math.max(-1, ...members.map((m) => speedOf(m.delivery_service?.level)));
+  const needed = Math.max(-1, ...members.map(paidSpeed));
   if (best && best.speed < needed) {
     const { carrierId } = best.choice;
     const other = (o: Offer) => Number(o.choice.carrierId !== carrierId);
@@ -142,11 +151,41 @@ export function shipTogetherDefaults(
     best = enough[0] ?? (fastest && fastest.speed > best.speed ? fastest : best);
   }
   return {
-    grams,
     choice: best?.choice ?? null,
     neededRank: best?.rank ?? null,
     tooSlow: best !== undefined && best.speed < needed,
   };
+}
+
+/** Explain an automatic upgrade or shortfall even if the user then overrides it. */
+export function serviceNote(
+  row: DeskRow,
+  carriers: readonly CarrierAccount[],
+  selected: string | null,
+) {
+  if (!selected) return null;
+  if (paidSpeed(row) < 0) {
+    if (!row.suggestion) return null;
+    const start = ruleChoice(row, carriers);
+    return start && !isSuggested(row, start) && choiceKey(start) === selected
+      ? 'The service in your rule is unavailable.'
+      : null;
+  }
+  const { choice, tooSlow } = serviceDefaults([row], carriers);
+  if (!choice) return null;
+  const changed = choiceKey(choice) !== selected;
+  const rule = row.suggestion;
+  const level = row.delivery_service?.level;
+  const speed =
+    level === 'next_day' ? 'next day' : level === 'same_day' ? 'same day' : 'expedited delivery';
+  const paid = `Buyer paid for ${speed}.`;
+  const suffix = changed ? ' Changed by you.' : '';
+  if (tooSlow) return `${paid} No available service is fast enough.${suffix}`;
+  if (isSuggested(row, choice)) return null;
+  const suggested = carriers
+    .find((c) => c.id === rule?.carrier_account_id)
+    ?.services.find((s) => s.code === rule?.service_code);
+  return suggested ? `${paid} Your rule suggests ${suggested.name}.${suffix}` : paid + suffix;
 }
 
 /** A label refusal in plain words (a stable code from the server). */

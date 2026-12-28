@@ -15,11 +15,11 @@ export function CompanyRequired({ title, children }: { title: string; children: 
       <PageHeader title={title} />
       <Card className="mt-3">
         <EmptyState
-          title="No companies yet"
+          title={admin ? 'No companies yet' : 'No company access'}
           body={
             admin
               ? 'Add your first company in Settings to get started.'
-              : 'An admin needs to add a company before you can use this page.'
+              : 'An admin needs to add a company or give you access to one.'
           }
           action={
             admin
