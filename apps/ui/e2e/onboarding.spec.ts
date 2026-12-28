@@ -281,7 +281,12 @@ for (const [path, restored] of pages) {
         if (width === 1440) {
           await addCompany(page);
           await page.goBack();
-          await expect(main.getByText(restored, { exact: true }).first()).toBeVisible();
+          // The order tab gains its count after loading. Wait for the new company's empty view.
+          const view =
+            path === '/orders'
+              ? main.getByRole('tab', { name: `${restored} 0`, exact: true, selected: true })
+              : main.getByText(restored, { exact: true }).first();
+          await expect(view).toBeVisible();
           await expect(prompt).toHaveCount(0);
         }
       },
