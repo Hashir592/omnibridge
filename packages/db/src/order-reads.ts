@@ -4,6 +4,8 @@ import {
   ordersLink,
   pence,
   sameBuyerGroups,
+  type DeliveryLevel,
+  type DeliveryService,
   type OrderStatus,
   type OrderVat,
   type SaleVatType,
@@ -12,6 +14,7 @@ import {
 import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
 import {
   buyerHeld,
+  deliveryServiceOfRow,
   GROUP_FACTS,
   groupFactsOf,
   groupWarnings,
@@ -90,6 +93,8 @@ export interface OrderListRow {
   itemCount: number;
   grossPence: bigint;
   shipBy: Date | null;
+  /** ORD-9: the delivery service the buyer paid for; null when the channel did not say. */
+  deliveryService: DeliveryService | null;
   flags: OrderFlag[];
   customer: 'present' | 'deleted' | 'none';
   customerDeletedAt: Date | null;
@@ -329,6 +334,8 @@ interface ListSqlRow extends GroupFactsRow {
   items: string | null;
   gross_pence: string;
   ship_by: Date | null;
+  delivery_service: string | null;
+  delivery_level: DeliveryLevel | null;
   oversold: boolean;
   unmapped: boolean;
   address_shortened: boolean;
@@ -372,6 +379,7 @@ function listRow(r: ListSqlRow): OrderListRow {
     itemCount: Number(r.items ?? 0),
     grossPence: big(r.gross_pence),
     shipBy: r.ship_by,
+    deliveryService: deliveryServiceOfRow(r),
     flags,
     customer: r.customer_present ? 'present' : r.customer_deleted_at !== null ? 'deleted' : 'none',
     customerDeletedAt: r.customer_present ? null : r.customer_deleted_at,
@@ -444,6 +452,7 @@ function enriched(ctx: TenantContext): RawBuilder<unknown> {
   return sql`
     SELECT o.id, o.provider, o.channel_account_id, a.display_name AS account_name, o.company_id,
            o.external_order_id, o.placed_at, o.status, o.raw_status, o.gross_pence, o.ship_by,
+           o.delivery_service, o.delivery_level,
            o.oversold, o.unmapped, o.address_shortened, o.fba, o.pii_ref,
            o.address_changed_after_label, ${trackingNotConfirmed(sql`o`)} AS tracking_not_confirmed,
            ls.provider AS ship_carrier, ls.service_code AS ship_service, tr.rank AS tracking_rank,
@@ -1142,20 +1151,26 @@ export class OrderReads {
       pii_subject: string;
       placed_at: Date;
     }>`
-      WITH waiting AS MATERIALIZED (
-        SELECT w.placed_at FROM app.orders w
+      WITH near AS MATERIALIZED (
+        -- The time around the waiting orders, as spans that never overlap: one very old order adds
+        -- its own days, and not all those since (F-M21-T2104-01).
+        SELECT unnest(range_agg(tstzrange(w.placed_at - interval '25 hours',
+                                          w.placed_at + interval '25 hours', '[]'))) AS span
+          FROM app.orders w
          WHERE w.workspace_id = ${ctx.workspaceId}::uuid
            AND w.channel_account_id = ${channelAccountId}::uuid
            AND w.status = 'awaiting_dispatch' AND NOT w.fba AND NOT w.cancel_requested)
-      SELECT o.id, o.pii_ref, o.pii_subject, o.placed_at FROM app.orders o
-       WHERE o.workspace_id = ${ctx.workspaceId}::uuid
-         AND o.channel_account_id = ${channelAccountId}::uuid
-         AND o.status IN ${LABELLED} AND NOT o.fba AND ${buyerHeld('o')}
-         AND o.placed_at >= (SELECT min(w.placed_at) FROM waiting w) - interval '25 hours'
-         AND EXISTS (SELECT 1 FROM waiting w
-                      WHERE w.placed_at BETWEEN o.placed_at - interval '25 hours'
-                                            AND o.placed_at + interval '25 hours')
-       ORDER BY o.placed_at, o.id`.execute(trx);
+      SELECT x.id, x.pii_ref, x.pii_subject, x.placed_at
+        FROM near n
+        -- OFFSET 0 keeps it one read of the index for each span.
+       CROSS JOIN LATERAL (
+         SELECT o.id, o.pii_ref, o.pii_subject, o.placed_at FROM app.orders o
+          WHERE o.workspace_id = ${ctx.workspaceId}::uuid
+            AND o.channel_account_id = ${channelAccountId}::uuid
+            AND o.placed_at BETWEEN lower(n.span) AND upper(n.span)
+            AND o.status IN ${LABELLED} AND NOT o.fba AND ${buyerHeld('o')}
+         OFFSET 0) x
+       ORDER BY x.placed_at, x.id`.execute(trx);
     return rows;
   }
 

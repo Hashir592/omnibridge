@@ -632,13 +632,25 @@ describe('Advertising rules (T-1903)', () => {
 
   // ---- The guards (ADR-116 15) -------------------------------------------------------------------
 
-  it('[AD-3][PLAT-2] with the Advertising module off nothing runs or is sent, and the usual budgets go back', async () => {
-    const module = (on: boolean) =>
-      owner.query('SELECT app.workspace_set_module($1, $2, $3)', [
-        ctx.workspaceId,
-        'advertising',
-        on,
-      ]);
+  it.each([
+    [
+      'with the Advertising module off',
+      (on: boolean) =>
+        owner.query('SELECT app.workspace_set_module($1, $2, $3)', [
+          ctx.workspaceId,
+          'advertising',
+          on,
+        ]),
+    ],
+    [
+      'in a suspended workspace',
+      (on: boolean) =>
+        owner.query('UPDATE app.workspaces SET status = $2 WHERE id = $1', [
+          ctx.workspaceId,
+          on ? 'active' : 'suspended',
+        ]),
+    ],
+  ])('[AD-3][PLAT-2] %s nothing runs or is sent, and the usual budgets go back', async (_, set) => {
     const { p, c, t } = await shop();
     await live(p, {}, WEEKEND);
     await at(p, DAY(18));
@@ -649,7 +661,7 @@ describe('Advertising rules (T-1903)', () => {
     const [cut] = (await made(p)).filter((m) => m.why === 'daily');
     expect(cut).toMatchObject({ new: 90, problem: null });
 
-    await module(false);
+    await set(false);
     expect(await at(p, DAY(19, 9))).toEqual([]);
     const [{ id: ruleId } = { id: '' }] = await rules.list(ctx);
     expect(await engine.run(ctx, ruleId)).toBeNull();
@@ -659,10 +671,11 @@ describe('Advertising rules (T-1903)', () => {
     expect((await made(p)).filter((m) => m.why === 'daily')).toMatchObject([
       { problem: 'rule_stopped' },
     ]);
-    // Saturday is a day of the schedule, but the module is off.
+    // Saturday is a day of the schedule, but the rules have stopped.
     expect(await budgetOf(c)).toBe(1_000);
 
-    await module(true);
+    // They go on by themselves.
+    await set(true);
     expect(await at(p, DAY(19, 10))).toHaveLength(2);
   });
 

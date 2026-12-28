@@ -62,6 +62,44 @@ describe('eBay getOrders parser (M10)', () => {
     expect(JSON.stringify({ ...o, buyer: null })).not.toContain('PIIMARK');
   });
 
+  it('[ORD-9][SHP-9] the delivery service the buyer paid for: eBay’s own code, and our level when it is known', () => {
+    const service = (shippingServiceCode?: unknown) => {
+      const [o] = parseEbayOrders(
+        page(order({ fulfillmentStartInstructions: [{ shippingStep: { shippingServiceCode } }] })),
+      );
+      expect(o?.externalId).toBe('EB-1');
+      return o?.deliveryService;
+    };
+    const level = (code: string) => {
+      const s = service(code);
+      expect(s?.code).toBe(code);
+      return s?.level;
+    };
+    expect(
+      ['UK_OtherCourier24', 'UK_Parcelforce24', 'UK_RoyalMailSpecialDeliveryNextDay'].map(level),
+    ).toEqual(['next_day', 'next_day', 'next_day']);
+    // eBay's name for Royal Mail Tracked 24, which takes one to two days: not a next-day promise.
+    expect(level('UK_RoyalMailNextDay')).toBe('standard');
+    expect(['UK_RoyalMailFirstClassStandard', 'UK_OtherCourier48'].map(level)).toEqual([
+      'standard',
+      'standard',
+    ]);
+    expect(
+      ['UK_RoyalMailTracked', 'UK_RoyalMailSecondClassStandard', 'UK_OtherCourier5Days'].map(level),
+    ).toEqual(['economy', 'economy', 'economy']);
+    // A code that does not say how fast, one from abroad, and one we never saw.
+    expect(
+      ['UK_OtherCourier', 'UK_SellersStandardRate', 'UK_CollectInPerson', 'UK_BrandNew'].map(level),
+    ).toEqual([null, null, null, null]);
+    // An object's own words are no codes.
+    expect(['constructor', 'toString'].map(level)).toEqual([null, null]);
+    expect([undefined, null, '', ' ', 7, 'X'.repeat(101)].map(service)).toEqual(
+      Array.from({ length: 6 }, () => null),
+    );
+    const [bare] = parseEbayOrders(page(order({ fulfillmentStartInstructions: undefined })));
+    expect(bare?.deliveryService).toBeNull();
+  });
+
   it('[FIN-1][VAT-3] delivery discounts and adjustments count, so the pence add up to the total eBay states', () => {
     const [o] = parseEbayOrders(
       page(

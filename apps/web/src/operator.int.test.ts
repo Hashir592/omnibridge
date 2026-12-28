@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { generateKekLine, parseKeyring } from '@omnibridge/crypto';
 import {
   AccessReviewRepository,
@@ -487,6 +488,48 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     expect(policy[0]?.with_check).toMatch(/SESSION_USER = 'ob_owner'/i);
   });
 
+  it('[AUD-1][PLAT-2] the platform audit says who made a workspace, its first companies and its first admin’s invite, by IDs only', async () => {
+    const op = await newOperator('makes.clients');
+    const ws = await invitedWorkspace(op.b);
+    const company = await op.b.send('POST', `/platform/workspaces/${ws.workspaceId}/companies`, {
+      legal_name: 'Example Two Ltd',
+      trading_name: 'Example Two',
+      registered_address: { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1ST' },
+    });
+    const companyId = company.json<{ id: string }>().id;
+    const invite = await ws.invite('second.client@example.test');
+    // One that is refused leaves nothing.
+    const path = `/platform/workspaces/${randomUUID()}`;
+    expect(
+      (await op.b.send('POST', `${path}/invites`, { email: 'x@example.test' })).statusCode,
+    ).toBe(404);
+
+    const made = await rows(
+      `SELECT e.action, e.params, u.email, e.ip IS NOT NULL AS ip
+         FROM app.platform_audit_events e JOIN app.users u ON u.id = e.user_id
+        WHERE e.target_workspace_id = $1 ORDER BY e.action`,
+      [ws.workspaceId],
+    );
+    const by = { email: op.email, ip: true };
+    expect(made).toEqual([
+      { action: 'company.created', params: { company_id: companyId }, ...by },
+      { action: 'workspace.created', params: {}, ...by },
+      { action: 'workspace.first_admin_invited', params: { invite_id: invite.id }, ...by },
+    ]);
+    // The console's page shows them with the same IDs.
+    const page = await op.b.send('GET', `/platform/audit?workspace_id=${ws.workspaceId}`);
+    expect(
+      page
+        .json<{ items: { action: string; details: object }[] }>()
+        .items.map((e) => [e.action, e.details])
+        .sort(),
+    ).toEqual([
+      ['company.created', { company_id: companyId }],
+      ['workspace.created', {}],
+      ['workspace.first_admin_invited', { invite_id: invite.id }],
+    ]);
+  });
+
   it('[TEN-7][PLAT-3] the console counts companies and open invites, and takes back every open invite', async () => {
     const op = await newOperator('takes.back');
     const ws = await invitedWorkspace(op.b);
@@ -719,14 +762,20 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
         workspace: { id: workspaceId, name: 'Example client' },
         details: { from },
       }) as object;
+    const made = expect.objectContaining({
+      action: 'workspace.created',
+      user_id: idOne,
+      workspace: { id: ws.workspaceId, name: 'Example client' },
+      details: {},
+    }) as object;
     const suspended = event(idOne, ws.workspaceId, 'workspace.suspended', 'active');
     const reactivated = event(idTwo, ws.workspaceId, 'workspace.reactivated', 'suspended');
     const elsewhere = event(idTwo, other.workspaceId, 'workspace.suspended', 'active');
     const about = `workspace_id=${ws.workspaceId}`;
     for (const [query, expected] of [
-      [about, [reactivated, suspended]],
-      [`${about}&result=done`, [reactivated, suspended]],
-      [`${about}&user_id=${idOne}`, [suspended]],
+      [about, [reactivated, suspended, made]],
+      [`${about}&result=done`, [reactivated, suspended, made]],
+      [`${about}&user_id=${idOne}`, [suspended, made]],
       [`${about}&action=workspace.reactivated`, [reactivated]],
       [`user_id=${idTwo}&action=workspace.suspended`, [elsewhere]],
     ] as const) {
@@ -785,7 +834,9 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     // What the console and the command really wrote in this file.
     const known = new Set(
       ['status module enabled flag type job_id severity length name slot termination_id from ended']
-        .concat('request_id invite_id role by two_step_cleared sessions_ended command reason')
+        .concat(
+          'request_id invite_id company_id role by two_step_cleared sessions_ended command reason',
+        )
         .flatMap((line) => line.split(' ')),
     );
     const newest = await readAudit(op.b, '?limit=100');
@@ -834,6 +885,31 @@ describe('the operator command, from an empty database (PLAT-1, USR-7)', () => {
     const done = await operator('ads-delete-all', '--yes');
     expect(done.code).toBe(0);
     expect(done.text).toContain('Amazon Ads accounts ended: 0');
+  });
+
+  it('[AD-5] the runbook’s last look counts every kind of Ads data that must be gone', async () => {
+    const text = await readFile(
+      new URL('../../../docs/ops/runbooks/amazon-ads.md', import.meta.url),
+      'utf8',
+    );
+    const look = /-c "(SELECT \(SELECT count\(\*\) FROM app\.ads_accounts[^"]+)"/.exec(text)?.[1];
+    expect(await rows(look ?? '')).toEqual([
+      {
+        accounts: '0',
+        profiles: '0',
+        days: '0',
+        edits: '0',
+        drafts: '0',
+        rules: '0',
+        reports: '0',
+      },
+    ]);
+    // The module goes off before the command, so no sign-in comes back after it.
+    const steps = text.slice(text.indexOf('## 6. When Amazon asks'));
+    expect(steps.indexOf('module off for every workspace')).toBeGreaterThan(0);
+    expect(steps.indexOf('module off for every workspace')).toBeLessThan(
+      steps.indexOf('ads-delete-all --yes'),
+    );
   });
 
   it('[PLAT-1] the dev seed’s operator has no workspace, and seeding twice changes nothing', async () => {

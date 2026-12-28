@@ -623,8 +623,9 @@ const share = (amount: string, weight: string) => {
 const PAID = sql`(l.line_gross_pence - l.discount_pence + l.shipping_pence)`;
 
 /**
- * What each line got back, of the refunds of a range that name lines. Every refund of those orders is
- * read, because what a line still has depends on the ones before.
+ * What each line got back, of a range's refunds on orders where a refund of any day names a line. Every
+ * refund of those orders is read, because what a line still has depends on the ones before. An order
+ * whose refunds all name nothing is not here: it goes by net sales (ADR-122 6).
  */
 async function readRefundLines(
   trx: Trx,
@@ -639,10 +640,12 @@ async function readRefundLines(
       SELECT DISTINCT f.order_id
         FROM app.refunds f
         JOIN app.orders o ON o.workspace_id = f.workspace_id AND o.id = f.order_id
-        JOIN app.refund_lines b ON b.workspace_id = f.workspace_id AND b.refund_id = f.id
        WHERE f.workspace_id = ${scope.ctx.workspaceId}::uuid AND ${inCompany(scope)}
          AND f.tax_point_date BETWEEN ${scope.range.from}::date AND ${scope.range.to}::date
-         AND b.amount_pence > 0)
+         AND EXISTS (SELECT 1 FROM app.refunds x
+                       JOIN app.refund_lines b ON b.workspace_id = x.workspace_id AND b.refund_id = x.id
+                      WHERE x.workspace_id = f.workspace_id AND x.order_id = f.order_id
+                        AND b.amount_pence > 0))
     SELECT n.order_id, l.lines, r.refunds
       FROM named n
       CROSS JOIN LATERAL (
@@ -655,7 +658,10 @@ async function readRefundLines(
                  SELECT jsonb_agg(jsonb_build_object('line', b.order_line_id, 'amount', b.amount_pence))
                    FROM app.refund_lines b
                   WHERE b.workspace_id = f.workspace_id AND b.refund_id = f.id), '[]'))
-                 ORDER BY f.refunded_at, f.id) AS refunds
+                 -- Two of one moment: the one that names a line first, so the answer is always the same.
+                 ORDER BY f.refunded_at, NOT EXISTS (
+                   SELECT 1 FROM app.refund_lines b WHERE b.workspace_id = f.workspace_id
+                      AND b.refund_id = f.id AND b.amount_pence > 0), f.external_refund_id) AS refunds
           FROM app.refunds f
          WHERE f.workspace_id = ${scope.ctx.workspaceId}::uuid AND f.order_id = n.order_id) r
      WHERE l.lines IS NOT NULL`.execute(trx);
@@ -669,9 +675,10 @@ async function readRefundLines(
     }));
     const got = refundLines(lines, refunds);
     for (const r of refunds) {
-      // A refund that names no line goes by net sales, as a sale does.
-      if (r.named.every((n) => n.amount === 0n)) continue;
-      got.get(r.id)?.forEach((amount, i) => {
+      const amounts = got.get(r.id) ?? [];
+      // Nothing left on any line, and it names none: it goes by net sales, as a sale does.
+      if (amounts.every((amount) => amount === 0n)) continue;
+      amounts.forEach((amount, i) => {
         out.refunds.push(r.id);
         out.lines.push(lines[i]?.id ?? '');
         out.got.push(String(amount));
@@ -683,8 +690,8 @@ async function readRefundLines(
 
 /**
  * The rows of a range by Master SKU. A sale, an order's fees and its share of a label are split over
- * the order's lines by net sales, a refund that names lines by what each got back. COGS
- * has its SKU already. Whatever has no line, or a line without a SKU, is the row without one.
+ * the order's lines by net sales; the refunds of an order where one names a line, by what each line got
+ * back. COGS has its SKU already. Whatever has no line, or a line without a SKU, is the row without one.
  */
 async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
   const ws = sql`${scope.ctx.workspaceId}::uuid`;
@@ -721,7 +728,7 @@ async function readSkus(trx: Trx, scope: FigureScope): Promise<SkuSums> {
              sum(a.vat)::bigint AS vat, sum(a.fees)::bigint AS fees, sum(a.labels)::bigint AS labels
         FROM amount a GROUP BY a.order_id, a.part_id
     ), line AS (
-      -- A refund that names its lines goes by what each got back (in hundredths of a penny, at the
+      -- A refund in "back" goes by what each line got back (in hundredths of a penny, at the
       -- line's own VAT); all else by net sales and by VAT.
       SELECT p.order_id, p.part_id, p.net, p.vat, p.fees, p.labels, l.master_sku_id AS sku_id,
              l.line_no,

@@ -195,3 +195,22 @@ export class Tenancy implements TenantRunner {
     });
   }
 }
+
+/**
+ * Runs `fn` with another statement limit, for the few statements over an account's whole history,
+ * and puts the job's own back.
+ */
+export async function withStatementLimit<T>(
+  trx: Kysely<MainDb>,
+  limit: string,
+  fn: () => Promise<T>,
+): Promise<T> {
+  const set = (value: string) =>
+    sql`SELECT set_config('statement_timeout', ${value}, true)`.execute(trx);
+  const { rows } = await sql<{ limit: string }>`
+    SELECT current_setting('statement_timeout') AS limit`.execute(trx);
+  await set(limit);
+  const result = await fn();
+  await set(rows[0]?.limit ?? '60s');
+  return result;
+}

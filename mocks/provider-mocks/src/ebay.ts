@@ -140,6 +140,7 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
           fulfillmentStartInstructions: [
             {
               shippingStep: {
+                shippingServiceCode: 'UK_RoyalMailSecondClassStandard',
                 shipTo: {
                   fullName: 'PIIMARK-Buyer Name',
                   email: `${o.buyer}@example.test`,

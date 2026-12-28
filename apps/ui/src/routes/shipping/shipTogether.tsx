@@ -244,7 +244,9 @@ export function ShipTogetherDialog({
           label="Service"
           hint={
             neededName
-              ? `${neededName} is the highest any ticked order needs. You can change it.`
+              ? defaults.tooSlow
+                ? `A buyer paid for faster delivery than your carriers offer. ${neededName} is the fastest. You can change it.`
+                : `${neededName} is the highest any ticked order needs. You can change it.`
               : 'Choose the carrier and service for this parcel.'
           }
         >

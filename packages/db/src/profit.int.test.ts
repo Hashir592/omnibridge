@@ -639,10 +639,11 @@ describe('Sales & Profit (T-2001)', () => {
       ],
       back: '2026-11-20',
     });
-    await refund(o, { gross: 101, vat: 17 }); // it names no line: by net sales
+    // It names no line: by what each still has, 6.00 and 12.00 (ADR-122 6).
+    await refund(o, { gross: 101, vat: 17 });
     const rows = await breakdown('sku');
-    expect(row(rows, mug)?.figures).toMatchObject({ refunds: 651n, outputVat: 91n, cogs: 300n });
-    expect(row(rows, bowl)?.figures).toMatchObject({ refunds: 50n, outputVat: 192n, cogs: 500n });
+    expect(row(rows, mug)?.figures).toMatchObject({ refunds: 634n, outputVat: 94n, cogs: 300n });
+    expect(row(rows, bowl)?.figures).toMatchObject({ refunds: 67n, outputVat: 189n, cogs: 500n });
   });
 
   it('[PRF-3] a refund that names only some of its lines gives them that, and the others the rest', async () => {
@@ -666,6 +667,58 @@ describe('Sales & Profit (T-2001)', () => {
     await refund(p, { gross: 10_000, vat: 1_667, on: '2026-10-20', ...named(p.lines[0], 10_000) });
     await refund(p, { gross: 5_000, vat: 833, ...named(p.lines[0], 5_000) });
     expect(await refunds()).toEqual([12_000n + 2_000n, 6_000n + 3_000n]);
+  });
+
+  it('[PRF-3] a refund that names nothing goes by what each line still has, once another of the order names one', async () => {
+    const a = { sku: mug, gross: 12_000, vat: 2_000 };
+    const b = { sku: bowl, gross: 6_000, vat: 1_000 };
+    const refunds = async (range = NOV) => {
+      const rows = await breakdown('sku', ctx, range);
+      return [mug, bowl].map((id) => row(rows, id)?.figures.refunds ?? 0n);
+    };
+    const named = (line: string | undefined, amount: number) => ({
+      gross: amount,
+      vat: Math.round(amount / 6),
+      lines: [{ line: line ?? '', amount, quantity: 1 }],
+    });
+    // A goes back in full, then the rest of the order: that is B, not two thirds A.
+    const o = await sell({ lines: [a, b] });
+    await refund(o, named(o.lines[0], 12_000));
+    await refund(o, { gross: 6_000, vat: 1_000, on: '2026-11-14' });
+    expect(await refunds()).toEqual([12_000n, 6_000n]);
+    expect(row(await breakdown('sku'), bowl)?.figures).toMatchObject({
+      outputVat: 0n,
+      contributionProfit: 0n,
+    });
+
+    // The same when the one that names a line was in another month, before it or after it.
+    const early = await sell({ lines: [a, b], on: '2026-10-02' });
+    await refund(early, { ...named(early.lines[0], 12_000), on: '2026-10-20' });
+    await refund(early, { gross: 6_000, vat: 1_000, on: '2026-11-15' });
+    expect(await refunds(OCT)).toEqual([12_000n, 0n]);
+    expect(await refunds()).toEqual([12_000n, 12_000n]);
+
+    // Two at the same moment: the one that names a line counts first, whichever was stored first.
+    const [was, times] = [await refunds(), 6];
+    for (let i = 0; i < times; i += 1) {
+      const same = await sell({ lines: [a, b] });
+      await refund(same, { gross: 6_000, vat: 1_000 });
+      await refund(same, named(same.lines[0], 12_000));
+    }
+    expect(await refunds()).toEqual([
+      (was[0] ?? 0n) + BigInt(times) * 12_000n,
+      (was[1] ?? 0n) + BigInt(times) * 6_000n,
+    ]);
+
+    // An order whose refunds all name nothing goes by net sales, as before.
+    const plain = await sell({ lines: [a, b], on: '2026-10-02' });
+    await refund(plain, { gross: 9_000, vat: 1_500, on: '2026-10-21' });
+    await refund(plain, { gross: 3_000, vat: 500, on: '2026-10-22' });
+    expect(await refunds(OCT)).toEqual([12_000n + 8_000n, 4_000n]);
+
+    // More than the order was: nobody has anything left, and it still adds up.
+    await refund(early, { gross: 300, vat: 50, on: '2026-11-16' });
+    expect((await refunds()).reduce((x, y) => x + y, 0n)).toBe(24_300n + BigInt(times) * 18_000n);
   });
 
   it('[PRF-2][PRF-3][PRF-6] a refund of the last penny of VAT is not lost', async () => {

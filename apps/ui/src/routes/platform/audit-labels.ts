@@ -2,6 +2,9 @@ import type { Entry } from './audit-rules.ts';
 
 export const ACTIONS: Record<string, string> = {
   'platform.console_entered': 'Opened the platform console',
+  'workspace.created': 'Created a workspace',
+  'company.created': 'Created a company for a workspace',
+  'workspace.first_admin_invited': 'Invited the first admin of a workspace',
   'workspace.suspended': 'Suspended a workspace',
   'workspace.reactivated': 'Reactivated a workspace',
   'workspace.archived': 'Archived a workspace',
@@ -38,6 +41,7 @@ const names: Record<string, string> = {
   length: 'Characters',
   job_id: 'Job ID',
   invite_id: 'Invitation ID',
+  company_id: 'Company ID',
   termination_id: 'Termination ID',
   request_id: 'Request ID',
   type: 'Job type',

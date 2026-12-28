@@ -183,12 +183,13 @@ export const WRITABLE = sql`(p.source = 'amazon' AND p.picked AND p.can_edit AND
      AND x.deletion_started_at IS NULL))`;
 
 /**
- * PLAT-2: whether the workspace has the module; an archived one has none. Without it no rule runs,
- * and none of its edits go.
+ * PLAT-2: whether the workspace has the module. One that is not active, suspended or archived, has
+ * none (ADR-122 2). Without it no rule runs, none of its edits go, and the usual budgets go back; it
+ * all goes on by itself once the workspace is active again.
  */
 export const ADS_MODULE_ON = (ctx: TenantContext) => sql`EXISTS (
   SELECT 1 FROM app.workspaces w
-   WHERE w.id = ${ctx.workspaceId}::uuid AND w.status <> 'archived'
+   WHERE w.id = ${ctx.workspaceId}::uuid AND w.status = 'active'
      AND (w.modules ->> 'advertising')::boolean)`;
 
 /** What a change is about: the row itself, or where an addition goes. */

@@ -1,4 +1,4 @@
-import type { Provider } from '@omnibridge/core';
+import type { DeliveryService, Provider } from '@omnibridge/core';
 import type { Secret } from '@omnibridge/crypto';
 
 /*
@@ -111,6 +111,8 @@ export interface ChannelOrder extends OrderSummary {
   readonly placedAt: Date;
   readonly paidAt: Date | null;
   readonly shipBy: Date | null;
+  /** ORD-9: the delivery service the buyer paid for, when the channel says it. */
+  readonly deliveryService?: DeliveryService | null;
   /** The delivery days the channel promised the buyer, when it gives them (Amazon, CS-5). */
   readonly deliverWindow?: { readonly from: Date; readonly to: Date };
   readonly dispatchedAt: Date | null;

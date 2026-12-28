@@ -1,7 +1,7 @@
 import type { TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
 import type { MainDb } from './schema.ts';
-import { withTenantTransaction } from './tenant.ts';
+import { withStatementLimit, withTenantTransaction } from './tenant.ts';
 
 /**
  * PRD 7.3 (AMZ-13, EBAY-11, AD-5): deletes everything db-main holds of an account that is to be deleted,
@@ -18,20 +18,16 @@ export async function purgeAccountData(
   channelAccountId: string,
   at: Date,
 ): Promise<Record<string, number>> {
-  return withTenantTransaction(db, ctx, async (trx) => {
-    const before = await sql<{ limit: string }>`
-      SELECT current_setting('statement_timeout') AS limit`.execute(trx);
-    const limit = (value: string) =>
-      sql`SELECT set_config('statement_timeout', ${value}, true)`.execute(trx);
-    await limit('9min');
-    // SHP-9: which orders had one buyer is not in the statutory finance subset.
-    await sql`UPDATE app.orders SET same_buyer_order_id = NULL
+  return withTenantTransaction(db, ctx, (trx) =>
+    withStatementLimit(trx, '9min', async () => {
+      // SHP-9: which orders had one buyer is not in the statutory finance subset.
+      await sql`UPDATE app.orders SET same_buyer_order_id = NULL
                WHERE workspace_id = ${ctx.workspaceId}::uuid
                  AND channel_account_id = ${channelAccountId}::uuid
                  AND same_buyer_order_id IS NOT NULL`.execute(trx);
-    const { rows } = await sql<{ deleted: Record<string, number> }>`
-      SELECT app.${sql.raw(purge)}(${channelAccountId}::uuid, ${at}) AS deleted`.execute(trx);
-    await limit(before.rows[0]?.limit ?? '60s');
-    return rows[0]?.deleted ?? {};
-  });
+      const { rows } = await sql<{ deleted: Record<string, number> }>`
+        SELECT app.${sql.raw(purge)}(${channelAccountId}::uuid, ${at}) AS deleted`.execute(trx);
+      return rows[0]?.deleted ?? {};
+    }),
+  );
 }

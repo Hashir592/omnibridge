@@ -265,6 +265,9 @@ export class RecurringRepository {
         SELECT ${COLUMNS} FROM ${FROM}
          WHERE r.workspace_id = ${bound.workspaceId}::uuid AND r.next_date <= ${today}::date
            AND r.paused_at IS NULL
+           -- PLAT-2: a job that was waiting when the workspace was closed makes nothing.
+           AND EXISTS (SELECT 1 FROM app.workspaces w
+                        WHERE w.id = r.workspace_id AND w.status <> 'archived')
          ORDER BY r.id FOR UPDATE OF r`.execute(trx);
       const made: RecurringMade[] = [];
       for (const t of rows.map(toRecurring)) {

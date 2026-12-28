@@ -2,9 +2,9 @@
 -- AMZ-13, EBAY-11, AD-5, CS-3, DEL-2, invariant 10): every account deleted on Amazon's day 10 (an
 -- Amazon Ads account too), by an eBay termination or in a closed workspace, and the feedback words of
 -- every buyer an eBay deletion notice or an erasure request named (on Amazon an erasure request only,
--- HLT-6) or that an admin deleted by hand (DEL-4). Runs as the cluster superuser (restore tooling
--- only; it reads every workspace) BEFORE any app starts on the restored data. The caller fills one
--- temporary table first:
+-- HLT-6) or that an admin deleted by hand (DEL-4), and "Same buyer as" (SHP-9) with every buyer
+-- record that is gone. Runs as the cluster superuser (restore tooling only; it reads every workspace)
+-- BEFORE any app starts on the restored data. The caller fills one temporary table first:
 --   replay_journal (line text)    every line of the off-site journal (tombstones-*.jsonl)
 -- Safe to run more than once: a second run finds nothing to delete.
 
@@ -34,6 +34,20 @@ INSERT INTO app.deletion_runs
 INSERT INTO app.pii_tombstones (workspace_id, pii_ref, run_id, channel_account_id, deleted_at)
   SELECT e.workspace_id, e.pii_ref, e.run_id, e.channel_account_id, e.at FROM replay_erasures e
   ON CONFLICT (workspace_id, pii_ref) DO NOTHING;
+
+-- SHP-9: "Same buyer as" goes again with either buyer record, whatever deleted it: an expiry too.
+WITH gone AS (
+  SELECT o.workspace_id, o.id
+    FROM (SELECT DISTINCT (line::jsonb->>'workspace_id')::uuid AS workspace_id,
+                 (line::jsonb->>'pii_ref')::uuid AS pii_ref
+            FROM replay_journal
+           WHERE btrim(line) <> '' AND line::jsonb->>'pii_ref' IS NOT NULL) AS j
+    JOIN app.orders o ON o.workspace_id = j.workspace_id AND o.pii_ref = j.pii_ref)
+UPDATE app.orders o SET same_buyer_order_id = NULL
+ WHERE o.same_buyer_order_id IS NOT NULL
+   AND (EXISTS (SELECT 1 FROM gone g WHERE g.workspace_id = o.workspace_id AND g.id = o.id)
+        OR EXISTS (SELECT 1 FROM gone g
+                    WHERE g.workspace_id = o.workspace_id AND g.id = o.same_buyer_order_id));
 
 DO $$
 DECLARE

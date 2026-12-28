@@ -30,6 +30,12 @@ export const DELIVERY_LEVELS = [
 ] as const;
 export type DeliveryLevel = (typeof DELIVERY_LEVELS)[number];
 
+/** What a buyer paid for: the channel's own code, and our level when we know the code. */
+export interface DeliveryService {
+  readonly code: string;
+  readonly level: DeliveryLevel | null;
+}
+
 /**
  * A carrier service; `rank` orders services from basic to best (SHP-9: the highest needed), and
  * `level` is the fastest delivery it promises.
