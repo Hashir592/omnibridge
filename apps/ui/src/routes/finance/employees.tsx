@@ -243,7 +243,12 @@ function EmployeeList({
         scrollKey={JSON.stringify([companyId, view, search.q, page, size])}
         status={query.isError ? 'error' : query.isPending ? 'loading' : 'ready'}
         empty={
-          search.q || view !== 'active' ? (
+          !search.q && view === 'inactive' ? (
+            <EmptyState
+              title="No inactive employees"
+              body="Employees you mark as inactive will appear here."
+            />
+          ) : search.q ? (
             <EmptyState
               title="No employees match"
               body="Clear the search or pick another view."

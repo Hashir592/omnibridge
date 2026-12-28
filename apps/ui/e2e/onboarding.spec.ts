@@ -18,7 +18,7 @@ async function checkPage(page: Page) {
 }
 
 // Exercise the demo's real setup reads and writes. Intercept only a failed read or a child role.
-async function workspace(page: Page, mode: 'new' | 'child' | 'failed' = 'new') {
+async function workspace(page: Page, mode: 'new' | 'child' | 'empty-member' | 'failed' = 'new') {
   await page.addInitScript((mode) => {
     if (mode !== 'child')
       sessionStorage.setItem('demo-new-workspace', 'PIIMARK-' + 'w'.repeat(192));
@@ -36,7 +36,7 @@ async function workspace(page: Page, mode: 'new' | 'child' | 'failed' = 'new') {
         }
       }
       const r = await original(req);
-      if (mode === 'child' && path === '/api/auth/session' && r.ok) {
+      if ((mode === 'child' || mode === 'empty-member') && path === '/api/auth/session' && r.ok) {
         const info = (await r.json()) as { workspace: { role: string } | null };
         if (info.workspace) info.workspace.role = 'member';
         return Response.json(info);
@@ -240,6 +240,111 @@ for (const width of [375, 1440]) {
       await checkPage(page);
       await page.keyboard.press('Escape');
       await expect(page.getByRole('dialog')).toHaveCount(0);
+    },
+  );
+}
+
+const firstCompany = 'Add your first company in Settings to get started.';
+const pages = [
+  ['/orders', 'All orders'],
+  ['/stock', 'All SKUs'],
+  ['/finance', 'VAT'],
+  ['/connections', 'Connect Amazon'],
+] as const;
+
+for (const [path, restored] of pages) {
+  for (const width of [375, 1440]) {
+    test(
+      '[TEN-2][TEN-9][NFR-8] first company on ' + path + ' at ' + String(width),
+      async ({ page }) => {
+        await workspace(page);
+        await page.setViewportSize({ width, height: 850 });
+        await page.goto(path);
+        const prompt = page.getByText(firstCompany);
+        await expect(prompt).toBeVisible();
+        const main = page.getByRole('main');
+        await expect(main.getByRole('table')).toHaveCount(0);
+        await expect(main.getByRole('tablist')).toHaveCount(0);
+        await expect(main.getByRole('button')).toHaveCount(1);
+        await expect(main).not.toContainText('Ask your admin');
+        await checkPage(page);
+        await main.getByRole('button', { name: 'Go to Companies' }).press('Enter');
+        await expect(page).toHaveURL(/settings\?section=companies/);
+        if (width === 1440) {
+          await addCompany(page);
+          await page.goBack();
+          await expect(main.getByText(restored, { exact: true }).first()).toBeVisible();
+          await expect(prompt).toHaveCount(0);
+        }
+      },
+    );
+  }
+  if (path !== '/connections') {
+    test(
+      '[TEN-2] a member with no company on ' + path + ' gets guidance without admin actions',
+      async ({ page }) => {
+        await workspace(page, 'empty-member');
+        await page.goto(path);
+        const main = page.getByRole('main');
+        await expect(main).toContainText('An admin needs to add a company');
+        await expect(main.getByRole('button')).toHaveCount(0);
+        await expect(main.getByRole('link')).toHaveCount(0);
+      },
+    );
+  }
+}
+
+test('[TEN-9] a failed setup read after sign-in goes to Home', async ({ page }) => {
+  await workspace(page, 'failed');
+  await page.goto('/sign-in');
+  await page.getByLabel('Email').fill('pat.packer@example.test');
+  await page.getByLabel('Password', { exact: true }).fill('synthetic demo only');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible();
+  await page.keyboard.type('123456');
+  await expect(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+});
+
+for (const [path, title] of [
+  ['/orders', 'No orders yet'],
+  ['/orders?view=awaiting', 'No orders awaiting dispatch'],
+  ['/stock', 'No stock yet'],
+  ['/stock?view=manual', 'No manual allocations'],
+  ['/stock/movements', 'No stock movements yet'],
+  ['/stock/listings?view=all', 'No listings yet'],
+  ['/stock/listings?view=mapped', 'No mapped listings yet'],
+  ['/stock/skus?view=bundles', 'No bundles yet'],
+  ['/finance/employees?view=inactive', 'No inactive employees'],
+  ['/finance/expenses?view=unpaid', 'No unpaid expenses'],
+] as const) {
+  test(
+    '[NFR-8] empty list explains its contents without a false reset on ' + path,
+    async ({ page }) => {
+      await page.addInitScript(() => {
+        const get = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const req = new Request(input, init);
+          const r = await get(req);
+          if (
+            r.ok &&
+            [
+              '/api/orders',
+              '/api/stock',
+              '/api/stock/movements',
+              '/api/catalogue/listings',
+              '/api/catalogue/skus',
+              '/api/finance/employees',
+              '/api/finance/expenses',
+            ].includes(new URL(req.url).pathname)
+          ) {
+            return Response.json({ ...((await r.json()) as object), items: [], total: 0 });
+          }
+          return r;
+        };
+      });
+      await page.goto(path);
+      await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
+      await expect(page.getByRole('main')).not.toContainText(/clear (a |the )?(filter|search)/i);
     },
   );
 }

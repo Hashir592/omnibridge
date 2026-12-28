@@ -104,7 +104,10 @@ export function VatPage() {
       </div>
       {ready && companies.length === 0 ? (
         <Card>
-          <EmptyState title="No companies" body="Ask your admin for access to a company." />
+          <EmptyState
+            title="No VAT periods available"
+            body="Check which companies you can access in the company switcher."
+          />
         </Card>
       ) : q.isError ? (
         <Card>

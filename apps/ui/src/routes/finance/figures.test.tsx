@@ -36,6 +36,7 @@ import {
 import { ProfitAndLossPage } from './profit-and-loss.tsx';
 import { ReportsPage } from './reports.tsx';
 import { TransferDetailPage, TransfersPage } from './transfers.tsx';
+import { companies } from '../../mocks/data.ts';
 import { VatPage } from './vat.tsx';
 
 const url = vi.hoisted(
@@ -61,7 +62,7 @@ vi.mock('../../app/session.tsx', () => ({
     session: {
       tabs: ['finance', 'orders'],
       user: { isAdmin: app.admin },
-      companies: [],
+      companies,
       channelAccounts: [
         { id: 'ca_1', channel: 'amazon', name: 'Amazon one', companyId: 'co_1' },
         { id: 'ca_2', channel: 'ebay', name: 'eBay one', companyId: 'co_1' },

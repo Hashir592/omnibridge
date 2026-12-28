@@ -270,7 +270,22 @@ function SkuList() {
         scrollKey={JSON.stringify([view, page, size, search.q])}
         status={status}
         empty={
-          search.q || view !== 'all' ? (
+          !search.q && view !== 'all' ? (
+            <EmptyState
+              title={
+                view === 'bundles'
+                  ? 'No bundles yet'
+                  : view === 'active'
+                    ? 'No active SKUs'
+                    : 'No inactive SKUs'
+              }
+              body={
+                view === 'bundles'
+                  ? 'Bundles you create from Master SKUs will appear here.'
+                  : 'Master SKUs with this status will appear here.'
+              }
+            />
+          ) : search.q ? (
             <EmptyState
               title="No SKUs match"
               body="Clear the search or pick another view to see more SKUs."

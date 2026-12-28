@@ -362,7 +362,16 @@ function ExpenseList({ adding, onAdding }: { adding: boolean; onAdding: (open: b
         scrollKey={JSON.stringify([filter, page, size])}
         status={status}
         empty={
-          filtered ? (
+          !chips.length && view !== 'all' ? (
+            <EmptyState
+              title={`No ${view} expenses`}
+              body={
+                view === 'overdue'
+                  ? 'Unpaid expenses past their due date will appear here.'
+                  : 'Expenses with this payment status will appear here.'
+              }
+            />
+          ) : filtered ? (
             <EmptyState
               title="No expenses match"
               body="Clear a filter or pick another view to see more."

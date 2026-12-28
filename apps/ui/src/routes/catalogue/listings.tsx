@@ -393,6 +393,15 @@ function Listings() {
                 },
               }}
             />
+          ) : !search.q && !search.account ? (
+            <EmptyState
+              title={view === 'mapped' ? 'No mapped listings yet' : 'No listings yet'}
+              body={
+                view === 'mapped'
+                  ? 'Listings will appear here when you map them to Master SKUs.'
+                  : 'Listings from your connected sales channels will appear here.'
+              }
+            />
           ) : (
             <EmptyState
               title="No listings match"

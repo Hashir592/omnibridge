@@ -135,7 +135,7 @@ export function useEnterApp() {
       const info = result?.ok ? (result.body as SessionInfo) : undefined;
       if (!info?.next && info?.workspace?.role === 'admin') {
         const setup = await qc.query(setupQuery).catch(() => undefined);
-        if (!setup?.finished) {
+        if (setup?.finished === false) {
           await navigate({ to: '/setup' });
           return;
         }
