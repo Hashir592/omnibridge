@@ -3245,7 +3245,8 @@
         "T-1805",
         "T-1505",
         "T-1806",
-        "T-1807"
+        "T-1807",
+        "T-2107"
       ],
       "acceptance": [
         "Every check of the M22 entry ticked with its evidence; [AT-23] the public site answers over HTTPS; a deploy and a rollback rehearsed on staging",
@@ -3446,7 +3447,7 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
     },
     {
       "id": "T-2106",
@@ -3478,7 +3479,41 @@
         "CI full gate green at merge (Semgrep included)"
       ],
       "risk": "high",
-      "status": "review"
+      "status": "done"
+    },
+    {
+      "id": "T-2107",
+      "module": "M21",
+      "session": "S3",
+      "title": "One eBay shop, one account, and the full browser tests for UI changes (ADR-123)",
+      "goal": "The same eBay shop can never count twice, and a new sign-in can never bring in another shop.",
+      "prd_ids": [],
+      "supports": [
+        "EBAY-1",
+        "EBAY-4",
+        "EBAY-11",
+        "ORD-9"
+      ],
+      "scope": [
+        "docs/handoffs/20261228-1500-S1-to-S3.md"
+      ],
+      "out_of_scope": [
+        "apps/ui/src/routes/shipping/rules.ts and the opening of the set-up page (T-0342)",
+        "Keeping the ID after the account's data is deleted"
+      ],
+      "depends_on": [
+        "T-2105",
+        "T-2106"
+      ],
+      "acceptance": [
+        "A shop that is connected or only disconnected cannot be connected a second time in the workspace, nor in another workspace while it is connected; two at the same moment do not both pass",
+        "Signing in again with another shop reads and writes nothing of it",
+        "The ID is gone after day 10 and after the termination",
+        "A pull request that changes only apps/ui needs the stack job green",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "high",
+      "status": "todo"
     },
     {
       "id": "T-2102",
@@ -3519,7 +3554,8 @@
         "T-2103",
         "T-2202",
         "T-2105",
-        "T-2106"
+        "T-2106",
+        "T-2107"
       ],
       "acceptance": [
         "Every line of PRD 13.5 ticked with its evidence",
@@ -4415,7 +4451,7 @@
         "NFR-8"
       ],
       "scope": [
-        "docs/handoffs/20261227-1104-S1-to-S2.md"
+        "docs/handoffs/20261228-1504-S1-to-S2.md"
       ],
       "out_of_scope": [
         "Server logic"
@@ -4424,7 +4460,8 @@
         "T-2104",
         "T-0337",
         "T-0338",
-        "T-0341"
+        "T-0341",
+        "T-2105"
       ],
       "acceptance": [
         "Every point of the handoff has a test that cites its ID",
@@ -4459,6 +4496,39 @@
       ],
       "acceptance": [
         "Every point of the handoff has a test that cites its ID",
+        "axe clean at 375 px and desktop",
+        "CI full gate green at merge (Semgrep included)"
+      ],
+      "risk": "normal",
+      "status": "done"
+    },
+    {
+      "id": "T-0342",
+      "module": "M03",
+      "session": "S6",
+      "title": "A next-day order starts with a fast service, and the set-up page opens only without a company (ADR-123)",
+      "goal": "Nobody ships a next-day order with a slow service by accident, and a finished client is not sent to set-up at each sign-in.",
+      "prd_ids": [],
+      "supports": [
+        "SHP-3",
+        "SHP-9",
+        "ORD-9",
+        "TEN-9",
+        "PERM-3"
+      ],
+      "scope": [
+        "docs/handoffs/20261228-1503-S1-to-S6.md"
+      ],
+      "out_of_scope": [
+        "Server logic"
+      ],
+      "depends_on": [
+        "T-0341",
+        "T-2105"
+      ],
+      "acceptance": [
+        "Every point of the handoff has a test that cites its ID",
+        "Two standard orders with an economy rule start with the economy service",
         "axe clean at 375 px and desktop",
         "CI full gate green at merge (Semgrep included)"
       ],

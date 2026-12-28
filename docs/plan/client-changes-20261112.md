@@ -110,7 +110,7 @@ The rules below are the contract: a builder who finds a case that is not covered
 - **Which orders:** the dialog lists every member, all ticked. Unticking one leaves it out of this label only; it stays in the group. The label call sends `orderIds`, and the lock re-check covers exactly those orders (ADR-057).
 - **One label, many orders.**
   - Weight is the sum of the orders' default weights plus one packaging allowance.
-  - The carrier service is the highest needed by any member; the user can override it.
+  - The carrier service is the highest needed by any member; the user can override it. Between economy and standard the shipping rule decides (ADR-123).
   - The ship-by date is the earliest member's.
 - **Locking:** label creation locks the member orders (`SELECT … FOR UPDATE`) and re-checks them inside the transaction: all still Awaiting dispatch, same group and same match. If any member changed, nothing is created and the user is told which order changed.
 - **Idempotency:** the idempotency key is the group ID plus the sorted member IDs.

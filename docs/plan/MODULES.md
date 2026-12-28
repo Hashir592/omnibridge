@@ -50,7 +50,7 @@ Replaced on 12 Nov 2026 after the architecture audit (ADR-054). Requirement owne
 
 Everything else is high, normal or light. M21 is itself the final review.
 
-**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704, T-0330 and T-0331; then T-1903 alone; then M19 with T-0332 and T-0333 (ADR-118, ADR-119); then T-1705, T-1904, T-0205, T-2101 and T-0336 (ADR-120); then T-2103 and T-2104 (ADR-121). S1 reviews S6's pull requests (ADR-117). M21 is the final review.
+**S4 review milestones:** Release 1: M07 + M08, M09 + M10, M11 + M12, then the first marketplace core. Release 2: M18, M13 + M16, M17. Before the first tag: customer service and health (T-1802, T-1502, T-0327, T-0328) with T-2203 (ADR-108), then Amazon messages (T-1803, T-0329) with T-1806 and T-1807 (ADR-111, ADR-113). Release 3 (ADR-116): T-1702 with T-1703 and T-1808; then M14, M20, T-0902, T-1704, T-0330 and T-0331; then T-1903 alone; then M19 with T-0332 and T-0333 (ADR-118, ADR-119); then T-1705, T-1904, T-0205, T-2101 and T-0336 (ADR-120); then T-2103 and T-2104 (ADR-121); then T-2105 and T-2106 (ADR-122); then T-2107 (ADR-123). S1 reviews S6's pull requests (ADR-117). M21 is the final review.
 **S5 audits:** Release 1 before its deploy, Release 2 (with T-1901's sign-in and deletion), then the M21 pen test and final audit.
 
 ## Modules
@@ -410,6 +410,7 @@ Everything else is high, normal or light. M21 is itself the final review.
 - **Cut (ADR-120):** T-2101, what needs no server: the platform-audit route, clearing one feedback text, the load test's scripts and data (high, S3); T-2102, everything else, after M22 (S1 cuts it further).
 - **Added (ADR-121):** T-2103, the worker keeps up and the stock movements list is fast (high, S3, before the servers); T-2104, the server gaps from the check of every requirement (high, S3). Their screens: T-0337 to T-0339 (S6) and T-0340 (S2).
 - **Added (ADR-122):** T-2105, the delivery service of an order, suspended workspaces and small points (high, S3); T-2106, a seller who leaves and comes back is counted once (high, S3, a pull request of its own). Screens: T-0341 (S6).
+- **Added (ADR-123):** T-2107, one eBay shop is one account, and a UI change runs the full browser tests (high, S3, before the first deploy). Screens: T-0342 (S6).
 - **After go-live (ADR-121):** SHP-8 for Amazon; the 6-year clean-up of order, VAT and transfer records.
 - **Before `public_signup` is switched on for the first time (ADR-122):** T-0206, the request limit at the edge for `/api/auth`, and S5 clear on both. The flag stays off at go-live.
 - **Owns:** SEC-14, SEC-15, SEC-17, SEC-18, OPS-5, DP-9, DP-10, DP-11, CAP-1, CAP-2, CAP-3, CAP-4, CAP-5, CAP-6, CAP-7, CAP-8, AT-24, AT-25
