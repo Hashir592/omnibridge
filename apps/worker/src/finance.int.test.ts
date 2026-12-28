@@ -23,6 +23,7 @@ import {
 } from '@omnibridge/db';
 import { acceptUpload, EncryptedLocalFileStore, FileKeyStore } from '@omnibridge/files';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { financeDailyHandler, financeRetentionHandler, sweepFinanceDaily } from './finance.ts';
 
@@ -34,6 +35,7 @@ const address = { line1: '1 Example Street', city: 'Testville', postcode: 'TE1 1
 describe('finance jobs (T-1601)', () => {
   let cluster: RoleCluster;
   let db: MainDbHandle;
+  let owner: pg.Pool;
   let tenancy: Tenancy;
   let finance: FinanceRepository;
   let recurring: RecurringRepository;
@@ -73,6 +75,7 @@ describe('finance jobs (T-1601)', () => {
   beforeAll(async () => {
     cluster = await startRoleCluster('db-main', 'omnibridge', ['ob_owner', 'ob_worker']);
     await migrateMain(cluster.connection('ob_owner'));
+    owner = new pg.Pool({ connectionString: cluster.container.getConnectionUri(), max: 1 });
     db = createMainDb({ ...cluster.connection('ob_worker'), max: 4 });
     tenancy = new Tenancy(db.db);
     const keyring = parseKeyring('secrets', generateKekLine(1));
@@ -119,6 +122,7 @@ describe('finance jobs (T-1601)', () => {
 
   afterAll(async () => {
     await db.destroy();
+    await owner.end();
     await cluster.container.stop();
     rmSync(root, { recursive: true, force: true });
   });
@@ -224,6 +228,32 @@ describe('finance jobs (T-1601)', () => {
     );
     expect(back?.description).toBe('Stock put back in 01/2027, at cost');
     vi.restoreAllMocks();
+  });
+
+  it('[PLAT-2][REC-1] a closed workspace gets no recurring bill any more, also from a job that was waiting', async () => {
+    await inWs((c) =>
+      recurring.create(c, BY, {
+        supplier: { name: 'Harbour Lettings' },
+        category: { name: 'Rent' },
+        money,
+        frequency: 'monthly',
+        startDate: '2026-12-20',
+        autoPaid: true,
+      }),
+    );
+    const become = (status: string) =>
+      owner.query('UPDATE app.workspaces SET status = $2 WHERE id = $1', [ws, status]);
+    const count = async () => (await inWs((c) => finance.listExpenses(c, {}, PAGE))).total;
+    // A suspended client is still in business: its bills go on.
+    await become('suspended');
+    day('2026-12-20');
+    await run(daily);
+    expect(await count()).toBe(1);
+    await become('archived');
+    day('2027-02-20');
+    await run(daily);
+    expect(await count()).toBe(1);
+    expect(emails).toHaveLength(1);
   });
 
   it('[AT-19][REC-2] a monthly template makes its entry once on the due date and notifies, each month', async () => {
@@ -338,10 +368,13 @@ describe('finance jobs (T-1601)', () => {
     expect(await purges()).toEqual([{ expenses: 1, payroll_records: 1, employees: 1, files: 1 }]);
   });
 
-  it('[REC-2][EXP-6] the daily sweep queues both jobs once per workspace and London day', async () => {
+  it('[REC-2][EXP-6][PLAT-2] the daily sweep queues both jobs once per workspace and London day, and for a closed one retention only', async () => {
     const sent: string[] = [];
     const n = await sweepFinanceDaily({
-      directory: { listIds: () => Promise.resolve(['w1', 'w2']) },
+      directory: {
+        listIds: () => Promise.resolve(['closed', 'w1', 'w2']),
+        listOpenIds: () => Promise.resolve(['w1', 'w2']),
+      },
       queue: {
         send: (
           job: { type: string },
@@ -354,8 +387,9 @@ describe('finance jobs (T-1601)', () => {
       // 00:30 in London on 1 July, still 30 June in UTC.
       now: new Date('2027-06-30T23:30:00.000Z'),
     });
-    expect(n).toBe(2);
+    expect(n).toBe(3);
     expect(sent).toEqual([
+      'closed finance.retention finance.retention:2027-07-01',
       'w1 finance.daily finance.daily:2027-07-01',
       'w1 finance.retention finance.retention:2027-07-01',
       'w2 finance.daily finance.daily:2027-07-01',

@@ -84,6 +84,7 @@ export {
 export {
   cleanId,
   defineParser,
+  deliveryServiceOf,
   freeText,
   parseEach,
   parserRecordKind,

@@ -11,10 +11,9 @@ export function useSignupOpen() {
   return useQuery({
     queryKey: ['signup-open'],
     queryFn: async () => {
-      const { response } = await api.GET('/auth/signup');
-      if (response.status === 404) return false;
-      if (response.status !== 204) throw new Error(String(response.status));
-      return true;
+      const { data, response } = await api.GET('/auth/signup');
+      if (!data) throw new Error(String(response.status));
+      return data.open;
     },
     staleTime: 0,
     retry: false,

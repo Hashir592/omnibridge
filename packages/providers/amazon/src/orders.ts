@@ -1,6 +1,8 @@
+import type { DeliveryLevel } from '@omnibridge/core';
 import {
   cleanId,
   defineParser,
+  deliveryServiceOf,
   freeText,
   GbpCodeAmount,
   parseEach,
@@ -101,6 +103,7 @@ const AmazonOrderV1 = defineParser(
       ]),
       // Not always there: an order that does not say is never taken to be the merchant's.
       fulfilledBy: z.string().optional(),
+      fulfillmentServiceLevel: z.unknown().optional(),
       shipByWindow: z.object({ latestDateTime: When.optional() }).optional(),
       deliverByWindow: z
         .object({ earliestDateTime: When.optional(), latestDateTime: When.optional() })
@@ -118,6 +121,19 @@ const AmazonOrderV1 = defineParser(
   }),
 );
 type AmazonOrder = ReturnType<typeof AmazonOrderV1.parse>;
+
+/**
+ * ORD-9: Amazon's service levels (Orders API v2026-01-01) in our words. SECOND_DAY and PRIORITY have
+ * none: they are quicker than standard, and Amazon does not say which of ours they are.
+ */
+const SERVICE_LEVELS: ReadonlyMap<string, DeliveryLevel> = new Map([
+  ['FREE_ECONOMY', 'economy'],
+  ['STANDARD', 'standard'],
+  ['EXPEDITED', 'expedited'],
+  ['NEXT_DAY', 'next_day'],
+  ['SAME_DAY', 'same_day'],
+  ['SCHEDULED', 'scheduled'],
+]);
 
 const AmazonOrdersV1 = defineParser(
   'amazon',
@@ -225,6 +241,7 @@ function amazonOrder(o: AmazonOrder): ChannelOrder {
     paidAt: state === 'pending_payment' || state === 'cancelled' ? null : placedAt,
     shipBy:
       f.shipByWindow?.latestDateTime === undefined ? null : new Date(f.shipByWindow.latestDateTime),
+    deliveryService: deliveryServiceOf(f.fulfillmentServiceLevel, SERVICE_LEVELS),
     ...(deliverFrom === undefined || deliverTo === undefined
       ? {}
       : { deliverWindow: { from: new Date(deliverFrom), to: new Date(deliverTo) } }),

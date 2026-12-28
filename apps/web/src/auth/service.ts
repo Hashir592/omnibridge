@@ -598,9 +598,13 @@ export class AuthService {
 
   // ---- Open sign-up (T-0205: TEN-8) ----
 
+  isSignupOpen(): Promise<boolean> {
+    return this.#o.store.signupOpen();
+  }
+
   /** 404 while the platform flag is off, as if the route were not there. */
   async signupOpen(): Promise<void> {
-    if (!(await this.#o.store.signupOpen())) throw signupClosed();
+    if (!(await this.isSignupOpen())) throw signupClosed();
   }
 
   /**

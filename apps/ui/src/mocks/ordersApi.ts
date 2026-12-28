@@ -19,6 +19,7 @@ import { channelAccounts, orders } from './data.ts';
 import { orderDetail, orderSkus } from './detail.ts';
 import {
   computeGroups,
+  deliveryService,
   dismissGroup,
   groupNotes,
   removeFromGroup,
@@ -101,6 +102,7 @@ function toRow(o: OrderRow, group: ContractRow['group']): ContractRow {
     item_count: o.itemCount,
     total_gross_pence: o.totalPence,
     ship_by: o.shipBy,
+    delivery_service: deliveryService(o),
     shipping_status: o.shipping ? `${o.shipping.carrier} · ${o.shipping.service}` : null,
     tracking_state: TRACKING[o.tracking],
     flags: o.flags,

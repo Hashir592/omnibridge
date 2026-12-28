@@ -16,6 +16,7 @@ export const READ_BY_TESTS = [
   // No file of it may ever be in git: a pull request that adds one runs the test that says so.
   'docs/private/',
   'docs/ops/runbooks/amazon.md',
+  'docs/ops/runbooks/amazon-ads.md',
   'docs/ops/runbooks/ebay.md',
   'docs/ops/runbooks/evri.md',
   'docs/ops/runbooks/first-operator.md',

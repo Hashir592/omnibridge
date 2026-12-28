@@ -170,20 +170,27 @@ export function financeRetentionHandler(deps: {
   };
 }
 
-/** Daily: one finance.daily and one finance.retention job per workspace. */
+/**
+ * Daily: one finance.daily and one finance.retention job per workspace. A closed one gets the second
+ * only: no bill is made or reminded of any more, and what it must keep still ends (ADR-122 1).
+ */
 export async function sweepFinanceDaily({
   directory,
   queue,
   now = new Date(),
 }: {
-  directory: { listIds(): Promise<string[]> };
+  directory: { listIds(): Promise<string[]>; listOpenIds(): Promise<string[]> };
   queue: Pick<JobQueue, 'send'>;
   now?: Date;
 }): Promise<number> {
   const day = londonDate(now);
   const ids = await directory.listIds();
+  const open = new Set(await directory.listOpenIds());
   for (const workspaceId of ids) {
-    for (const job of [financeDailyJob, financeRetentionJob]) {
+    const jobs = open.has(workspaceId)
+      ? [financeDailyJob, financeRetentionJob]
+      : [financeRetentionJob];
+    for (const job of jobs) {
       await queue.send(job, {
         ctx: { workspaceId, companyIds: [] },
         idempotencyKey: `${job.type}:${day}`,

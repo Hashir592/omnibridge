@@ -287,6 +287,7 @@ export function toIncoming(o: ChannelOrder): IncomingOrder {
     placedAt: o.placedAt,
     paidAt: o.paidAt,
     shipBy: o.shipBy,
+    deliveryService: o.deliveryService ?? null,
     ...(o.deliverWindow === undefined ? {} : { deliverWindow: o.deliverWindow }),
     dispatchedAt: o.dispatchedAt,
     deliveredAt: o.deliveredAt,
@@ -376,6 +377,13 @@ export function orderIngestPorts(
         signal: 'derived',
         companyId: input.companyId,
       });
+    },
+    rejoined: (ctx, input) => {
+      notices.logger.info(
+        { event: 'orders.account_rejoined', workspaceId: ctx.workspaceId, ...input },
+        'a seller came back after a deletion: the new account took over the kept records',
+      );
+      return Promise.resolve();
     },
     trackingEnded: async (ctx, input) => {
       await notices.notifier.resolve(ctx, 'tracking.unconfirmed', {

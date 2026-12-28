@@ -11,7 +11,7 @@ import { OrderGroupRefused, OrderReads } from './order-reads.ts';
 import { OrderIngest, piiSubject, type IncomingOrder } from './orders.ts';
 import type { MainDb } from './schema.ts';
 import { ShippingRepository } from './shipping.ts';
-import { withTenantTransaction } from './tenant.ts';
+import { withBoundTenant, withTenantTransaction } from './tenant.ts';
 import { WorkspaceRepository } from './workspaces.ts';
 
 const p = (n: number) => pence(BigInt(n));
@@ -529,6 +529,70 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
     expect(await listed({ groupId })).toEqual([]);
   });
 
+  it('[ORD-9][SHP-9] an order keeps the delivery service its buyer paid for, and a group says when two known ones differ', async () => {
+    const w = await world();
+    const a = order(0, { deliveryService: { code: 'STANDARD', level: 'standard' } });
+    const b = order(1, { deliveryService: { code: 'SOMETHING_NEW', level: null } });
+    const c = order(2);
+    const orders = [a, b, c];
+    await ingest.apply(w.ctx, w.account, orders);
+    await reads.applyGroups(
+      w.ctx,
+      w.account,
+      new Map(orders.map((o) => [piiSubject(w.account, o.externalId), 'buyer'])),
+    );
+    const [group] = await groupIds(w);
+    const groupId = group ?? '';
+    const shipping = new ShippingRepository(db, { now: () => now });
+    const page = { offset: 0, limit: 50 };
+    /** Each order's service, the same in the list, on the desk and on its own page. */
+    const services = async () => {
+      const listed = (await reads.list(w.ctx, {}, page, 100)).items;
+      const desk = (await shipping.desk(w.ctx, {}, page)).rows;
+      return Promise.all(
+        orders.map(async (o) => {
+          const row = listed.find((r) => r.orderRef === o.externalId);
+          const of = row?.deliveryService;
+          expect(desk.find((r) => r.orderRef === o.externalId)?.deliveryService).toEqual(of);
+          expect((await reads.detail(w.ctx, row?.id ?? ''))?.deliveryService).toEqual(of);
+          return of;
+        }),
+      );
+    };
+    const warned = async () => {
+      const view = await reads.group(w.ctx, groupId);
+      const listed = (await reads.list(w.ctx, {}, page, 100)).items;
+      const desk = (await shipping.desk(w.ctx, {}, page)).rows;
+      for (const r of [...listed, ...desk]) expect(r.group?.warnings).toEqual(view?.warnings);
+      return view?.warnings.includes('different_service');
+    };
+    expect(await services()).toEqual([a.deliveryService, b.deliveryService, null]);
+    // One is known, one is not, and one has none: nothing to tell apart.
+    expect(await warned()).toBe(false);
+
+    // The channel changes its mind, or says it later: the newest word it gives stands.
+    const again = (o: IncomingOrder, hour: number, over: Partial<IncomingOrder>) =>
+      ingest.apply(w.ctx, w.account, [
+        { ...o, updatedAt: new Date(Date.UTC(2026, 10, 20, hour)), ...over },
+      ]);
+    await again(c, 11, { deliveryService: { code: 'FREE_STANDARD', level: 'standard' } });
+    expect(await warned()).toBe(false);
+    await again(b, 11, { deliveryService: { code: 'NEXT_DAY', level: 'next_day' } });
+    expect(await warned()).toBe(true);
+    // An older update, and a newer one that does not say, change nothing.
+    await again(b, 10, { deliveryService: { code: 'STANDARD', level: 'standard' } });
+    await again(b, 12, { deliveryService: null });
+    await again(a, 12, {});
+    // A new code without a level takes the old level with it.
+    await again(c, 13, { deliveryService: { code: 'UNHEARD_OF', level: null } });
+    expect(await services()).toEqual([
+      { code: 'STANDARD', level: 'standard' },
+      { code: 'NEXT_DAY', level: 'next_day' },
+      { code: 'UNHEARD_OF', level: null },
+    ]);
+    expect(await warned()).toBe(true);
+  });
+
   describe('an order that comes after its buyer’s label (C3.4)', () => {
     const shipping = () => new ShippingRepository(db, { now: () => now });
     /** What the recompute job does, with every order of `w` one buyer's. */
@@ -607,6 +671,56 @@ describe('same-buyer groups and recomputes at once (T-1004)', () => {
       await setStatus(w, 'dispatched', [first.externalId]);
       await recompute(w);
       expect(await named(w, late.externalId)).toBeNull();
+    });
+
+    it('[SHP-9][CAP-7] one very old order that still waits makes a recompute read only the days around it (F-M21-T2104-01)', async () => {
+      const w = await world();
+      const day = (d: number, hour = 9) => new Date(Date.UTC(2026, 8, 21 + d, hour));
+      const [old, near, late] = [
+        order(0, { placedAt: day(0) }),
+        order(1, { placedAt: day(0, 11) }),
+        order(2, { placedAt: day(60) }),
+      ] as const;
+      await ingest.apply(w.ctx, w.account, [old, near, late]);
+      await setStatus(w, 'dispatched', [near.externalId]);
+      // 60 days with 50 labelled orders each, by other buyers.
+      await root.query(
+        `INSERT INTO app.orders
+           (workspace_id, id, company_id, provider, origin, channel_account_id, external_order_id,
+            pii_subject, pii_ref, status, raw_status, placed_at, source_updated_at, tax_point_date,
+            goods_pence, gross_pence, stock_moves, created_at, updated_at)
+         SELECT o.workspace_id, gen_random_uuid(), o.company_id, o.provider, o.origin,
+                o.channel_account_id, 'FILL-' || n, o.channel_account_id || ':FILL-' || n,
+                gen_random_uuid(), 'dispatched', o.raw_status,
+                o.placed_at + n * interval '1728 seconds', o.source_updated_at, o.tax_point_date,
+                1200, 1200, false, o.created_at, o.updated_at
+           FROM app.orders o, generate_series(1, 3000) n
+          WHERE o.workspace_id = $1 AND o.external_order_id = $2`,
+        [w.ctx.workspaceId, old.externalId],
+      );
+      await root.query('ANALYZE app.orders');
+      const { found, read } = await withBoundTenant(db, w.ctx, async (trx, ctx) => {
+        // The difference: PostgreSQL also counts what this connection read just before.
+        const ordersRead = async () => {
+          const { rows } = await sql<{ n: string }>`
+            SELECT coalesce(seq_tup_read, 0) + coalesce(idx_tup_fetch, 0) AS n
+              FROM pg_stat_xact_user_tables WHERE relid = 'app.orders'::regclass`.execute(trx);
+          return Number(rows[0]?.n);
+        };
+        const before = await ordersRead();
+        const rows = await reads.labelledNearby(ctx, w.account);
+        return { found: rows, read: (await ordersRead()) - before };
+      });
+      // 25 hours to each side of the two, and nothing of the days between.
+      const hours = found.map((r) => r.piiSubject);
+      expect(hours).toContain(piiSubject(w.account, near.externalId));
+      expect(found).toHaveLength(1 + 52 + 53);
+      expect(new Set(hours).size).toBe(found.length);
+      expect(read).toBeGreaterThanOrEqual(found.length);
+      expect(read).toBeLessThan(600);
+      const others = Array.from({ length: 3000 }, (_, i) => `FILL-${String(i + 1)}`);
+      await recompute(w, [late.externalId, ...others]);
+      expect(await named(w, old.externalId)).toBe(near.externalId);
     });
 
     it('[SHP-9][DEL-1][DEL-4] the link goes with either buyer record, and is IDs only', async () => {

@@ -26,9 +26,9 @@ const carriers: CarrierAccount[] = [
     company_id: '0c0a1e9d-0000-4000-8000-0000000000c1',
     status: 'active',
     services: [
-      { code: 'standard', name: 'Evri Standard', rank: 0 },
-      { code: 'signature', name: 'Evri Signature', rank: 1 },
-      { code: 'next_day', name: 'Evri Next Day', rank: 2 },
+      { code: 'standard', name: 'Evri Standard', rank: 0, level: 'standard' },
+      { code: 'signature', name: 'Evri Signature', rank: 1, level: 'standard' },
+      { code: 'next_day', name: 'Evri Next Day', rank: 2, level: 'next_day' },
     ],
   },
   {
@@ -37,7 +37,7 @@ const carriers: CarrierAccount[] = [
     display_name: 'DPD · demo',
     company_id: '0c0a1e9d-0000-4000-8000-0000000000c2',
     status: 'needs_reauth',
-    services: [{ code: 'next_day', name: 'DPD Next Day', rank: 2 }],
+    services: [{ code: 'next_day', name: 'DPD Next Day', rank: 2, level: 'next_day' }],
   },
 ];
 
@@ -56,6 +56,7 @@ function row(over: Partial<DeskRow> = {}): DeskRow {
     buyer: { name: 'J. S***', postcode: 'G2' },
     group: null,
     same_buyer_dispatched: null,
+    delivery_service: null,
     default_weight_g: 490,
     suggestion: {
       carrier_account_id: EVRI,
@@ -126,6 +127,47 @@ describe('parcels and Ship together', () => {
     expect(d.grams).toBe(340 + 680 + 150);
     expect(d.choice).toEqual({ carrierId: EVRI, serviceCode: 'next_day' });
     expect(d.neededRank).toBe(2);
+  });
+
+  it('[SHP-9][ORD-9] Ship together starts with a service as fast as the fastest one a buyer paid for', () => {
+    const paid = (level: DeskRow['delivery_service'], n = 1) =>
+      row({ order_id: `0c0a1e9d-0000-4000-8000-00000000020${String(n)}`, delivery_service: level });
+    const starts = (
+      members: DeskRow[],
+      services: CarrierAccount['services'] | undefined = carriers[0]?.services,
+    ) =>
+      shipTogetherDefaults(
+        members,
+        carriers.map((c) => (c.id === EVRI ? { ...c, services: services ?? [] } : c)),
+        150,
+      ).choice?.serviceCode;
+    const standard = paid({ code: 'STANDARD', level: 'standard' }, 1);
+    const nextDay = paid({ code: 'NEXT_DAY', level: 'next_day' }, 2);
+    expect(starts([standard, nextDay])).toBe('next_day');
+    expect(starts([standard, standard])).toBe('standard');
+    // Quicker than standard is met by the slowest service that is quick enough.
+    expect(starts([standard, paid({ code: 'EXPEDITED', level: 'expedited' }, 3)])).toBe('next_day');
+    // No carrier here does the same day: the fastest there is.
+    expect(starts([standard, paid({ code: 'SAME_DAY', level: 'same_day' }, 4)])).toBe('next_day');
+    // Nothing is guessed from a code we do not know, an order without one, or a booked day.
+    const unknown = paid({ code: 'SOMETHING_NEW', level: null }, 5);
+    const booked = paid({ code: 'SCHEDULED', level: 'scheduled' }, 6);
+    expect(starts([unknown, paid(null, 7), booked])).toBe('standard');
+    // A rule that asks for more than the buyers paid for still counts.
+    const ruled = row({
+      suggestion: {
+        carrier_account_id: EVRI,
+        service_code: 'signature',
+        rule_id: '0c0a1e9d-0000-4000-8000-0000000000f3',
+        rule_name: 'Signed for',
+      },
+    });
+    expect(starts([ruled, standard])).toBe('signature');
+    // Nothing is fast enough, and nothing faster than what the rule asks for: the rule's stays.
+    const slow = carriers[0]?.services.filter((s) => s.code !== 'next_day');
+    expect(starts([ruled, nextDay], slow)).toBe('signature');
+    // Nothing to choose from is nothing chosen.
+    expect(starts([nextDay], [])).toBeUndefined();
   });
 });
 

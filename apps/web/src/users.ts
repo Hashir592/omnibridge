@@ -303,6 +303,17 @@ export function peopleHandlers(
             },
             ip: request.ip,
           });
+          await p.console.audit(
+            platform.userId,
+            {
+              action: 'workspace.first_admin_invited',
+              workspaceId: params.workspaceId,
+              params: { invite_id: created.id },
+              ip: request.ip,
+            },
+            now(),
+            ctx,
+          );
           // A-002: queued in the same transaction, so the invite and its mail commit together.
           await p.notifier.invite({
             workspaceId: params.workspaceId,

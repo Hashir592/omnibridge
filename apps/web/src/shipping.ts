@@ -450,6 +450,7 @@ export function shippingHandlers(options?: ShippingOptions): Handlers<typeof shi
                 company_id: r.companyId,
                 placed_at: r.placedAt.toISOString(),
                 ship_by: iso(r.shipBy),
+                delivery_service: r.deliveryService,
                 item_count: r.itemCount,
                 total_gross_pence: Number(r.totalGrossPence),
                 flags: r.flags,

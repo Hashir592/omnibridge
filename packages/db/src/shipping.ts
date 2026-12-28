@@ -3,6 +3,8 @@ import {
   labelCostShares,
   nextOrderStatus,
   partialDispatchAllowed,
+  type DeliveryLevel,
+  type DeliveryService,
   type Notifier,
   type OrderStatus,
   type ShippingChannel,
@@ -12,6 +14,7 @@ import {
 } from '@omnibridge/core';
 import { sql, type Kysely, type RawBuilder, type Transaction } from 'kysely';
 import {
+  deliveryServiceOfRow,
   GROUP_FACTS,
   groupFactsOf,
   groupWarnings,
@@ -219,6 +222,8 @@ export interface DeskRow {
   companyId: string;
   placedAt: Date;
   shipBy: Date | null;
+  /** ORD-9: the delivery service the buyer paid for; null when the channel did not say. */
+  deliveryService: DeliveryService | null;
   itemCount: number;
   totalGrossPence: bigint;
   flags: OrderFlag[];
@@ -599,6 +604,8 @@ export class ShippingRepository {
           company_id: string;
           placed_at: Date;
           ship_by: Date | null;
+          delivery_service: string | null;
+          delivery_level: DeliveryLevel | null;
           gross_pence: string;
           oversold: boolean;
           unmapped: boolean;
@@ -619,7 +626,8 @@ export class ShippingRepository {
       >`
         WITH f AS (
           SELECT o.id, o.external_order_id, o.provider, o.channel_account_id, o.company_id,
-                 o.placed_at, o.ship_by, o.gross_pence, o.oversold, o.unmapped,
+                 o.placed_at, o.ship_by, o.delivery_service, o.delivery_level, o.gross_pence,
+                 o.oversold, o.unmapped,
                  o.address_shortened, o.address_changed_after_label,
                  CASE WHEN o.pii_deleted_at IS NULL THEN o.pii_ref END AS pii_ref,
                  CASE WHEN g.state = 'open' THEN o.order_group_id END AS group_id,
@@ -689,6 +697,7 @@ export class ShippingRepository {
             companyId: r.company_id,
             placedAt: r.placed_at,
             shipBy: r.ship_by,
+            deliveryService: deliveryServiceOfRow(r),
             itemCount: Number(r.items),
             totalGrossPence: BigInt(r.gross_pence),
             flags,

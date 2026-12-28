@@ -165,7 +165,7 @@ Amazon can ask for all Ads data of all sellers to go. We have **72 hours** from 
 
 1. Write down when the request came, from whom, and when the 72 hours end. Check that it really is from Amazon: call or write to our contact there, not to an address in the email.
 2. Tell Hashir and S1. Only Hashir says "go": this cannot be undone.
-3. Switch the Advertising module off for every workspace (platform console), so that nobody connects or uploads in between.
+3. **First** switch the Advertising module off for every workspace (platform console). From then on nobody connects or uploads, and a sign-in that is under way at Amazon at that moment is turned away when it comes back.
 4. On the server, from the OmniBridge folder, the way `first-operator.md` runs its command:
 
    ```bash
@@ -173,19 +173,19 @@ Amazon can ask for all Ads data of all sellers to go. We have **72 hours** from 
    ```
 
    It says how many accounts it ended. It ends every Ads account of the platform at once, without the 10 days. Nothing more is read from Amazon.
-5. The data goes with the next hourly run. After 2 hours, check that nothing is left. All three numbers must be 0:
+5. The data goes with the next hourly run. After 2 hours, check that nothing is left. All seven numbers must be 0:
 
    ```bash
    docker compose -p omnibridge -f infra/compose/compose.yaml exec -T db-main psql -U postgres -d omnibridge \
-     -c "SELECT (SELECT count(*) FROM app.ads_accounts WHERE deleted_at IS NULL) AS accounts, (SELECT count(*) FROM app.ads_profiles) AS profiles, (SELECT count(*) FROM app.ads_campaign_days) AS days"
+     -c "SELECT (SELECT count(*) FROM app.ads_accounts WHERE deleted_at IS NULL) AS accounts, (SELECT count(*) FROM app.ads_profiles) AS profiles, (SELECT count(*) FROM app.ads_campaign_days) AS days, (SELECT count(*) FROM app.ads_changes) AS edits, (SELECT count(*) FROM app.ads_campaign_drafts) AS drafts, (SELECT count(*) FROM app.ads_rules) AS rules, (SELECT count(*) FROM app.ads_reports) AS reports"
    ```
 
    If a number is not 0, look for failed jobs in the console. Profiles filled by uploaded files (`source` is `csv`) also count here: ask S1 whether the request covers them.
 6. Download the deletion certificates.
 7. **Then the backups** (ADR-120). The main backups of the last 14 days still hold the data. After this step we cannot go back to a day before the deletion; Hashir's "go" of step 2 covers that. Do it well before the 72 hours end.
 
-   1. Write down the time in UTC at which step 5 showed three times 0, for example `2027-03-01T14:05:00Z`.
-   2. On the server, make a fresh main backup, and check that it restores. The drill must end with `drill: done`:
+   1. Write down the time in UTC at which step 5 showed only zeros, for example `2027-03-01T14:05:00Z`.
+   2. **Wait at least one full minute after that time.** The time a backup carries and the moment it reads the database can be some seconds apart; the minute makes sure that the fresh one holds nothing old. Then, on the server, make a fresh main backup, and check that it restores. The drill must end with `drill: done`:
 
       ```bash
       infra/backup/main-6h.sh
@@ -315,6 +315,8 @@ A rule changes bids, budgets, states or negatives by itself, on the figures of t
 **Budgets by day of the week.** On its days, from midnight London time, the rule sets its budget. After them, and when it is switched off, changed or deleted, the usual budget goes back. If Amazon does not take that, it is tried again each day. A budget that a daily rule changed is left alone for 7 days here too (ADR-121): the rule's day passes without its budget, and the log says "changed in the last 7 days".
 
 - **The Advertising module is off for the workspace:** no rule runs, what a rule asked for and is not sent is not sent any more, and the usual budgets go back within about an hour. The rules stay on: they go on when the module is on again.
+- **The workspace is suspended:** the same as with the module off, and the rules go on by themselves when it is active again. Reading, stock numbers and tracking go on meanwhile.
+- **A client leaves: suspend the workspace first, close it the next day** (`support.md`, "A client leaves"). Once it is closed nothing is written to Amazon any more, so a budget that a weekday rule had set would stay.
 - Somebody changed the budget on one of those days: the rule leaves it, and that amount is the usual one from then on.
 - **After Disconnect or lost rights OmniBridge cannot put a budget back.** Tell the seller to look at the campaigns below in Amazon's console.
 

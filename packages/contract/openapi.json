@@ -5005,6 +5005,20 @@
         },
         "required": ["id", "order_ref"]
       },
+      "DeliveryLevelInput": {
+        "type": "string",
+        "enum": ["economy", "standard", "expedited", "next_day", "same_day", "scheduled"]
+      },
+      "DeliveryServiceInput": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "level": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryLevelInput" }, { "type": "null" }]
+          }
+        },
+        "required": ["code", "level"]
+      },
       "OrderRowInput": {
         "type": "object",
         "properties": {
@@ -5047,6 +5061,9 @@
               { "type": "null" }
             ]
           },
+          "delivery_service": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryServiceInput" }, { "type": "null" }]
+          },
           "shipping_status": { "type": ["string", "null"] },
           "tracking_state": {
             "anyOf": [
@@ -5081,6 +5098,7 @@
           "item_count",
           "total_gross_pence",
           "ship_by",
+          "delivery_service",
           "shipping_status",
           "tracking_state",
           "flags",
@@ -5373,6 +5391,9 @@
               { "type": "null" }
             ]
           },
+          "delivery_service": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryServiceInput" }, { "type": "null" }]
+          },
           "shipping_status": { "type": ["string", "null"] },
           "tracking_state": {
             "anyOf": [
@@ -5523,6 +5544,7 @@
           "item_count",
           "total_gross_pence",
           "ship_by",
+          "delivery_service",
           "shipping_status",
           "tracking_state",
           "flags",
@@ -6061,6 +6083,11 @@
         "type": "object",
         "properties": { "next": { "type": "string", "enum": ["workspace_picker", "app"] } },
         "required": ["next"]
+      },
+      "SignupStateInput": {
+        "type": "object",
+        "properties": { "open": { "type": "boolean" } },
+        "required": ["open"]
       },
       "SignupInfoInput": {
         "type": "object",
@@ -9526,9 +9553,10 @@
         "properties": {
           "code": { "type": "string" },
           "name": { "type": "string" },
-          "rank": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "rank": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "level": { "$ref": "#/components/schemas/DeliveryLevelInput" }
         },
-        "required": ["code", "name", "rank"]
+        "required": ["code", "name", "rank", "level"]
       },
       "CarrierAccountInput": {
         "type": "object",
@@ -9695,6 +9723,9 @@
               { "type": "null" }
             ]
           },
+          "delivery_service": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryServiceInput" }, { "type": "null" }]
+          },
           "item_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "total_gross_pence": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
           "flags": { "type": "array", "items": { "$ref": "#/components/schemas/OrderFlagInput" } },
@@ -9722,6 +9753,7 @@
           "company_id",
           "placed_at",
           "ship_by",
+          "delivery_service",
           "item_count",
           "total_gross_pence",
           "flags",
@@ -16339,6 +16371,21 @@
         "required": ["id", "order_ref"],
         "additionalProperties": false
       },
+      "DeliveryLevel": {
+        "type": "string",
+        "enum": ["economy", "standard", "expedited", "next_day", "same_day", "scheduled"]
+      },
+      "DeliveryService": {
+        "type": "object",
+        "properties": {
+          "code": { "type": "string", "minLength": 1, "maxLength": 100 },
+          "level": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryLevel" }, { "type": "null" }]
+          }
+        },
+        "required": ["code", "level"],
+        "additionalProperties": false
+      },
       "OrderRow": {
         "type": "object",
         "properties": {
@@ -16381,6 +16428,9 @@
               { "type": "null" }
             ]
           },
+          "delivery_service": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryService" }, { "type": "null" }]
+          },
           "shipping_status": { "type": ["string", "null"] },
           "tracking_state": {
             "anyOf": [
@@ -16415,6 +16465,7 @@
           "item_count",
           "total_gross_pence",
           "ship_by",
+          "delivery_service",
           "shipping_status",
           "tracking_state",
           "flags",
@@ -16725,6 +16776,9 @@
               { "type": "null" }
             ]
           },
+          "delivery_service": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryService" }, { "type": "null" }]
+          },
           "shipping_status": { "type": ["string", "null"] },
           "tracking_state": {
             "anyOf": [
@@ -16876,6 +16930,7 @@
           "item_count",
           "total_gross_pence",
           "ship_by",
+          "delivery_service",
           "shipping_status",
           "tracking_state",
           "flags",
@@ -17434,6 +17489,12 @@
         "type": "object",
         "properties": { "next": { "type": "string", "enum": ["workspace_picker", "app"] } },
         "required": ["next"],
+        "additionalProperties": false
+      },
+      "SignupState": {
+        "type": "object",
+        "properties": { "open": { "type": "boolean" } },
+        "required": ["open"],
         "additionalProperties": false
       },
       "SignupInfo": {
@@ -21005,9 +21066,10 @@
         "properties": {
           "code": { "type": "string" },
           "name": { "type": "string" },
-          "rank": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "rank": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "level": { "$ref": "#/components/schemas/DeliveryLevel" }
         },
-        "required": ["code", "name", "rank"],
+        "required": ["code", "name", "rank", "level"],
         "additionalProperties": false
       },
       "CarrierAccount": {
@@ -21181,6 +21243,9 @@
               { "type": "null" }
             ]
           },
+          "delivery_service": {
+            "anyOf": [{ "$ref": "#/components/schemas/DeliveryService" }, { "type": "null" }]
+          },
           "item_count": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
           "total_gross_pence": { "type": "integer", "minimum": 0, "maximum": 1000000000 },
           "flags": { "type": "array", "items": { "$ref": "#/components/schemas/OrderFlag" } },
@@ -21208,6 +21273,7 @@
           "company_id",
           "placed_at",
           "ship_by",
+          "delivery_service",
           "item_count",
           "total_gross_pence",
           "flags",
@@ -24617,7 +24683,12 @@
           "companyScoped": false
         },
         "responses": {
-          "204": { "description": "Default Response" },
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/SignupState" } }
+            }
+          },
           "4XX": {
             "description": "Client error (RFC 9457 problem)",
             "content": {

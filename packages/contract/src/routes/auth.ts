@@ -364,18 +364,20 @@ export const signOutEverywhere = defineRoute({
 // ---- Open sign-up (T-0205: TEN-8) -----------------------------------------------------------------
 
 /*
- * Only while the platform flag `public_signup` is on. While it is off every route here answers 404
- * and nothing is made: the page then shows "Request access".
+ * Only while the platform flag `public_signup` is on. While it is off the first route says so, every
+ * other one here answers 404 and nothing is made: the page then shows "Request access".
  */
 const SignupToken = z.string().min(16).max(128);
 
-/** Whether open sign-up is on: 204, or 404. */
+export const SignupStateSchema = z.object({ open: z.boolean() }).meta({ id: 'SignupState' });
+
+/** Whether open sign-up is on. Always 200: the sign-in page asks it on every visit. */
 export const getSignup = defineRoute({
   id: 'getSignup',
   method: 'GET',
   path: '/auth/signup',
   summary: 'Whether open sign-up is on',
-  responses: { 204: NoBody },
+  responses: { 200: SignupStateSchema },
   auth: 'public',
   ...outsideTabs,
 });

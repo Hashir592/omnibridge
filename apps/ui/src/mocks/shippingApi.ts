@@ -28,7 +28,7 @@ import type {
 import { addCarrierConnection, carrierSeeds, reauthoriseCarrier } from './connections.ts';
 import { orders } from './data.ts';
 import { orderDetail } from './detail.ts';
-import { computeGroups, groupNotes } from './groups.ts';
+import { computeGroups, deliveryService, groupNotes } from './groups.ts';
 import { uid } from './ids.ts';
 import { channelOn, currentSession } from './session.ts';
 import type { OrderRow } from './types.ts';
@@ -40,13 +40,13 @@ const EVRI_CODE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 
 const SERVICES: Record<'evri' | 'dpd', CarrierAccount['services']> = {
   evri: [
-    { code: 'standard', name: 'Evri Standard', rank: 0 },
-    { code: 'signature', name: 'Evri Signature', rank: 1 },
-    { code: 'next_day', name: 'Evri Next Day', rank: 2 },
+    { code: 'standard', name: 'Evri Standard', rank: 0, level: 'standard' },
+    { code: 'signature', name: 'Evri Signature', rank: 1, level: 'standard' },
+    { code: 'next_day', name: 'Evri Next Day', rank: 2, level: 'next_day' },
   ],
   dpd: [
-    { code: 'next_day', name: 'DPD Next Day', rank: 2 },
-    { code: 'saturday', name: 'DPD Saturday', rank: 3 },
+    { code: 'next_day', name: 'DPD Next Day', rank: 2, level: 'next_day' },
+    { code: 'saturday', name: 'DPD Saturday', rank: 3, level: 'next_day' },
   ],
 };
 
@@ -304,6 +304,7 @@ function deskRows(p: URLSearchParams): DeskRow[] {
         company_id: o.companyId,
         placed_at: o.placedAt,
         ship_by: o.shipBy,
+        delivery_service: deliveryService(o),
         item_count: o.itemCount,
         total_gross_pence: o.totalPence,
         flags: o.flags,

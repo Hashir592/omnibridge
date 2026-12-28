@@ -54,6 +54,9 @@ it('[PLAT-2] [PLAT-3] retains only valid audit filters and paging on a shared li
 
 it('[PLAT-2] labels platform actions and handles a new action without printing code names', () => {
   for (const code of Object.keys(ACTIONS)) expect(actionLabel(code)).not.toMatch(/[_.]/);
+  for (const code of ['workspace.created', 'company.created', 'workspace.first_admin_invited']) {
+    expect(ACTIONS, code).toHaveProperty([code]);
+  }
   expect(actionLabel('platform.future_action')).toBe('Recorded an action on the platform');
 });
 

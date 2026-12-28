@@ -45,6 +45,8 @@ export type AdsOptions = Pick<ConnectionOptions, 'connections' | 'logger' | 'now
     states: Pick<OAuthStateRepository, 'create' | 'createForNewAds' | 'take' | 'takeNew'>;
   };
   ads: AdsConnectOptions;
+  /** PLAT-2: whether the Advertising module is on. The return from Amazon has no route check. */
+  moduleOn(ctx: TenantContext): Promise<boolean>;
 };
 
 type AdsConnectHandlers = Pick<
@@ -62,7 +64,7 @@ const notFound = () => new ApiError({ status: 404, code: 'not_found' });
 /** The return address registered at Amazon. The exchange must name the same one. */
 export const adsCallback = (appOrigin: string) => `${appOrigin}/connect/amazon-ads/callback`;
 
-async function begin(o: AdsOptions, state: string) {
+async function begin(o: Omit<AdsOptions, 'moduleOn'>, state: string) {
   const url = await consentPage(o.oauth.flows, 'amazon_ads', state, adsCallback(o.oauth.appOrigin));
   return {
     status: 200 as const,
@@ -73,7 +75,7 @@ async function begin(o: AdsOptions, state: string) {
 
 /** Re-authorise: `startAuthorisation` on an Ads account. */
 export async function reauthoriseAds(
-  o: AdsOptions,
+  o: Omit<AdsOptions, 'moduleOn'>,
   tenant: TenantContext,
   input: { accountId: string; userId: string },
 ) {
@@ -179,10 +181,12 @@ export function adsConnectHandlers(options?: AdsOptions): AdsConnectHandlers {
       const taken = await o.oauth.tenancy.runWorkspace({ workspaceId }, async (ctx) => ({
         fresh: await o.oauth.states.takeNew(ctx, state, now(), 'amazon_ads'),
         again: await o.oauth.states.take(ctx, state, 'amazon_ads', now()),
+        on: await o.moduleOn(ctx),
       }));
       const userId = taken.fresh?.userId ?? taken.again?.userId;
       if (userId === undefined) return ended('error=state_invalid');
       if (query.error !== undefined || code === undefined) return ended('error=access_denied');
+      if (!taken.on) return ended('error=module_off');
 
       let grant;
       try {
@@ -208,6 +212,8 @@ export function adsConnectHandlers(options?: AdsOptions): AdsConnectHandlers {
           async (ctx, access) => {
             // Only an admin who is still one may connect an account (Connections is admin-only).
             if (access.role !== 'admin') throw new ReturnRefused('forbidden');
+            // Switched off while Amazon answered: nothing of it is kept.
+            if (!(await o.moduleOn(ctx))) throw new ReturnRefused('module_off');
             const at = now();
             const account = await (taken.fresh === undefined
               ? sameAccount(ctx, taken.again?.channelAccountId ?? '')

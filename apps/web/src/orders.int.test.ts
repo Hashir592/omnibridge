@@ -296,6 +296,28 @@ describe('orders: list, detail, export, returns and same-buyer groups (T-1002)',
     await Promise.all([main.container.stop(), pii.container.stop()]);
   });
 
+  it('[ORD-9] an order says which delivery service its buyer paid for, on the list and on its page', async () => {
+    const at = '2026-11-20T09:00:00Z';
+    const [paid, none] = [
+      await place(accX, 'SVC-1', at, null, {
+        deliveryService: { code: 'EXPEDITED', level: 'expedited' },
+      }),
+      await place(accX, 'SVC-2', at, null),
+    ];
+    const want = [
+      { id: paid, delivery_service: { code: 'EXPEDITED', level: 'expedited' } },
+      { id: none, delivery_service: null },
+    ];
+    for (const w of want) {
+      expect((await get(admin, `/api/orders/${w.id}`)).json()).toMatchObject(w);
+    }
+    const listed = await rows(admin, '/api/orders?q=SVC-');
+    expect(listed.sort((a, b) => a.order_ref.localeCompare(b.order_ref))).toMatchObject(want);
+    await mainRoot.query(`UPDATE app.orders SET status = 'cancelled' WHERE id = ANY ($1)`, [
+      [paid, none],
+    ]);
+  });
+
   it('[AT-26][ORD-9][SHP-9] 23:59 and 00:01 London on one account form one group; two accounts or another name do not', async () => {
     const ada = buyer('Ada Group');
     const first = await place(accX, 'G-2359', '2026-11-20T23:59:00Z', ada);

@@ -11,6 +11,7 @@ import {
   RecurringRepository,
   Tenancy,
   WorkspaceDataKeys,
+  WorkspaceRepository,
   type MainDbHandle,
 } from '@omnibridge/db';
 import {
@@ -19,6 +20,7 @@ import {
   seedFinance,
   seedLaunch,
   seedLaunchModules,
+  seedSetupSkipped,
 } from '@omnibridge/db/seed';
 import pg from 'pg';
 import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
@@ -144,6 +146,37 @@ describe('DEV ONLY seed [USR-4]', () => {
       website_connector: true,
       advertising: false,
     });
+  });
+
+  it('[TEN-9] the demo admin signs in to the app, not to the set-up page', async () => {
+    await seedLaunch(main.db);
+    const deps = {
+      db: main.db,
+      workspaceId: LAUNCH_WORKSPACE_ID,
+      keyring,
+      hmacKey: Buffer.alloc(32, 3),
+      passwords: new Passwords(),
+    };
+    await seedDemoUser(deps);
+    await seedDemoUser({ ...deps, user: DEV_ONLY_DEMO_CHILD });
+    const left = async () => {
+      const setup = await new Tenancy(main.db).runWorkspace(
+        { workspaceId: LAUNCH_WORKSPACE_ID },
+        (ctx) => new WorkspaceRepository(main.db).setup(ctx, new Date()),
+      );
+      return Object.entries(setup ?? {}).flatMap(([step, s]) =>
+        s.done || s.skipped ? [] : [step],
+      );
+    };
+    expect(await left()).toEqual(['channels', 'carriers']);
+    const owner = createMainDb({ ...cluster.connection('ob_owner'), max: 1 });
+    try {
+      await seedSetupSkipped(owner.db);
+      await seedSetupSkipped(owner.db); // a re-run changes nothing
+    } finally {
+      await owner.destroy();
+    }
+    expect(await left()).toEqual([]);
   });
 
   it('[PLAT-2] the seed gives the console API usage rows, once', async () => {

@@ -228,9 +228,7 @@ const signupLinks = new Map([
 const unavailable = () => problem(404, 'not_found', 'link_unusable');
 
 export const authHandlers = [
-  http.get('*/api/auth/signup', () =>
-    signupOpen() ? new HttpResponse(null, { status: 204 }) : unavailable(),
-  ),
+  http.get('*/api/auth/signup', () => HttpResponse.json({ open: signupOpen() })),
   http.post('*/api/auth/signup', async ({ request }) => {
     if (!signupOpen()) return unavailable();
     const { email } = (await request.json()) as { email: string };

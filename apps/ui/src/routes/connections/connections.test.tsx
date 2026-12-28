@@ -259,7 +259,13 @@ describe('bulk confirmation', () => {
 describe('OAuth return', () => {
   it('[INT-4] has its own message for every error the callback sends', () => {
     const generic = 'The account could not be connected. Try again.';
-    for (const code of ['access_denied', 'state_invalid', 'exchange_failed', 'forbidden']) {
+    for (const code of [
+      'access_denied',
+      'state_invalid',
+      'exchange_failed',
+      'forbidden',
+      'module_off',
+    ]) {
       const r = oauthReturn({ error: code });
       expect(r?.ok).toBe(false);
       expect(r && !r.ok && r.text).not.toBe(generic);

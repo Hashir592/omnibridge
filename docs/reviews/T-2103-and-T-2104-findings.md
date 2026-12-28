@@ -52,21 +52,21 @@ A temporary test on a real database and the real pg-boss: 300 jobs of five kinds
 - **Area/IDs:** `#labelled` in `packages/db/src/order-reads.ts`; SHP-9, ORD-9
 - **Evidence:** One account with 25,000 labelled orders over 60 days and 400 waiting. A regroup takes 0.16 s. When one of the waiting orders is 60 days old it takes 2.7 s. The query then reads every labelled order since that day and compares each with up to 401 waiting ones (9.5 million comparisons, 2.5 s in `EXPLAIN ANALYZE`). In `applyGroups` this runs after the account's open orders are locked, up to once a minute, so labels and dispatches of that account wait for it. No figure is wrong. The size is above the plan's 100,000 orders a year.
 - **Required fix:** Look only near the waiting orders: for each London day that has one, the labelled orders of that day and 25 hours around it, by the index on `placed_at`. The result stays the same. Test it with one old order, by the plan or by the rows read.
-- **Resolution:** (S3 fills in)
+- **Resolution:** fixed in T-2105. `#labelled` now builds the spans of 25 hours around the waiting orders, joins those that overlap, and reads only them, by `orders_placed`. The result is the same. Test in `order-groups.int.test.ts`: with one order of 60 days it read 3,050 rows, now under 600.
 
 ## F-M21-T2104-02 — Minor — A restored copy can still show "Same buyer as" for a buyer record that is gone
 
 - **Area/IDs:** `infra/backup/apply-account-deletions.sql`; SHP-9, DEL-2, invariant 10
 - **Evidence:** An order linked to an earlier one, then the script run with a journal line for the earlier buyer record. After an erasure the link is hidden, but the ID is still stored. After an eBay deletion notice or an expiry the link is stored **and shown**. The next regroup of the account clears it in all three cases, and that comes only with the next change to one of its orders. It is an order ID, no buyer detail.
 - **Required fix:** In the same script, for every `pii_ref` line of the journal, whatever its trigger: set `same_buyer_order_id` to null on the order with that record and on each order that names it. A test for the three triggers.
-- **Resolution:** (S3 fills in)
+- **Resolution:** fixed in T-2105. `apply-account-deletions.sql` clears the link for every `pii_ref` line, whatever its trigger, on the order itself and on each one that names it. Test in `account-deletion.int.test.ts` for the three triggers, run twice, with a neighbour that keeps its link.
 
 ## F-M03-T0337-01 — Major — `main` is red since #336: the sign-in page asks for something that answers 404
 
 - **Area/IDs:** `apps/ui/src/auth/onboarding.ts:14`, `getSignup` in `packages/contract/src/routes/auth.ts`; USR-4, PERM-1 (outside T-2103 and T-2104)
 - **Evidence:** CI runs 52094545445 (`0350e6dc`) and 52095772216 (`4c052d03`), the same two tests in `tests/e2e/shell.spec.ts` (lines 123 and 197), also on their retry: `404: GET /api/auth/signup`. Sign-up is off, so the server answers 404, as the contract says. The page asks on every visit, and the browser logs an error each time. The tests are right to refuse that. It is not a chance failure: every pull request with the full gate will be red too. #336 did not show it, because a change to the UI alone skips the browser tests on the real stack.
 - **Required fix:** `GET /auth/signup` answers 200 with whether sign-up is open, and the page and its mock read that. The other sign-up routes stay 404 while it is off. Do not loosen the two tests.
-- **Resolution:** (filled in by the session that S1 names)
+- **Resolution:** fixed by S3 in the contract PR of T-2105 (#340), as S4 asked. `GET /auth/signup` always answers 200 with `{ open }`; the page (`apps/ui/src/auth/onboarding.ts`) and its mock read that. The other sign-up routes still answer 404 while it is off. `tests/e2e/shell.spec.ts` is as it was. Tests: `auth.int.test.ts` (both answers), `apps/ui/src/auth/onboarding.test.tsx`.
 
 ## Note, read in the code and not tried
 

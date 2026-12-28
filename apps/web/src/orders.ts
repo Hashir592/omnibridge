@@ -155,6 +155,7 @@ function rowBody(r: OrderListRow, masked: ReadonlyMap<string, Record<string, str
     item_count: r.itemCount,
     total_gross_pence: n(r.grossPence),
     ship_by: iso(r.shipBy),
+    delivery_service: r.deliveryService,
     shipping_status: r.shipping === null ? null : shippingStatus(r.shipping),
     tracking_state: r.trackingState,
     flags: r.flags,
