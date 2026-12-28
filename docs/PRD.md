@@ -124,7 +124,7 @@ The hierarchy is Platform → Workspace → Company → Channel account. Inside 
 
 - **TEN-7** v1 onboarding is **invite-only**. A platform admin creates a workspace and invites its first admin by email. The invite link expires in 72 hours **\[Claude default\]**.
 - **TEN-8** Open self sign-up MUST be built (sign-up page, email verification, workspace creation wizard) but sit behind a platform feature flag `public_signup`, **off** at launch. Before it is switched on for the first time: an operator approves each workspace that signed itself up, and the limits of ADR-122 (3) are in place.
-- **TEN-9** First-run wizard for a new workspace admin: set up MFA → create companies → connect channels → connect carriers → invite users. Each step can be skipped and resumed.
+- **TEN-9** First-run wizard for a new workspace admin: set up MFA → create companies → connect channels → connect carriers → invite users. Each step can be skipped and resumed. It opens by itself only while the workspace has no company (ADR-123).
 - **TEN-10** Billing is not built. The schema MUST include a `plan` field on the workspace (value `free_internal` at launch) and a place for limits (`max_channel_accounts`, `max_users`), enforced only if set.
 
 ### 2.3 Accounts and login
@@ -257,7 +257,7 @@ FBA listings and FBA orders are shown read-only. OmniBridge never writes FBA sto
 
 ### 3.3 eBay APIs
 
-- **EBAY-1** One eBay developer keyset registered by the Operator. Each company connects its eBay account(s) through eBay OAuth consent as "Your Users". The keyset is never shared.
+- **EBAY-1** One eBay developer keyset registered by the Operator. Each company connects its eBay account(s) through eBay OAuth consent as "Your Users". The keyset is never shared. One eBay shop is one account: eBay's fixed user ID is read after each sign-in, the same shop is not connected twice, and signing in again with another shop is refused (ADR-123).
 - **EBAY-2** **Gate before any production call:** the Marketplace Account Deletion endpoint `https://app.omnibridge.co.uk/webhooks/ebay/account-deletion` must be live and subscribed. Its rules:
   - It uses a verification token of 32–80 characters.
   - It answers the challenge `GET` with JSON `{"challengeResponse": SHA-256 hex of challengeCode + verificationToken + endpoint}`, with no byte-order mark.
@@ -485,7 +485,7 @@ Each module below is one tab, except Catalogue and Inventory, which share the St
   2. Confirm parcel count and weight. Weight defaults to the sum of SKU weights plus a packaging allowance setting.
   3. Create the labels.
   4. Get one merged print file in the workspace's label format.
-- **SHP-3** Shipping rules are an ordered list per workspace. Each rule has conditions (channel, company, total weight range, item count, destination postcode prefix) and an action (carrier account + service). The first match wins, and a manual override is always allowed **\[Claude default\]**.
+- **SHP-3** Shipping rules are an ordered list per workspace. Each rule has conditions (channel, company, total weight range, item count, destination postcode prefix) and an action (carrier account + service). The first match wins, and a manual override is always allowed **\[Claude default\]**. When the buyer paid for a delivery faster than standard, the label starts with a service that is fast enough and says why (ADR-123).
 - **SHP-4** On label creation: the order goes to Label created, then Dispatched (setting `auto_dispatch_on_label`, default on **\[Claude default\]**). Stock moves and the tracking job is queued.
 - **SHP-5** Reprint fetches the existing label. "Void" marks it void in OmniBridge, returns the order to Awaiting dispatch and adds it to the reconcile list. It never calls a carrier void that does not exist.
 - **SHP-6** Optional packing slip PDF (setting): order ref, items, quantities, and the delivery name and address rendered on demand. It is never stored.
