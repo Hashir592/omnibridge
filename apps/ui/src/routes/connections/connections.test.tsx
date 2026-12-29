@@ -5,6 +5,7 @@ import type { BulkPreview, Connection, ConnectionDetail } from '../../auth/api.t
 import { BulkConfirmDialog } from '../../components/BulkConfirmDialog.tsx';
 import { MaintenanceLine, PausedLine } from '../../components/PausedLine.tsx';
 import { bulkConfirmProblem } from '../../lib/connections.ts';
+import { EbaySignInLine } from './ebay.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { canAuthorise, kindOf, oauthReturn, usageLine } from './rules.ts';
 
@@ -25,6 +26,7 @@ function connection(over: Partial<Connection> = {}): Connection {
     consecutive_auth_failures: 2,
     usage_today: [{ api: 'sell.fulfillment', calls: 4_120, cap: 5_000 }],
     kill_switch: { paused: false, paused_at: null },
+    ebay_sign_in: null,
     ...over,
   };
 }
@@ -48,6 +50,59 @@ function card(c: Connection, onKill = vi.fn()) {
   );
   return onKill;
 }
+
+describe('One eBay shop is one account (ADR-123)', () => {
+  const line = (over: Partial<Connection>, names: Record<string, string> = {}) => {
+    cleanup();
+    render(<EbaySignInLine c={connection(over)} nameOf={(id) => names[id]} />);
+    return document.body.textContent;
+  };
+  const refused = (state: 'already_connected' | 'connected_elsewhere' | 'other_shop') => ({
+    status: 'disconnected' as const,
+    ebay_sign_in: { state, account_id: null },
+  });
+
+  it('[EBAY-1] says which account the shop already is, and to connect it from there', () => {
+    const first = '5a1e9d3c-7f20-4e8a-b1c4-000000000013';
+    const twice = {
+      status: 'disconnected' as const,
+      ebay_sign_in: { state: 'already_connected' as const, account_id: first },
+    };
+    expect(line(twice, { [first]: 'eBay · main' })).toBe(
+      'You signed in to a shop that is already here as eBay · main. Nothing was saved. Use that account: if it is disconnected, connect it again from there.',
+    );
+    // An account the reader may not see is not named.
+    expect(line(twice)).toBe(
+      'You signed in to a shop that is already here as another account. Nothing was saved. Use that account: if it is disconnected, connect it again from there.',
+    );
+  });
+
+  it('[EBAY-1] a shop connected in another workspace: the same neutral words as Amazon’s, never where', () => {
+    const text = line(refused('connected_elsewhere'));
+    expect(text).toBe('This eBay shop is already connected to OmniBridge. Nothing was saved.');
+    expect(text).not.toMatch(/workspace|company|another/i);
+  });
+
+  it('[EBAY-4] another shop than the account’s own: what stayed, and what to do', () => {
+    expect(line(refused('other_shop'))).toBe(
+      'You signed in to a different eBay shop from this one. Nothing of that shop was read, and this account keeps its data. Connect again and sign in as this shop.',
+    );
+  });
+
+  it('[EBAY-4] while eBay is asked, the card says so; a proven account, and one that must sign in again, say nothing', () => {
+    const checking = { state: 'checking' as const, account_id: null };
+    expect(line({ ebay_sign_in: checking })).toBe(
+      'Checking with eBay which shop this is. Orders and listings are read after that.',
+    );
+    expect(line({ ebay_sign_in: checking, status: 'needs_reauth' })).toBe('');
+    expect(line({ ebay_sign_in: null })).toBe('');
+  });
+
+  it('[TEN-10] the sign-in answers that eBay shares with Amazon do not speak of Amazon', () => {
+    const answer = oauthReturn({ error: 'account_limit' });
+    expect(answer?.ok === false && answer.text).not.toContain('Amazon');
+  });
+});
 
 describe('Connections card', () => {
   it('[INT-4] shows provider, company, status, last call, last refresh, failures, usage and kill switch', () => {

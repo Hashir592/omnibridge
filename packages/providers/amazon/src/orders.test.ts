@@ -112,8 +112,9 @@ describe('Amazon orders v2026-01-01 (T-1801)', () => {
         'NEXT_DAY',
         'SAME_DAY',
         'SCHEDULED',
-        // Faster than standard, but which of ours is not ours to say.
+        // ADR-123: two days is quicker than Amazon's standard and slower than its next day.
         'SECOND_DAY',
+        // Faster than standard, but which of ours is not ours to say.
         'PRIORITY',
         'SOMETHING_NEW',
       ].map((code) => service(code)),
@@ -124,7 +125,7 @@ describe('Amazon orders v2026-01-01 (T-1801)', () => {
       { code: 'NEXT_DAY', level: 'next_day' },
       { code: 'SAME_DAY', level: 'same_day' },
       { code: 'SCHEDULED', level: 'scheduled' },
-      { code: 'SECOND_DAY', level: null },
+      { code: 'SECOND_DAY', level: 'expedited' },
       { code: 'PRIORITY', level: null },
       { code: 'SOMETHING_NEW', level: null },
     ]);

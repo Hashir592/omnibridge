@@ -94,6 +94,18 @@ describe('CI workflow and gate', () => {
     expect(laneOf([])).toBe('full');
   });
 
+  // ADR-123: a change of the UI alone once broke the setup run on main.
+  it('[SEC-4] the ui lane builds the stack and runs its end-to-end tests beside the ui tests, and needs both', () => {
+    const job = (name: string) =>
+      new RegExp(`\\n  ${name}:\\n([\\s\\S]*?)(?=\\n  [\\w-]+:\\n|$)`).exec(workflow)?.[1] ?? '';
+    const runsOn = "if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'ui'";
+    expect(job('ui')).toContain(runsOn);
+    expect(job('stack')).toContain(runsOn);
+    // Beside the ui tests, not after them.
+    expect(job('stack')).toContain('needs: changes\n');
+    expect(workflow).toContain('ui) [[ "$UI" == success && "$STACK" == success ]] ;;');
+  });
+
   // ADR-056
   it('[SEC-4] the ui lane runs static checks, unit tests, the ui project and gitleaks', () => {
     const ui = /if \[\[ "\$mode" == ui \]\]; then\n\s+for name in ([\w -]+); do/.exec(verify)?.[1];

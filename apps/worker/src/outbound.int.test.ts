@@ -12,6 +12,7 @@ import {
   EbayBudgetRepository,
   EbayRateLimitRepository,
   EbayRevisionGuard,
+  EbayShopRepository,
   JobLeaseRepository,
   migrateMain,
   NotificationRepository,
@@ -30,6 +31,7 @@ import {
   AuthFailed,
   ProviderHttp,
   runIncrementalSync,
+  runOutboundSend,
   type OutboundPorts,
 } from '@omnibridge/provider-kit';
 import { buildMockServer } from '@omnibridge/provider-mocks';
@@ -40,6 +42,7 @@ import { startRoleCluster, type RoleCluster } from '@omnibridge/testkit';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createProviderGovernor } from './governor.ts';
+import { gateEbayAccounts, provenEbayCredentials } from './ebay-first-call.ts';
 import { ebayHourlyHandler } from './ebay-hourly.ts';
 import { outboundOperations, outboundSendHandler } from './outbound.ts';
 
@@ -268,6 +271,67 @@ describe('outbound writes, switches and governors against the eBay mock (SAFE-2,
     const before = pushes.length;
     expect(await send(ws, id)).toEqual({ paused: 'kill_switch' });
     expect(pushes).toHaveLength(before);
+  });
+
+  it('[EBAY-1][EBAY-4] a write for an account whose shop is not proven yet waits with no attempt spent; proven, it goes; refused, it fails', async () => {
+    const shops = new EbayShopRepository(db.db, { environment: 'mock' });
+    const gated: OutboundPorts = {
+      ...ports,
+      accounts: gateEbayAccounts(connections()),
+      credentials: provenEbayCredentials(ports.credentials, shops),
+    };
+    const through = (ws: { id: string }, writeId: string) =>
+      runOutboundSend(
+        gated,
+        outboundOperations({
+          ebay,
+          website: () => Promise.reject(new Error('no website here')),
+        }),
+        { workspaceId: ws.id, writeId },
+      );
+    const ws = await workspace();
+    const { id } = await enqueue(ws);
+    const before = pushes.length;
+    sent.length = 0;
+    const at = Date.now();
+    expect(await through(ws, id)).toEqual({ deferred: 'sign_in' });
+    expect(pushes).toHaveLength(before);
+    expect(await inWs(ws.id, (ctx) => writes().get(ctx, id))).toMatchObject({
+      state: 'pending',
+      attempts: 0,
+    });
+    expect(sent.map((s) => s.writeId)).toEqual([id]);
+    const wait = (sent[0]?.startAfter?.getTime() ?? 0) - at;
+    expect(wait).toBeGreaterThanOrEqual(60_000);
+    expect(wait).toBeLessThanOrEqual(5 * 60_000);
+
+    // The first call proves the shop: the same write goes, once.
+    await inWs(ws.id, async (ctx) => {
+      const held = await new AccountCredentials(
+        db.db,
+        new CredentialRepository({ keyring, logger }),
+      ).readCurrent(ctx, ws.account, 'ebay');
+      expect(
+        await shops.confirm(ctx, {
+          channelAccountId: ws.account,
+          shopId: `shop-${ws.account}`,
+          credentialId: held?.id ?? '',
+        }),
+      ).toEqual({ outcome: 'confirmed' });
+    });
+    expect(await through(ws, id)).toEqual({ sent: true });
+    expect(pushes).toHaveLength(before + 1);
+
+    // Refused: its sign-in is deleted, so a write has nowhere to go, as after Disconnect.
+    const second = await enqueue(ws, 'MOCK-SKU-2');
+    await inWs(ws.id, (ctx) =>
+      new AccountCredentials(db.db, new CredentialRepository({ keyring, logger })).removeAll(
+        ctx,
+        ws.account,
+      ),
+    );
+    expect(await through(ws, second.id)).toEqual({ failed: 'provider.disconnected' });
+    expect(pushes).toHaveLength(before + 1);
   });
 
   it('[SAFE-3] maintenance stops writes in every workspace while reads go on', async () => {

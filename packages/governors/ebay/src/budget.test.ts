@@ -125,4 +125,18 @@ describe('eBay governor (RL-2, EBAY-8)', () => {
       'sell.inventory': 900_000,
     });
   });
+
+  it('[EBAY-1][EBAY-8] the read of the seller’s own ID counts in the budget, under eBay’s own name for it', () => {
+    expect(EBAY_DAILY_CAPS['commerce.identity']).toBe(5_000);
+    const read = (resource: string, limit: number) => ({
+      apiContext: 'commerce',
+      apiName: 'identity',
+      resource,
+      limit,
+      timeWindowS: 86_400,
+    });
+    expect(
+      capsFromRates([read('commerce.identity.user', 3_000), read('commerce.identity.other', 10)]),
+    ).toEqual({ 'commerce.identity': 3_000 });
+  });
 });

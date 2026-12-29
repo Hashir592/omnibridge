@@ -106,6 +106,7 @@ const connection = (status: Connection['status']): Connection => ({
   consecutive_auth_failures: 0,
   usage_today: [],
   kill_switch: { paused: false, paused_at: null },
+  ebay_sign_in: null,
 });
 
 describe('Connect Amazon', () => {

@@ -306,6 +306,37 @@ describe('the order polls of each account (CAP-6, WEB-4)', () => {
     ]);
   });
 
+  it('[EBAY-1][EBAY-4] an eBay account whose shop is not proven yet gets its first call in each 5-minute slot, and nothing else', async () => {
+    const jobs: [string, string][] = [];
+    await ordersSyncAccountsHandler({
+      connections: {
+        list: () =>
+          Promise.resolve([
+            {
+              id: 'E',
+              provider: 'ebay',
+              status: 'active',
+              ebaySignIn: { state: 'checking', accountId: null },
+            },
+            {
+              id: 'X',
+              provider: 'ebay',
+              status: 'disconnected',
+              ebaySignIn: { state: 'other_shop', accountId: null },
+            },
+          ] as never),
+      },
+      queue: {
+        send: (job, input) => {
+          jobs.push([job.type, input.idempotencyKey]);
+          return Promise.resolve({ id: 'j', created: true });
+        },
+      },
+      now: () => new Date('2026-12-29T10:07:00Z'),
+    })({ ctx: { workspaceId: 'w', companyIds: [] } } as never);
+    expect(jobs).toEqual([['ebay.first_call', 'ebay.first_call:E:2026-12-29T10:05']]);
+  });
+
   it('[WEB-4][CAP-6] eBay is read every 5 minutes; a website once a night, from 02:00 London time', async () => {
     const keys: string[] = [];
     const run = (now: string) =>
