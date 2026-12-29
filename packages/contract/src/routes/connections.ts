@@ -199,7 +199,8 @@ export const startAuthorisation = defineRoute({
 /**
  * The `error` the OAuth return puts on /connections (success puts `connected=<account id>`):
  * - access_denied: the seller declined on the provider page, or the provider sent an error;
- * - state_invalid: the link expired (10 minutes), was used already, or is not ours;
+ * - state_invalid: the link expired (10 minutes), was used already, or is not ours; for eBay also
+ *   when the account's data was deleted, so that only a new account can be connected (EBAY-11);
  * - exchange_failed: the provider's token call failed; trying again may work;
  * - forbidden: the user is no longer an admin of that workspace, so nothing was stored;
  * - already_connected: Amazon only: this seller account is already connected to OmniBridge. It says
