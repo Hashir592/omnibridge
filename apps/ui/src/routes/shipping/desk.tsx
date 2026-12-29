@@ -44,6 +44,7 @@ import {
   isSuggested,
   kg,
   parseChoice,
+  serviceNote,
   serviceOptions,
   splitParcels,
   startingChoice,
@@ -720,18 +721,19 @@ function LabelPanel(props: {
       }
     >
       <p className="px-5 pt-3 text-xs text-ink-muted">
-        Service and weight come from your shipping rules. Change any row before creating.
+        Check the service and weight for each order before creating labels.
       </p>
       <ul className="mt-2 max-h-[420px] overflow-y-auto px-5">
         {rows.map((r) => {
           const s = get(r);
+          const note = serviceNote(r, carriers, s.choice);
           return (
             <li key={r.order_id} className="border-b border-divider py-2.5 last:border-0">
               <div className="grid grid-cols-[minmax(0,1fr)_150px_76px] items-center gap-2">
                 <span className="min-w-0">
                   <span className="ref block truncate text-13 font-medium">{r.order_ref}</span>
                   <span className="block truncate text-xs text-ink-muted">
-                    {isSuggested(r, s.choice ? parseChoice(s.choice) : null)
+                    {note || isSuggested(r, s.choice ? parseChoice(s.choice) : null)
                       ? (r.suggestion?.rule_name ?? '')
                       : 'Changed by you'}
                   </span>
@@ -760,6 +762,7 @@ function LabelPanel(props: {
                   <span className="pl-1 text-xs text-ink-muted">kg</span>
                 </label>
               </div>
+              {note && <p className="mt-1 text-xs text-ink-muted wrap-anywhere">{note}</p>}
               {r.flags.includes('address_shortened') && (
                 <ShortenedCheck
                   ref_={r.order_ref}
@@ -986,11 +989,12 @@ function Single(props: {
             className={cn(field, 'mt-1.5 font-normal text-ink')}
           />
           <span className="mt-1 block font-normal">
-            {r.suggestion
-              ? isSuggested(r, choice)
-                ? `Chosen by the rule “${r.suggestion.rule_name}”.`
-                : `Changed by you; the rule “${r.suggestion.rule_name}” suggested another service.`
-              : 'No shipping rule matched; choose a service.'}
+            {serviceNote(r, props.carriers, s.choice) ??
+              (r.suggestion
+                ? isSuggested(r, choice)
+                  ? `Chosen by the rule “${r.suggestion.rule_name}”.`
+                  : `Changed by you; the rule “${r.suggestion.rule_name}” suggested another service.`
+                : 'No shipping rule matched; choose a service.')}
           </span>
         </label>
         <label className="text-xs font-medium text-ink-muted">

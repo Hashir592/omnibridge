@@ -253,3 +253,50 @@ test('[ORD-1] [SHP-2] ticked orders on the list open the desk with them ticked',
   await expect(page).toHaveURL(/\/shipping\?orders=/);
   await expect(panel(page)).toContainText('2 orders selected');
 });
+
+for (const width of [375, 1440]) {
+  test(
+    '[SHP-3][ORD-9][NFR-8] paid speed, shortfall and manual service choice at ' + String(width),
+    async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(() => {
+        const original = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const request = new Request(input, init);
+          const r = await original(request);
+          if (!r.ok || new URL(request.url).pathname !== '/api/shipping/desk') return r;
+          const desk = (await r.json()) as { items: object[] };
+          desk.items = desk.items.map((item, i) => ({
+            ...item,
+            delivery_service: { code: 'TEST', level: i === 0 ? 'next_day' : 'same_day' },
+          }));
+          return Response.json(desk);
+        };
+      });
+      await openDesk(page);
+      const boxes = queue(page).getByRole('checkbox', { name: /^Select order / });
+      await boxes.nth(0).press('Space');
+      const service = panel(page).getByRole('combobox', { name: 'Carrier and service' });
+      await expect(service).toHaveValue(/\|next_day$/);
+      await expect(panel(page)).toContainText(
+        'Buyer paid for next day. Your rule suggests Evri Standard.',
+      );
+      await expectNoSeriousA11yIssues(page);
+      await boxes.nth(1).press('Space');
+      await expect(panel(page)).toContainText(
+        'Buyer paid for same day. No available service is fast enough.',
+      );
+      await expect(panel(page)).toContainText(
+        'Buyer paid for next day. Your rule suggests Evri Standard.',
+      );
+      await expectNoSeriousA11yIssues(page);
+      await boxes.nth(1).press('Space');
+      await service.press('Home');
+      await expect(service).toHaveValue(/\|standard$/);
+      await boxes.nth(1).press('Space');
+      await boxes.nth(1).press('Space');
+      await expect(service).toHaveValue(/\|standard$/);
+      await expect(panel(page)).toContainText('Changed by you');
+    },
+  );
+}
