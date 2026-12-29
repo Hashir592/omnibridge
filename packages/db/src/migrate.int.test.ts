@@ -190,6 +190,9 @@ describe('db-main roles and migrations', () => {
       '0130_validate_delivery_service',
       '0131_console_audit_company',
       '0132_returning_seller',
+      '0133_ebay_shop',
+      '0134_validate_ebay_shop',
+      '0135_ebay_shop_indexes',
     ]);
     expect((await migrateMain(owner)).applied).toEqual([]);
   });

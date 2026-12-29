@@ -21,6 +21,7 @@ import {
   OutboundWriteRepository,
   ConnectionRepository,
   CredentialRepository,
+  EbayShopRepository,
   OAuthStateRepository,
   DeletionLog,
   EbayFeedbackRepository,
@@ -80,8 +81,8 @@ import {
   adsRuleDryJob,
   adsStructureJob,
   amazonFirstCallJob,
+  ebayFirstCallJob,
   feedbackClearedJob,
-  listingsDiscoverJob,
 } from '@omnibridge/queue';
 import { VaultClient } from '@omnibridge/vault-client';
 import { z } from 'zod';
@@ -295,14 +296,17 @@ const app = buildWebApp({
         audit: new AuditLog(main.db),
         notifier: new Notifier({ store: new NotificationRepository(main.db) }),
         appOrigin: process.env.APP_ORIGIN ?? origins[0] ?? '',
-        // CAT-5: discovery runs on connect as well as daily.
-        connected: async (ctx, channelAccountId, at) => {
-          await queue.send(listingsDiscoverJob, {
-            ctx,
-            channelAccountId,
-            idempotencyKey: `listings.discover:connect:${channelAccountId}:${String(at.getTime())}`,
-            payload: {},
-          });
+        // T-2107 (ADR-123): the worker asks eBay which shop signed in before it reads anything.
+        ebay: {
+          shops: new EbayShopRepository(main.db, { environment: mode }),
+          firstCall: async (ctx, channelAccountId, at) => {
+            await queue.send(ebayFirstCallJob, {
+              ctx,
+              channelAccountId,
+              idempotencyKey: `ebay.first_call:${channelAccountId}:${String(at.getTime())}`,
+              payload: {},
+            });
+          },
         },
       },
       // Connecting an Amazon seller (T-1801): the worker makes the first call.

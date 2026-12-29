@@ -39,7 +39,7 @@ const DELETED: readonly (readonly [string, string])[] = [
   ['ebay_conversations', 'Conversations'],
   ['ebay_feedback', 'Buyer feedback'],
   ['ebay_standards_snapshots', 'Seller standards readings'],
-  ['ebay_accounts', 'eBay seller details, with the seller’s username'],
+  ['ebay_accounts', 'eBay seller details, with the seller’s username and eBay ID'],
   ['ebay_rate_limits', 'eBay request limits'],
   ['notifications', 'Notifications about the account and its records'],
   ['oauth_states', 'Unfinished authorisations'],

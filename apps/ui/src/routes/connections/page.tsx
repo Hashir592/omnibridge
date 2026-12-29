@@ -35,12 +35,14 @@ import {
 } from './amazon-ads.tsx';
 import { adsAuthoriseLabel } from './amazon-ads-rules.ts';
 import { AmazonDetails, ConnectAmazonDialog, useAmazonConnection } from './amazon.tsx';
+import { EbaySignInLine } from './ebay.tsx';
 import { ConnectionCard, ConnectionDetailBody } from './parts.tsx';
 import { ConnectWebsiteDialog, DisconnectDialog, WebsiteSettingsDialog } from './website.tsx';
 import {
   amazonAuthoriseLabel,
   amazonChecking,
   authoriseError,
+  ebayChecking,
   kindOf,
   oauthReturn,
   summary,
@@ -82,7 +84,13 @@ function Connections() {
   const companyName = useCompanyNames();
   const certificate = useCertificateDownload();
   const key = ['connections', persona];
-  const list = useQuery({ queryKey: key, queryFn: connectionsApi.list, enabled: !!session });
+  const list = useQuery({
+    queryKey: key,
+    queryFn: connectionsApi.list,
+    enabled: !!session,
+    // ADR-123: eBay's answer comes within about a minute of signing in; look again until then.
+    refetchInterval: (q) => (q.state.data?.items.some(ebayChecking) ? 5_000 : false),
+  });
   const [open, setOpen] = useState<string | null>(null);
   // T-0320 carrier setup: connect Evri, re-authorise it with a code, label costs.
   const [evri, setEvri] = useState<'connect' | Connection | null>(null);
@@ -278,6 +286,7 @@ function Connections() {
                         }}
                         onCertificate={() => void certificate({ id: c.id, name: c.display_name })}
                         c={c}
+                        nameOf={(id) => list.data.items.find((x) => x.id === id)?.display_name}
                         company={companyName(c.company_id)}
                         busy={
                           (kill.isPending && kill.variables.id === c.id) ||
@@ -406,9 +415,12 @@ function Connections() {
 export function AccountCard({
   onCertificate,
   onProfiles,
+  nameOf,
   ...props
 }: ComponentProps<typeof ConnectionCard> & {
   onCertificate: () => void;
+  /** ADR-123: the name of another account in the list. */
+  nameOf?: (id: string) => string | undefined;
   onProfiles?: () => void;
 }) {
   const { c } = props;
@@ -451,6 +463,13 @@ export function AccountCard({
         }
       >
         {ads && <AmazonAdsDetails c={c} a={ads} onPick={() => onProfiles?.()} />}
+      </ConnectionCard>
+    );
+  }
+  if (c.provider === 'ebay') {
+    return (
+      <ConnectionCard {...props}>
+        <EbaySignInLine c={c} nameOf={nameOf ?? (() => undefined)} />
       </ConnectionCard>
     );
   }
@@ -532,8 +551,13 @@ function useOAuthReturn(items: Connection[] | undefined, failed: boolean) {
     if (!result || told.current || (result.ok && !items && !failed)) return;
     told.current = true;
     if (result.ok) {
-      const name = items?.find((c) => c.id === result.accountId)?.display_name;
-      toast({ title: 'Account connected', description: name ?? '', tone: 'success' });
+      const c = items?.find((x) => x.id === result.accountId);
+      toast({
+        // An eBay account is connected once eBay has said which shop it is (ADR-123).
+        title: c?.provider === 'ebay' ? 'Signed in to eBay' : 'Account connected',
+        description: c?.display_name ?? '',
+        tone: 'success',
+      });
     } else {
       toast({ title: 'The account was not connected', description: result.text, tone: 'error' });
     }

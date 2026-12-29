@@ -18,12 +18,13 @@ import type {
   Connection,
   ConnectionDetail,
   ConnectionRepository,
+  EbayShopRepository,
   OAuthStateRepository,
 } from '@omnibridge/db';
 import type { OutboundQueue } from '@omnibridge/queue';
 import type { FastifyRequest } from 'fastify';
 import type { z } from 'zod';
-import { oauthStateWorkspace } from '@omnibridge/db';
+import { oauthStateWorkspace, WorkspaceLimitReached } from '@omnibridge/db';
 import type { Logger } from '@omnibridge/logger';
 import { reauthoriseAds, type AdsConnectOptions } from './ads-connect.ts';
 import { amazonCallback, reauthoriseAmazon, type AmazonConnectOptions } from './amazon.ts';
@@ -75,8 +76,14 @@ export interface ConnectionOptions {
     notifier: Pick<Notifier, 'resolve' | 'resolvePlatform'>;
     /** https://app.example: the provider sends the browser back under it. */
     appOrigin: string;
-    /** CAT-5: queues the first listing discovery of a newly connected account (T-0801). */
-    connected?: (ctx: TenantContext, channelAccountId: string, at: Date) => Promise<void>;
+    ebay: {
+      shops: Pick<EbayShopRepository, 'reopen'>;
+      /**
+       * ADR-123: queues ebay.first_call: the worker asks eBay which shop signed in, and only then
+       * starts the first listing scan (CAT-5) and order poll.
+       */
+      firstCall: (ctx: TenantContext, channelAccountId: string, at: Date) => Promise<void>;
+    };
   };
   /** Connecting Amazon sellers (T-1801); without it those routes are off. */
   amazon?: AmazonConnectOptions;
@@ -102,6 +109,10 @@ export function connectionBody(c: Connection) {
     consecutive_auth_failures: c.authFailures,
     usage_today: c.usageToday.map((u) => ({ api: u.api, calls: u.calls, cap: u.cap })),
     kill_switch: { paused: c.pausedAt !== null, paused_at: iso(c.pausedAt) },
+    ebay_sign_in:
+      c.ebaySignIn === null
+        ? null
+        : { state: c.ebaySignIn.state, account_id: c.ebaySignIn.accountId },
   };
 }
 
@@ -122,6 +133,14 @@ function detail(c: ConnectionDetail) {
       expires_at: iso(k.expiresAt),
     })),
   };
+}
+
+/** Ends the return inside its transaction, so that nothing of the sign-in is stored. */
+class AccountGone extends Error {
+  constructor() {
+    super('The data of this account has been deleted');
+    this.name = 'AccountGone';
+  }
 }
 
 /** One round trip per provider and browser; Amazon's own sign-in has its own (amazon.ts). */
@@ -211,6 +230,14 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
         async (ctx, access) => {
           // Only an admin who is still one may connect an account (Connections is admin-only).
           if (access.role !== 'admin') throw new ApiError({ status: 403, code: 'forbidden' });
+          // EBAY-11, AMZ-13's rule for eBay: a disconnected account comes back; one whose data was
+          // deleted while the seller was on eBay's page does not.
+          if (
+            provider === 'ebay' &&
+            !(await o.oauth.ebay.shops.reopen(ctx, taken.channelAccountId))
+          ) {
+            throw new AccountGone();
+          }
           await o.oauth.credentials.replace(
             ctx,
             taken.channelAccountId,
@@ -235,8 +262,9 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
             kind: 'channel_account',
             id: taken.channelAccountId,
           });
-          // CAT-5: a sales channel's first listing scan (Amazon's waits for its first call).
-          if (provider === 'ebay') await o.oauth.connected?.(ctx, taken.channelAccountId, now());
+          if (provider === 'ebay') {
+            await o.oauth.ebay.firstCall(ctx, taken.channelAccountId, now());
+          }
           await o.oauth.audit.record(ctx, {
             action: 'connection.reauthorised',
             actor: { kind: 'user', userId: taken.userId },
@@ -251,6 +279,8 @@ export function connectionHandlers(options?: ConnectionOptions): Handlers<typeof
     } catch (err) {
       // No longer an admin, or no longer a member at all: the token is not stored.
       if (err instanceof ApiError || err instanceof NotAMember) return ended('forbidden');
+      if (err instanceof AccountGone) return ended('state_invalid');
+      if (err instanceof WorkspaceLimitReached) return ended('account_limit');
       throw err;
     }
     return back(`connected=${encodeURIComponent(taken.channelAccountId)}`, mine.clear);

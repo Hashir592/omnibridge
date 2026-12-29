@@ -4598,6 +4598,26 @@
         },
         "required": ["paused", "paused_at"]
       },
+      "EbaySignInInput": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["checking", "already_connected", "connected_elsewhere", "other_shop"]
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["state", "account_id"]
+      },
       "ConnectionInput": {
         "type": "object",
         "properties": {
@@ -4643,7 +4663,10 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/ApiUsageTodayInput" }
           },
-          "kill_switch": { "$ref": "#/components/schemas/KillSwitchInput" }
+          "kill_switch": { "$ref": "#/components/schemas/KillSwitchInput" },
+          "ebay_sign_in": {
+            "anyOf": [{ "$ref": "#/components/schemas/EbaySignInInput" }, { "type": "null" }]
+          }
         },
         "required": [
           "id",
@@ -4655,7 +4678,8 @@
           "last_token_refresh_at",
           "consecutive_auth_failures",
           "usage_today",
-          "kill_switch"
+          "kill_switch",
+          "ebay_sign_in"
         ]
       },
       "ConnectionDetailInput": {
@@ -4704,6 +4728,9 @@
             "items": { "$ref": "#/components/schemas/ApiUsageTodayInput" }
           },
           "kill_switch": { "$ref": "#/components/schemas/KillSwitchInput" },
+          "ebay_sign_in": {
+            "anyOf": [{ "$ref": "#/components/schemas/EbaySignInInput" }, { "type": "null" }]
+          },
           "needs_reauth_at": {
             "anyOf": [
               {
@@ -4794,6 +4821,7 @@
           "consecutive_auth_failures",
           "usage_today",
           "kill_switch",
+          "ebay_sign_in",
           "needs_reauth_at",
           "last_error",
           "streams",
@@ -15953,6 +15981,27 @@
         "required": ["paused", "paused_at"],
         "additionalProperties": false
       },
+      "EbaySignIn": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["checking", "already_connected", "connected_elsewhere", "other_shop"]
+          },
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["state", "account_id"],
+        "additionalProperties": false
+      },
       "Connection": {
         "type": "object",
         "properties": {
@@ -15998,7 +16047,10 @@
             "type": "array",
             "items": { "$ref": "#/components/schemas/ApiUsageToday" }
           },
-          "kill_switch": { "$ref": "#/components/schemas/KillSwitch" }
+          "kill_switch": { "$ref": "#/components/schemas/KillSwitch" },
+          "ebay_sign_in": {
+            "anyOf": [{ "$ref": "#/components/schemas/EbaySignIn" }, { "type": "null" }]
+          }
         },
         "required": [
           "id",
@@ -16010,7 +16062,8 @@
           "last_token_refresh_at",
           "consecutive_auth_failures",
           "usage_today",
-          "kill_switch"
+          "kill_switch",
+          "ebay_sign_in"
         ],
         "additionalProperties": false
       },
@@ -16060,6 +16113,9 @@
             "items": { "$ref": "#/components/schemas/ApiUsageToday" }
           },
           "kill_switch": { "$ref": "#/components/schemas/KillSwitch" },
+          "ebay_sign_in": {
+            "anyOf": [{ "$ref": "#/components/schemas/EbaySignIn" }, { "type": "null" }]
+          },
           "needs_reauth_at": {
             "anyOf": [
               {
@@ -16153,6 +16209,7 @@
           "consecutive_auth_failures",
           "usage_today",
           "kill_switch",
+          "ebay_sign_in",
           "needs_reauth_at",
           "last_error",
           "streams",

@@ -1,8 +1,9 @@
 // The CI lane of a pull request (ADR-043, ADR-056), from its changed paths:
 //   docs  every path is documentation (scripts/lib/docs-only.mjs)
 //   ui    every path is under apps/ui/ (its package.json excepted) or is documentation, and at
-//         least one is under apps/ui/. Nothing outside apps/ui imports it, so the UI tests and the
-//         static checks cover the change; the UI reference images may change with it.
+//         least one is under apps/ui/. Nothing outside apps/ui imports it, so the UI tests, the
+//         static checks and the stack's end-to-end tests (ADR-123) cover the change; the UI
+//         reference images may change with it.
 //   full  anything else. Unsure always means full: a new kind of path falls through to here.
 // main always runs the full gate on push, so nothing a lane skips can hide there.
 // Usage: git diff --no-renames --name-only … | node scripts/lib/change-lane.mjs   -> the lane

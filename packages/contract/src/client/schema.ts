@@ -7030,6 +7030,7 @@ export interface components {
       company_id: string;
       consecutive_auth_failures: number;
       display_name: string;
+      ebay_sign_in: components['schemas']['EbaySignIn'] | null;
       /** Format: uuid */
       id: string;
       kill_switch: components['schemas']['KillSwitch'];
@@ -7050,6 +7051,7 @@ export interface components {
         slot: 'current' | 'next';
       }[];
       display_name: string;
+      ebay_sign_in: components['schemas']['EbaySignIn'] | null;
       /** Format: uuid */
       id: string;
       kill_switch: components['schemas']['KillSwitch'];
@@ -7081,6 +7083,7 @@ export interface components {
         slot: 'current' | 'next';
       }[];
       display_name: string;
+      ebay_sign_in: components['schemas']['EbaySignInInput'] | null;
       /** Format: uuid */
       id: string;
       kill_switch: components['schemas']['KillSwitchInput'];
@@ -7106,6 +7109,7 @@ export interface components {
       company_id: string;
       consecutive_auth_failures: number;
       display_name: string;
+      ebay_sign_in: components['schemas']['EbaySignInInput'] | null;
       /** Format: uuid */
       id: string;
       kill_switch: components['schemas']['KillSwitchInput'];
@@ -7633,6 +7637,11 @@ export interface components {
     EbaySendState: 'sending' | 'sent' | 'failed';
     /** @enum {string} */
     EbaySendStateInput: 'sending' | 'sent' | 'failed';
+    EbaySignIn: {
+      account_id: string | null;
+      /** @enum {string} */
+      state: 'checking' | 'already_connected' | 'connected_elsewhere' | 'other_shop';
+    };
     EbaySigningKey: {
       current: {
         /** Format: date-time */
@@ -7668,6 +7677,11 @@ export interface components {
       requested_at: string | null;
       /** @enum {string} */
       state: 'none' | 'waiting' | 'made' | 'failed';
+    };
+    EbaySignInInput: {
+      account_id: string | null;
+      /** @enum {string} */
+      state: 'checking' | 'already_connected' | 'connected_elsewhere' | 'other_shop';
     };
     EbayStandards: {
       evaluated_at: string | null;

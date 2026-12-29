@@ -189,6 +189,28 @@ export const amazonChecking = (
   a: { uk_confirmed_at: string | null; deletion: unknown } | undefined,
 ): boolean => status === 'active' && a?.uk_confirmed_at === null && a.deletion === null;
 
+/** ADR-123: eBay is being asked which shop signed in; an account to sign in to again waits for that. */
+export const ebayChecking = (c: Pick<Connection, 'status' | 'ebay_sign_in'>): boolean =>
+  c.ebay_sign_in?.state === 'checking' && c.status !== 'needs_reauth';
+
+/** ADR-123: how an eBay account's last sign-in stands. `name`: the account the shop already is. */
+export function ebaySignInText(
+  state: NonNullable<Connection['ebay_sign_in']>['state'],
+  name?: string,
+): string {
+  switch (state) {
+    case 'checking':
+      return 'Checking with eBay which shop this is. Orders and listings are read after that.';
+    case 'already_connected':
+      return `You signed in to a shop that is already here as ${name ?? 'another account'}. Nothing was saved. Use that account: if it is disconnected, connect it again from there.`;
+    // AMZ-7's rule: nothing about where.
+    case 'connected_elsewhere':
+      return 'This eBay shop is already connected to OmniBridge. Nothing was saved.';
+    case 'other_shop':
+      return 'You signed in to a different eBay shop from this one. Nothing of that shop was read, and this account keeps its data. Connect again and sign in as this shop.';
+  }
+}
+
 export interface AmazonDeletion {
   cause: 'revoked' | 'disconnected';
   delete_at: string;

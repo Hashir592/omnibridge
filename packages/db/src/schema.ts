@@ -490,6 +490,15 @@ export interface ListingsTable {
   ebay_variation: boolean | null;
 }
 
+/** The columns of app.ebay_accounts the Connections page reads (ADR-123); its writers use SQL. */
+export interface EbayAccountsTable {
+  workspace_id: string;
+  channel_account_id: string;
+  checked_credential_id: string | null;
+  refused: 'already_connected' | 'connected_elsewhere' | 'other_shop' | null;
+  refused_account_id: string | null;
+}
+
 export interface MainDb {
   'app.workspaces': WorkspacesTable;
   'app.companies': CompaniesTable;
@@ -522,4 +531,5 @@ export interface MainDb {
   'app.vat_rates': VatRatesTable;
   'app.cogs_history': CogsHistoryTable;
   'app.listings': ListingsTable;
+  'app.ebay_accounts': EbayAccountsTable;
 }

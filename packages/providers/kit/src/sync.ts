@@ -22,7 +22,16 @@ export interface SyncPorts extends CallSessionPorts {
       ctx: TenantContext,
       id: string,
       now: Date,
-    ): Promise<{ provider: Provider; companyId: string; status: string } | undefined>;
+    ): Promise<
+      | {
+          provider: Provider;
+          companyId: string;
+          status: string;
+          /** ADR-123: closed only until the provider has said whose sign-in it is: a write waits. */
+          unproven?: true;
+        }
+      | undefined
+    >;
   };
   credentials: {
     read(

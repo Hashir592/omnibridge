@@ -4,6 +4,7 @@ import type { Logger } from '@omnibridge/logger';
 import { PII_HARD_LIMIT_MS, piiExpiryDate } from '@omnibridge/order-ingest';
 import {
   ebayFeedbackJob,
+  ebayFirstCallJob,
   ebayMessagesJob,
   ebayStandardsJob,
   financeReadJob,
@@ -251,7 +252,9 @@ export function websiteNightSlot(at: Date): string | undefined {
 /**
  * orders.sync_accounts: one sync.poll per connected Amazon account per 2-minute slot, per eBay
  * account per 5-minute slot, and per website account per night (WEB-4). An Amazon account its
- * first call has not confirmed is polled too, and its poll skips it (the gate, AMZ-6).
+ * first call has not confirmed is polled too, and its poll skips it (the gate, AMZ-6). An eBay account
+ * whose shop is not proven yet (ADR-123) gets that first call instead: a lost one is made up for, and
+ * so is an account that signed in before there was one.
  */
 export function ordersSyncAccountsHandler(deps: {
   connections: { list(ctx: TenantContext, now: Date): Promise<readonly Connection[]> };
@@ -267,6 +270,16 @@ export function ordersSyncAccountsHandler(deps: {
     for (const account of await deps.connections.list(ctx, now())) {
       const stream = ORDER_STREAMS[account.provider];
       if (stream === undefined || account.status === 'disconnected') continue;
+      if (account.ebaySignIn?.state === 'checking') {
+        await deps.queue.send(ebayFirstCallJob, {
+          ctx,
+          channelAccountId: account.id,
+          idempotencyKey: `ebay.first_call:${account.id}:${slot}`,
+          payload: {},
+        });
+        sent += 1;
+        continue;
+      }
       const key =
         account.provider === 'website' ? night : account.provider === 'amazon' ? amazonSlot : slot;
       if (key === undefined) continue;

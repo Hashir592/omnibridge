@@ -32,7 +32,7 @@ export const SCENARIOS = [
   'seller_mismatch',
   /** Amazon: the health report has a late shipment rate past the target, and the account AT_RISK. */
   'health_at_risk',
-  /** Amazon: the daily reports, eBay: the seller standards, come in a format we do not know. */
+  /** Amazon: the daily reports, eBay: the seller standards or its user, come in a format we do not know. */
   'report_changed_format',
   /** Amazon: a report is CANCELLED, as it is when there is no data. */
   'report_cancelled',

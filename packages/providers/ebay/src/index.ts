@@ -53,4 +53,5 @@ export {
   parseEbayTransactions,
   type EbayFinancesApi,
 } from './finances.ts';
+export type { EbaySellerIdApi } from './seller-id.ts';
 export { EbaySigningKey, type EbaySigningKeyApi } from './signing.ts';

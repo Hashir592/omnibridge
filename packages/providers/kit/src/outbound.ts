@@ -191,7 +191,7 @@ export interface OutboundPorts {
 export type OutboundResult =
   | { sent: true }
   | { paused: 'kill_switch' | 'maintenance' }
-  | { deferred: 'rate_limit' | 'retry' | 'revision_hold' | 'pending' }
+  | { deferred: 'rate_limit' | 'retry' | 'revision_hold' | 'pending' | 'sign_in' }
   | { failed: string }
   | { skipped: string };
 
@@ -214,6 +214,9 @@ class Wait extends Error {
     this.until = until;
   }
 }
+
+/** ADR-123: how long a write waits while the provider is asked whose sign-in it is. */
+const SIGN_IN_WAIT_MS = 2 * 60_000;
 
 /** An operation's retry limits (WEB-5), or the defaults. */
 function limitsOf(op: OutboundOperation<unknown>) {
@@ -325,6 +328,21 @@ export async function runOutboundSend(
         account === undefined || account.status === 'disconnected'
           ? undefined
           : await ports.credentials.read(ctx, write.channelAccountId, write.provider);
+      // ADR-123: read again without a token, as a seller may have signed in between the two reads.
+      const current =
+        credential === undefined && account !== undefined && account.unproven !== true
+          ? await ports.accounts.get(ctx, write.channelAccountId, now())
+          : account;
+      if (current?.unproven === true) {
+        const until = new Date(now().getTime() + SIGN_IN_WAIT_MS);
+        const { dispatchSeq } = await ports.writes.defer(ctx, write.id, {
+          until,
+          attempted: false,
+          at: now(),
+        });
+        await ports.dispatch(ctx, write, dispatchSeq, until);
+        return { deferred: 'sign_in' };
+      }
       if (account === undefined || credential === undefined) {
         await ports.writes.fail(ctx, write.id, {
           code: 'provider.disconnected',

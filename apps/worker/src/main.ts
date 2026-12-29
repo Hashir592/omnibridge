@@ -28,6 +28,7 @@ import {
   EbayInboxRepository,
   EbayStandardsRepository,
   EbayRateLimitRepository,
+  EbayShopRepository,
   ChannelAccountRepository,
   CompanyRepository,
   ChannelFinanceRepository,
@@ -185,6 +186,11 @@ import {
   ebayFeedbackOperations,
   ebayStandardsHandler,
 } from './ebay-service.ts';
+import {
+  ebayFirstCallHandler,
+  gateEbayAccounts,
+  provenEbayCredentials,
+} from './ebay-first-call.ts';
 import { ebayHourlyHandler, sweepEbayHourly } from './ebay-hourly.ts';
 import {
   outboundOperations,
@@ -338,15 +344,17 @@ const adsWarehouse = new AdsWarehouse(handlerDb.db);
 const adsSlot = new AdsReportSlot(handlerDb.db, {
   perDay: adsReportsPerDay(process.env.ADS_REPORTS_PER_DAY),
 });
+const accountCredentials = new AccountCredentials(
+  handlerDb.db,
+  new CredentialRepository({ keyring: secretsKeyring, logger: log, environment: providerMode }),
+);
+const ebayShops = new EbayShopRepository(handlerDb.db, { environment: providerMode });
 const syncPorts = {
   governor: providerGovernor,
   tenancy: new Tenancy(handlerDb.db),
-  // AMZ-6: an Amazon account is read only once its first call has confirmed it.
-  accounts: gateAmazonAccounts(connections, amazonAccounts),
-  credentials: new AccountCredentials(
-    handlerDb.db,
-    new CredentialRepository({ keyring: secretsKeyring, logger: log, environment: providerMode }),
-  ),
+  // AMZ-6, ADR-123: an Amazon or eBay account is read only once its first call has confirmed it.
+  accounts: gateAmazonAccounts(gateEbayAccounts(connections), amazonAccounts),
+  credentials: provenEbayCredentials(accountCredentials, ebayShops),
   cursors: new SyncCursorRepository(handlerDb.db),
   health: connections,
   notifier,
@@ -498,7 +506,7 @@ await registerHandlers(queue, {
     workspaces: new WorkspaceRepository(handlerDb.db),
     rules: adsRules,
     accounts: new ChannelAccountRepository(handlerDb.db),
-    credentials: syncPorts.credentials,
+    credentials: accountCredentials,
     listings: catalogueRepo,
     stock: stockEngine,
     amazon: amazonAccounts,
@@ -586,8 +594,17 @@ await registerHandlers(queue, {
   'amazon.first_call': amazonFirstCallHandler({
     ports: { ...syncPorts, accounts: connections },
     amazon: amazonAccounts,
-    credentials: syncPorts.credentials,
+    credentials: accountCredentials,
     adapter: amazonAdapter,
+    queue,
+    logger: log,
+  }),
+  // T-2107 (ADR-123): the first call after an eBay sign-in, with ports that are not gated either.
+  'ebay.first_call': ebayFirstCallHandler({
+    ports: { ...syncPorts, accounts: connections, credentials: accountCredentials },
+    shops: ebayShops,
+    credentials: accountCredentials,
+    adapter: ebayAdapter,
     queue,
     logger: log,
   }),

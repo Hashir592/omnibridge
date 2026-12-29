@@ -48,6 +48,19 @@ export const KillSwitchSchema = z
   .object({ paused: z.boolean(), paused_at: At.nullable() })
   .meta({ id: 'KillSwitch' });
 
+/**
+ * ADR-123: one eBay shop is one account. `checking`: eBay has not yet said which shop signed in, and
+ * until then nothing of the account is read or written. The others say why the last sign-in was
+ * refused and deleted: the shop is another account of this workspace (`account_id`, when the caller may
+ * see it), it is connected to OmniBridge already (never where, as AMZ-7), or it is not this account's.
+ */
+export const EbaySignInSchema = z
+  .object({
+    state: z.enum(['checking', 'already_connected', 'connected_elsewhere', 'other_shop']),
+    account_id: z.uuid().nullable(),
+  })
+  .meta({ id: 'EbaySignIn' });
+
 /** One channel or carrier account as the Connections page lists it (INT-4). */
 export const ConnectionSchema = z
   .object({
@@ -61,6 +74,8 @@ export const ConnectionSchema = z
     consecutive_auth_failures: z.number().int().min(0),
     usage_today: z.array(ApiUsageTodaySchema),
     kill_switch: KillSwitchSchema,
+    /** Null when there is nothing to say, and for every account that is not eBay's. */
+    ebay_sign_in: EbaySignInSchema.nullable(),
   })
   .meta({ id: 'Connection' });
 
@@ -190,7 +205,7 @@ export const startAuthorisation = defineRoute({
  * - already_connected: Amazon only: this seller account is already connected to OmniBridge. It says
  *   nothing about where (AMZ-7);
  * - account_mismatch: Amazon only: re-authorised with another seller account than this one;
- * - account_limit: Amazon only: the workspace has all the accounts its plan allows (TEN-10);
+ * - account_limit: Amazon and eBay: the workspace has all the accounts its plan allows (TEN-10);
  * - module_off: Amazon Ads only: the Advertising module was switched off on the way;
  * - start_in_app: Amazon only: the seller came from Amazon's side; start on the Connections page.
  */
