@@ -104,6 +104,16 @@ export class CredentialRepository {
     ref: CredentialRef,
     slot: CredentialSlot = 'current',
   ): Promise<Secret | undefined> {
+    return (await this.find(db, ctx, ref, slot))?.value;
+  }
+
+  /** The same with the ID of its row, which every new value changes. */
+  async find(
+    db: Kysely<MainDb>,
+    ctx: TenantContext,
+    ref: CredentialRef,
+    slot: CredentialSlot = 'current',
+  ): Promise<{ id: string; value: Secret } | undefined> {
     // A mistyped kind is an error, never an empty slot that looks like a disconnected account.
     assertKnownKind(ref.kind);
     // One round trip: the credential and the data key it was written under.
@@ -126,7 +136,7 @@ export class CredentialRepository {
     if (row === undefined) return undefined;
     const dataKey = this.#dataKeys.unwrap(ctx, row);
     const plaintext = dataKey.decrypt(row.encrypted_value, this.#aad(ctx, row.id));
-    return new Secret(plaintext.toString('utf8'));
+    return { id: row.id, value: new Secret(plaintext.toString('utf8')) };
   }
 
   /**
@@ -430,6 +440,17 @@ export class AccountCredentials {
         JSON.stringify({ apiKey: key.reveal(), signingSecret: secret.reveal(), baseUrl }),
       );
     });
+  }
+
+  /** The account's provider token and the ID of its row (ADR-123: which sign-in it was). */
+  readCurrent(
+    ctx: TenantContext,
+    channelAccountId: string,
+    provider: Exclude<keyof typeof CREDENTIAL_KIND_BY_PROVIDER, 'website'>,
+  ): Promise<{ id: string; value: Secret } | undefined> {
+    return withTenantTransaction(this.#db, ctx, (trx) =>
+      this.#repo.find(trx, ctx, { kind: CREDENTIAL_KIND_BY_PROVIDER[provider], channelAccountId }),
+    );
   }
 
   /** Another credential of the account than its provider token (the website signing secret). */

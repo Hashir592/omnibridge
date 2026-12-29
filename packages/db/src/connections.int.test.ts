@@ -245,6 +245,8 @@ describe('connections, cursors and OAuth states (T-0701)', () => {
       lastError: null,
       pausedAt: null,
       usageToday: [{ api: 'sell.fulfillment', calls: 5, cap: null }],
+      // ADR-123: signed in, and eBay not asked yet which shop it was.
+      ebaySignIn: { state: 'checking', accountId: null },
     });
     // Another workspace sees none of it.
     expect(await asTenant(B, () => connections.list(B, now))).toEqual([]);

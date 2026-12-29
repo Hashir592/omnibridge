@@ -328,6 +328,7 @@ function toConnection(s: Seed): Connection {
     consecutive_auth_failures: s.failures,
     usage_today: s.usage,
     kill_switch: { paused: s.paused_at !== null, paused_at: s.paused_at },
+    ebay_sign_in: null,
   };
 }
 

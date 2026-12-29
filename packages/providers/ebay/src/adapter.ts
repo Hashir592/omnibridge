@@ -39,6 +39,7 @@ import { z } from 'zod';
 import { bearer, ebayJson } from './call.ts';
 import { ebayFeedback, type EbayFeedbackApi } from './feedback.ts';
 import { ebayFinances, type EbayFinancesApi } from './finances.ts';
+import { ebaySellerId, type EbaySellerIdApi } from './seller-id.ts';
 import { ebaySigningKeys, type EbaySigningKeyApi } from './signing.ts';
 import { ebayStandards, type EbayStandardsApi } from './standards.ts';
 import { ebayMessages, type EbayMessagesApi } from './messages.ts';
@@ -64,6 +65,7 @@ export const EBAY_USER_SCOPES = [
 export const EBAY_APIS = {
   identity: 'identity.user_token',
   appToken: 'identity.app_token',
+  user: 'commerce.identity',
   orders: 'sell.fulfillment',
   inventory: 'sell.inventory',
   trading: 'trading',
@@ -578,6 +580,7 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
   OrderSource &
   EbayMessagesApi &
   EbayFeedbackApi &
+  EbaySellerIdApi &
   EbayStandardsApi &
   EbayFinancesApi &
   EbaySigningKeyApi & {
@@ -741,6 +744,7 @@ export function createEbayAdapter(options: EbayAdapterOptions): Omit<
     provider: 'ebay',
     ...ebayMessages(options.http, base, options.pageSize),
     ...ebayFeedback(trading, options.pageSize),
+    ...ebaySellerId(options.http),
     ...ebayStandards(options.http, base),
     ...ebayFinances(options.http, {
       now,

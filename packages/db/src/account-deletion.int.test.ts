@@ -578,7 +578,13 @@ describe('an account deleted from db-main (AMZ-13, EBAY-11, DEL-3)', () => {
         refilled_at: T0,
       });
     } else {
-      await insert('ebay_accounts', { ...own, company_id, username: 'synthetic_seller' });
+      await insert('ebay_accounts', {
+        ...own,
+        company_id,
+        username: 'synthetic_seller',
+        // EBAY-11 (ADR-123): eBay's own ID of the shop is on the row that goes.
+        ebay_user_id: `synthetic-shop-${account}`,
+      });
       await insert('ebay_conversations', {
         ...own,
         id: conversation,

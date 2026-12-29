@@ -135,6 +135,10 @@ describe('connecting Amazon Ads (T-1901)', () => {
           audit: new AuditLog(db.db),
           notifier: new Notifier({ store: new NotificationRepository(db.db) }),
           appOrigin: APP,
+          ebay: {
+            shops: { reopen: () => Promise.resolve(true) },
+            firstCall: () => Promise.resolve(),
+          },
         },
         ads: {
           accounts: ads,

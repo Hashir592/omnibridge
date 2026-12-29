@@ -1230,6 +1230,10 @@ describe('cross-workspace isolation on every route (TEN-1, AT-1, SEC-3)', () => 
           audit: new AuditLog(main.db),
           notifier: new Notifier({ store: new NotificationRepository(main.db) }),
           appOrigin: 'https://app.omnibridge.test',
+          ebay: {
+            shops: { reopen: () => Promise.resolve(true) },
+            firstCall: () => Promise.resolve(),
+          },
         },
         // T-0702: a registered bulk action, so the walk reaches the account-scope check (SAFE-1).
         bulk: {

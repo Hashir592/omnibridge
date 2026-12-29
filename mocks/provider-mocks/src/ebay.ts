@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { EBAY_SDK_SAMPLE } from '@omnibridge/provider-ebay/testing';
 import { ebayMessageRoutes, MOCK_SELLER } from './ebay-messages.ts';
 import { ebayFinanceRoutes } from './finances.ts';
@@ -24,6 +25,7 @@ const gbp = (value: string) => ({ value, currency: 'GBP' });
  *   with limit and offset; { href, total, limit, offset, next?, orders[] }.
  * - Sell Inventory v1 bulkUpdatePriceQuantity: POST sell/inventory/v1/bulk_update_price_quantity,
  *   { requests: [{ sku, shipToLocationAvailability: { quantity } }] } -> { responses[] }.
+ * - Commerce Identity v1 getUser: GET commerce/identity/v1/user/ on apiz; { userId, username, … }.
  * - Commerce Notification v1 getPublicKey (T-0602), served with eBay's SDK sample key.
  * - Rate limits: HTTP 429 with errorId 2001 when a daily call limit is spent.
  */
@@ -103,6 +105,22 @@ export function ebayRoutes(app: MockApp, scenarios: ScenarioStore): void {
     }
     return account;
   };
+  // The shop is the refresh token up to its `#`, so `shop#1` and `shop#2` are two sign-ins of one.
+  app.get('/ebay/commerce/identity/v1/user/', (request, reply) => {
+    const account = callAccount(request.headers.authorization, reply);
+    if (account === undefined) return reply;
+    const userId = createHash('sha256')
+      .update(account.split('#')[0] ?? '')
+      .digest('base64url')
+      .slice(0, 12);
+    return {
+      ...(scenarios.take('ebay', account, 'report_changed_format') ? { id: userId } : { userId }),
+      username: MOCK_SELLER,
+      accountType: 'BUSINESS',
+      registrationMarketplaceId: 'EBAY_GB',
+      status: 'CONFIRMED',
+    };
+  });
   ebayMessageRoutes(app, scenarios, callAccount);
   ebayStandardsMock(app, scenarios, callAccount);
   ebayFinanceRoutes(app, APP_TOKEN, callAccount);

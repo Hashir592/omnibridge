@@ -9,6 +9,7 @@ import {
   ConnectionRepository,
   createMainDb,
   CredentialRepository,
+  EbayShopRepository,
   MembershipRepository,
   migrateMain,
   NotificationRepository,
@@ -59,6 +60,8 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
   const keyring = parseKeyring('secrets', generateKekLine(1));
   /** The app keys an operator has saved: all of them unless a test takes one away. */
   let missing: string | undefined;
+  /** The first calls web queued for the worker (ADR-123). */
+  const firstCalls: string[] = [];
   const app = () =>
     buildWebApp({
       logger,
@@ -88,6 +91,13 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
           audit: new AuditLog(db.db),
           notifier: new Notifier({ store: new NotificationRepository(db.db) }),
           appOrigin: APP,
+          ebay: {
+            shops: new EbayShopRepository(db.db, { environment: 'mock' }),
+            firstCall: (_ctx, channelAccountId) => {
+              firstCalls.push(channelAccountId);
+              return Promise.resolve();
+            },
+          },
         },
         logger,
         now: () => new Date('2026-11-21T12:00:00.000Z'),
@@ -158,6 +168,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
       'company_id',
       'consecutive_auth_failures',
       'display_name',
+      'ebay_sign_in',
       'id',
       'kill_switch',
       'last_success_at',
@@ -293,6 +304,8 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     const done = await server.inject({ method: 'GET', url: callback, headers: browser(start) });
     expect(done.statusCode).toBe(303);
     expect(done.headers.location).toBe(`${APP}/connections?connected=${ebay}`);
+    // ADR-123: the worker asks eBay which shop this was, before anything else is read.
+    expect(firstCalls).toEqual([ebay]);
     // The round trip is over: the browser forgets it.
     expect(String(done.headers['set-cookie'])).toContain(
       '__Host-ob_oauth_ebay=; Path=/; Max-Age=0',
@@ -305,6 +318,7 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
     });
     expect(detail.json()).toMatchObject({
       status: 'active',
+      ebay_sign_in: { state: 'checking', account_id: null },
       last_token_refresh_at: '2026-11-21T12:00:00.000Z',
       credentials: [{ kind: 'ebay.refresh_token', slot: 'current' }],
     });
@@ -430,6 +444,149 @@ describe('Connections and the OAuth connect flow (T-0701)', () => {
       await server.close();
     },
   );
+
+  /** The whole round trip to the mock's consent page and back, for one account. */
+  const signIn = async (server: ReturnType<typeof app>, id: string) => {
+    const start = await server.inject({
+      method: 'POST',
+      url: `/api/connections/${id}/authorise`,
+      headers: { ...asAdmin, origin: APP },
+    });
+    expect(start.statusCode, start.body).toBe(200);
+    const agreed = await fetch(start.json<{ redirect_url: string }>().redirect_url, {
+      redirect: 'manual',
+    });
+    const { pathname, search } = new URL(agreed.headers.get('location') ?? '');
+    return () =>
+      server.inject({ method: 'GET', url: `${pathname}${search}`, headers: browser(start) });
+  };
+  const another = async (name: string) => {
+    const { rows } = await root.query<{ company_id: string }>(
+      'SELECT company_id FROM app.channel_accounts WHERE id = $1',
+      [ebay],
+    );
+    return tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+      new ChannelAccountRepository(db.db).create(ctx, {
+        companyId: rows[0]?.company_id ?? '',
+        provider: 'ebay',
+        displayName: name,
+      }),
+    );
+  };
+  const heldTokens = async (id: string) =>
+    (await root.query('SELECT 1 FROM app.credentials WHERE channel_account_id = $1', [id])).rows
+      .length;
+
+  it('[EBAY-4] a disconnected eBay account is connected again by signing in on it; with no place left in the plan it is not, and nothing is stored', async () => {
+    const server = app();
+    const id = await another('eBay back again');
+    const archived = () =>
+      root.query('UPDATE app.channel_accounts SET archived_at = now() WHERE id = $1', [id]);
+    await archived();
+    firstCalls.length = 0;
+    const back = await (await signIn(server, id))();
+    expect(back.headers.location).toBe(`${APP}/connections?connected=${id}`);
+    expect(firstCalls).toEqual([id]);
+    const shown = await server.inject({
+      method: 'GET',
+      url: `/api/connections/${id}`,
+      headers: asAdmin,
+    });
+    expect(shown.json()).toMatchObject({ status: 'active' });
+
+    // TEN-10: its place was taken meanwhile.
+    await archived();
+    await root.query('DELETE FROM app.credentials WHERE channel_account_id = $1', [id]);
+    await root.query(
+      `UPDATE app.workspaces SET max_channel_accounts =
+         (SELECT count(*) FROM app.channel_accounts WHERE workspace_id = $1 AND archived_at IS NULL)
+        WHERE id = $1`,
+      [A],
+    );
+    try {
+      const full = await (await signIn(server, id))();
+      expect(full.headers.location).toBe(`${APP}/connections?error=account_limit`);
+    } finally {
+      await root.query('UPDATE app.workspaces SET max_channel_accounts = NULL WHERE id = $1', [A]);
+    }
+    expect(await heldTokens(id)).toBe(0);
+    expect(firstCalls).toEqual([id]);
+    await server.close();
+  });
+
+  it('[EBAY-11] an account whose data is deleted while the seller is on eBay’s page is not connected by the return', async () => {
+    const server = app();
+    const id = await another('eBay deleted meanwhile');
+    const finish = await signIn(server, id);
+    await root.query('UPDATE app.channel_accounts SET archived_at = now() WHERE id = $1', [id]);
+    await root.query(
+      `INSERT INTO app.account_deletions
+         (workspace_id, channel_account_id, company_id, deleted_at, deleted, kept)
+       SELECT workspace_id, id, company_id, now(), '{}', '{}' FROM app.channel_accounts
+        WHERE id = $1`,
+      [id],
+    );
+    firstCalls.length = 0;
+    expect((await finish()).headers.location).toBe(`${APP}/connections?error=state_invalid`);
+    expect(await heldTokens(id)).toBe(0);
+    expect(firstCalls).toEqual([]);
+    await server.close();
+  });
+
+  it('[EBAY-1][INT-4] Connections says which account a refused shop already is, and only to a user who may see that account', async () => {
+    const server = app();
+    const id = await another('eBay twice');
+    await root.query(
+      `INSERT INTO app.ebay_accounts (workspace_id, channel_account_id, company_id, refused, refused_account_id)
+       SELECT workspace_id, id, company_id, 'already_connected', $2 FROM app.channel_accounts WHERE id = $1`,
+      [id, ebay],
+    );
+    const read = async () => {
+      const res = await server.inject({
+        method: 'GET',
+        url: '/api/connections',
+        headers: asAdmin,
+      });
+      return res
+        .json<{ items: { id: string; ebay_sign_in: unknown }[] }>()
+        .items.find((i) => i.id === id)?.ebay_sign_in;
+    };
+    expect(await read()).toEqual({ state: 'already_connected', account_id: ebay });
+    // The other account is one of a company the reader has no scope for: the fact, not which one.
+    const hidden = await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+      new CompanyRepository(db.db).create(ctx, {
+        legalName: 'Hidden Ltd',
+        tradingName: 'Hidden',
+        registeredAddress: address,
+      }),
+    );
+    const far = await tenancy.runWorkspace({ workspaceId: A }, (ctx) =>
+      new ChannelAccountRepository(db.db).create(ctx, {
+        companyId: hidden,
+        provider: 'ebay',
+        displayName: 'eBay hidden',
+      }),
+    );
+    await root.query(
+      'UPDATE app.ebay_accounts SET refused_account_id = $2 WHERE channel_account_id = $1',
+      [id, far],
+    );
+    const { rows } = await root.query<{ company_id: string }>(
+      'SELECT company_id FROM app.channel_accounts WHERE id = $1',
+      [id],
+    );
+    const found = await tenancy.run(
+      { workspaceId: A, companyIds: [rows[0]?.company_id ?? ''] },
+      (ctx) =>
+        new ConnectionRepository(db.db, { environment: 'mock' }).get(
+          ctx,
+          id,
+          new Date('2026-11-21T12:00:00.000Z'),
+        ),
+    );
+    expect(found?.ebaySignIn).toEqual({ state: 'already_connected', accountId: null });
+    await server.close();
+  });
 
   it('[INT-4] an API-key account is not connected through a provider sign-in', async () => {
     const server = app();

@@ -222,6 +222,27 @@ describe('adapters against provider-mocks (INT-1)', () => {
     await expect(adapter.sellerStandards(changed, 'CURRENT')).rejects.toThrow(ProviderParserError);
   });
 
+  it('[EBAY-1][EBAY-4][INT-5] eBay getUser: the seller’s fixed ID, the same for each sign-in of one shop, and an answer without one is not taken', async () => {
+    const adapter = ebay();
+    const shop = `TOKENMARK-shop-${String((n += 1))}`;
+    const idOf = async (credential: string) =>
+      adapter.sellerId(await adapter.authenticate(new Secret(credential)));
+    const first = await idOf(`${shop}#1`);
+    expect(first).toMatch(/^[A-Za-z0-9_-]{8,}$/);
+    expect(await idOf(`${shop}#2`)).toBe(first);
+    expect(await idOf(`${shop}-other#1`)).not.toBe(first);
+
+    const changed = account();
+    on('ebay', changed, 'report_changed_format', 1);
+    await expect(adapter.sellerId(await adapter.authenticate(changed))).rejects.toThrow(
+      ProviderParserError,
+    );
+    const gone = account();
+    const token = await adapter.authenticate(gone);
+    on('ebay', gone, 'revoked');
+    await expect(adapter.sellerId(token)).rejects.toThrow(AuthFailed);
+  });
+
   it('[EBAY-7] eBay inventory items page by page number, as eBay’s spec says (offset is the page)', async () => {
     const adapter = ebay();
     const token = await adapter.authenticate(account());

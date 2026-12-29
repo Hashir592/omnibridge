@@ -1,5 +1,6 @@
 import { providerDay, type ProviderMode, type TenantContext } from '@omnibridge/core';
 import { sql, type Kysely } from 'kysely';
+import { accountDataDeleted, type EbayShopRefusal } from './ebay-shops.ts';
 import type { ChannelProvider, MainDb } from './schema.ts';
 import { withTenantTransaction } from './tenant.ts';
 
@@ -16,6 +17,16 @@ export interface ApiUsageToday {
   cap: number | null;
 }
 
+/**
+ * ADR-123: how an eBay account's last sign-in stands, null when there is nothing to say. `checking`:
+ * eBay has not named its shop yet, and nothing of the account is read or written. `accountId`: the
+ * account of this workspace the shop already is, when the reader may see that account.
+ */
+export interface EbaySignIn {
+  state: 'checking' | EbayShopRefusal;
+  accountId: string | null;
+}
+
 export interface Connection {
   id: string;
   provider: ChannelProvider;
@@ -29,6 +40,7 @@ export interface Connection {
   lastError: { code: string; at: Date } | null;
   pausedAt: Date | null;
   usageToday: ApiUsageToday[];
+  ebaySignIn: EbaySignIn | null;
 }
 
 export interface ConnectionDetail extends Connection {
@@ -62,6 +74,9 @@ interface Row {
   last_error_at: Date | null;
   paused_at: Date | null;
   connected: boolean;
+  proven: boolean;
+  refused: EbayShopRefusal | null;
+  refused_account_id: string | null;
 }
 
 /**
@@ -87,6 +102,12 @@ export function connectionStatus(row: {
     return 'error';
   }
   return 'active';
+}
+
+function ebaySignIn(row: Row): EbaySignIn | null {
+  if (row.provider !== 'ebay' || row.archived_at !== null) return null;
+  if (row.connected) return row.proven ? null : { state: 'checking', accountId: null };
+  return row.refused === null ? null : { state: row.refused, accountId: row.refused_account_id };
 }
 
 /**
@@ -378,18 +399,20 @@ export class ConnectionRepository {
   }
 
   /** Its data was deleted (PRD 7.3): the account is never connected again, only a new one. */
-  async dataDeleted(ctx: TenantContext, id: string): Promise<boolean> {
-    const { rows } = await withTenantTransaction(this.#db, ctx, (trx) =>
-      sql`SELECT 1 FROM app.account_deletions
-           WHERE workspace_id = ${ctx.workspaceId}::uuid
-             AND channel_account_id = ${id}::uuid`.execute(trx),
-    );
-    return rows.length > 0;
+  dataDeleted(ctx: TenantContext, id: string): Promise<boolean> {
+    return withTenantTransaction(this.#db, ctx, (trx) => accountDataDeleted(trx, ctx, id));
   }
 
   async #rows(trx: Kysely<MainDb>, ctx: TenantContext, id?: string): Promise<Row[]> {
     let query = trx
       .selectFrom('app.channel_accounts as a')
+      .leftJoin('app.ebay_accounts as e', (j) =>
+        j.onRef('e.workspace_id', '=', 'a.workspace_id').onRef('e.channel_account_id', '=', 'a.id'),
+      )
+      // Under the reader's own company scope: an account they may not see is not named.
+      .leftJoin('app.channel_accounts as r', (j) =>
+        j.onRef('r.workspace_id', '=', 'e.workspace_id').onRef('r.id', '=', 'e.refused_account_id'),
+      )
       .select([
         'a.id',
         'a.provider',
@@ -403,7 +426,24 @@ export class ConnectionRepository {
         'a.last_error_code',
         'a.last_error_at',
         'a.paused_at',
+        'e.refused',
+        'r.id as refused_account_id',
       ])
+      .select((eb) =>
+        eb
+          .exists(
+            eb
+              .selectFrom('app.credentials as p')
+              .select('p.id')
+              .whereRef('p.workspace_id', '=', 'a.workspace_id')
+              .whereRef('p.channel_account_id', '=', 'a.id')
+              .whereRef('p.id', '=', 'e.checked_credential_id')
+              .where('p.slot', '=', 'current')
+              .where('p.is_active', '=', true)
+              .where('p.environment', '=', this.#environment),
+          )
+          .as('proven'),
+      )
       .select((eb) =>
         eb
           .exists(
@@ -421,7 +461,11 @@ export class ConnectionRepository {
       .where('a.workspace_id', '=', ctx.workspaceId);
     if (id !== undefined) query = query.where('a.id', '=', id);
     const rows = await query.orderBy('a.created_at').orderBy('a.id').execute();
-    return rows.map((r) => ({ ...r, connected: r.connected === true }));
+    return rows.map((r) => ({
+      ...r,
+      connected: r.connected === true,
+      proven: r.proven === true,
+    }));
   }
 
   async #usage(
@@ -481,6 +525,7 @@ export class ConnectionRepository {
           : { code: row.last_error_code, at: row.last_error_at },
       pausedAt: row.paused_at,
       usageToday: usage,
+      ebaySignIn: ebaySignIn(row),
     };
   }
 }

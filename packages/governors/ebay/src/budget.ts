@@ -20,6 +20,8 @@ export const EBAY_DAILY_CAPS: Readonly<Record<string, number>> = {
   trading: 5_000,
   // EBAY-8: the hourly limits read itself; a ceiling until eBay's own figure is read.
   'developer.analytics': 5_000,
+  // EBAY-1 (ADR-123): which shop signed in, once per sign-in; a ceiling until eBay's own is read.
+  'commerce.identity': 5_000,
   // CS-1: a ceiling until eBay's own figure is read.
   'commerce.message': 5_000,
   // EBAY-6 (HLT-2): eBay's hard limit on seller standards, for the whole app.
@@ -36,6 +38,7 @@ const BUDGET_APIS: Readonly<Record<string, string>> = {
   'sell.fulfillment': 'sell.fulfillment',
   'tradingapi.tradingapi': 'trading',
   'developer.analytics': 'developer.analytics',
+  'commerce.identity': 'commerce.identity',
   'commerce.message': 'commerce.message',
   'sell.analytics': 'sell.analytics',
   'sell.finances': 'sell.finances',
@@ -56,6 +59,7 @@ const CALLED_RESOURCES: Readonly<Record<string, ReadonlySet<string>>> = {
   'sell.inventory': new Set(['sell.inventory', 'sell.inventory.bulk']),
   'sell.fulfillment': new Set(['sell.fulfillment', 'sell.fulfillment.order']),
   'developer.analytics': new Set(['developer.analytics', 'developer.analytics.rate_limit']),
+  'commerce.identity': new Set(['commerce.identity', 'commerce.identity.user']),
   'commerce.message': new Set(['commerce.message', 'commerce.message.conversation']),
   'sell.analytics': new Set(['sell.analytics', 'sell.analytics.seller_standards_profile']),
   'sell.finances': new Set(['sell.finances', 'sell.finances.transaction', 'sell.finances.payout']),

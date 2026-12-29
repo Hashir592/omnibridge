@@ -8,7 +8,8 @@ name: ci
 # contract tests; the Playwright ui project; build, stack and e2e) that together run every
 # verify.sh step. A PR's lane comes from its changed paths (scripts/lib/change-lane.mjs):
 #   docs  only docs/**, *.md or docs/backlog.json: the docs fast path
-#   ui    only apps/ui/**: static checks, unit tests and the ui project (verify.sh --ui)
+#   ui    only apps/ui/**: static checks, unit tests and the ui project (verify.sh --ui), and
+#         beside them build, stack and e2e, whose tests go through the screens (ADR-123)
 #   full  anything else, and every push to main, so nothing a lane skipped can hide there
 # Every lane ends in the one required check name, `verify (full gate)`.
 on:
@@ -105,7 +106,7 @@ jobs:
 
   ui:
     # The Playwright ui project needs no stack, so it runs beside the stack job. On the ui lane
-    # this job is the whole gate (verify.sh --ui).
+    # this job runs everything but the stack (verify.sh --ui).
     name: ui tests
     needs: changes
     if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'ui'
@@ -150,7 +151,8 @@ jobs:
   stack:
     name: build, stack and e2e
     needs: changes
-    if: needs.changes.outputs.lane == 'full'
+    # The ui lane needs it too: the end-to-end tests go through screens (ADR-123).
+    if: needs.changes.outputs.lane == 'full' || needs.changes.outputs.lane == 'ui'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -244,7 +246,7 @@ jobs:
           fi
           case "$LANE" in
             full) [[ "$STATIC" == success && "$TESTS" == success && "$UI" == success && "$STACK" == success ]] ;;
-            ui) [[ "$UI" == success ]] ;;
+            ui) [[ "$UI" == success && "$STACK" == success ]] ;;
             docs) [[ "$DOCS" == success ]] ;;
             *) exit 1 ;;
           esac

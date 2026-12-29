@@ -137,6 +137,12 @@ export {
   type EbayFeedbackRow,
 } from './ebay-feedback.ts';
 export {
+  EbayShopRepository,
+  EbayShopTaken,
+  type EbayShopOutcome,
+  type EbayShopRefusal,
+} from './ebay-shops.ts';
+export {
   EbayStandardsRepository,
   type EbayStandardsCardRow,
   type EbayStandardsReading,

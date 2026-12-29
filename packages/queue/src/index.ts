@@ -81,6 +81,7 @@ export {
   JOBS,
   listingMappedJob,
   amazonFirstCallJob,
+  ebayFirstCallJob,
   listingsDiscoverJob,
   listingsDiscoverAccountsJob,
   stockRetentionJob,

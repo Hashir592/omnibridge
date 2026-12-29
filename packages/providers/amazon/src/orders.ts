@@ -123,13 +123,15 @@ const AmazonOrderV1 = defineParser(
 type AmazonOrder = ReturnType<typeof AmazonOrderV1.parse>;
 
 /**
- * ORD-9: Amazon's service levels (Orders API v2026-01-01) in our words. SECOND_DAY and PRIORITY have
- * none: they are quicker than standard, and Amazon does not say which of ours they are.
+ * ORD-9: Amazon's service levels (Orders API v2026-01-01) in our words. SECOND_DAY is quicker than
+ * Amazon's standard and slower than its next day (ADR-123). PRIORITY has none: Amazon does not say
+ * which of ours it is.
  */
 const SERVICE_LEVELS: ReadonlyMap<string, DeliveryLevel> = new Map([
   ['FREE_ECONOMY', 'economy'],
   ['STANDARD', 'standard'],
   ['EXPEDITED', 'expedited'],
+  ['SECOND_DAY', 'expedited'],
   ['NEXT_DAY', 'next_day'],
   ['SAME_DAY', 'same_day'],
   ['SCHEDULED', 'scheduled'],

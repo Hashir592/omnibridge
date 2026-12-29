@@ -271,6 +271,18 @@ export const amazonFirstCallJob = defineJob({
   expireInSeconds: 300,
 });
 
+/**
+ * EBAY-1, EBAY-4 (ADR-123): the first call after an eBay sign-in: which shop it was. Until eBay has
+ * answered, nothing else of the account is read or written. A shop that is refused loses its sign-in.
+ */
+export const ebayFirstCallJob = defineJob({
+  type: 'ebay.first_call',
+  payload: z.object({}).strict(),
+  serialPerAccount: true,
+  retry: { limit: 8, delaySeconds: 30, backoff: true, maxDelaySeconds: 1_800 },
+  expireInSeconds: 300,
+});
+
 /** CAT-5: the daily fan-out inside one workspace: one listings.discover job per sales account. */
 export const listingsDiscoverAccountsJob = defineJob({
   type: 'listings.discover_accounts',
@@ -749,6 +761,7 @@ export const JOBS: readonly JobDefinition[] = [
   outboundRecoverJob,
   listingMappedJob,
   amazonFirstCallJob,
+  ebayFirstCallJob,
   amazonWatchJob,
   amazonKeepaliveJob,
   amazonReportJob,

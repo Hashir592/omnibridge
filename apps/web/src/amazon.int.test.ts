@@ -133,6 +133,10 @@ describe('connecting an Amazon seller (T-1801)', () => {
           audit: new AuditLog(db.db),
           notifier: new Notifier({ store: new NotificationRepository(db.db) }),
           appOrigin: APP,
+          ebay: {
+            shops: { reopen: () => Promise.resolve(true) },
+            firstCall: () => Promise.resolve(),
+          },
         },
         amazon: {
           accounts: new AmazonAccountRepository(db.db),
